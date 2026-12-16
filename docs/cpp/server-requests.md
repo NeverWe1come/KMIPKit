@@ -90,6 +90,10 @@ auto conn = listener.accept();
 auto end = conn.serve(handler);
 ```
 
+`accept()` waits `lopts.accept_timeout` for a server to connect, 5 minutes
+unless set (negative: for ever), and then throws `kmipkit::TimeoutError`. The
+listener is still usable: a loop that serves calls `accept()` again.
+
 `accept()` makes the TLS handshake too, so a server that connects holds it.
 `lopts.handshake_timeout` is how long the whole handshake may take, however its
 reads and writes are spread: past it, the handshake fails and the connection is

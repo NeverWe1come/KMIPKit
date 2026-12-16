@@ -31,19 +31,22 @@ std::cout << "Returned " << res.fields.size() << " payload field(s)\n";
 
 ## Advanced example
 
-Loop while the server continues to report `PendingError` until the asynchronous result arrives:
+Ask up to five times, a second apart, while the server says it is not done (`PendingError`):
 
 ```cpp
 kmipkit::PollRequest req{};
 req.asynchronous_correlation_value = correlation_value;
 
-for (int attempt = 0; attempt < 5; ++attempt) {
+for (int attempt = 1;; ++attempt) {
     try {
         auto res = client.poll(req);
         std::cout << "Completed with " << res.fields.size() << " field(s)\n";
         break;
     } catch (const kmipkit::PendingError&) {
-        // Wait before polling again
+        if (attempt == 5) {
+            throw; // still pending: the correlation value is good for later
+        }
+        std::this_thread::sleep_for(std::chrono::seconds(1));
     }
 }
 ```
@@ -65,6 +68,7 @@ for (int attempt = 0; attempt < 5; ++attempt) {
 ## What can go wrong
 
 - **Asking without a pause**: wait between one and the next.
+- **A limit looked at between requests**: one on its way can take as long as the timeout of the connection.
 - **The value is of no use twice**: once the result is given, the server forgets it.
 - **The server did it at once**: one that is asked to answer later may not, and the first answer is the result.
 

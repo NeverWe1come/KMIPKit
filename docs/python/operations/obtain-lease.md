@@ -60,6 +60,8 @@ class LeasedKey:
             self._changed = lease.last_change_date
         # Zero means that there is no limit.
         self._expires = asked + (lease.lease_time or float("inf"))
+        if time.monotonic() >= self._expires:
+            raise TimeoutError("the lease ended before the key arrived")
         return self._material
 
 

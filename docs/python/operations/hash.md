@@ -64,6 +64,8 @@ def hash_file(path: Path) -> bytes:
             if not following:
                 break
             correlation_value = answer.correlation_value
+            if correlation_value is None:
+                raise ValueError("the server does not work in parts")
             part, first = following, False
     if answer.data is None:
         raise ValueError("the answer has no digest")

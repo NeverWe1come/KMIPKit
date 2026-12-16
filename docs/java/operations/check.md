@@ -30,7 +30,8 @@ request only if it is the reason to say no.
 CheckResponse checked = client.check(new CheckRequest()
     .uniqueIdentifier(key)
     .cryptographicUsageMask(CryptographicUsageMask.ENCRYPT));
-boolean mayEncrypt = checked.cryptographicUsageMask() == null;
+// An answer that does not name the key allows nothing.
+boolean mayEncrypt = checked.uniqueIdentifier() != null && checked.cryptographicUsageMask() == null;
 System.out.println(mayEncrypt ? "the key may encrypt" : "the key may not encrypt");
 ```
 

@@ -21,9 +21,9 @@ language and when to change it, see [configuration.md](../configuration.md).
 | `groups` | `std::optional<std::string>` | OpenSSL's | The key exchange groups to offer, in OpenSSL's format (`"X25519MLKEM768:x25519"`); `Client::tls_details` says which one was agreed on ([post-quantum TLS](connecting.md#key-exchange-groups-and-post-quantum-tls)). |
 | `https` / `https_path` | `bool` / `std::optional<std::string>` | `false` / `"/kmip"` | Use HTTPS transport and request path. |
 | `encoding` | `Encoding` | `Encoding::Ttlv` | Wire encoding (`Ttlv`, `Json`, `Xml`). |
-| `versions` | `std::vector<Version>` | `{}` (all) | Allowed KMIP protocol versions in preference order. |
+| `versions` | `std::vector<Version>` | `{}` (all) | Allowed KMIP protocol versions ; the server's preference decides among them. |
 | `timeout` / `connect_timeout` / `exchange_timeout` | `std::optional<std::chrono::milliseconds>` | library default | Overall, connect, and per-exchange timeouts. Negative: no limit. Zero is refused. |
-| `pool_wait` | `std::optional<std::chrono::milliseconds>` | library default | Maximum wait in `Pool::get()`. Negative: for ever. Zero: does not wait. |
+| `pool_wait` | `std::optional<std::chrono::milliseconds>` | library default | Maximum wait in `Pool::get()`. Negative: for ever. Zero: one millisecond, the shortest wait; `Pool::try_get()` does not wait. |
 | `max_message_size` / `max_depth` | `std::size_t` | `0` (library default) | Incoming message size and TTLV nesting limits. |
 | `username` / `password` | `std::optional<std::string>` / `std::optional<Secret>` | `std::nullopt` | Username/password KMIP credential. |
 | `vendors` | `std::vector<Vendor>` | `{}` | Vendor extension tables enabled on the connection. |

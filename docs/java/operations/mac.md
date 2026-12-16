@@ -59,6 +59,9 @@ static byte[] macOf(Client client, String key, java.io.InputStream stream) throw
             return answer.macData();
         }
         correlation = answer.correlationValue();
+        if (correlation == null) {
+            throw new java.io.IOException("the server does not take data in parts");
+        }
         part = next;
     }
 }

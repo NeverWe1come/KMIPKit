@@ -31,7 +31,7 @@ Every failure in `kmipkit::cpp` throws `kmipkit::Error` (which derives from
 try {
     auto res = client.get(key).send();
 } catch (const kmipkit::ServerError& err) {
-    std::cerr << "Server refused: " << err.result_message() << '\n';
+    std::cerr << "Server refused: " << err.message() << '\n';
     if (!err.hint().empty()) {
         std::cerr << "Hint: " << err.hint() << '\n';
     }
@@ -52,7 +52,7 @@ try {
 - `origin()` / `from_server()` / `from_library()` — whether the server or the local library produced the error.
 - `hint()` — actionable suggestion translated to C++ names (`ClientOptions::ca_file`, `Profile::find`, ...).
 - `detail()` — optional structured detail string.
-- `result_status()`, `result_reason()`, `result_message()` — KMIP server response fields.
+- `result_status()`, `result_reason()`, `result_message()` — KMIP server response fields. `result_message()` is as the server wrote it, control characters included: to print or log, use `message()`, which escapes them.
 - `correlation_value()` — asynchronous correlation token on `PendingError`.
 - `nothing_was_sent()`, `is_connection_failure()`, `is_not_in_version()` — retry and version predicates.
 - `unread_answer()` — `std::optional<UnreadAnswer>` when `keep_unread_answer` is enabled.

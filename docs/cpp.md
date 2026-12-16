@@ -32,7 +32,7 @@ kmipkit::Secret encrypt_with_new_key(
 | **On the wire** | TTLV, JSON or XML; straight over TLS (port 5696) or as HTTPS requests. TLS 1.2 and 1.3 via OpenSSL inside `kmipkit_c`. |
 | **Shape** | Blocking RAII `Client`, thread-safe `Pool`, and non-blocking `AsyncPool` returning `std::future<T>`. Move-only handles; `Secret` erases its buffer on destruction. |
 | **How it is made** | A C++20 wrapper over the Rust library behind its [C ABI](c-abi.md). Public headers under `include/kmipkit/` never include `<kmipkit.h>`, preventing C macro pollution. |
-| **Needs** | A C++20 compiler (GCC 11+, Clang 15+, MSVC 19.30+), CMake 3.21+, and `kmipkit_c` of ABI 1 (a C release archive, or built from this repository with Rust 1.94 and OpenSSL 3: [platforms.md](platforms.md)). |
+| **Needs** | A C++20 compiler (GCC 11+, Clang 15+, MSVC 19.30+), CMake 3.21+, and `kmipkit_c` built from the same commit (with Rust 1.94 and OpenSSL 3: [platforms.md](platforms.md)). |
 | **Systems** | Linux, macOS and Windows (x86-64 and arm64). Tested on Linux, macOS and Windows in CI on every change ([where it is tested](cpp/install.md#where-it-is-tested)). |
 | **Brings in** | Zero external C++ runtime dependencies: only the C++20 STL and `kmipkit_c`. |
 | **Is not** | A cryptographic provider or HSM implementation: cryptographic operations run on the KMIP server. Not a KMIP server. |
@@ -44,8 +44,8 @@ Using it from another language: [Rust](rust.md), [C](c-abi.md),
 
 ## Installation
 
-Build `kmipkit_c` (or download a C release archive for your platform) and build
-`bindings/cpp` with CMake 3.21+:
+Build `kmipkit_c` and `bindings/cpp`, from the same commit, with CMake 3.21+ (the
+binding needs more than the library of `c-v0.4.0` has):
 
 ```bash
 git clone https://github.com/garaguv/KMIPKit
@@ -63,7 +63,8 @@ find_package(kmipkit-cpp CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE kmipkit::cpp)
 ```
 
-Or via `pkg-config`:
+Or via `pkg-config`, once `make install` in `crates/kmipkit-ffi` has installed the
+C library's `kmipkit.pc` too ([how](cpp/install.md#pkg-config)):
 
 ```bash
 c++ -std=c++20 app.cpp $(pkg-config --cflags --libs kmipkit-cpp)

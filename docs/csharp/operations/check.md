@@ -30,7 +30,8 @@ request only if it is the reason to say no.
 CheckResponse checkedResult = client.Check(new CheckRequest()
     .WithUniqueIdentifier(key)
     .WithCryptographicUsageMask(CryptographicUsageMask.Encrypt));
-bool mayEncrypt = checkedResult.CryptographicUsageMask is null;
+// An answer that does not name the key allows nothing.
+bool mayEncrypt = checkedResult.UniqueIdentifier is not null && checkedResult.CryptographicUsageMask is null;
 Console.WriteLine(mayEncrypt ? "the key may encrypt" : "the key may not encrypt");
 ```
 

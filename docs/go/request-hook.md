@@ -72,7 +72,9 @@ hint: a function given to the client (`Options.RequestHook`) decided not to send
 
 The `Item` the hook is given is its own, decoded for it: the hook can
 change it and return it in `Fill`, or build another. This one puts every
-new key in a group, unless the program named one:
+new key in a group, unless the program named one
+(*Object Group*, which KMIP 3.0 does not have:
+[a request with it fails](../request-hook.md#filling)):
 
 ```go
 // withGroup puts the group in every Attributes inside item that has none.

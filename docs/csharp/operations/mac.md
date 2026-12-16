@@ -60,7 +60,8 @@ static byte[] MacOf(Client client, string key, Stream stream)
         {
             return answer.MacData!;
         }
-        correlation = answer.CorrelationValue;
+        correlation = answer.CorrelationValue
+            ?? throw new InvalidDataException("the server does not take data in parts");
         part = next;
     }
 }

@@ -1,7 +1,8 @@
 # Installing and building
 
 Part of the [C++ guide](../cpp.md). `kmipkit::cpp` is a C++20 static library
-(`libkmipkit_cpp.a` / `kmipkit_cpp.lib`) that links against `kmipkit_c` of ABI 1.
+(`libkmipkit_cpp.a` / `kmipkit_cpp.lib`) that links against `kmipkit_c` of ABI 1:
+the one whose headers it is built with, or a newer one.
 
 ## Prerequisites
 
@@ -14,19 +15,20 @@ No other C++ libraries are required at compile time or runtime.
 ## From a release archive
 
 The C++ binding has no release yet: until the first,
-[use a clone](#from-a-repository-clone). Once there is one:
+[use a clone](#from-a-repository-clone). The library of `c-v0.4.0` is older than
+this binding, which does not compile with its headers. Once there is one:
 
 Download the C library archive for your platform from the `c-vX.Y.Z` GitHub
-release and the C++ source archive `kmipkit-cpp-X.Y.Z.tar.gz` from `cpp-vX.Y.Z`:
+release its notes name (below, `A.B.C`) and the C++ source archive `kmipkit-cpp-X.Y.Z.tar.gz` from `cpp-vX.Y.Z`:
 
 ```bash
-tar -xzf kmipkit_c-0.4.0-linux-x86_64.tar.gz
+tar -xzf kmipkit_c-A.B.C-linux-x86_64.tar.gz
 tar -xzf kmipkit-cpp-0.1.0.tar.gz
 
 cmake -S kmipkit-cpp-0.1.0 -B build \
     -DCMAKE_BUILD_TYPE=Release \
-    -DKMIPKIT_C_INCLUDE_DIR="$PWD/kmipkit_c-0.4.0-linux-x86_64/include" \
-    -DKMIPKIT_C_LIBRARY="$PWD/kmipkit_c-0.4.0-linux-x86_64/lib/libkmipkit_c.so"
+    -DKMIPKIT_C_INCLUDE_DIR="$PWD/kmipkit_c-A.B.C-linux-x86_64/include" \
+    -DKMIPKIT_C_LIBRARY="$PWD/kmipkit_c-A.B.C-linux-x86_64/lib/libkmipkit_c.so"
 cmake --build build --parallel
 cmake --install build --prefix /usr/local
 ```

@@ -68,7 +68,9 @@ try {
 The hook has a copy of the message, which it can change in place
 (`Item::find`, `Item::at` and `Item::children` give the items inside to
 change). The changes count only if it gives the message back. This one puts
-every new key in a group, unless the program named one:
+every new key in a group, unless the program named one
+(*Object Group*, which KMIP 3.0 does not have:
+[a request with it fails](../request-hook.md#filling)):
 
 ```cpp
 kmipkit::Verdict grouped(kmipkit::Item message) {
@@ -134,7 +136,8 @@ Those of [every hook](../request-hook.md#the-rules-of-a-hook), and:
 ## A whole program
 
 [`request_hook.cpp`](../../bindings/cpp/examples/request_hook.cpp) has a rule
-for every key it makes: only AES, and every new key in a group. Against the
+for every key it has the server create: only AES, no key pairs, and every new
+key in a group. Against the
 test server it prints:
 
 ```text

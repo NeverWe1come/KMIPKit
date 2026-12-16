@@ -28,7 +28,8 @@ static uint32_t on_notify(void *user, const kmip_notify_request *notification,
 {
     (void)user;
     (void)refusal;
-    printf("%s changed:\n", notification->unique_identifier.text);
+    const char *id = notification->unique_identifier.text; /* null if it is not a text */
+    printf("%s changed:\n", id != NULL ? id : "an object");
     for (size_t i = 0; i < kmip_attributes_count(notification->attributes); i++) {
         char *text = kmip_item_describe(kmip_attributes_at(notification->attributes, i));
         printf("  %s\n", text != NULL ? text : "?");
@@ -61,8 +62,12 @@ static uint32_t forget_changed(void *user, const kmip_notify_request *notificati
 {
     (void)refusal;
     struct cache *cache = user;
+    const char *id = notification->unique_identifier.text;
+    if (id == NULL) { /* not a text: an index, for example */
+        return KMIP_RESULT_REASON_INVALID_FIELD;
+    }
     for (size_t i = 0; i < cache->count; i++) {
-        if (strcmp(cache->keys[i].id, notification->unique_identifier.text) == 0) {
+        if (strcmp(cache->keys[i].id, id) == 0) {
             kmip_item_free(cache->keys[i].object);
             cache->keys[i].object = NULL;
         }

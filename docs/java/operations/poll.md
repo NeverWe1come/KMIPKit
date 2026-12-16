@@ -114,6 +114,7 @@ static Optional<List<Item>> ask(Client client, byte[] correlation) {
 ## What can go wrong
 
 - **Asking without a pause**: wait between one and the next.
+- **A limit looked at between requests**: one on its way can take as long as the timeout of the connection.
 - **The value is of no use twice**: once the result is given, the server forgets it.
 - **The server did it at once**: one that is asked to answer later may not, and the first answer is the result.
 

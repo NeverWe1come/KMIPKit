@@ -37,46 +37,45 @@ knew.
 ```rust
 use std::time::{Duration, Instant};
 
-use kmipkit::Error;
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::objects::ManagedObject;
 
 struct CachedKey {
     id: Identifier,
-    object: ManagedObject,
-    last_change: i64,
+    copy: Option<(ManagedObject, i64)>, // and its Last Change Date
     lease_end: Instant,
 }
 
 impl CachedKey {
-    fn load(client: &mut Client, id: &Identifier) -> Result<CachedKey, Error> {
-        let lease = client.obtain_lease(id).send()?;
-        let object = client.get(id).send()?.object;
-        let lease_end = Instant::now() + Duration::from_secs(lease.lease_time.into());
-        Ok(CachedKey { id: id.clone(), object, last_change: lease.last_change_date, lease_end })
-    }
-
-    fn object(&mut self, client: &mut Client) -> Result<&ManagedObject, Error> {
-        if Instant::now() >= self.lease_end {
+    fn object(&mut self, client: &mut Client) -> Result<&ManagedObject, Box<dyn std::error::Error>> {
+        if self.copy.is_none() || Instant::now() >= self.lease_end {
+            let asked = Instant::now(); // before asking: the lease may run from then
+            let old = self.copy.take(); // without a lease, the copy is not used
             let lease = client.obtain_lease(&self.id).send()?;
-            if lease.last_change_date != self.last_change {
-                self.object = client.get(&self.id).send()?.object;
-                self.last_change = lease.last_change_date;
+            let copy = match old.filter(|(_, changed)| *changed == lease.last_change_date) {
+                Some(copy) => copy,
+                None => (client.get(&self.id).send()?.object, lease.last_change_date),
+            };
+            // 0 is no limit: this still looks for changes once an hour.
+            let seconds = if lease.lease_time == 0 { 3600 } else { lease.lease_time };
+            self.lease_end = asked + Duration::from_secs(seconds.into());
+            if Instant::now() >= self.lease_end {
+                return Err("the lease ended before the key arrived".into());
             }
-            self.lease_end = Instant::now() + Duration::from_secs(lease.lease_time.into());
+            self.copy = Some(copy);
         }
-        Ok(&self.object)
+        let (object, _) = self.copy.as_ref().ok_or("there is no copy")?;
+        Ok(object)
     }
 }
 
-let mut cached = CachedKey::load(&mut client, &key)?;
+let mut cached = CachedKey { id: key, copy: None, lease_end: Instant::now() };
 let object = cached.object(&mut client)?;    // asks the server only when it has to
 println!("{:?}", object.object_type());
 ```
 
-If the server refuses the lease, `object` returns the error: stop using the
-copy then. A lease of 0 seconds means that it has no limit; this code asks the
-server every time in that case.
+If the server refuses the lease, `object` returns the error and the copy is
+gone.
 
 <!-- generated: reference -->
 

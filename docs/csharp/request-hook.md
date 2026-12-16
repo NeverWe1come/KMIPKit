@@ -72,7 +72,9 @@ hint: a function given to the client (`ClientOptions.RequestHook`) decided not t
 
 An `Item` cannot change. A hook that adds fields builds the message to send,
 keeping the parts it does not change, and returns it with `Verdict.Fill`. This
-one puts every new key in a group, unless the program named one:
+one puts every new key in a group, unless the program named one
+(*Object Group*, which KMIP 3.0 does not have:
+[a request with it fails](../request-hook.md#filling)):
 
 ```csharp
 static Item WithGroup(Item item, string group)
@@ -142,8 +144,8 @@ Those of [every hook](../request-hook.md#the-rules-of-a-hook), and:
 
 ## A whole program
 
-A rule for every key the program asks for with *Create*: only AES, and each in a
-group.
+A rule for every key the program has the server create: only AES, no key pairs,
+and every new key in a group.
 It runs against any server
 ([`RequestHookExample.cs`](../../bindings/csharp/examples/RequestHookExample.cs)),
 and against the [test server](../csharp.md) it prints:

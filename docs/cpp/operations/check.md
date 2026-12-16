@@ -32,6 +32,9 @@ req.cryptographic_usage_mask =
     kmipkit::spec::CryptographicUsageMask::Encrypt
     | kmipkit::spec::CryptographicUsageMask::Decrypt;
 auto res = client.check(req);
+// What it denies, it says; an answer that does not name the key allows nothing.
+const bool allowed = res.unique_identifier.has_value() && !res.cryptographic_usage_mask;
+std::cout << (allowed ? "may encrypt and decrypt\n" : "may not\n");
 ```
 
 ## Advanced example
@@ -46,8 +49,9 @@ req.cryptographic_usage_mask = kmipkit::spec::CryptographicUsageMask::Sign;
 req.lease_time = 3600;
 
 auto res = client.check(req);
-bool ok = !res.usage_limits_count && !res.cryptographic_usage_mask && !res.lease_time;
-(void)ok;
+const bool ok = res.unique_identifier.has_value()
+    && !res.usage_limits_count && !res.cryptographic_usage_mask && !res.lease_time;
+std::cout << (ok ? "all of it is allowed\n" : "something is denied\n");
 ```
 
 <!-- generated: reference -->

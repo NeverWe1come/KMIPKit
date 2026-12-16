@@ -58,7 +58,8 @@ static byte[] HashFile(Client client, string file)
         {
             return answer.Data!;
         }
-        correlation = answer.CorrelationValue;
+        correlation = answer.CorrelationValue
+            ?? throw new InvalidDataException("the server does not take data in parts");
         part = next;
     }
 }

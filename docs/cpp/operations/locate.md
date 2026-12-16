@@ -48,16 +48,19 @@ while (true) {
     req.storage_status_mask = kmipkit::spec::StorageStatusMask::OnLineStorage;
     req.attributes = kmipkit::Attributes{}
         .object_type(kmipkit::spec::ObjectType::SymmetricKey)
+        .cryptographic_algorithm(kmipkit::spec::CryptographicAlgorithm::AES)
+        .cryptographic_length(256)
         .state(kmipkit::spec::State::Active);
 
     auto page = client.locate(req);
+    // Only an empty page is the end: a server may give fewer than it was asked for.
     if (page.unique_identifiers.empty()) {
         break;
     }
-    offset += static_cast<std::int32_t>(page.unique_identifiers.size());
-    if (static_cast<std::int32_t>(page.unique_identifiers.size()) < page_size) {
-        break;
+    for (const auto& id : page.unique_identifiers) {
+        std::cout << id.text << '\n';
     }
+    offset += static_cast<std::int32_t>(page.unique_identifiers.size());
 }
 ```
 

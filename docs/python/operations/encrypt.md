@@ -86,6 +86,8 @@ def encrypt_file(source: Path, target: Path) -> tuple[bytes, bytes]:
             correlation_value = answer.correlation_value
             if not following:
                 break
+            if correlation_value is None:
+                raise ValueError("the server does not work in parts")
             part, first = following, False
     if iv is None or tag is None:
         raise ValueError("the server did not return the IV and the tag")

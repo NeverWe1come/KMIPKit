@@ -40,7 +40,7 @@ kmipkit::CheckRequest check{};
 check.unique_identifier = kmipkit::Id::of(key);
 check.usage_limits_count = 500;
 auto checked = client.check(check);
-if (!checked.usage_limits_count) {
+if (checked.unique_identifier && !checked.usage_limits_count) {
     kmipkit::GetUsageAllocationRequest alloc{};
     alloc.unique_identifier = kmipkit::Id::of(key);
     alloc.usage_limits_count = 500;

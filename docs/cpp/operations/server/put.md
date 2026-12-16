@@ -20,12 +20,22 @@ refuses it.
 
 ## Basic example
 
-Handle an object pushed by the server by setting `Handler::on_put`:
+Keep an object pushed by the server, in `Handler::on_put`. Returning tells the
+server it was delivered, so it is stored before:
 
 ```cpp
+#include <map>
+
+// What Put delivered, by identifier. `serve` calls the handler on its own thread.
+std::map<std::string, kmipkit::Item> received;
+
 kmipkit::Handler handler{};
-handler.on_put = [](const kmipkit::PutRequest& req) {
-    std::cout << "Received Put for " << req.unique_identifier.text << '\n';
+handler.on_put = [&received](const kmipkit::PutRequest& req) {
+    if (req.unique_identifier.kind != kmipkit::IdKind::Text) {
+        throw kmipkit::Refusal(
+            kmipkit::spec::ResultReason::InvalidField, "only text identifiers are accepted");
+    }
+    received.insert_or_assign(req.unique_identifier.text, req.object);
 };
 ```
 
@@ -34,16 +44,26 @@ handler.on_put = [](const kmipkit::PutRequest& req) {
 Distinguish between new and replacement *Put* requests and refuse unexpected object types with `kmipkit::Refusal`:
 
 ```cpp
+#include <map>
+
+std::map<std::string, kmipkit::Item> received;
+
 kmipkit::Handler handler{};
-handler.on_put = [](const kmipkit::PutRequest& req) {
-    if (req.put_function == kmipkit::spec::PutFunction::Replace && req.replaced_unique_identifier) {
-        std::cout << "Replacing " << req.replaced_unique_identifier->text << '\n';
+handler.on_put = [&received](const kmipkit::PutRequest& req) {
+    using namespace kmipkit;
+    const auto& replaced = req.replaced_unique_identifier;
+    // A number has no text: two of them would be the same entry.
+    if (req.unique_identifier.kind != IdKind::Text ||
+        (replaced && replaced->kind != IdKind::Text)) {
+        throw Refusal(spec::ResultReason::InvalidField, "only text identifiers are accepted");
     }
-    auto obj_type = kmipkit::Structures::object_type_of(req.object);
-    if (!obj_type || *obj_type != kmipkit::spec::ObjectType::SymmetricKey) {
-        throw kmipkit::Refusal(
-            kmipkit::spec::ResultReason::InvalidField,
-            "only symmetric keys are accepted");
+    if (Structures::object_type_of(req.object) != spec::ObjectType::SymmetricKey) {
+        throw Refusal(spec::ResultReason::InvalidField, "only symmetric keys are accepted");
+    }
+    received.insert_or_assign(req.unique_identifier.text, req.object);
+    if (req.put_function == spec::PutFunction::Replace && replaced
+        && replaced->text != req.unique_identifier.text) {
+        received.erase(replaced->text);
     }
 };
 ```

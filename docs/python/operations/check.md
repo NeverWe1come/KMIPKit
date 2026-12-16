@@ -33,8 +33,9 @@ try:
     answer = client.check(
         unique_identifier=key, cryptographic_usage_mask=CryptographicUsageMask.ENCRYPT
     )
-    # A mask in the answer is the use that is denied.
-    allowed = answer.cryptographic_usage_mask is None
+    # A mask in the answer is the use that is denied; one that does not name
+    # the key allows nothing.
+    allowed = answer.unique_identifier is not None and answer.cryptographic_usage_mask is None
 except ServerError as refused:
     print(refused.message)
     allowed = False

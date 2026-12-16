@@ -19,30 +19,44 @@ if it were this client.
 
 ## Basic example
 
-Obtain a delegated ticket with restricted rights:
+Obtain a ticket that can only encrypt, to give to another program:
 
 ```cpp
 kmipkit::DelegatedLoginRequest req{};
-req.rights = kmipkit::Item::structure(kmipkit::spec::Tag::Rights, {});
+req.rights = kmipkit::Item::structure(kmipkit::Tag::Rights, {
+    kmipkit::Item::structure(kmipkit::Tag::Right, {
+        kmipkit::Item::structure(kmipkit::Tag::Operations, {kmipkit::Item::enumeration(
+            kmipkit::Tag::Operation, kmipkit::spec::Operation::Encrypt)})}),
+});
 auto res = client.delegated_login(req);
 ```
 
+A field that is missing from a right does not limit it: without *Objects*, the
+ticket can encrypt with any key.
+
 ## Advanced example
 
-Request a delegated ticket capped to 10 requests and attach it as a credential on a client:
+A ticket for 10 requests in 10 minutes, to encrypt with one key, and the
+credential the client that uses it sends (here, the same client):
 
 ```cpp
 kmipkit::DelegatedLoginRequest req{};
 req.request_count = 10;
 req.lease_time = kmipkit::Item::interval(kmipkit::spec::Tag::LeaseTime, 600);
-req.rights = kmipkit::Item::structure(
-    kmipkit::spec::Tag::Rights,
-    {kmipkit::Item::enumeration(
-        kmipkit::spec::Tag::Operation,
-        static_cast<std::uint32_t>(kmipkit::spec::Operation::Encrypt))});
+req.rights = kmipkit::Item::structure(kmipkit::Tag::Rights, {
+    kmipkit::Item::structure(kmipkit::Tag::Right, {
+        kmipkit::Item::structure(kmipkit::Tag::Operations, {kmipkit::Item::enumeration(
+            kmipkit::Tag::Operation, kmipkit::spec::Operation::Encrypt)}),
+        kmipkit::Item::structure(kmipkit::Tag::Objects, {
+            kmipkit::Structures::unique_identifier(key, client.version())})}),
+});
 
 auto res = client.delegated_login(req);
-client.add_credential(res.ticket);
+client.add_credential(kmipkit::Item::structure(kmipkit::Tag::Credential, {
+    kmipkit::Item::enumeration(
+        kmipkit::Tag::CredentialType, kmipkit::spec::CredentialType::Ticket),
+    kmipkit::Item::structure(kmipkit::Tag::CredentialValue, {res.ticket}),
+}));
 ```
 
 <!-- generated: reference -->

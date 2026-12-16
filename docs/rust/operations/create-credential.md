@@ -51,6 +51,12 @@ user puts the same seed in an authenticator program.
 use kmipkit::protocol::objects::{ManagedObject, OtpCredential};
 use kmipkit::spec::{CredentialType, CryptographicAlgorithm, OtpAlgorithm};
 
+/// Yours: shows it to her once, as a QR code for example. It is a secret: not
+/// in a file, a message or a log.
+fn show_to_anna(seed: &[u8]) {
+    todo!("{} bytes", seed.len())
+}
+
 let seed = client.rng_retrieve(20).send()?.data;
 let credential = OtpCredential {
     otp_algorithm: OtpAlgorithm::Totp.into(),
@@ -64,7 +70,7 @@ let created = client
     .create_credential(CredentialType::OneTimePassword, ManagedObject::OtpCredential(credential))
     .send()?;
 println!("created {}", created.unique_identifier);
-std::fs::write("seed-for-anna.bin", &seed[..])?;    // destroy it after it is used
+show_to_anna(&seed);
 ```
 
 HMAC-SHA1 is what most authenticator programs expect.

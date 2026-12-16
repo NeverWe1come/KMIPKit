@@ -86,7 +86,13 @@ func encryptStream(
 			iv = answer.IVCounterNonce
 		}
 		if last {
+			if iv == nil || answer.AuthenticatedEncryptionTag == nil {
+				return nil, nil, errors.New("the server did not return the IV and the tag")
+			}
 			return iv, answer.AuthenticatedEncryptionTag, nil
+		}
+		if answer.CorrelationValue == nil {
+			return nil, nil, errors.New("the server does not take data in parts")
 		}
 		options = []kmipkit.EncryptOption{kmipkit.WithNextPart(answer.CorrelationValue)}
 	}

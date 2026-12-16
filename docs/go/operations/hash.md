@@ -40,7 +40,7 @@ func hash(ctx context.Context, client *kmipkit.Client, data []byte) ([]byte, err
 
 ## Advanced example
 
-The digest of a file, sent in parts. The parameters go with the first one,
+The digest of a file, sent in parts. The parameters go with every one,
 and the digest comes with the last answer.
 
 ```go
@@ -76,7 +76,10 @@ func hashFile(ctx context.Context, client *kmipkit.Client, path string) ([]byte,
 		if last {
 			return answer.Data, nil
 		}
-		request = &kmipkit.HashRequest{CorrelationValue: answer.CorrelationValue}
+		if answer.CorrelationValue == nil {
+			return nil, errors.New("the server does not take data in parts")
+		}
+		request.InitIndicator, request.CorrelationValue = nil, answer.CorrelationValue
 	}
 }
 ```

@@ -28,6 +28,12 @@ func receive(client *kmipkit.Client, save func(id string, object *kmipkit.Item) 
 	_, err := client.Serve(&kmipkit.Handler{
 		OnPut: func(put *kmipkit.PutRequest) *kmipkit.Refusal {
 			defer put.Wipe() // save keeps its own copy
+			if put.UniqueIdentifier.Kind != kmipkit.IDText { // an index, for example, has no text
+				return &kmipkit.Refusal{
+					Reason:  kmipkit.ResultReasonInvalidField,
+					Message: "the identifier is not a text",
+				}
+			}
 			if err := save(put.UniqueIdentifier.Text, put.Object); err != nil {
 				return &kmipkit.Refusal{Message: "the object could not be stored"}
 			}
@@ -56,6 +62,12 @@ func (s *keyStore) onPut(put *kmipkit.PutRequest) *kmipkit.Refusal {
 		return &kmipkit.Refusal{
 			Reason:  kmipkit.ResultReasonInvalidObjectType,
 			Message: "only symmetric keys are taken here",
+		}
+	}
+	if put.UniqueIdentifier.Kind != kmipkit.IDText || put.ReplacedUniqueIdentifier.Kind != kmipkit.IDText {
+		return &kmipkit.Refusal{
+			Reason:  kmipkit.ResultReasonInvalidField,
+			Message: "an identifier is not a text",
 		}
 	}
 	// A key that came wrapped has no Key Material in the clear.

@@ -56,7 +56,7 @@ static kmip_status mac_stream(kmip_client *client, const char *key, FILE *in, ui
     kmip_item *parameters = kmip_item_cryptographic_parameters(&hmac);
 
     uint8_t chunk[65536];
-    kmip_mac_response first = KMIP_MAC_RESPONSE_INIT; /* it has the correlation value */
+    kmip_mac_response before = KMIP_MAC_RESPONSE_INIT; /* it has the correlation value */
     kmip_status status = parameters != NULL ? KMIP_STATUS_OK : KMIP_STATUS_INVALID_ARGUMENT;
     bool begun = false, last = false;
     while (status == KMIP_STATUS_OK && !last) {
@@ -68,7 +68,7 @@ static kmip_status mac_stream(kmip_client *client, const char *key, FILE *in, ui
         request.cryptographic_parameters = parameters;
         request.data.data = chunk;
         request.data.len = len;
-        request.correlation_value = first.correlation_value;
+        request.correlation_value = before.correlation_value;
         request.init_indicator = begun ? NULL : &yes;
         request.final_indicator = last ? &yes : NULL;
         kmip_mac_response part = KMIP_MAC_RESPONSE_INIT;
@@ -80,17 +80,14 @@ static kmip_status mac_stream(kmip_client *client, const char *key, FILE *in, ui
             } else {
                 status = KMIP_STATUS_INVALID_RESPONSE;
             }
-        } else if (status == KMIP_STATUS_OK && !begun && part.correlation_value.data == NULL) {
+        } else if (status == KMIP_STATUS_OK && part.correlation_value.data == NULL) {
             status = KMIP_STATUS_INVALID_RESPONSE; /* the server does not work in parts */
         }
-        if (begun) {
-            kmip_response_free(&part);
-        } else {
-            first = part;
-            begun = true;
-        }
+        kmip_response_free(&before);
+        before = part; /* each answer may bring another value, for the next part */
+        begun = true;
     }
-    kmip_response_free(&first);
+    kmip_response_free(&before);
     kmip_item_free(parameters);
     return status;
 }

@@ -45,6 +45,9 @@ init_req.iv_counter_nonce = iv;
 init_req.authenticated_encryption_additional_data = aad;
 init_req.init_indicator = true;
 auto started = client.decrypt(init_req);
+if (!started.correlation_value) {
+    throw std::runtime_error("the server does not take data in parts");
+}
 
 kmipkit::DecryptRequest fin_req{};
 fin_req.unique_identifier = kmipkit::Id::of(key);

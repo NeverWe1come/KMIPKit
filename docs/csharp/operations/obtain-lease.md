@@ -61,7 +61,12 @@ sealed class LeasedKey
                 _material = client.KeyBytes(client.Get(_id).Send().Object!);
                 _changed = lease.LastChangeDate;
             }
-            _endsAtMs = askedAtMs + lease.LeaseTime * 1000L;
+            // 0 is no limit: this still looks for changes once an hour.
+            _endsAtMs = askedAtMs + (lease.LeaseTime == 0 ? 3600 : lease.LeaseTime) * 1000L;
+            if (Environment.TickCount64 >= _endsAtMs)
+            {
+                throw new InvalidOperationException("the lease ended before the key arrived");
+            }
             return _material;
         }
     }

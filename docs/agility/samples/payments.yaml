@@ -36,7 +36,8 @@ rules:
     deny: [DES, 3DES, RC4]
     reason: broken algorithms are not used for new keys
 
-  # Symmetric keys are 256 bits long.
+  # Symmetric keys have at least 256 bits (a request that says no length is
+  # not refused here).
   - rule: aes-256
     operations: [Create, Register, Derive Key]
     object_types: [Symmetric Key]
