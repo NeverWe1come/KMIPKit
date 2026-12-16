@@ -1,22 +1,16 @@
 //! The probe against the transcript of its run against the real Cosmian KMS
-//! 5.30.0 (2026-12-11): every answer is the one that server gave, so what
+//! 5.30.0 (2026-12-16): every answer is the one that server gave, so what
 //! the probe makes of them is checked without it, `extension_names`
 //! included. The run was:
 //!
 //! ```text
 //! kmipkit-probe --host localhost --vendor cosmian --run interop5300 \
-//!     --date 2026-12-11 --transcript cosmian-kms-5.30.0.jsonl
+//!     --date 2026-12-16 --transcript cosmian-kms-5.30.0.jsonl
 //! ```
 //!
 //! A change of what the probe sends makes the transcript differ, and the
 //! test says where: record it again with that command, against a Cosmian
 //! KMS of that version. A transcript has no credential and no key material.
-//!
-//! Since 2026-12-16 the probe asks *Get Attributes* of the identifier no
-//! object has before anything else is asked of it, and not after: that
-//! exchange (one request that changes nothing, in KMIP 2.1 over HTTPS) was
-//! moved up in the transcript, as that server answered it. Nothing else of it
-//! was changed.
 
 #![allow(missing_docs)]
 
@@ -29,7 +23,7 @@ fn the_real_cosmian_kms() {
     let mut options = Options::new("localhost");
     options.vendor = Some("cosmian".into());
     options.run_id = Some("interop5300".into());
-    options.date = Some("2026-12-11".into());
+    options.date = Some("2026-12-16".into());
     options.replay = Some(Transcript::parse(COSMIAN).unwrap());
     let probe = kmipkit_probe::run(&options);
     assert_eq!(probe.replay_mismatch, None);
