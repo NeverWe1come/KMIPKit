@@ -1,7 +1,12 @@
 #include "test_harness.hpp"
 
+#include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
+#include <future>
+#include <mutex>
+#include <span>
 #include <thread>
 #include <vector>
 
@@ -12,6 +17,39 @@
 
 using namespace kmipkit;
 using namespace kmipkit::test;
+
+namespace {
+
+std::string hexadecimal(const std::string& bytes) {
+    std::string out;
+    for (unsigned char byte : bytes) {
+        out += "0123456789abcdef"[byte >> 4];
+        out += "0123456789abcdef"[byte & 15];
+    }
+    return out;
+}
+
+/// Without the padding.
+std::string base64(const std::string& bytes) {
+    std::string out;
+    unsigned bits = 0;
+    int held = 0;
+    const auto put = [&](unsigned value) {
+        out += "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[value & 63];
+    };
+    for (unsigned char byte : bytes) {
+        bits = (bits << 8 | byte) & 0xffff;
+        for (held += 8; held >= 6; held -= 6) {
+            put(bits >> (held - 6));
+        }
+    }
+    if (held > 0) {
+        put(bits << (6 - held));
+    }
+    return out;
+}
+
+} // namespace
 
 int main() {
     auto server = TestServer::start();
@@ -81,6 +119,97 @@ int main() {
             }
             KMIP_CHECK_EQ(log_level(), LogLevel::Off);
             KMIP_CHECK(log_count.load() > 0);
+        }},
+        {"logs_have_every_level_and_no_secret", [&] {
+            const std::string password = "a-password-that-must-not-leak";
+            const std::string plaintext = "PLAINTEXT-THAT-MUST-NOT-LEAK";
+            const std::string missing = "no-object-of-the-logs";
+            std::mutex mutex;
+            std::vector<LogRecord> records;
+            const LogCallback keep = [&](const LogRecord& rec) {
+                const std::lock_guard<std::mutex> lock(mutex);
+                records.push_back(rec);
+            };
+            // A key's whole life and a refused Get: the bytes of the key.
+            const auto lifecycle = [&](Encoding encoding) {
+                auto opts = server.https_options(encoding);
+                opts.username = "logs";
+                opts.password = Secret(password);
+                auto client = Client::connect(opts);
+                const Id key = client.create_aes_key(256)
+                                   .usage(spec::CryptographicUsageMask::Encrypt |
+                                          spec::CryptographicUsageMask::Decrypt)
+                                   .send()
+                                   .unique_identifier;
+                client.activate(key).send();
+                (void)client.encrypt(key, std::span(
+                    reinterpret_cast<const std::uint8_t*>(plaintext.data()), plaintext.size()))
+                    .send();
+                const auto material = client.key_bytes(client.get(key).send().object);
+                (void)error_of<ServerError>(
+                    [&] { (void)client.get(missing).send(); }, ErrorKind::Server);
+                (void)client.retire(key.text, Structures::revocation_reason(
+                    spec::RevocationReasonCode::CessationOfOperation));
+                return material.to_utf8();
+            };
+            const auto at = [&](LogLevel level) {
+                return std::count_if(records.begin(), records.end(),
+                    [level](const LogRecord& rec) { return rec.level == level; });
+            };
+
+            std::vector<std::string> secrets{password, plaintext};
+            {
+                const ScopedLogger logger(LogLevel::Trace, keep);
+                std::vector<std::future<std::string>> lives;
+                for (Encoding encoding : {Encoding::Ttlv, Encoding::Json, Encoding::Xml}) {
+                    lives.push_back(std::async(std::launch::async, lifecycle, encoding));
+                }
+                for (auto& life : lives) {
+                    secrets.push_back(life.get());
+                }
+            }
+            std::string text;
+            int refusals = 0;
+            bool call = false;
+            for (const auto& rec : records) {
+                KMIP_CHECK(rec.target.starts_with("kmipkit::"));
+                KMIP_CHECK(rec.message.starts_with("conn="));
+                call = call || rec.message.find(" call=") != std::string::npos;
+                if (rec.level == LogLevel::Error) {
+                    ++refusals;
+                    KMIP_CHECK(rec.message.find("KMIP server: Get refused") != std::string::npos);
+                    // The hint names what C++ knows, not C.
+                    KMIP_CHECK(rec.message.find("kmip_") == std::string::npos);
+                }
+                text += rec.message + '\n';
+            }
+            KMIP_CHECK_EQ(refusals, 3);
+            KMIP_CHECK(call);
+            for (LogLevel level : {LogLevel::Info, LogLevel::Debug, LogLevel::Trace}) {
+                KMIP_CHECK(at(level) > 0);
+            }
+            std::string lower = text;
+            std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) {
+                return static_cast<char>(std::tolower(c));
+            });
+            for (const auto& secret : secrets) {
+                KMIP_CHECK(secret.size() > 16);
+                KMIP_CHECK(text.find(secret) == std::string::npos);
+                KMIP_CHECK(lower.find(hexadecimal(secret)) == std::string::npos);
+                KMIP_CHECK(text.find(base64(secret)) == std::string::npos);
+            }
+
+            // A level leaves out what is more detailed, and off is off.
+            records.clear();
+            {
+                const ScopedLogger logger(LogLevel::Info, keep);
+                (void)lifecycle(Encoding::Ttlv);
+            }
+            KMIP_CHECK(at(LogLevel::Info) > 0);
+            KMIP_CHECK_EQ(at(LogLevel::Debug) + at(LogLevel::Trace), 0);
+            records.clear();
+            (void)lifecycle(Encoding::Ttlv);
+            KMIP_CHECK(records.empty());
         }},
         {"listener_accept_timeout_and_close_interrupt", [&] {
             ListenerOptions opts{};
@@ -235,6 +364,35 @@ int main() {
             set_logger(LogLevel::Error);
             KMIP_CHECK_EQ(log_level(), LogLevel::Error);
         }},
+        {"set_logger_waits_for_the_line_of_a_handler", [&] {
+            Handler failing{};
+            failing.on_message = [](Version) { throw std::runtime_error("failed"); };
+            std::promise<void> inside;
+            std::atomic<bool> ended{false};
+            const ScopedLogger logger(LogLevel::Error, [&](const LogRecord&) {
+                inside.set_value();
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                ended = true;
+            });
+            const auto serves = std::async(std::launch::async, [&] {
+                (void)Client::over(std::make_unique<LoopBack>(failing)).query(query_operations());
+            });
+            KMIP_CHECK(inside.get_future().wait_for(std::chrono::seconds(10)) ==
+                       std::future_status::ready);
+            set_logger(LogLevel::Off);
+            KMIP_CHECK(ended);
+            serves.wait();
+
+            // From the line itself it does not wait.
+            int lines = 0;
+            set_logger(LogLevel::Error, [&](const LogRecord&) {
+                ++lines;
+                set_logger(LogLevel::Off);
+            });
+            (void)Client::over(std::make_unique<LoopBack>(failing)).query(query_operations());
+            KMIP_CHECK_EQ(lines, 1);
+            KMIP_CHECK_EQ(log_level(), LogLevel::Off);
+        }},
         {"what_a_server_says_is_not_translated", [&] {
             Handler handler{};
             handler.on_put = [](const PutRequest&) {
@@ -301,7 +459,28 @@ int main() {
             fail_handler.on_notify = [](const NotifyRequest&) {
                 throw std::runtime_error("TOP-SECRET-INTERNAL-DB-PASSWORD");
             };
-            auto fail_res = respond(fail_handler, raw_req);
+            // Why is for this side alone: a line of the logs.
+            std::vector<LogRecord> records;
+            RespondResult fail_res{};
+            {
+                const ScopedLogger logger(
+                    LogLevel::Error, [&](const LogRecord& rec) { records.push_back(rec); });
+                fail_res = respond(fail_handler, raw_req);
+                fail_handler.on_message = [](Version) { throw 1; };
+                (void)respond(fail_handler, raw_req);
+            }
+            KMIP_CHECK_EQ(records.size(), std::size_t{3});
+            for (const auto& rec : records) {
+                KMIP_CHECK_EQ(rec.level, LogLevel::Error);
+                KMIP_CHECK_EQ(rec.target, std::string("kmipkit"));
+            }
+            KMIP_CHECK_EQ(
+                records[0].message,
+                std::string("a handler failed; the request is refused: "
+                            "TOP-SECRET-INTERNAL-DB-PASSWORD"));
+            KMIP_CHECK_EQ(
+                records[1].message, std::string("on_message failed: not a std::exception"));
+            KMIP_CHECK_EQ(records[2].message, records[0].message);
             auto decoded = Item::decode(Encoding::Ttlv, fail_res.response);
             const Item* rmsg = decoded.find(Tag::ResultMessage);
             KMIP_CHECK(rmsg != nullptr);

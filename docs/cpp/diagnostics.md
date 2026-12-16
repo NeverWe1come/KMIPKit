@@ -42,7 +42,11 @@ Without a function, `set_logger(LogLevel::Debug)` writes to the standard error.
 several threads at once. Assigning a new `ScopedLogger` to another leaves the
 new one in force.
 
-Log messages never include key material, passwords, or plaintext data.
+Log messages never include key material, passwords, or plaintext data. One line
+has the program's own words: the `what()` of an exception that a function of a
+[`Handler`](server-requests.md#configuring-a-handler) threw, with the target
+`kmipkit`. Without a function it goes to the standard error, also when
+`KMIPKIT_LOG_FILE` names a file for the library's lines.
 
 ## Tracing exchanges
 

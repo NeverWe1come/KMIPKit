@@ -48,8 +48,8 @@ profile is told the product as `.vendor(..)` would
   accepted wherever the standard enumeration is (as a number, for the
   enumerations KMIP defines no values for, like *Opaque Data Type*).
 - An item with a vendor's tag goes as an attribute, with the same method
-  as a KMIP attribute (`attribute` in Rust, Java, Python and Go,
-  `WithAttribute` in C#, `attribute` in C++, `kmip_attributes_add_item` in C), or as a field of the request payload.
+  as a KMIP attribute (`attribute` in Rust, Java, C++, Python and Go,
+  `WithAttribute` in C#, `kmip_attributes_add_item` in C), or as a field of the request payload.
   Such a field belongs to the call, not to the request: a request put in a
   batch does not carry it.
 
@@ -85,7 +85,9 @@ Every language has it: Rust `kmipkit::vendors::cosmian::CertificateAttributes`
 ([vendors](rust/vendors.md#cosmian-kms-the-subject-of-a-certificate)), C
 `kmip_item_cosmian_certificate_attributes` ([vendors](c/vendors.md#cosmian-kms-the-subject-of-a-certificate)),
 Java `io.github.kmipkit.vendors.CosmianCertificateAttributes`
-([vendors](java/vendors.md)), Python `kmipkit.vendors.Cosmian.CertificateAttributes`
+([vendors](java/vendors.md)), C# `KmipKit.Vendors.CosmianCertificateAttributes`
+([vendors](csharp/vendors.md#cosmian-kms-certificate-attributes)), C++ `kmipkit::vendors::cosmian::CertificateAttributes`
+([vendors](cpp/vendors.md)), Python `kmipkit.vendors.Cosmian.CertificateAttributes`
 ([vendors](python/vendors.md)) and Go `kmipkit.CosmianCertificateAttributes`
 ([vendors](go/vendors.md)).
 

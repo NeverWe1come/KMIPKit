@@ -8,7 +8,7 @@ review asks for. This page states facts; it is not legal advice.
 
 | Question | Answer |
 |---|---|
-| Licence of KMIPKit | Apache License 2.0, for all of it: the Rust library, the C ABI, the three bindings, the tools. One [`LICENSE`](../../LICENSE) at the root. |
+| Licence of KMIPKit | Apache License 2.0, for all of it: the Rust library, the C ABI, the bindings, the tools. One [`LICENSE`](../../LICENSE) at the root. |
 | Licences of what the library depends on | MIT or Apache-2.0, every one. No copyleft licence (GPL, LGPL, MPL...) in what is linked. |
 | Is there a `NOTICE` file? | No. |
 | Patents | Apache-2.0 carries a patent grant from each contributor (its section 3). |
@@ -52,7 +52,7 @@ What a reviewer will notice, said here first:
 ## The licences of the dependencies
 
 The crates a program links when it uses the library, with the asynchronous
-client and profile files included (the 31 of [the dependency tree](supply-chain.md#the-native-library-of-c-java-python-and-go),
+client and profile files included (the 31 of [the dependency tree](supply-chain.md#the-native-library-of-the-other-languages),
 on Linux):
 
 ```bash
@@ -111,9 +111,9 @@ program that uses TLS.
 ### The bindings
 
 No binding has a run-time dependency, so there is no other licence to
-list: Java uses the JDK, Python its standard library, Go its standard
-library ([what each binding adds](supply-chain.md#what-each-binding-adds)).
-The tools that build and test them (Maven's plugins, JUnit, hatchling,
+list: Java uses the JDK, C# the libraries of .NET, and C++, Python and Go
+their standard libraries ([what each binding adds](supply-chain.md#what-each-binding-adds)).
+The tools that build and test them (Maven's plugins, JUnit, the .NET SDK, xUnit, CMake, hatchling,
 pytest, ruff, mypy) are not distributed with the library.
 
 ## What is in the repository that is not KMIPKit's

@@ -31,7 +31,7 @@ static byte[] EncryptWithNewKey(ClientOptions options, byte[] data)
 | **Systems** | 64-bit only. The tests run on Linux x86-64, macOS arm64 and Windows x86-64, with .NET 8, on every change ([where it is tested](csharp/install.md#where-it-is-tested)). |
 | **Brings in** | Zero external NuGet runtime dependencies: only the .NET 8 BCL. One native library, which, built from source, links to the system's OpenSSL; the C release's archives for macOS and Windows have OpenSSL built in ([which OpenSSL](releases.md#openssl-in-the-prebuilt-libraries)). |
 | **Is not** | Pure managed C#. A `System.Security.Cryptography` provider or key store: it computes nothing itself, the server does. A KMIP server. |
-| **State** | Version 0.1.0, on NuGet as `KmipKit`, tagged `csharp-v0.1.0`, with a [changelog](../bindings/csharp/CHANGELOG.md). The package needs a `kmipkit_c` of the same ABI (`Abi.AbiVersion`, 1), released apart as `c-vX.Y.Z` ([releases](releases.md)). Alpha: while it is 0.x, a MINOR release may change the interface. Tested against real servers ([what was tested](interop.md)). See [stability](csharp/stability.md). |
+| **State** | Version 0.1.0, not released yet: it is built from this repository, and its first release will be on NuGet as `KmipKit`, tagged `csharp-v0.1.0`. It has a [changelog](../bindings/csharp/CHANGELOG.md). The package needs a `kmipkit_c` of the same ABI (`Abi.AbiVersion`, 1), released apart as `c-vX.Y.Z` ([releases](releases.md)). Alpha: while it is 0.x, a MINOR release may change the interface. Tested against real servers ([what was tested](interop.md)). See [stability](csharp/stability.md). |
 | **License** | Apache-2.0. |
 
 Using it from another language: [Rust](rust.md), [C](c-abi.md),
@@ -39,7 +39,8 @@ Using it from another language: [Rust](rust.md), [C](c-abi.md),
 
 ## Installation
 
-Add the NuGet package `KmipKit` to your `.NET 8` project:
+`KmipKit` is not on NuGet yet: until its first release, [build it from source](csharp/install.md#building-from-source). Once
+it is there, add the package to your `.NET 8` project:
 
 ```bash
 dotnet add package KmipKit
@@ -289,8 +290,11 @@ is `UniqueIdentifier`, *Import* is `client.Import(...)`, and *PKCS#11*
 In the pages of this guide, a fragment that is not a whole method takes these as
 given: `client` (a connected `Client`), `options` (a `ClientOptions`), `key`,
 `privateKey`, `publicKey`, `certificate` and `wrappingKey` (identifiers, as
-`string`), `data` and `signature` (`byte[]`) and `handler` (a `Handler`), with
-`using KmipKit;` and `using KmipKit.Spec;`.
+`string`), `data` and `signature` (`byte[]`), `handler` (a `Handler`), `pool`
+(an `AsyncPool`) and `cancellationToken`, with `using KmipKit;`,
+`using KmipKit.Spec;` and, besides those a new project has, the namespaces of
+.NET `System.Buffers.Binary`, `System.Collections.Concurrent` and
+`System.Security.Cryptography`.
 
 ## Guides
 

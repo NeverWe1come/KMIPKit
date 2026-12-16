@@ -132,7 +132,7 @@ Whatever stops a probe run cleanly, temporary objects are destroyed first
 
 ```csharp
 using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(1));
-ProbeResult result = Probe.Run(options, cts.Token);
+ProbeResult result = Probe.Run(new ProbeOptions().WithConnection(options), cts.Token);
 foreach (ProbeObject obj in result.Objects)
 {
     Console.WriteLine($"{obj.Name}: {obj.RemainsText}");

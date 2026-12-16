@@ -41,6 +41,7 @@ int main() {
         .send();
 
     std::cout << "Created key: " << created.unique_identifier.text << '\n';
+    return 0;
 }
 ```
 

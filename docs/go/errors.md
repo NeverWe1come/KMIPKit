@@ -94,7 +94,8 @@ and what is asked with a method:
 | `UnreadAnswer()` | The start of an answer that could not be read, when `KeepUnreadAnswer` asked for it; `nil` otherwise ([below](#an-answer-that-cannot-be-read)). |
 
 `err.Error()` is the message, the same text Rust's `Display`, Java's
-`getMessage()` and Python's `message` give: it starts with where the error
+`getMessage()`, C#'s `Message` and Python's `message` give (C++'s `what()` adds
+the hint after it): it starts with where the error
 comes from, so a log line that has only the error says it. The kind is not
 in it: a program that logs it writes `failure.Kind` too.
 

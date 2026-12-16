@@ -316,7 +316,7 @@ ValueError: the client is closed
 - A signature or MAC that does not verify: the call returns, with
   `validity_indicator` equal to `ValidityIndicator.INVALID`
   ([cryptography](cryptography.md#sign-and-verify)).
-- *Locate* that finds nothing: `unique_identifiers` is empty.
+- *Locate* that finds nothing: `unique_identifiers` is `None` or empty.
 - A request of a batch that failed: `client.send_batch(batch)` returns, and
   `results.get(receipt)` raises that request's exception
   (`results.error(receipt)` gives it without raising:

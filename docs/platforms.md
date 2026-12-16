@@ -138,8 +138,9 @@ Listed here so that nobody has to find out the hard way:
   a 32-bit JVM (it checks that `size_t` has 8 bytes;
   [Java install](java/install.md)). The Go binding is documented for
   64-bit systems only ([go.md](go.md)), though no build constraint refuses
-  another. Rust, C and Python have no such check, and have never been
-  built or run on a 32-bit system.
+  another. The C# and C++ bindings are for 64-bit systems only too, and do not
+  check it. Rust, C and Python have no such check either, and none of
+  these has been built or run on a 32-bit system.
 - **Other TLS libraries.** LibreSSL, BoringSSL and AWS-LC are not tested.
   Neither is OpenSSL 1.1.1 or older, nor OpenSSL's FIPS provider.
 - **OpenSSL built into the library.** No job of CI builds or tests with

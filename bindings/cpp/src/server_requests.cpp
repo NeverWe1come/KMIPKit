@@ -6,6 +6,7 @@
 #include "detail/convert.hpp"
 #include "detail/state.hpp"
 
+#include <exception>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -30,6 +31,15 @@ struct HandlerContext {
     std::optional<detail::Arena> answered;
 };
 
+constexpr const char* kNotAnException = "not a std::exception";
+
+/// The server learns that a function of the handler failed; only the logs of this side, why.
+std::uint32_t failed(kmip_refusal* refusal, const char* what) noexcept {
+    detail::log_failure("a handler failed; the request is refused", what);
+    kmip_refusal_set_message(refusal, "the client failed to handle the request");
+    return spec::to_raw(spec::ResultReason::GeneralFailure);
+}
+
 /// Runs a function of the handler: 0, or the reason it refuses the request with.
 template <typename Body>
 std::uint32_t answer(kmip_refusal* refusal, const Body& body) noexcept {
@@ -46,10 +56,10 @@ std::uint32_t answer(kmip_refusal* refusal, const Body& body) noexcept {
             // The refusal goes without its message.
         }
         return spec::to_raw(refused.reason());
+    } catch (const std::exception& failure) {
+        return failed(refusal, failure.what());
     } catch (...) {
-        // The server learns that it failed, not why.
-        kmip_refusal_set_message(refusal, "the client failed to handle the request");
-        return spec::to_raw(spec::ResultReason::GeneralFailure);
+        return failed(refusal, kNotAnException);
     }
 }
 
@@ -86,8 +96,10 @@ void on_message_trampoline(void* user, std::uint32_t version) {
     try {
         static_cast<const HandlerContext*>(user)->handler->on_message(
             static_cast<Version>(version));
+    } catch (const std::exception& failure) {
+        detail::log_failure("on_message failed", failure.what());
     } catch (...) {
-        // Never allow C++ exceptions to unwind across C callbacks.
+        detail::log_failure("on_message failed", kNotAnException);
     }
 }
 

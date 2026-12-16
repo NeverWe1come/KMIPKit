@@ -39,7 +39,8 @@ TLS is done by OpenSSL inside the native library, not by .NET's `SslStream`,
 ## In a .NET project
 
 The NuGet package ID is **`KmipKit`**, published to NuGet by the release
-workflow with the release `csharp-vX.Y.Z` ([releases](../releases.md#nuget)):
+workflow with the release `csharp-vX.Y.Z` ([releases](../releases.md#nuget)).
+There is no release yet: until the first, [build it from source](#building-from-source).
 
 ```bash
 dotnet add package KmipKit

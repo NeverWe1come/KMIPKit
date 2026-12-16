@@ -422,7 +422,7 @@ including older ones like 1.4 — can be read from `DiscoverVersions`:
 
 ```csharp
 var versions = client.DiscoverVersions(new DiscoverVersionsRequest()).ProtocolVersions;
-foreach (Item v in versions)
+foreach (Item v in versions ?? [])
 {
     Console.WriteLine(v.ProtocolVersionValue());
 }
@@ -437,7 +437,7 @@ version is refused locally before sending, with a `KmipLibraryException` where
 ```csharp
 QueryResponse answer = client.Query(new QueryRequest()
     .WithQueryFunctions([QueryFunction.QueryOperations, QueryFunction.QueryObjects]));
-foreach (uint op in answer.Operations)
+foreach (uint op in answer.Operations ?? [])
 {
     Console.WriteLine(Kmip.ValueName(Tag.Operation, op));
 }
@@ -491,12 +491,12 @@ method taking a TTLV request and returning a TTLV response, plus an optional
 `Dispose()` — and pass it to `Client.Over`:
 
 ```csharp
+using var client = Client.Over(new LoopbackTransport(handler), KmipVersion.V3_0);
+
 sealed class LoopbackTransport(Handler handler) : ITransport
 {
     public byte[] Exchange(byte[] request) => Kmip.Respond(handler, request).Bytes;
 }
-
-using var client = Client.Over(new LoopbackTransport(handler), KmipVersion.V3_0);
 ```
 
 Passing `null` for `version` negotiates with *Discover Versions*. An exception

@@ -4,6 +4,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
@@ -93,7 +94,11 @@ public sealed class ServeAndDiagnosticsTest
         KmipVersion? seenMessageVersion = null;
 
         var handler = new Handler()
-            .OnMessage(v => seenMessageVersion = v)
+            .OnMessage(v =>
+            {
+                seenMessageVersion = v;
+                if (seenNotifyId is not null) throw new InvalidOperationException("told-once-is-enough");
+            })
             .OnPut(put =>
             {
                 seenPutId = put.UniqueIdentifier?.Text;
@@ -144,6 +149,7 @@ public sealed class ServeAndDiagnosticsTest
         // What is thrown stays on this side, where it is traced.
         Assert.Contains("a handler failed; the request is refused", traced.ToString());
         Assert.Contains("internal-db-password-leak", traced.ToString());
+        Assert.Contains("OnMessage failed: System.InvalidOperationException: told-once-is-enough", traced.ToString());
         Assert.Equal("boom", seenPutId);
         Assert.Equal(ResultReason.GeneralFailure, boomEx.ResultReason);
         Assert.DoesNotContain("internal-db-password-leak", boomEx.Message);
@@ -208,6 +214,88 @@ public sealed class ServeAndDiagnosticsTest
             Kmip.DisableLogging();
         }
         Assert.NotEmpty(lines);
+    }
+
+    /// <summary>A key's whole life and a refused Get, in an encoding: what the logs may not have of it.</summary>
+    private static byte[] Lifecycle(Encoding encoding, string password, byte[] plaintext, string missing)
+    {
+        using var client = Client.Connect(TestServer.Get().HttpsOptions(encoding).WithCredential("logs", password));
+        Id key = client.CreateAesKey(256)
+            .WithUsage(CryptographicUsageMask.Encrypt | CryptographicUsageMask.Decrypt).Send().UniqueIdentifier!;
+        client.Activate(key).Send();
+        client.Encrypt(key, plaintext).Send();
+        byte[] material = client.KeyBytes(client.Get(key).Send().Object!);
+        Assert.Throws<KmipServerException>(() => client.Get(missing).Send());
+        client.Retire(key, Structures.RevocationReason(RevocationReasonCode.CessationOfOperation)).Send();
+        return material;
+    }
+
+    /// <summary>The logs are of the process: the other tests may add lines of theirs, never take one.</summary>
+    [Fact]
+    public void LogsHaveEveryLevelAndNoSecret()
+    {
+        const string password = "a-password-that-must-not-leak";
+        const string missing = "no-object-of-the-logs";
+        byte[] plaintext = "PLAINTEXT-THAT-MUST-NOT-LEAK"u8.ToArray();
+        var secrets = new ConcurrentBag<byte[]> { plaintext, System.Text.Encoding.ASCII.GetBytes(password) };
+        var lines = new ConcurrentQueue<(LogLevel Level, string Target, string Message)>();
+
+        Kmip.EnableLogging(LogLevel.Trace, (level, target, message) => lines.Enqueue((level, target, message)));
+        try
+        {
+            // The three encodings at once.
+            Parallel.ForEach(Enum.GetValues<Encoding>(), encoding =>
+                secrets.Add(Lifecycle(encoding, password, plaintext, missing)));
+        }
+        finally
+        {
+            Kmip.DisableLogging();
+        }
+        Assert.Equal(5, secrets.Count);
+        Assert.Contains(lines, line => line.Target == "KmipKit.client");
+        Assert.All(lines, line =>
+        {
+            Assert.StartsWith("KmipKit", line.Target);
+            Assert.Matches(line.Target == "KmipKit.client" ? @"^conn=\d+ " : "", line.Message);
+        });
+        Assert.Contains(lines, line => line.Message.Contains(" call=", StringComparison.Ordinal));
+        foreach (LogLevel level in new[] { LogLevel.Error, LogLevel.Info, LogLevel.Debug, LogLevel.Trace })
+        {
+            Assert.Contains(lines, line => line.Level == level);
+        }
+        var refusals = lines.Where(line => line.Level == LogLevel.Error && line.Message.Contains(missing, StringComparison.Ordinal)).ToList();
+        Assert.Equal(3, refusals.Count);
+        Assert.All(refusals, line =>
+        {
+            Assert.Contains("KMIP server: Get refused", line.Message);
+            // The hint names what C# knows, not C.
+            Assert.DoesNotContain("kmip_", line.Message);
+        });
+
+        string text = string.Join('\n', lines.Select(line => line.Message));
+        foreach (byte[] secret in secrets)
+        {
+            Assert.DoesNotContain(System.Text.Encoding.Latin1.GetString(secret), text, StringComparison.Ordinal);
+            Assert.DoesNotContain(Convert.ToHexString(secret), text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(Convert.ToBase64String(secret).TrimEnd('='), text, StringComparison.Ordinal);
+        }
+
+        // A level leaves out what is more detailed, and off is off.
+        lines.Clear();
+        Kmip.EnableLogging(LogLevel.Info, (level, target, message) => lines.Enqueue((level, target, message)));
+        try
+        {
+            Lifecycle(Encoding.Ttlv, password, plaintext, missing);
+        }
+        finally
+        {
+            Kmip.DisableLogging();
+        }
+        Assert.Contains(lines, line => line.Level == LogLevel.Info);
+        Assert.DoesNotContain(lines, line => line.Level > LogLevel.Info);
+        lines.Clear();
+        Lifecycle(Encoding.Ttlv, password, plaintext, missing);
+        Assert.Empty(lines);
     }
 
     [Fact]

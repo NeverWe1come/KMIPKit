@@ -272,10 +272,14 @@ refuses, and its profile writes numbers); the reports are the same line for
 line, but for how some notes print a value.
 
 The bindings are checked the same way: [`verifications/java`](../verifications/java/README.md),
+[`verifications/csharp`](../verifications/csharp/README.md),
+[`verifications/cpp`](../verifications/cpp/README.md),
 [`verifications/python`](../verifications/python/README.md) and
 [`verifications/go`](../verifications/go/README.md) are the same battery
-written with each binding, with the same options and report. Against Cosmian
-KMS 5.30.0 the three give the report of Rust and C in the six
+written with each binding, with the same options and report. The reports of
+the table above were made before C# and C++ had theirs, which `interop.yml`
+now compares with the rest every night. Against Cosmian
+KMS 5.30.0, those of Java, Python and Go give the report of Rust and C in the six
 configurations, and the text of the C report, notes included, but for the
 values the server makes anew in each run (dates, random bytes).
 
