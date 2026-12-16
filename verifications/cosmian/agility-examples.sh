@@ -66,7 +66,9 @@ run "c: policy_migrate" crates/kmipkit-agility-ffi/examples/policy_migrate
 
 # Java.
 classes="$work/java"
-path="bindings/java/target/kmipkit-0.4.0.jar:bindings/java-agility/target/kmipkit-agility-0.1.0.jar"
+version() { sed -n 's:^  <version>\(.*\)</version>$:\1:p' "$1/pom.xml"; }
+path="bindings/java/target/kmipkit-$(version bindings/java).jar"
+path+=":bindings/java-agility/target/kmipkit-agility-$(version bindings/java-agility).jar"
 java=(java --enable-native-access=ALL-UNNAMED -Dkmipkit.library.path="$KMIPKIT_LIBRARY"
     -Dkmipkit.agility.library.path="$KMIPKIT_AGILITY_LIBRARY" -cp "$path:$classes")
 javac -proc:none -cp "$path" -d "$classes" bindings/java-agility/examples/*.java || failed+=("java: build")

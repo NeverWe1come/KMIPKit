@@ -139,7 +139,7 @@ binding is where the values live.
 
 ## Functions the library calls
 
-Five kinds of function of the program are called from inside the library.
+Six kinds of function of the program are called from inside the library.
 Each has a `user` pointer, given back as its first argument, which is how a
 binding finds its own object again.
 
@@ -183,7 +183,7 @@ must live](safety.md#callbacks-and-how-long-they-must-live)).
 
 ## Mapping statuses to errors
 
-A status is a number that does not change meaning: 1 to 13 are the kinds
+A status is a number that does not change meaning: 1 to 14 are the kinds
 of error of every language, 100 and 101 the ABI's own
 ([every status](errors.md#every-status)). A binding maps them to its
 language's errors and keeps the number, the message, the hint, whether

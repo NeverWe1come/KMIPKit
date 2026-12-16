@@ -226,7 +226,7 @@ error: KMIPKit: the TLS handshake failed: the certificate of the other end was n
 hint: check `ClientOptions`: `ClientOptions.caFile` must be the authority that signed the server's certificate, `ClientOptions.serverName` the name in it if that is not the host, and `ClientOptions.certificateFile` and `ClientOptions.keyFile` the certificate the server expects from this client.
 ```
 
-The words after the last `::` are the reason. `self-signed certificate in
+The words in parentheses are OpenSSL's reason. `self-signed certificate in
 certificate chain` and `unable to get local issuer certificate` mean that
 the authority that signed the server's certificate is not one the client
 trusts. Without `caFile` the client trusts the authorities OpenSSL finds on

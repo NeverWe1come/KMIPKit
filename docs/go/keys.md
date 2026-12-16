@@ -349,8 +349,7 @@ func keyWrapped(ctx context.Context, client *kmipkit.Client, id kmipkit.ID, wrap
 `kmipkit.WithKeyFormat(...)` asks for another format
 (`KeyFormatTypePKCS8`, `KeyFormatTypeTransparentSymmetricKey`...);
 `WithKeyWrapType` and `WithKeyCompression` set the other two fields of
-*Get* that say how a key comes back. *Export* (KMIP 2.1 and later)
-is *Get* with the attributes of the object besides; *Import* is *Register*
+*Get* that say how a key comes back. *Export* is *Get* with the attributes of the object besides; *Import* is *Register*
 of what *Export* gave, on the same or another server, keeping the
 identifier.
 

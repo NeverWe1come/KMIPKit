@@ -340,9 +340,9 @@ kmip_get_response response = KMIP_GET_RESPONSE_INIT;
 ```
 
 The `_INIT` macros are written for both languages (in C++ they need
-C++11). There is no C++ wrapper: no classes, no RAII. A program that wants
-`std::unique_ptr` gives it the `_free` function of each object as its
-deleter.
+C++11). Classes and RAII are in the [C++ binding](../cpp.md); a program that uses
+the header alone and wants `std::unique_ptr` gives it the `_free` function of
+each object as its deleter.
 
 ## Checking what you built
 

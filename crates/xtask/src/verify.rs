@@ -327,12 +327,20 @@ impl Tools<'_> {
                         .arg(format!("KMIPKIT_LIB={}", debug.display())),
                 )?;
                 let program = project.join(format!("kmipkit-verify-go{exe}"));
+                // Before what the environment has: OpenSSL may be there.
+                let path = env::var_os("PKG_CONFIG_PATH").unwrap_or_default();
+                let path = env::join_paths(
+                    [root.join("bindings/go/.pkgconfig")]
+                        .into_iter()
+                        .chain(env::split_paths(&path)),
+                )
+                .map_err(|e| format!("PKG_CONFIG_PATH: {e}"))?;
                 // The library is loaded when the program runs, not copied
                 // into it, so it is the one just built.
                 build(
                     Command::new(tool("GO", "go"))
                         .current_dir(&project)
-                        .env("PKG_CONFIG_PATH", root.join("bindings/go/.pkgconfig"))
+                        .env("PKG_CONFIG_PATH", path)
                         .args(["build", "-o"])
                         .arg(&program)
                         .arg("."),

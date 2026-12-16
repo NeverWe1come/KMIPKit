@@ -34,7 +34,7 @@ Every response also carries a `ResponseInfo info` field containing:
 ## Identifiers (`Id`)
 
 KMIP identifies objects by text string, by placeholder (inside a batch), by
-batch item index (KMIP 3.0), or by name/reference:
+batch item index, or, in KMIP 3.0, by name/reference:
 
 ```cpp
 auto by_text = kmipkit::Id::of("key-1234");
@@ -139,8 +139,7 @@ items, server-compatibility settings, or an exchange timeout), pass
 ```cpp
 kmipkit::CallOptions call{};
 call.asynchronous = kmipkit::spec::AsynchronousIndicator::Optional;
-call.extensions.push_back(
-    kmipkit::vendors::cosmian::CertificateAttributes{.subject_cn = "app.example"}.to_item());
+call.extensions.push_back(kmipkit::Item::text(kmipkit::Tag{0x54A001}, "ticket-4711")); // a tag of the vendor's
 
 auto res = client.send(req, call);
 ```

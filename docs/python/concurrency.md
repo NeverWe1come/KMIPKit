@@ -29,8 +29,8 @@ threads at once, give each its own connection with a [pool](#several-threads-a-p
 
 ## Changing the settings of a client
 
-`Client.set_settings` (and `set_unreadable_attributes`, `add_vendor`,
-`set_trace`) takes the same lock as a call: called while another thread is
+`Client.set_settings` (and `set_unreadable_attributes`, `add_credential`,
+`remove_credential`, `add_vendor`, `set_trace`, `set_request_hook`) takes the same lock as a call: called while another thread is
 in a call on that client, it waits for the call to end, and what it sets
 applies to the calls that start after it returns. A call never sees half of
 it. On a client lent by a `Pool`, what is set lasts until the client is

@@ -126,20 +126,21 @@ or an unreleased commit:
 ```bash
 git clone https://github.com/garaguv/KMIPKit
 cd KMIPKit
-cargo build -p kmipkit-ffi --release --all-features          # target/release/libkmipkit_c.so (.dylib, kmipkit_c.dll)
+cargo build -p kmipkit-ffi --release          # target/release/libkmipkit_c.so (.dylib, kmipkit_c.dll)
 dotnet build bindings/csharp/KmipKit.sln -c Release
 dotnet pack bindings/csharp/src/KmipKit/KmipKit.csproj -c Release -o bindings/csharp/nupkg
 ```
 
 `--release` is the build to deploy (about 11 MB on Linux, versus nearly 100 MB
-for a debug build in `target/debug/`). Include `--all-features` (or at least the
-default `async` and `probe` features) if your program uses `AsyncPool` or
-`Probe`.
+for a debug build in `target/debug/`). `AsyncPool` and `Probe` are in it by
+default (the features `async` and `probe`). It links to the system's OpenSSL;
+`--features vendored-openssl` builds OpenSSL from source inside it, which needs
+Perl (and NASM on Windows).
 
 To run the full test suite against `kmipkit-test-server`:
 
 ```bash
-cargo build -p kmipkit-ffi -p kmipkit-test-server --all-features
+cargo build -p kmipkit-ffi -p kmipkit-test-server
 dotnet test bindings/csharp/KmipKit.sln
 ```
 

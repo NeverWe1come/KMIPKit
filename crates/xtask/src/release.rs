@@ -48,7 +48,7 @@ pub struct Package {
 enum Source {
     /// `version = "x"` in the `[package]` or `[project]` table of a TOML file.
     Toml(&'static str, &'static str),
-    /// The `<version>` after the first `<artifactId>` of a pom.
+    /// The `<version>` of `kmipkit` in a pom (`pom_version`).
     Pom(&'static str),
     /// The `<Version>` element of a `.csproj` file.
     Csproj(&'static str),
@@ -130,6 +130,13 @@ const ALSO: [(&str, &str, &str); 2] = [
     ),
 ];
 
+/// The poms that need the Java binding of this repository: with another
+/// version, Maven would take a released jar instead of the one just built.
+const NEED_JAVA: [&str; 2] = [
+    "bindings/java-agility/pom.xml",
+    "verifications/java/pom.xml",
+];
+
 fn read(root: &Path, file: &str) -> Result<String, String> {
     fs::read_to_string(root.join(file)).map_err(|e| format!("{file}: {e}"))
 }
@@ -143,6 +150,14 @@ fn quoted(text: &str) -> Option<String> {
 fn from_line(text: &str, prefix: &str) -> Option<String> {
     text.lines()
         .find_map(|line| line.trim().strip_prefix(prefix).and_then(quoted))
+}
+
+/// The `<version>` after `<artifactId>kmipkit</artifactId>` in a pom: its
+/// own in that of the binding, the one needed in those that depend on it.
+fn pom_version(text: &str) -> Option<String> {
+    let rest = text.split_once("<artifactId>kmipkit</artifactId>")?.1;
+    let rest = rest.split_once("<version>")?.1;
+    Some(rest.split_once("</version>")?.0.trim().to_string())
 }
 
 impl Package {
@@ -165,13 +180,7 @@ impl Package {
             }
             Source::Pom(file) => {
                 let text = read(root, file)?;
-                let found = text.find("<artifactId>").and_then(|start| {
-                    let rest = &text[start..];
-                    let open = rest.find("<version>")? + "<version>".len();
-                    let close = rest[open..].find("</version>")?;
-                    Some(rest[open..open + close].trim().to_string())
-                });
-                (file, found)
+                (file, pom_version(&text))
             }
             Source::Csproj(file) => {
                 let text = read(root, file)?;
@@ -272,10 +281,7 @@ pub fn check_branch(root: &Path, name: &str) -> Result<String, String> {
     }
     if version == named {
         let text = read(root, package.changelog)?;
-        if !sections(&text)
-            .iter()
-            .any(|(section, _)| *section == version)
-        {
+        if !dated(&text, &version) {
             return Err(format!(
                 "`{name}`: {} {version} is the release of this branch, and {} has no section \
                  `## [{version}] - <date>`: move the lines under Unreleased there \
@@ -683,14 +689,24 @@ pub fn problems(root: &Path) -> Vec<String> {
                 continue;
             }
         };
-        for (name, file, prefix) in ALSO {
-            if name != package.name {
-                continue;
-            }
-            match read(root, file).map(|text| from_line(&text, prefix)) {
+        let mut stated: Vec<_> = ALSO
+            .iter()
+            .filter(|(name, ..)| *name == package.name)
+            .map(|(_, file, prefix)| (file, read(root, file).map(|text| from_line(&text, prefix))))
+            .collect();
+        if package.name == "java" {
+            stated.extend(
+                NEED_JAVA
+                    .iter()
+                    .map(|file| (file, read(root, file).map(|text| pom_version(&text)))),
+            );
+        }
+        for (file, also) in stated {
+            match also {
                 Ok(Some(also)) if also == version => {}
                 Ok(other) => found.push(format!(
-                    "{file}: the version is {}, and the package's is {version}",
+                    "{file}: the version of {} is {}, and the package's is {version}",
+                    package.name,
                     other.unwrap_or_else(|| "missing".into())
                 )),
                 Err(problem) => found.push(problem),
@@ -952,8 +968,8 @@ mod tests {
     }
 
     /// The step `Decide` of the release workflow, the script itself, with
-    /// the packages `lines` (`release versions`) and the tags `tags`. Gives
-    /// what it writes in its output, or its error.
+    /// the packages `lines` (`release versions`) and the tags `tags` (and
+    /// commits between them). Gives what it writes in its output, or its error.
     #[cfg(target_os = "linux")]
     fn decide(lines: &str, tags: &[&str], set: &[(&str, &str)]) -> Result<String, String> {
         use std::os::unix::fs::PermissionsExt;
@@ -986,7 +1002,16 @@ mod tests {
         let named = ["-c", "user.name=t", "-c", "user.email=t@localhost"];
         git(&[&named[..], &["commit", "-q", "--allow-empty", "-m", "x"]].concat());
         for tag in tags {
-            git(&["-c", "tag.gpgSign=false", "tag", tag]);
+            // `change <file>`: a commit that changes it, between two tags.
+            if let Some(file) = tag.strip_prefix("change ") {
+                let path = dir.join(file);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, "changed").unwrap();
+                git(&["add", file]);
+                git(&[&named[..], &["commit", "-q", "-m", "x"]].concat());
+            } else {
+                git(&["-c", "tag.gpgSign=false", "tag", tag]);
+            }
         }
         // `cargo xtask release versions` gives the lines of the test, and
         // `release branch` what it says of hotfix/c-0.2.1.
@@ -1108,6 +1133,47 @@ mod tests {
         );
     }
 
+    /// `package=crates` publishes each crate from its own tag: one that
+    /// changed since (the other was released after it) does not stop the
+    /// other, and alone it is an error.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_workflow_publishes_each_crate_on_its_own() {
+        let lines = "rust 0.4.1 rust-v0.4.1 ready\nprobe 0.1.0 probe-v0.1.0 ready\n";
+        let crates = [
+            ("EVENT", "workflow_dispatch"),
+            ("PUBLISH", "true"),
+            ("CHOSEN", "crates"),
+        ];
+        let tags = [
+            "probe-v0.1.0",
+            "change crates/kmipkit/a",
+            "change Cargo.lock",
+            "rust-v0.4.1",
+        ];
+        let found = decide(lines, &tags, &crates).unwrap();
+        assert!(
+            found.starts_with("build=[\"rust\"]\nrelease=[\"rust\"]\npublish=true\n"),
+            "{found}"
+        );
+        let both = ["rust-v0.4.1", "probe-v0.1.0", "change docs/a"];
+        let found = decide(lines, &both, &crates).unwrap();
+        assert!(
+            found.contains("\nrelease=[\"rust\",\"probe\"]\n"),
+            "{found}"
+        );
+        let changed = ["rust-v0.4.1", "probe-v0.1.0", "change Cargo.toml"];
+        let error = decide(lines, &changed, &crates).unwrap_err();
+        assert!(error.contains("publish from the tag's commit"), "{error}");
+    }
+
+    #[test]
+    fn the_version_of_the_java_binding_is_read_where_it_is_needed() {
+        let pom = "<artifactId>kmipkit-agility</artifactId><version>0.1.0</version>\
+                   <artifactId>kmipkit</artifactId>\n<version>0.4.0</version>";
+        assert_eq!(pom_version(pom).as_deref(), Some("0.4.0"));
+    }
+
     /// Every package of `PACKAGES` is in each list of the release workflow.
     #[test]
     fn the_workflow_knows_every_package() {
@@ -1184,8 +1250,11 @@ mod tests {
             error.contains("crates/kmipkit/Cargo.toml says rust 0.2.0, past 0.1.0"),
             "{error}"
         );
-        // Bumped, but the changelog has no section for it.
-        let unsectioned = tree("0.2.1", "# Changelog\n\n## [Unreleased]\n\n- b\n");
+        // Bumped, but the changelog has no section with a date for it.
+        let unsectioned = tree(
+            "0.2.1",
+            "# Changelog\n\n## [Unreleased]\n\n## [0.2.1]\n\n- b\n",
+        );
         let error = check_branch(&unsectioned, "hotfix/rust-0.2.1").unwrap_err();
         assert!(error.contains("no section `## [0.2.1]"), "{error}");
         // A hotfix cut from the tag of 0.2.0 and not bumped yet.

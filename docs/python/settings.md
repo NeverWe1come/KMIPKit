@@ -209,6 +209,9 @@ print(client.settings().mask_names == MaskNames.NUMBER)
 |---|---|
 | `Client.set_settings(settings)` | What the [`Settings`](#settings-as-one-value) say, over what the client had (its `Options`, their profile, and what it was told since). A `Call` still comes first. `Client.set_unreadable_attributes(value)` is the same for that one setting. |
 | `Client.settings()` | The client's settings now, as `Settings`: what it was told and, where it was told nothing, its profile's; `0` where neither says anything, which is the standard. |
+| `Client.add_credential(item)`, `Client.remove_credential(item)` | One more credential in every request from now on, or one fewer (`True` if it was there). |
+| `Client.add_vendor(vendor)` | One more product the server is, as `Options.vendors` says from the start. |
+| `Client.set_trace(trace)`, `Client.set_request_hook(hook)` | Another trace or [request hook](request-hook.md), or `None` for none. |
 
 A client is used by one call at a time: `set_settings` from another thread
 waits for the call in progress, and the new settings apply to the calls

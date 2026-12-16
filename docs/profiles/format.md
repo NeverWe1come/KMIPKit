@@ -178,6 +178,8 @@ by the reader; quoting it satisfies both.
 | Rust (feature `profile-files`) | `Profile::from_file(path, version)`, `Profile::from_str(text, version)` | `profiles::load_file(path)`, `profiles::load_str(text)`: the table, whose `at(version)` gives a profile | `profiles::validate(text)` |
 | C | `kmip_profile_load_file(path, version, &profile, &error)`, `kmip_profile_load_text(text, version, &profile, &error)` | the same, with `version` null | `kmip_profile_validate(text, &error)` |
 | Java | `Profile.fromFile(path, version)`, `Profile.fromString(text, version)` | `Profile.load(path)`, `Profile.loadText(text)` | `Profile.validate(text)` |
+| C# | `Profile.FromFile(path, version)`, `Profile.FromString(text, version)` | `Profile.Load(path)`, `Profile.LoadText(text)` | `Profile.Validate(text)` |
+| C++ | `Profile::from_file(path, version)`, `Profile::from_string(text, version)` | `Profile::load(path)`, `Profile::load_text(text)` | `Profile::validate(text)` |
 | Python | `Profile.from_file(path, version)`, `Profile.from_text(text, version)` | `Profile.load(path)`, `Profile.load_text(text)` | `Profile.validate(text)` |
 | Go | `kmipkit.LoadProfile(path, version)`, `kmipkit.ParseProfile(text, version)` | `kmipkit.LoadProfileFile(path)`, `kmipkit.LoadProfileText(text)` | `kmipkit.ValidateProfile(text)` |
 

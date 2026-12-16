@@ -79,9 +79,10 @@ reading; nothing is a plan.
   in size, depth and time ([what is read](security.md#what-is-read-from-the-network)).
 - **Fuzzing.** Ten fuzzers over all of that, on every change and every
   night ([`fuzz.yml`](../../.github/workflows/fuzz.yml),
-  [how](security.md#how-it-is-fuzzed)).
+  [how](security.md#how-it-is-fuzzed)); the files of crypto-agility, a
+  package apart, are not fuzzed.
 - **`unsafe`.** Forbidden by the compiler in the library; confined to the
-  C ABI crate, where no panic crosses into C and the test program runs
+  two crates of the C ABI (the library's and that of crypto-agility), where no panic crosses into C and the test program runs
   under sanitizers ([the boundary](security.md#unsafe-and-the-boundary-with-other-languages)).
 - **Secrets.** Erased from memory when freed, where the library controls
   it; never in traces or `Debug` output; the limits are listed
@@ -89,8 +90,8 @@ reading; nothing is a plan.
 - **Supply chain.** crates.io only, lock file committed, `--locked`
   builds, cargo-deny daily against RustSec, Dependabot weekly, actions
   pinned by commit, CodeQL, SonarCloud and zizmor. No secret in any workflow that
-  checks a change; the release workflow's registry jobs use five, in
-  GitHub environments that need the maintainer's approval, and a sixth for
+  checks a change; the release workflow's registry jobs use four, in
+  GitHub environments that need the maintainer's approval, and a fifth for
   NuGet, not set up yet
   ([policy](supply-chain.md#the-policy-and-who-enforces-it),
   [CI](security.md#what-ci-checks)).
@@ -141,8 +142,8 @@ reading; nothing is a plan.
   but its logs, if they are turned on, and the files of the probe, if it is
   run
   ([privacy](governance.md#privacy-and-telemetry)).
-- **Known to work with.** One server product, with a report in this
-  repository of every difference found; a program to produce the same report for yours
+- **Known to work with.** Three server products, with a report of each in this
+  repository and every difference found; a program to produce the same report for yours
   ([interop](../interop/README.md)).
 
 ## Known gaps

@@ -58,7 +58,9 @@ start-up check or a log line.
 | `*Connection` | a connection a server opened | Closes it; waits for a `Serve` in progress. |
 
 Each is closed with `defer x.Close()` where it is made. `Close` returns an
-`error` to satisfy `io.Closer`; it is always `nil`. Closing twice does
+`error` to satisfy `io.Closer`; it is `nil`, unless an
+`AsyncPool` is closed from inside one of [its own
+functions](#functions-the-library-calls). Closing twice does
 nothing; using an object after `Close` fails with `StatusInvalidArgument`
 (`the client is closed`, `the pool is closed`, `the asynchronous pool is
 closed`...), except `Accept` on a closed listener, which fails with

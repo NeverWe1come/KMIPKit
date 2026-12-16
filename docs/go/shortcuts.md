@@ -335,16 +335,19 @@ struct written whole, is the other way
 ```go
 // reEncrypt decrypts with one key and encrypts the result with another, in
 // one message: the plaintext never leaves the server.
-func reEncrypt(oldKey, newKey kmipkit.ID, ciphertext []byte) (*kmipkit.Batch, *kmipkit.EncryptResponse) {
+func reEncrypt(oldKey, newKey kmipkit.ID, ciphertext []byte) (*kmipkit.Batch, *kmipkit.EncryptResponse, error) {
 	batch := kmipkit.NewBatch()
-	batch.Add(kmipkit.NewDecryptRequest(oldKey, ciphertext), nil)
+	decrypt := batch.Add(kmipkit.NewDecryptRequest(oldKey, ciphertext), nil)
+	if err := batch.Ephemeral(decrypt); err != nil { // its output stays on the server
+		return nil, nil, err
+	}
 	// Data an earlier item of the batch produced: the data argument is
 	// bytes, so the field is set on the request.
 	encrypt := kmipkit.NewEncryptRequest(newKey, nil)
 	encrypt.Data = kmipkit.DataOutputOf(kmipkit.DataDecrypt)
 	var encrypted kmipkit.EncryptResponse
 	batch.Add(encrypt, &encrypted)
-	return batch, &encrypted
+	return batch, &encrypted, nil
 }
 
 func softwareProtectedKey(ctx context.Context, client *kmipkit.Client) (*kmipkit.CreateResponse, error) {

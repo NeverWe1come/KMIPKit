@@ -26,7 +26,7 @@ kmip_response_free(&response);                      /* frees what its fields poi
 | **Your program needs** | A C99 compiler for the header (the examples are C11), or C++11. The library, from the archive of a release or built from this repository, and the system's OpenSSL 3 (`libssl`, `libcrypto`) at run time; the macOS and Windows archives of a release have OpenSSL built in ([which OpenSSL](releases.md#openssl-in-the-prebuilt-libraries)). No Rust. |
 | **Building the library needs** | Nothing, with the archive of a release. From source: Rust 1.94 or later, OpenSSL 3.0 or later with its headers, a C compiler ([building](c/building.md#requirements)). |
 | **Systems** | Linux, macOS and Windows: CI builds the library and the examples on the three; the C tests run on Linux and macOS ([where it is tested](platforms.md#where-it-is-tested)). |
-| **Is not** | A KMIP server or proxy, a key store, or a cryptography library: it computes nothing itself; the server does. There is no C++ wrapper: C++ includes the C header. |
+| **Is not** | A KMIP server or proxy, a key store, or a cryptography library: it computes nothing itself; the server does. For C++ there is a [binding](cpp.md) over it; C++ can include the C header too. |
 | **State** | Version 0.4.0, the fourth release, ABI 1 (`KMIP_ABI_VERSION`). Releases are tagged `c-vX.Y.Z` and carry prebuilt libraries for Linux, macOS and Windows on GitHub; no system package or C package manager has it. Each release has its section of the [changelog](../crates/kmipkit-ffi/CHANGELOG.md) ([releases](releases.md)); the ABI number changes only when a program built against an older header could no longer use the library ([stability](c/stability.md)). Tested against three real servers so far ([what was tested](interop.md)). |
 | **License** | Apache-2.0. |
 
@@ -327,7 +327,7 @@ kmip_response_free(&response);                            /* right whether it wo
   which sets its size: the library writes only the fields that fit in it.
   It owns everything its fields point to, until `kmip_response_free`
   ([memory](c/memory.md)).
-- **A status** says whether it worked and, if not, which of fifteen kinds
+- **A status** says whether it worked and, if not, which of sixteen kinds
   of failure it was; the `kmip_error` says the rest, with a hint of what to
   check ([errors](c/errors.md)).
 - **A shortcut** of the Rust client that fills more than its arguments

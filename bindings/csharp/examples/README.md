@@ -28,7 +28,7 @@ examples. The full guide is [`docs/csharp.md`](../../../docs/csharp.md).
 Build the native library and run any example by name:
 
 ```bash
-cargo build -p kmipkit-ffi --all-features
+cargo build -p kmipkit-ffi
 export KMIP_HOST=localhost KMIP_PORT=5696 KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key
 dotnet run --project bindings/csharp/examples -- Quickstart
 ```

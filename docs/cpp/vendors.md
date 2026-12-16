@@ -12,15 +12,16 @@ under `kmipkit::vendors::<product>` (for example `kmipkit::vendors::cosmian`).
 #include <kmipkit/kmipkit.hpp>
 #include <kmipkit/vendors/cosmian.hpp>
 
-kmipkit::CallOptions call{};
-call.extensions.push_back(
-    kmipkit::vendors::cosmian::CertificateAttributes{
-        .subject_cn = "app.example.com",
-        .subject_o = "Example Corp",
-    }.to_item());
-
-auto res = client.send(req, call);
+const kmipkit::vendors::cosmian::CertificateAttributes subject{
+    .subject_cn = "app.example.com",
+    .subject_o = "Example Corp",
+};
+auto certified = client.certify(public_key).attribute(subject.to_item()).send();
 ```
+
+Cosmian KMS reads this structure among the attributes of *Certify*, and nowhere
+else. An item a vendor reads next to the fields of a request goes in
+`CallOptions::extensions` ([requests](requests.md#more-than-the-fields-a-call)).
 
 Register a vendor extension table on an open connection with
 `client.add_vendor(Vendor::of("cosmian"))` (or on `ClientOptions::vendors`).

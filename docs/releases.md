@@ -103,7 +103,8 @@ What holds it:
   change to it is a change of the ABI, visible in review.
 - `cargo xtask ffi --since <old abi.txt>` fails if the interface breaks
   the old one and `KMIP_ABI_VERSION` is the same. The release workflow
-  runs it against the `abi.txt` of the last C release; `cargo xtask ffi`
+  runs it against the `abi.txt` of the last C release (for a hotfix of an
+  older line, the last one not above it); `cargo xtask ffi`
   warns when a change breaks the previous headers.
 - The installed library is named for it: `libkmipkit_c.so.<abi>`
   (macOS `libkmipkit_c.<abi>.dylib`) is its file and its soname, so a
@@ -164,7 +165,8 @@ toolchain named by `RUST_TOOLCHAIN` in `release.yml` (in the Linux
 container, installed by a `rustup-init` of a fixed version, checked
 against its SHA-256), the uv named there too, and hatchling and what it needs from
 `bindings/python/requirements-build.txt`, each checked against its
-SHA-256.
+SHA-256, as are `wheel` and `auditwheel`
+(in `release.yml`).
 
 | Package | Files |
 |---|---|
@@ -301,7 +303,10 @@ depends on its name:
    SemVer (in [its file](#each-package-has-its-own-version); for Python, `pyproject.toml`
    and `__version__` together), and the lines under *Unreleased* in its
    changelog moved under `## [X.Y.Z] - YYYY-MM-DD`, with an empty
-   *Unreleased* left on top. For a C release, the ABI number if the
+   *Unreleased* left on top. For the crates, `cargo update --workspace`,
+   in the root and in `fuzz/`, writes the new version in each `Cargo.lock`,
+   without which `cargo xtask` and the fuzzers do not run; for Java, the two poms that need the jar ask for that version
+   (`cargo xtask check` names them). For a C release, the ABI number if the
    interface broke. For the crate and the Python package, the tag in the
    links of the page their registry shows: `rust-vX.Y.Z` in
    `crates/kmipkit/README.md`; `python-vX.Y.Z` in
@@ -523,8 +528,9 @@ publishes nothing and its summary says to start
 gh workflow run release.yml --ref main -f package=crates -f publish=true
 ```
 
-That run takes `kmipkit` and `kmipkit-probe` as they are tagged: it fails
-if either crate changed since its tag, makes no tag or GitHub release
+That run takes `kmipkit` and `kmipkit-probe` as they are tagged: one that
+changed since its tag (the other was released after it) is left out with a
+warning, and the run fails if that leaves none. It makes no tag or GitHub release
 again, and publishes what crates.io has not got, after the same approval.
 (Found with 0.4.0, the first release with trusted publishing.)
 

@@ -100,9 +100,9 @@ write; zero is refused.
 ## Answering on the client's connection
 
 When a KMIP server expects to initiate operations on an already-open client
-connection, send *Set Endpoint Role* (`Server`) and call `client.serve(handler)`
-to dispatch incoming server requests until the server returns the role or closes
-the connection.
+connection, call `client.serve(handler)`: it sends *Set Endpoint Role*
+(`Server`) itself, so do not send it before, and answers the server's requests
+until the server returns the role or closes the connection.
 
 ## Stopping
 

@@ -98,7 +98,8 @@ export CGO_LDFLAGS="-Wl,-rpath,$PWD/kmipkit_c-0.4.0-linux-x86_64/lib"   # the pr
 go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.4.0
 ```
 
-`go get` fetches the tag `bindings/go/v0.4.0`, through the default module
+The path is that of the versions up to 0.4.0; from the next release on it is
+`github.com/garaguv/KMIPKit/bindings/go`. `go get` fetches the tag `bindings/go/v0.4.0`, through the default module
 proxy or from Git itself (`GOPROXY=direct`), with Go 1.24 and later. It
 brings only the Go package: `go build` needs the native library above,
 found with pkg-config. The library built from source, and a clone with a
