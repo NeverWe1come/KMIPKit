@@ -56,7 +56,32 @@ public static class Ec
             "483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8",
             "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141");
 
-        public static readonly Curve[] All = [P256, P384, P521, Secp256k1];
+        public static readonly Curve P192 = new("P192", "1.2.840.10045.3.1.1", RecommendedCurve.P192,
+            "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFFFFFFFFFFFF",
+            "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFFFFFFFFFFFC",
+            "64210519E59C80E70FA7E9AB72243049FEB8DEECC146B9B1",
+            "188DA80EB03090F67CBF20EB43A18800F4FF0AFD82FF1012",
+            "07192B95FFC8DA78631011ED6B24CDD573F977A11E794811",
+            "FFFFFFFFFFFFFFFFFFFFFFFF99DEF836146BC9B1B4D22831");
+
+        public static readonly Curve P224 = new("P224", "1.3.132.0.33", RecommendedCurve.P224,
+            "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF000000000000000000000001",
+            "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFFFFFFFFFFFFFFFFFFFE",
+            "B4050A850C04B3ABF54132565044B0B7D7BFD8BA270B39432355FFB4",
+            "B70E0CBD6BB4BF7F321390B94A03C1D356C21122343280D6115C1D21",
+            "BD376388B5F723FB4C22DFE6CD4375A05A07476444D5819985007E34",
+            "FFFFFFFFFFFFFFFFFFFFFFFFFFFF16A2E0B8F03E13DD29455C5C2A3D");
+
+        public static readonly Curve BrainpoolP256r1 = new("BRAINPOOL_P256R1", "1.3.36.3.3.2.8.1.1.7",
+            RecommendedCurve.Brainpoolp256r1,
+            "A9FB57DBA1EEA9BC3E660A909D838D726E3BF623D52620282013481D1F6E5377",
+            "7D5A0975FC2C3057EEF67530417AFFE7FB8055C126DC5C6CE94A4B44F330B5D9",
+            "26DC5C6CE94A4B44F330B5D9BBD77CBF958416295CF7E1CE6BCCDC18FF8C07B6",
+            "8BD2AEB9CB7E57CB2C4B482FFC81B7AFB9DE27E1E3BD23C23A4453BD9ACE3262",
+            "547EF835C3DAC4FD97F8461A14611DC9C27745132DED8E545C1D54C72F046997",
+            "A9FB57DBA1EEA9BC3E660A909D838D718C397AA3B561A6F7901E0E82974856A7");
+
+        public static readonly Curve[] All = [P256, P384, P521, Secp256k1, P192, P224, BrainpoolP256r1];
 
         public string Name { get; }
         public string Oid { get; }
@@ -239,7 +264,7 @@ public static class Ec
 
         public Public(Curve curve, BigInteger x, BigInteger y)
         {
-            if (!OnCurve(curve, x, y))
+            if (x >= curve.P || y >= curve.P || !OnCurve(curve, x, y))
             {
                 throw new ArgumentException($"the point is not on the curve {curve}");
             }
@@ -278,7 +303,11 @@ public static class Ec
         public BigInteger D { get; }
         public Public PublicKey { get; }
 
-        public Private(Curve curve, BigInteger d)
+        /// <summary>
+        /// With the public key that came with it in <paramref name="given"/>, which may not be
+        /// its own; null: the one it has.
+        /// </summary>
+        public Private(Curve curve, BigInteger d, Public? given = null)
         {
             if (d.Sign <= 0 || d >= curve.N)
             {
@@ -286,6 +315,11 @@ public static class Ec
             }
             Curve = curve;
             D = d;
+            if (given is not null)
+            {
+                PublicKey = given;
+                return;
+            }
             var q = Multiply(curve, d, curve.Base)
                 ?? throw new ArgumentException($"the private number gives the point at infinity on {curve}");
             PublicKey = new Public(curve, q.X, q.Y);
@@ -330,6 +364,8 @@ public static class Ec
         {
             var x = new BigInteger(point[1..], isUnsigned: true, isBigEndian: true);
             BigInteger right = Mod(x * x * x + curve.A * x + curve.B, curve.P);
+            // The square root where p = 3 mod 4.
+            // shortcut: not so for P-224, whose compressed points are refused below; no check asks for them
             BigInteger y = BigInteger.ModPow(right, (curve.P + BigInteger.One) >> 2, curve.P);
             if (TestBit(y, 0) != (point[0] == 3))
             {
@@ -390,6 +426,11 @@ public static class Ec
             }
             r = parts[0].AsInteger();
             s = parts[1].AsInteger();
+            // Only DER: the numbers with no more zeros than they need.
+            if (!Der.Sequence(Der.Integer(r), Der.Integer(s)).AsSpan().SequenceEqual(signature))
+            {
+                return false;
+            }
         }
         catch (ArgumentException)
         {

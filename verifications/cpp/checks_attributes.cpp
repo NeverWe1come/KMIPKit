@@ -225,7 +225,7 @@ std::vector<ClientAttribute> client_attributes() {
     all.push_back(fixed(
         "Alternative Name",
         "AlternativeName(AlternativeName { value: \"kmipkit-interop-alternative\", name_type: "
-        "Known(UninterpretedTextString) })",
+        "UninterpretedTextString })",
         Item::structure(
             Tag::AlternativeName,
             {Item::text(Tag::AlternativeNameValue, "kmipkit-interop-alternative"),
@@ -249,8 +249,8 @@ std::vector<ClientAttribute> client_attributes() {
         Item::text(Tag::ContactInformation, "kmipkit-interop@example.com"), always));
     all.push_back(fixed(
         "Cryptographic Parameters",
-        "CryptographicParameters(CryptographicParameters { block_cipher_mode: Some(Known(Cbc)), "
-        "padding_method: Some(Known(Pkcs5)), hashing_algorithm: None, key_role_type: None, "
+        "CryptographicParameters(CryptographicParameters { block_cipher_mode: Some(Cbc), "
+        "padding_method: Some(Pkcs5), hashing_algorithm: None, key_role_type: None, "
         "digital_signature_algorithm: None, cryptographic_algorithm: None, random_iv: None, "
         "iv_length: None, tag_length: None, fixed_field_length: None, invocation_field_length: "
         "None, counter_length: None, initial_counter_value: None, salt_length: None, "
@@ -278,7 +278,7 @@ std::vector<ClientAttribute> client_attributes() {
     all.push_back(
         ClientAttribute{
             "Link",
-            "Link(Link { link_type: Known(ParentLink), linked_object: "
+            "Link(Link { link_type: ParentLink, linked_object: "
             "Id(\"kmipkit-interop-parent\") })",
             [](Session& s) {
                 return kit::make_link(s, LinkType::ParentLink, "kmipkit-interop-parent");
@@ -286,11 +286,11 @@ std::vector<ClientAttribute> client_attributes() {
             always});
     all.push_back(fixed(
         "Name",
-        "Name(Name { value: \"kmipkit-interop-named\", name_type: Known(UninterpretedTextString) "
+        "Name(Name { value: \"kmipkit-interop-named\", name_type: UninterpretedTextString "
         "})",
         Structures::name("kmipkit-interop-named"), always));
     all.push_back(fixed(
-        "NIST Key Type", "NistKeyType(Known(SymmetricDataEncryptionKey))",
+        "NIST Key Type", "NistKeyType(SymmetricDataEncryptionKey)",
         Item::enumeration(Tag::NISTKeyType, NISTKeyType::SymmetricDataEncryptionKey), at_creation));
     all.push_back(fixed(
         "Object Group", "ObjectGroup(\"kmipkit-interop-group\")",
@@ -305,7 +305,7 @@ std::vector<ClientAttribute> client_attributes() {
         "Protect Stop Date", "ProtectStopDate(4102452000)",
         Item::date_time(Tag::ProtectStopDate, LATER + 7'200), always));
     all.push_back(fixed(
-        "Protection Level", "ProtectionLevel(Known(High))",
+        "Protection Level", "ProtectionLevel(High)",
         Item::enumeration(Tag::ProtectionLevel, ProtectionLevel::High), always));
     all.push_back(fixed(
         "Protection Period", "ProtectionPeriod(86400)",
@@ -328,7 +328,7 @@ std::vector<ClientAttribute> client_attributes() {
         ClientAttribute{
             "Rotate Name",
             "RotateName(RotateName { value: \"kmipkit-interop-rotated\", name_type: "
-            "Known(UninterpretedTextString) })",
+            "UninterpretedTextString })",
             [](Session& s) { return rotate_name(s, "kmipkit-interop-rotated"); }, always});
     all.push_back(fixed(
         "Rotate Offset", "RotateOffset(3600)", Item::interval(Tag::RotateOffset, 3'600), always));
@@ -336,7 +336,7 @@ std::vector<ClientAttribute> client_attributes() {
         fixed("Sensitive", "Sensitive(true)", Item::boolean(Tag::Sensitive, true), always));
     all.push_back(fixed(
         "Usage Limits",
-        "UsageLimits(UsageLimits { total: 1000, count: None, unit: Known(Object) })",
+        "UsageLimits(UsageLimits { total: 1000, count: None, unit: Object })",
         usage_limits(1000), at_creation));
     all.push_back(fixed(
         "Vendor Attribute",
@@ -519,56 +519,66 @@ void revoke_as_compromised(Session& s, const std::string& id) {
             .compromise_occurrence_date = EARLIER});
 }
 
-/// Makes the object of a fixture on the server: its identifier.
-std::string fixture_make(Session& s, Fixture fixture) {
+/// The object of a fixture.
+struct Made {
+    std::string id;
+    /// The public key it must link to, if it is made with one; empty if not.
+    std::string public_id{};
+};
+
+/// Makes the object of a fixture on the server.
+Made fixture_make(Session& s, Fixture fixture) {
     switch (fixture) {
     case Fixture::NewKey:
-        return kit::create_aes(s, 256, kit::cipher_usage);
+        return {kit::create_aes(s, 256, kit::cipher_usage)};
     case Fixture::ActiveKey:
-        return kit::active_aes(s, 256, kit::cipher_usage);
+        return {kit::active_aes(s, 256, kit::cipher_usage)};
     case Fixture::CompromisedKey: {
         const std::string id = kit::active_aes(s, 256, kit::cipher_usage);
         revoke_as_compromised(s, id);
-        return id;
+        return {id};
     }
     case Fixture::DestroyedKey: {
         const std::string id = kit::active_aes(s, 256, kit::cipher_usage);
         kit::revoke(s, id, RevocationReasonCode::CessationOfOperation);
         s.go("Destroy", DestroyRequest{.unique_identifier = Id::of(id)});
-        return id;
+        return {id};
     }
     case Fixture::ReplacementKey:
-        return re_key(s, kit::active_aes(s, 256, kit::cipher_usage));
-    case Fixture::EcPrivateKey:
-        return kit::create_key_pair(
-                   s,
-                   {.algorithm = CryptographicAlgorithm::EC,
-                    .bits = 256,
-                    .curve = RecommendedCurve::P256,
-                    .private_usage = CryptographicUsageMask::Sign,
-                    .public_usage = CryptographicUsageMask::Verify})
-            .private_id;
+        return {re_key(s, kit::active_aes(s, 256, kit::cipher_usage))};
+    case Fixture::EcPrivateKey: {
+        const kit::Pair pair = kit::create_key_pair(
+            s,
+            {.algorithm = CryptographicAlgorithm::EC,
+             .bits = 256,
+             .curve = RecommendedCurve::P256,
+             .private_usage = CryptographicUsageMask::Sign,
+             .public_usage = CryptographicUsageMask::Verify});
+        return {pair.private_id, pair.public_id};
+    }
     case Fixture::Certificate:
-        return kit::register_object(
-            s, certificate_object(local(s, local_certificate, local_rsa(), CERTIFICATE_NAME)));
+        return {kit::register_object(
+            s, certificate_object(local(s, local_certificate, local_rsa(), CERTIFICATE_NAME)))};
     case Fixture::IssuedCertificate:
-        return issued(s, CERTIFICATE_NAME);
-    case Fixture::KeyCertificate:
+        return {issued(s, CERTIFICATE_NAME)};
+    case Fixture::KeyCertificate: {
         // KMIP links the certificate to the public key it certifies (2.1,
         // 6.1.7): only if the server holds that key. A PKCS#10 request has
         // its key in it, which is no object of the server.
-        return self_signed(s, CERTIFICATE_NAME).certificate;
+        const Certified made = self_signed(s, CERTIFICATE_NAME);
+        return {made.certificate, made.public_id};
+    }
     case Fixture::OpaqueObject:
-        return kit::register_object(
+        return {kit::register_object(
             s,
             Item::structure(
                 Tag::OpaqueObject,
                 {Item::enumeration(Tag::OpaqueDataType, OPAQUE_DATA_TYPE),
-                 Item::bytes(Tag::OpaqueDataValue, kit::bytes(95, 64))}));
+                 Item::bytes(Tag::OpaqueDataValue, kit::bytes(95, 64))}))};
     case Fixture::KeyWithoutValue:
         // A key block with no Key Value: the format, the algorithm and the
         // length, and nothing else.
-        return kit::register_object(
+        return {kit::register_object(
             s,
             Item::structure(
                 Tag::SymmetricKey,
@@ -578,9 +588,9 @@ std::string fixture_make(Session& s, Fixture fixture) {
                      Item::enumeration(Tag::CryptographicAlgorithm, CryptographicAlgorithm::AES),
                      Item::integer(Tag::CryptographicLength, 256)})}),
             kit::key_attributes(CryptographicAlgorithm::AES, 256, kit::cipher_usage)
-                .add_item(key_value_location()));
+                .add_item(key_value_location()))};
     }
-    return "";
+    return {};
 }
 
 bool is_boolean(const Item& attribute, bool expected) {
@@ -683,10 +693,7 @@ const std::vector<ServerAttribute> SERVER_ATTRIBUTES = {
     {"Key Value Present", Tag::KeyValuePresent, Fixture::KeyWithoutValue, is_false},
     {"Last Change Date", Tag::LastChangeDate, Fixture::NewKey, nullptr},
     {"Lease Time", Tag::LeaseTime, Fixture::NewKey, nullptr},
-    {"Link", Tag::Link, Fixture::EcPrivateKey,
-     [](const Item& a) {
-         return kit::child_enumeration<LinkType>(a, Tag::LinkType) == LinkType::PublicKeyLink;
-     }},
+    {"Link", Tag::Link, Fixture::EcPrivateKey, nullptr},
     {"Never Extractable", Tag::NeverExtractable, Fixture::NewKey, is_false},
     {"Object Type", Tag::ObjectType, Fixture::NewKey,
      [](const Item& a) { return is_enumeration(a, ObjectType::SymmetricKey); }},
@@ -713,7 +720,13 @@ const std::vector<ServerAttribute> SERVER_ATTRIBUTES = {
     {"X.509 Certificate Subject", Tag::X509CertificateSubject, Fixture::Certificate, nullptr}};
 
 void read_from_the_server(Session& s, const ServerAttribute& wanted) {
-    const std::string id = fixture_make(s, wanted.fixture);
+    // Before making an object a server may refuse to make.
+    if (!tag_in_version(wanted.tag, s.version())) {
+        throw Fail::not_in_version(
+            std::format(
+                "{} does not exist in KMIP {}", tag_name(wanted.tag), version_name(s.version())));
+    }
+    const auto [id, public_id] = fixture_make(s, wanted.fixture);
     const std::vector<Item> found =
         read_attribute(s, id, Structures::attribute_reference(wanted.tag));
     const Item& attribute = kit::items_get(found, wanted.tag);
@@ -727,6 +740,12 @@ void read_from_the_server(Session& s, const ServerAttribute& wanted) {
         throw Fail::wrong("Get Attributes does not return the attribute");
     }
     s.note("the server's value: " + kit::item_line(attribute));
+    if (wanted.tag == Tag::Link && !public_id.empty()) {
+        ensure(
+            kit::items_contain(found, kit::make_link(s, LinkType::PublicKeyLink, public_id)), [&] {
+                return "no Public Key Link to the public key: " + kit::items_line(found);
+            });
+    }
     if (wanted.tag == Tag::UniqueIdentifier) {
         ensure(attribute.as_text() == id, [&] {
             return "the attribute is " + kit::item_line(attribute);
@@ -830,8 +849,9 @@ void short_identifier_by_hand(Session& s) {
     ensure(!identifier.empty(), "the Short Unique Identifier is empty");
 }
 
-/// Get must not return the key value in the clear.
+/// Get must not return the key value in the clear, where it returns that of an ordinary key.
 void refused_in_the_clear(Session& s, const std::string& id) {
+    kit::get_bytes(s, kit::create_aes(s, 256, kit::cipher_usage));
     Item object;
     try {
         object = s.go("Get", GetRequest{.unique_identifier = Id::of(id)}).object;
@@ -923,7 +943,8 @@ void special_cases(Session& s) {
 
     s.check(
         AREA, "Sensitive", "a sensitive key is not returned in the clear",
-        "Create (AES-256, Sensitive true); Get",
+        "Create (AES-256, Sensitive true); Create (AES-256); Get of the second, which must work; "
+        "Get of the first, which must fail",
         [&](Session& x) { protected_key(x, Tag::Sensitive, true); });
     s.check(
         AREA, "Always Sensitive", "true for a key created sensitive",
@@ -931,7 +952,8 @@ void special_cases(Session& s) {
         [&](Session& x) { protected_key(x, Tag::Sensitive, true, Tag::AlwaysSensitive); });
     s.check(
         AREA, "Extractable", "a key that is not extractable is not returned",
-        "Create (AES-256, Extractable false); Get",
+        "Create (AES-256, Extractable false); Create (AES-256); Get of the second, which must "
+        "work; Get of the first, which must fail",
         [&](Session& x) { protected_key(x, Tag::Extractable, false); });
     s.check(
         AREA, "Never Extractable", "true for a key created not extractable",

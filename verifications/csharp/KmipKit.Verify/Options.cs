@@ -4,6 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Numerics;
 using System.Text;
 using KmipKit;
@@ -144,7 +146,30 @@ public static class Options
                 return $"{Variable(flag.Name)} is \"{value}\": a switch is 1, true, yes or on, or 0, false, no or off";
             }
         }
+        foreach (string name in new[] { "transports", "versions" })
+        {
+            if (OptionList(name) is { Count: 0 })
+            {
+                return $"--{name} {ValueOf(name)}: the list is empty";
+            }
+        }
+        string? address = Option("ipv6-host");
+        if (address is not null && !IsIpv6(address))
+        {
+            return $"--ipv6-host {address}: not an IPv6 address";
+        }
         return null;
+    }
+
+    /// <summary>
+    /// Whether it is an IPv6 address, without looking at the zone of a
+    /// link-local one, which is the system's.
+    /// </summary>
+    private static bool IsIpv6(string address)
+    {
+        string bare = address.Split('%', 2)[0];
+        return !bare.Contains('[') && !bare.Contains('/') && IPAddress.TryParse(bare, out IPAddress? parsed)
+            && parsed.AddressFamily == AddressFamily.InterNetworkV6 && !parsed.IsIPv4MappedToIPv6;
     }
 
     private static bool IsPort(string value) =>

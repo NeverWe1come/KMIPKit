@@ -445,8 +445,10 @@ impl Fixture {
         }
     }
 
-    fn make(self, s: &mut Session) -> Checked<Identifier> {
-        match self {
+    /// The object, and the public key it must link to, if it is made with
+    /// one.
+    fn make(self, s: &mut Session) -> Checked<(Identifier, Option<Identifier>)> {
+        let id = match self {
             Fixture::NewKey => kit::create_aes(s, 256, cipher_usage()),
             Fixture::ActiveKey => kit::active_aes(s, 256, cipher_usage()),
             Fixture::CompromisedKey => {
@@ -468,19 +470,19 @@ impl Fixture {
             }
             Fixture::ReplacementKey => {
                 let old = kit::active_aes(s, 256, cipher_usage())?;
-                let new = s.go("Re-key", |c| c.re_key(&old))?.unique_identifier;
-                s.track(&new);
-                Ok(new)
+                kit::re_key(s, &old, |_| ())
             }
-            Fixture::EcPrivateKey => Ok(kit::create_key_pair(
-                s,
-                CryptographicAlgorithm::Ec,
-                Some(256),
-                Some(RecommendedCurve::P256.into()),
-                CryptographicUsageMask::SIGN,
-                CryptographicUsageMask::VERIFY,
-            )?
-            .0),
+            Fixture::EcPrivateKey => {
+                let (private, public) = kit::create_key_pair(
+                    s,
+                    CryptographicAlgorithm::Ec,
+                    Some(256),
+                    Some(RecommendedCurve::P256.into()),
+                    CryptographicUsageMask::SIGN,
+                    CryptographicUsageMask::VERIFY,
+                )?;
+                return Ok((private, Some(public)));
+            }
             Fixture::Certificate => {
                 let der = local::ok(local::certificate(local::rsa(), CERTIFICATE_NAME))?;
                 kit::register(
@@ -496,7 +498,10 @@ impl Fixture {
             // KMIP links the certificate to the public key it certifies
             // (2.1, 6.1.7): only if the server holds that key. A PKCS#10
             // request has its key in it, which is no object of the server.
-            Fixture::KeyCertificate => self_signed(s, CERTIFICATE_NAME).map(|(c, _, _)| c),
+            Fixture::KeyCertificate => {
+                let (certificate, _private, public) = self_signed(s, CERTIFICATE_NAME)?;
+                return Ok((certificate, Some(public)));
+            }
             Fixture::OpaqueObject => kit::register(
                 s,
                 ManagedObject::OpaqueObject(OpaqueObject {
@@ -522,7 +527,8 @@ impl Fixture {
                     Attribute::KeyValueLocation(key_value_location()),
                 ],
             ),
-        }
+        }?;
+        Ok((id, None))
     }
 }
 
@@ -700,14 +706,7 @@ fn set_by_the_server(s: &mut Session) {
         ),
         ("Last Change Date", Tag::LastChangeDate, F::NewKey, None),
         ("Lease Time", Tag::LeaseTime, F::NewKey, None),
-        (
-            "Link",
-            Tag::Link,
-            F::EcPrivateKey,
-            Some(
-                |a| matches!(a, Attribute::Link(link) if link.link_type == LinkType::PublicKeyLink),
-            ),
-        ),
+        ("Link", Tag::Link, F::EcPrivateKey, None),
         (
             "Never Extractable",
             Tag::NeverExtractable,
@@ -804,7 +803,15 @@ fn set_by_the_server(s: &mut Session) {
             &format!("set by the server: {} after {}", tag.name(), fixture.sent()),
             &format!("{}; Get Attributes ({})", fixture.sent(), tag.name()),
             |s| {
-                let id = fixture.make(s)?;
+                // Before making an object a server may refuse to make.
+                if !tag.is_defined_in(s.version()) {
+                    return Err(Fail(Outcome::NotInVersion(format!(
+                        "{} does not exist in KMIP {}",
+                        tag.name(),
+                        s.version()
+                    ))));
+                }
+                let (id, public) = fixture.make(s)?;
                 let found = read(s, &id, tag.into())?;
                 let Some(attribute) = found.iter().find(|attribute| attribute.tag() == tag) else {
                     // Lease Time need not have a value ("SHALL always have
@@ -816,6 +823,14 @@ fn set_by_the_server(s: &mut Session) {
                     return Err(Fail::wrong("Get Attributes does not return the attribute"));
                 };
                 s.note(format!("the server's value: {attribute:?}"));
+                if tag == Tag::Link
+                    && let Some(public) = public
+                {
+                    let link = Attribute::Link(Link::new(LinkType::PublicKeyLink, public));
+                    ensure(found.contains(&link), || {
+                        format!("no Public Key Link to the public key: {found:?}")
+                    })?;
+                }
                 if tag == Tag::UniqueIdentifier {
                     ensure(
                         *attribute == Attribute::UniqueIdentifier(id.clone()),
@@ -923,7 +938,7 @@ fn special_cases(s: &mut Session) {
         AREA,
         "Sensitive",
         "a sensitive key is not returned in the clear",
-        "Create (AES-256, Sensitive true); Get",
+        "Create (AES-256, Sensitive true); Create (AES-256); Get of the second, which must work; Get of the first, which must fail",
         |s| {
             let id = create_with(s, &Attribute::Sensitive(true))?;
             refused_in_the_clear(s, &id)
@@ -946,7 +961,7 @@ fn special_cases(s: &mut Session) {
         AREA,
         "Extractable",
         "a key that is not extractable is not returned",
-        "Create (AES-256, Extractable false); Get",
+        "Create (AES-256, Extractable false); Create (AES-256); Get of the second, which must work; Get of the first, which must fail",
         |s| {
             let id = create_with(s, &Attribute::Extractable(false))?;
             refused_in_the_clear(s, &id)
@@ -1038,8 +1053,11 @@ fn special_cases(s: &mut Session) {
     );
 }
 
-/// *Get* must not return the key value in the clear.
+/// *Get* must not return the key value in the clear, where it returns that
+/// of an ordinary key.
 fn refused_in_the_clear(s: &mut Session, id: &Identifier) -> Checked {
+    let ordinary = kit::create_aes(s, 256, cipher_usage())?;
+    kit::get_bytes(s, &ordinary)?;
     match s.go("Get", |c| c.get(id)) {
         Err(Fail(Outcome::Refused { reason, .. })) => {
             s.note(format!("Get is refused with {reason}"));

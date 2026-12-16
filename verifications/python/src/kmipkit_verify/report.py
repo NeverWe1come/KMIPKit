@@ -289,7 +289,9 @@ def _detail(out: list[str], run: Run, area: Area, row: str, everything: bool) ->
                 for j in range(i, len(records)):
                     if not done[j] and _stable(records[j].outcome.text) == text:
                         done[j] = True
-                        same.append(records[j].config)
+                        # Two checks of a row may have the same variant.
+                        if records[j].config not in same:
+                            same.append(records[j].config)
                 where = _configurations(same, run.configs)
                 out.append(f"        - {where}: {_cell(text)}\n")
         if everything:
@@ -508,7 +510,7 @@ def render(run: Run) -> str:
                 if claims is not None and _disagrees(claims.claim(table.area, row, version), mark):
                     differs = True
                 if breakdown is not None:
-                    differs = True
+                    differs = differs or claims is None
                     w(f" {mark.value} ({breakdown}) |")
                 else:
                     w(f" {mark.value} |")

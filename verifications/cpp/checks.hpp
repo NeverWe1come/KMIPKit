@@ -33,8 +33,12 @@ LocateResponse locate(
     const Attributes& attributes,
     std::optional<std::int32_t> maximum_items = {},
     std::optional<std::int32_t> offset_items = {});
-/// Re-key, with an Offset or without.
-std::string re_key(Session& s, const std::string& old, std::optional<std::uint32_t> offset = {});
+/// Re-key, with an Offset and attributes or without: the new key, which must be another object.
+std::string re_key(
+    Session& s,
+    const std::string& old,
+    std::optional<std::uint32_t> offset = {},
+    const std::optional<Attributes>& attributes = {});
 /// Set Constraints; nothing clears them.
 void set_constraints(Session& s, const std::string& step, const std::optional<Item>& constraints);
 /// Set Constraints with none, so that the server does not keep those of a check: as the test
@@ -49,6 +53,22 @@ void set_defaults(Session& s, const std::string& step, const std::optional<Item>
 std::string register_password(Session& s, const Bytes& password);
 /// Fails unless `from` has a Link of `type` to `to`.
 void expect_link(Session& s, const std::string& from, LinkType type, const std::string& to);
+
+/// Settles a verification that must not say Valid: the server may answer Invalid or refuse.
+/// `verify` is the request; its Validity Indicator is checked if it is answered.
+template <std::invocable Verify>
+void expect_invalid(Session& s, const std::string& what, const Verify& verify) {
+    std::optional<ValidityIndicator> indicator;
+    try {
+        indicator = verify();
+    } catch (const Fail& f) {
+        s.note(std::format("{}: refused with {} instead of answering Invalid", what, f.refusal()));
+        return;
+    }
+    ensure(indicator == ValidityIndicator::Invalid, [&] {
+        return std::format("{} gives {}, expected Invalid", what, maybe_enum(indicator));
+    });
+}
 
 /// A certificate made by Certify, and its key pair.
 struct Certified {
@@ -65,9 +85,19 @@ Certified self_signed(Session& s, const std::string& common_name);
 /// a PKCS#10 request made here, which the server signs with an authority of its own.
 std::string issued(Session& s, const std::string& common_name);
 
+/// A certificate of the server, parsed, which the session keeps, and as it came.
+struct StoredCertificate {
+    X509* parsed;
+    Bytes der;
+};
+
+/// Get of a certificate.
+StoredCertificate get_certificate(Session& s, const std::string& id);
+
 // ---- checks_objects.cpp ----
 
-/// The OpenSSL private key a key block holds, whatever its format; kept by the session.
+/// The OpenSSL private key a key block holds, read as its format says, whose numbers must fit
+/// together; kept by the session.
 EVP_PKEY* private_of(Session& s, const Item& block);
 /// The same for a public key.
 EVP_PKEY* public_of(Session& s, const Item& block);
@@ -87,8 +117,16 @@ struct Pending {
     Bytes correlation;
 };
 
+/// What the private and the public key of an encapsulation are for. KMIP has no usage of its own
+/// for it; these are those of agreeing on a key.
+inline constexpr auto kem_private_usage =
+    CryptographicUsageMask::UnwrapKey | CryptographicUsageMask::Decrypt;
+inline constexpr auto kem_public_usage =
+    CryptographicUsageMask::WrapKey | CryptographicUsageMask::Encrypt;
+
 /// Waits for a pending Create with Poll and tracks its key, found by its name, whatever Poll
-/// says. Returns how many times Poll said it was still pending.
+/// says. The last answer must be that of the Create (KMIP 2.1 section 6.1.38), with the same
+/// key. Returns how many times Poll said it was still pending.
 int finish(Session& s, const Pending& create);
 
 } // namespace kmipkit::verify

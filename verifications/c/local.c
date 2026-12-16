@@ -590,6 +590,66 @@ EVP_PKEY *local_public_key_from_der(session *s, kmip_bytes der)
     return local_keep_key(s, d2i_PUBKEY(NULL, &cursor, (long)der.len));
 }
 
+EVP_PKEY *local_private_key_from_der(session *s, uint32_t key_format_type, kmip_bytes der)
+{
+    const unsigned char *cursor = der.data;
+    if (key_format_type != KMIP_KEY_FORMAT_TYPE_PKCS_1 &&
+        key_format_type != KMIP_KEY_FORMAT_TYPE_PKCS_8 &&
+        key_format_type != KMIP_KEY_FORMAT_TYPE_ECPRIVATEKEY) {
+        return local_keep_key(s, d2i_AutoPrivateKey(NULL, &cursor, (long)der.len));
+    }
+    PKCS8_PRIV_KEY_INFO *info = d2i_PKCS8_PRIV_KEY_INFO(NULL, &cursor, (long)der.len);
+    EVP_PKEY *key = NULL;
+    if (key_format_type == KMIP_KEY_FORMAT_TYPE_PKCS_8) {
+        key = info != NULL ? EVP_PKCS82PKEY(info) : NULL;
+    } else if (info == NULL) {
+        /* d2i_PrivateKey() takes a PKCS#8 structure too, which this is not. */
+        ERR_clear_error();
+        cursor = der.data;
+        key = d2i_PrivateKey(
+            key_format_type == KMIP_KEY_FORMAT_TYPE_PKCS_1 ? EVP_PKEY_RSA : EVP_PKEY_EC, NULL,
+            &cursor, (long)der.len);
+    }
+    PKCS8_PRIV_KEY_INFO_free(info);
+    return local_keep_key(s, key);
+}
+
+bool local_private_key_works(session *s, EVP_PKEY *key, bool *works)
+{
+    ERR_clear_error();
+    int type = EVP_PKEY_get_base_id(key);
+    BIGNUM *prime = NULL;
+    bool has_primes = type == EVP_PKEY_RSA &&
+                      EVP_PKEY_get_bn_param(key, OSSL_PKEY_PARAM_RSA_FACTOR1, &prime) == 1;
+    BN_clear_free(prime);
+    if (type == EVP_PKEY_EC || has_primes) {
+        EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_from_pkey(NULL, key, NULL);
+        *works = ctx != NULL && EVP_PKEY_check(ctx) == 1;
+        EVP_PKEY_CTX_free(ctx);
+        /* As Rust: for RSA the reason OpenSSL gives is the failure. */
+        bool told = *works || type == EVP_PKEY_EC || ERR_peek_error() == 0;
+        if (told) {
+            ERR_clear_error();
+        }
+        return told;
+    }
+    if (type != EVP_PKEY_RSA) {
+        return false;
+    }
+    ERR_clear_error();
+    /* Without the primes there is nothing to check the numbers with. */
+    kmip_bytes data = {(const uint8_t *)"signed with the key returned", 28};
+    kmip_bytes signature, public_der;
+    if (!local_sign(s, key, KMIP_HASHING_ALGORITHM_SHA_256, LOCAL_RSA_PKCS1, data, &signature) ||
+        !local_public_key_to_der(s, key, &public_der)) {
+        return false;
+    }
+    EVP_PKEY *public_key = local_public_key_from_der(s, public_der);
+    return public_key != NULL &&
+           local_verify(s, public_key, KMIP_HASHING_ALGORITHM_SHA_256, LOCAL_RSA_PKCS1, data,
+                        signature, works);
+}
+
 bool local_public_key_to_der(session *s, EVP_PKEY *key, kmip_bytes *out)
 {
     unsigned char *der = NULL;
@@ -726,7 +786,9 @@ bool local_verify_any(session *s, EVP_PKEY *key, uint32_t hash, local_rsa_scheme
         return true;
     }
     ERR_clear_error();
-    if (EVP_PKEY_get_base_id(key) == EVP_PKEY_EC && signature.len % 2 == 0) {
+    /* Each number has the bytes of the order of the curve. */
+    if (EVP_PKEY_get_base_id(key) == EVP_PKEY_EC &&
+        signature.len == 2 * (((size_t)EVP_PKEY_get_bits(key) + 7) / 8)) {
         size_t half = signature.len / 2;
         BIGNUM *r = BN_bin2bn(signature.data, (int)half, NULL);
         BIGNUM *t = BN_bin2bn(signature.data + half, (int)half, NULL);
@@ -922,6 +984,29 @@ bool local_pkcs12(session *s, EVP_PKEY *key, const char *password, kmip_bytes *o
     return true;
 }
 
+bool local_pkcs12_certificate(session *s, kmip_bytes archive, const char *password,
+                              kmip_bytes *out)
+{
+    const unsigned char *cursor = archive.data;
+    PKCS12 *opened = d2i_PKCS12(NULL, &cursor, (long)archive.len);
+    EVP_PKEY *key = NULL;
+    X509 *certificate = NULL;
+    unsigned char *der = NULL;
+    int length = 0;
+    if (opened != NULL && PKCS12_parse(opened, password, &key, &certificate, NULL) == 1) {
+        length = i2d_X509(certificate, &der);
+    }
+    PKCS12_free(opened);
+    EVP_PKEY_free(key);
+    X509_free(certificate);
+    if (length <= 0) {
+        return false;
+    }
+    *out = kept_copy(s, der, (size_t)length);
+    OPENSSL_free(der);
+    return true;
+}
+
 static void free_certificate(void *certificate)
 {
     X509_free(certificate);
@@ -947,6 +1032,19 @@ const char *local_subject(session *s, X509 *certificate)
 const char *local_issuer(session *s, X509 *certificate)
 {
     return print_name(s, X509_get_issuer_name(certificate));
+}
+
+bool local_subject_has(X509 *certificate, int nid, const char *expected)
+{
+    X509_NAME *subject = X509_get_subject_name(certificate);
+    int at = X509_NAME_get_index_by_NID(subject, nid, -1);
+    if (at < 0 || X509_NAME_get_index_by_NID(subject, nid, at) >= 0) {
+        return false;
+    }
+    const ASN1_STRING *value = X509_NAME_ENTRY_get_data(X509_NAME_get_entry(subject, at));
+    size_t length = strlen(expected);
+    return (size_t)ASN1_STRING_length(value) == length &&
+           memcmp(ASN1_STRING_get0_data(value), expected, length) == 0;
 }
 
 bool local_same_public_key(X509 *certificate, EVP_PKEY *key)

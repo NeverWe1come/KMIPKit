@@ -36,6 +36,13 @@ bool only_id(const std::vector<Id>& ids, const std::string& id) {
     return ids.size() == 1 && id == ids[0].text;
 }
 
+/// Whether the two lists have the same identifiers, in any order.
+bool same_ids(const std::vector<Id>& found, const std::vector<Id>& expected) {
+    return found.size() == expected.size() && std::ranges::all_of(expected, [&](const Id& id) {
+               return std::ranges::find(found, id.text, &Id::text) != found.end();
+           });
+}
+
 /// Whether the items are this one and no other.
 bool only_item(const std::vector<Item>& items, const Item& item) {
     return items.size() == 1 && kit::item_equal(items[0], item);
@@ -301,6 +308,8 @@ void destroy(Session& s, const std::string& id) {
 
 void destroy_pre_active(Session& s) {
     const std::string id = kit::create_aes(s, 256, kit::cipher_usage);
+    // Without this Get, a server that refuses every Get would pass.
+    kit::get_bytes(s, id);
     destroy(s, id);
     bool got{};
     try {
@@ -377,12 +386,16 @@ void locate_by_several(Session& s) {
     ensure(only_id(found, id), [&] {
         return std::format("Locate found {}, expected [{}]", ids_line(found), id);
     });
-    const std::vector<Id> none =
-        locate(s, named(name).cryptographic_length(256)).unique_identifiers;
-    ensure(none.empty(), [&] {
-        return std::format(
-            "Locate with another Cryptographic Length still found {}", ids_line(none));
-    });
+    for (const Item& other :
+         {Item::enumeration(Tag::ObjectType, ObjectType::SecretData),
+          Item::enumeration(Tag::CryptographicAlgorithm, CryptographicAlgorithm::TripleDES),
+          Item::integer(Tag::CryptographicLength, 256)}) {
+        const std::vector<Id> none = locate(s, named(name).add_item(other)).unique_identifiers;
+        ensure(none.empty(), [&] {
+            return std::format(
+                "Locate with {} still found {}", kit::item_line(other), ids_line(none));
+        });
+    }
 }
 
 /// The Application Specific Information that marks the keys of `locate_pages`.
@@ -397,13 +410,15 @@ void locate_pages(Session& s) {
     // every version has. An Object Group, which this used, is on some
     // servers a group somebody has to create first.
     const std::string mark = s.name();
+    std::vector<Id> ids;
     for (std::int32_t i = 0; i < 3; i++) {
-        create_aes(s, 128, {}, paging_mark(mark));
+        ids.push_back(Id::of(create_aes(s, 128, {}, paging_mark(mark))));
     }
     const auto by_group = Attributes{}.add_item(paging_mark(mark));
     const std::vector<Id> all = locate(s, by_group).unique_identifiers;
-    ensure(all.size() == 3, [&] {
-        return std::format("Locate (the attribute) found {} of 3", all.size());
+    ensure(same_ids(all, ids), [&] {
+        return std::format(
+            "Locate (the attribute) found {}, expected {}", ids_line(all), ids_line(ids));
     });
     const LocateResponse page = locate(s, by_group, 2);
     const std::vector<Id>& first = page.unique_identifiers;
@@ -416,12 +431,10 @@ void locate_pages(Session& s) {
     const std::vector<Id> rest = locate(s, by_group, 2, 2).unique_identifiers;
     ensure(
         rest.size() == 1, [&] { return std::format("Offset Items 2 returned {}", rest.size()); });
-    bool repeated = false;
-    for (const Id& one : first) {
-        const std::string last = rest[0].text;
-        repeated = repeated || one.text == last;
-    }
-    ensure(!repeated, "Offset Items returned an identifier of the first page");
+    const std::vector<Id> pages = {first[0], first[1], rest[0]};
+    ensure(same_ids(pages, ids), [&] {
+        return std::format("the two pages are {}, expected {}", ids_line(pages), ids_line(ids));
+    });
 }
 
 void locate_server_limit(Session& s) {
@@ -434,7 +447,10 @@ void locate_server_limit(Session& s) {
                 returned));
         return;
     }
-    const auto located = static_cast<std::size_t>(std::max(*all.located_items, 0));
+    ensure(*all.located_items >= 0, [&] {
+        return std::format("Located Items is {}", *all.located_items);
+    });
+    const auto located = static_cast<std::size_t>(*all.located_items);
     ensure(located >= returned, [&] {
         return std::format("Located Items is {}, and {} identifiers came back", located, returned);
     });
@@ -479,8 +495,8 @@ void check_usage_mask(Session& s) {
             .cryptographic_usage_mask = CryptographicUsageMask::Encrypt});
     const std::string answered = allowed.unique_identifier.value_or(Id{}).text;
     ensure(id == answered, [&] { return "Check answered for " + answered; });
-    // KMIP: if the check fails, the response carries the value that
-    // would pass (2.1 section 6.1.8).
+    // KMIP 2.1 section 6.1.8: if the client may not use the object so, the server does not return
+    // the Unique Identifier, and returns the attribute that caused the denial.
     CheckResponse answer{};
     try {
         answer = s.go(
@@ -501,7 +517,9 @@ void check_usage_mask(Session& s) {
     } else {
         s.note("Check (Sign) on an Encrypt|Decrypt key succeeded, returning mask None");
     }
-    ensure(mask.has_value(), "Check (Sign) passed on a key that cannot sign, returning no mask");
+    ensure(
+        !answer.unique_identifier && mask.has_value(),
+        "Check allows Sign on a key that cannot sign");
 }
 
 void life_cycle(Session& s) {
@@ -537,7 +555,7 @@ void life_cycle(Session& s) {
 
     s.check(
         OP, "Destroy", "a Pre-Active key",
-        "Create; Destroy; Get (must fail); Get Attributes (State)", destroy_pre_active);
+        "Create; Get; Destroy; Get (must fail); Get Attributes (State)", destroy_pre_active);
     s.check(
         OP, "Destroy", "an Active key is refused", "Create; Activate; Destroy (must fail)",
         destroy_active);
@@ -545,7 +563,8 @@ void life_cycle(Session& s) {
     s.check(OP, "Locate", "by Name", "Create with a Name; Locate (Name)", locate_by_name);
     s.check(
         OP, "Locate", "by several attributes",
-        "Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length)",
+        "Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length); Locate "
+        "(Name and another value of each of the other three in turn, which must find nothing)",
         locate_by_several);
     s.check(
         OP, "Locate", "Maximum Items and Offset Items",
@@ -564,8 +583,8 @@ void life_cycle(Session& s) {
 
     s.check(
         OP, "Check", "Cryptographic Usage Mask",
-        "Create (Encrypt|Decrypt); Activate; Check (Encrypt); Check (Sign, must fail or return the "
-        "allowed mask)",
+        "Create (Encrypt|Decrypt); Activate; Check (Encrypt); Check (Sign, must fail, or return a "
+        "mask and no Unique Identifier)",
         check_usage_mask);
 }
 
@@ -846,17 +865,26 @@ void add_single_valued(Session& s) {
     });
 }
 
-void add_multi_valued(Session& s) {
-    const std::string first = s.name();
-    const std::string id = create_aes(s, 256, first);
-    const std::string second = s.name();
-    add_attribute(s, id, Structures::name(second));
-    const std::vector<Item> names = kit::attributes(s, id, {Tag::Name});
-    for (const std::string& name : {first, second}) {
-        ensure(kit::items_contain(names, Structures::name(name)), [&] {
-            return std::format("the Name {} is not among {}", name, kit::items_line(names));
+/// A key with two Names.
+struct TwoNames {
+    std::string id;
+    Item first;
+    Item second;
+};
+
+/// Create with a Name and Add Attribute of a second one, read back.
+TwoNames with_two_names(Session& s) {
+    const std::string name = s.name();
+    const std::string id = create_aes(s, 256, name);
+    const TwoNames made{id, Structures::name(name), Structures::name(s.name())};
+    add_attribute(s, id, made.second);
+    const std::vector<Item> found = kit::attributes(s, id, {Tag::Name});
+    for (const Item& each : {made.first, made.second}) {
+        ensure(kit::items_contain(found, each), [&] {
+            return std::format("{} is not among {}", kit::item_line(each), kit::items_line(found));
         });
     }
+    return made;
 }
 
 void set_attribute_twice(Session& s) {
@@ -882,19 +910,29 @@ void modify_single_valued(Session& s) {
 }
 
 void modify_multi_valued(Session& s) {
-    const std::string first = s.name();
-    const std::string id = create_aes(s, 256, first);
-    const Item second = Structures::name(s.name());
-    modify_attribute(s, id, Structures::name(first), second);
-    const std::vector<Item> found = kit::attributes(s, id, {Tag::Name});
-    ensure(only_item(found, second), [&] {
-        return "Get Attributes returned " + kit::items_line(found);
-    });
+    const TwoNames key = with_two_names(s);
+    const Item third = Structures::name(s.name());
+    modify_attribute(s, key.id, key.first, third);
+    const std::vector<Item> found = kit::attributes(s, key.id, {Tag::Name});
+    ensure(
+        found.size() == 2 && kit::items_contain(found, key.second) &&
+            kit::items_contain(found, third),
+        [&] {
+            return std::format(
+                "Get Attributes returned {}, expected {} and {}", kit::items_line(found),
+                kit::item_line(key.second), kit::item_line(third));
+        });
 }
 
 void delete_by_reference(Session& s) {
     const std::string id = kit::create_aes(s, 256, kit::cipher_usage);
-    add_attribute(s, id, Item::text(Tag::Comment, "to delete"));
+    const Item comment = Item::text(Tag::Comment, "to delete");
+    add_attribute(s, id, comment);
+    const Item added = kit::attribute(s, id, Tag::Comment);
+    ensure(comment == added, [&] {
+        return std::format(
+            "after Add Attribute, Get Attributes returned {}", maybe_line(added));
+    });
     delete_attribute(s, id, {}, Structures::attribute_reference(Tag::Comment));
     const Item found = kit::attribute(s, id, Tag::Comment);
     ensure(found.empty(), [&] {
@@ -903,13 +941,10 @@ void delete_by_reference(Session& s) {
 }
 
 void delete_by_current(Session& s) {
-    const std::string first = s.name();
-    const std::string id = create_aes(s, 256, first);
-    const Item second = Structures::name(s.name());
-    add_attribute(s, id, second);
-    delete_attribute(s, id, second, {});
-    const std::vector<Item> found = kit::attributes(s, id, {Tag::Name});
-    ensure(only_item(found, Structures::name(first)), [&] {
+    const TwoNames key = with_two_names(s);
+    delete_attribute(s, key.id, key.second, {});
+    const std::vector<Item> found = kit::attributes(s, key.id, {Tag::Name});
+    ensure(only_item(found, key.first), [&] {
         return "Get Attributes returned " + kit::items_line(found);
     });
 }
@@ -955,7 +990,7 @@ void attributes(Session& s) {
     s.check(
         OP, "Add Attribute", "another instance of a multi-valued attribute",
         "Create with a Name; Add Attribute (a second Name); Get Attributes (Name)",
-        add_multi_valued);
+        with_two_names);
 
     s.check(
         OP, "Set Attribute", "replace the value of an attribute",
@@ -969,18 +1004,19 @@ void attributes(Session& s) {
         modify_single_valued);
     s.check(
         OP, "Modify Attribute", "one instance of a multi-valued attribute",
-        "Create with a Name; Modify Attribute (Current Attribute: the Name, New Attribute: another "
-        "Name); Get Attributes",
+        "Create with a Name; Add Attribute (a second Name); Get Attributes; Modify Attribute "
+        "(Current Attribute: the first Name, New Attribute: a third Name); Get Attributes",
         modify_multi_valued);
 
     s.check(
         OP, "Delete Attribute", "by Attribute Reference",
-        "Create; Add Attribute (Comment); Delete Attribute (Attribute Reference: Comment); Get "
-        "Attributes",
+        "Create; Add Attribute (Comment); Get Attributes; Delete Attribute (Attribute Reference: "
+        "Comment); Get Attributes",
         delete_by_reference);
     s.check(
         OP, "Delete Attribute", "by Current Attribute",
-        "Create with two Names; Delete Attribute (Current Attribute: one Name); Get Attributes",
+        "Create with a Name; Add Attribute (a second Name); Get Attributes; Delete Attribute "
+        "(Current Attribute: the second Name); Get Attributes",
         delete_by_current);
 
     s.check(
@@ -1078,23 +1114,6 @@ void sign_pss(Session& s) {
         throw Fail(s.raw());
     }
     ensure(valid, "OpenSSL does not accept the server's signature");
-}
-
-/// Settles a verification that must not say Valid: the server may answer
-/// Invalid or refuse. `verify` is the request; its Validity
-/// Indicator (0: none) is checked if it is answered.
-template <std::invocable Verify>
-void expect_invalid(Session& s, const std::string& what, const Verify& verify) {
-    std::optional<ValidityIndicator> indicator;
-    try {
-        indicator = verify();
-    } catch (const Fail& f) {
-        s.note(std::format("{}: refused with {} instead of answering Invalid", what, f.refusal()));
-        return;
-    }
-    ensure(indicator == ValidityIndicator::Invalid, [&] {
-        return std::format("{} gives {}, expected Invalid", what, maybe_enum(indicator));
-    });
 }
 
 void signature_verify_pss(Session& s) {
@@ -1302,10 +1321,17 @@ void derive_key_pbkdf2(Session& s) {
 
 } // namespace
 
-std::string re_key(Session& s, const std::string& old, std::optional<std::uint32_t> offset) {
-    const Id id = s.go("Re-key", ReKeyRequest{.unique_identifier = Id::of(old), .offset = offset})
+std::string re_key(
+    Session& s, const std::string& old, std::optional<std::uint32_t> offset,
+    const std::optional<Attributes>& attributes) {
+    const Id id = s.go("Re-key",
+                       ReKeyRequest{
+                           .unique_identifier = Id::of(old),
+                           .offset = offset,
+                           .attributes = attributes})
                       .unique_identifier;
     s.track(id);
+    ensure(id.text != old, "Re-key returned the same Unique Identifier");
     return id.text;
 }
 
@@ -1313,21 +1339,15 @@ namespace {
 
 void re_key_active(Session& s) {
     const std::string old = kit::active_aes(s, 256, kit::cipher_usage);
+    // The old key is read before Re-key: after it a server may have deactivated it, and not let
+    // Get read it.
+    const Bytes old_key = kit::get_bytes(s, old);
     const std::string new_id = re_key(s, old);
-    ensure(new_id != old, "Re-key returned the same Unique Identifier");
-    const GetResponse got =
-        s.go("Get the new key", GetRequest{.unique_identifier = Id::of(new_id)});
-    const auto new_key = kit::key_bytes(s, got.object);
-    // Cosmian KMS deactivates the old key, and does not let Get
-    // read a Deactivated key: see "Get / a Deactivated key".
-    const kit::Exported out =
-        kit::export_object(s, ExportRequest{.unique_identifier = Id::of(old)});
-    const auto old_key = kit::key_bytes(s, out.object);
+    const Bytes new_key = kit::get_bytes(s, new_id);
     const State state = kit::state(s, old);
     s.note("State of the old key: " + to_string(state));
     ensure(
-        new_key && new_key->size() == 32 && (!old_key || !kit::same(*new_key, *old_key)),
-        "the new key is not a different 256-bit key");
+        new_key.size() == 32 && new_key != old_key, "the new key is not a different 256-bit key");
     expect_link(s, new_id, LinkType::ReplacedObjectLink, old);
     expect_link(s, old, LinkType::ReplacementObjectLink, new_id);
 }
@@ -1335,7 +1355,6 @@ void re_key_active(Session& s) {
 void re_key_with_offset(Session& s) {
     const std::string old = kit::active_aes(s, 256, kit::cipher_usage);
     const std::string new_id = re_key(s, old, 3600);
-    ensure(new_id != old, "Re-key returned the same Unique Identifier");
     const State state = kit::state(s, new_id);
     const std::string state_name = to_string(state);
     s.note("State of the new key: " + state_name);
@@ -1345,6 +1364,21 @@ void re_key_with_offset(Session& s) {
         return std::format(
             "the new key is {}; with an Offset in the future it must be Pre-Active", state_name);
     });
+    const std::vector<Item> dates =
+        kit::attributes(s, new_id, {Tag::InitialDate, Tag::ActivationDate});
+    const auto initial = kit::items_get(dates, Tag::InitialDate).as_date_time();
+    const auto activation = kit::items_get(dates, Tag::ActivationDate).as_date_time();
+    const auto shown = [](std::optional<std::int64_t> date) {
+        return date ? std::format("Some({})", *date) : "None";
+    };
+    // A few seconds: the server may read its clock twice.
+    ensure(
+        initial && activation && *activation >= *initial + 3595 && *activation <= *initial + 3605,
+        [&] {
+            return std::format(
+                "Initial Date {} and Activation Date {} are not 3600 seconds apart",
+                shown(initial), shown(activation));
+        });
 }
 
 void re_key_key_pair_rsa(Session& s) {
@@ -1362,6 +1396,7 @@ void re_key_key_pair_rsa(Session& s) {
     s.track(new_public);
     s.track(new_private);
     ensure(pair.private_id != new_private, "Re-key Key Pair returned the same private key");
+    ensure(pair.public_id != new_public, "Re-key Key Pair returned the same public key");
     expect_link(s, new_private, LinkType::PublicKeyLink, new_public);
     expect_link(s, new_private, LinkType::ReplacedObjectLink, pair.private_id);
     expect_link(s, pair.private_id, LinkType::ReplacementObjectLink, new_private);
@@ -1381,12 +1416,12 @@ void key_derivation_and_rotation(Session& s) {
 
     s.check(
         OP, "Re-key", "an Active AES key",
-        "Create; Activate; Re-key; Get the new key; Export the old key; Get Attributes (Link) of "
-        "both",
+        "Create; Activate; Get; Re-key; Get the new key; Get Attributes (Link) of both",
         re_key_active);
     s.check(
         OP, "Re-key", "with an Offset",
-        "Create; Activate; Re-key (Offset 3600); Get Attributes (State, Activation Date)",
+        "Create; Activate; Re-key (Offset 3600); Get Attributes (State, Initial Date, Activation "
+        "Date)",
         re_key_with_offset);
 
     s.check(
@@ -1517,33 +1552,51 @@ std::string issued(Session& s, const std::string& common_name) {
     return certificate;
 }
 
-namespace {
-
-/// Get: the certificate `id`, parsed, and kept by the session. If it is not a certificate, null,
-/// and what it is in `other`.
-X509* get_certificate(Session& s, const std::string& id, std::string* other = nullptr) {
+StoredCertificate get_certificate(Session& s, const std::string& id) {
     const Item object = kit::get(s, id);
-    if (object.empty() || object.tag() != Tag::Certificate) {
-        if (other != nullptr) {
-            *other = kit::describe(object);
-        }
-        return nullptr;
-    }
-    const Bytes der = kit::child_bytes(object, Tag::CertificateValue).value_or(Bytes{});
-    return made(s, local_x509_from_der(s.raw(), local_argument(der)));
+    ensure(!object.empty() && object.tag() == Tag::Certificate, [&] {
+        return "Get returned a " + kit::describe(object);
+    });
+    Bytes der = kit::child_bytes(object, Tag::CertificateValue).value_or(Bytes{});
+    X509* parsed = made(s, local_x509_from_der(s.raw(), local_argument(der)));
+    return {parsed, std::move(der)};
 }
 
-void expect_certificate(Session& s, const std::string& id, const std::string& common_name) {
-    std::string other;
-    X509* parsed = get_certificate(s, id, &other);
-    if (parsed == nullptr) {
-        throw Fail::wrong("Get returned a " + other);
-    }
-    const std::string subject = local_subject(s.raw(), parsed);
+namespace {
+
+/// Get of a certificate, which must have the subject the checks ask for with this common name,
+/// and this public key.
+StoredCertificate expect_certificate(
+    Session& s, const std::string& id, const std::string& common_name, EVP_PKEY* key) {
+    StoredCertificate certificate = get_certificate(s, id);
+    const std::string subject = local_subject(s.raw(), certificate.parsed);
     s.note("subject: " + subject);
-    ensure(subject.find(common_name) != std::string::npos, [&] {
-        return std::format("the subject {} does not have the common name {}", subject, common_name);
-    });
+    struct Field {
+        int nid;
+        std::string_view label;
+        std::string expected;
+    };
+    for (const Field& field :
+         {Field{NID_commonName, "CN", common_name},
+          Field{NID_organizationName, "O", "KMIPKit interoperability"},
+          Field{NID_countryName, "C", "ES"}}) {
+        ensure(
+            local_subject_has(certificate.parsed, field.nid, field.expected.c_str()), [&] {
+                return std::format(
+                    "the {} of the subject {} is not {}", field.label, subject, field.expected);
+            });
+    }
+    made(s, X509_get0_pubkey(certificate.parsed));
+    ensure(
+        local_same_public_key(certificate.parsed, key), "the certificate has another public key");
+    return certificate;
+}
+
+/// The same, with the key of a public key of the server.
+void expect_certificate_of(
+    Session& s, const std::string& id, const std::string& common_name,
+    const std::string& public_id) {
+    expect_certificate(s, id, common_name, public_of(s, kit::get_block(s, public_id)));
 }
 
 void certify_kmip_subject(Session& s) {
@@ -1555,7 +1608,7 @@ void certify_kmip_subject(Session& s) {
     const std::string certificate = certify(
         s, "Certify",
         CertifyRequest{.unique_identifier = Id::of(pair.public_id), .attributes = attributes});
-    expect_certificate(s, certificate, common_name);
+    expect_certificate_of(s, certificate, common_name, pair.public_id);
     expect_link(s, certificate, LinkType::PublicKeyLink, pair.public_id);
     expect_link(s, pair.public_id, LinkType::CertificateLink, certificate);
 }
@@ -1563,7 +1616,7 @@ void certify_kmip_subject(Session& s) {
 void certify_cosmian_subject(Session& s) {
     const std::string common_name = s.name();
     const Certified made = self_signed(s, common_name);
-    expect_certificate(s, made.certificate, common_name);
+    expect_certificate_of(s, made.certificate, common_name, made.public_id);
     expect_link(s, made.certificate, LinkType::PublicKeyLink, made.public_id);
     expect_link(s, made.public_id, LinkType::CertificateLink, made.certificate);
 }
@@ -1574,14 +1627,12 @@ void certify_pkcs10(Session& s) {
     const std::string certificate = certify_request(
         s, common_name,
         Attributes{}.link(LinkType::PrivateKeyLink, issuer.private_id, s.version()));
-    expect_certificate(s, certificate, common_name);
-    X509* made = get_certificate(s, certificate);
-    X509* issuer_certificate = get_certificate(s, issuer.certificate);
-    if (made == nullptr || issuer_certificate == nullptr) {
-        throw Fail::wrong("Get did not return certificates");
-    }
+    const StoredCertificate request =
+        expect_certificate(s, certificate, common_name, local_rsa());
+    EVP_PKEY* issuer_key =
+        made(s, X509_get0_pubkey(get_certificate(s, issuer.certificate).parsed));
     // 1: the signature is the issuer's; 0: it is not; less: it could not be checked.
-    const int verified = X509_verify(made, X509_get0_pubkey(issuer_certificate));
+    const int verified = X509_verify(request.parsed, issuer_key);
     if (!local_ok(s.raw(), verified >= 0)) {
         throw Fail(s.raw());
     }
@@ -1591,19 +1642,14 @@ void certify_pkcs10(Session& s) {
 void certify_request_alone(Session& s) {
     const std::string common_name = s.name();
     const std::string certificate = certify_request(s, common_name);
-    expect_certificate(s, certificate, common_name);
-    X509* made = get_certificate(s, certificate);
-    if (made == nullptr) {
-        throw Fail::wrong("Get did not return a certificate");
-    }
-    s.note(std::format("issuer: {}", local_issuer(s.raw(), made)));
-    ensure(
-        local_same_public_key(made, local_rsa()),
-        "the certificate does not have the public key of the request");
+    const StoredCertificate made = expect_certificate(s, certificate, common_name, local_rsa());
+    s.note(std::format("issuer: {}", local_issuer(s.raw(), made.parsed)));
 }
 
-/// Re-certify, and if the server refuses it, again with the PKCS#10 request of the certificate.
-Id re_certify(Session& s, const std::string& certificate, const std::string& common_name) {
+/// Re-certify, and if the server refuses it, again with a PKCS#10 request made here, whose key
+/// `key` is then.
+Id re_certify(
+    Session& s, const std::string& certificate, const std::string& common_name, EVP_PKEY*& key) {
     try {
         return s.go("Re-certify", ReCertifyRequest{.unique_identifier = Id::of(certificate)})
             .unique_identifier;
@@ -1627,6 +1673,7 @@ Id re_certify(Session& s, const std::string& certificate, const std::string& com
             throw Fail(refusal);
         }
         s.note("the server renews the certificate with its request sent again");
+        key = local_rsa();
         return renewed;
     }
 }
@@ -1634,47 +1681,80 @@ Id re_certify(Session& s, const std::string& certificate, const std::string& com
 void re_certify_issued(Session& s) {
     const std::string common_name = s.name();
     const std::string certificate = issued(s, common_name);
+    const StoredCertificate original = get_certificate(s, certificate);
+    EVP_PKEY* key = made(s, X509_get0_pubkey(original.parsed));
     // Whether the server activates certificates or not does not matter.
     try {
         kit::activate(s, certificate);
     } catch (const Fail&) {
         // Forgiven.
     }
-    const Id id = certifying(s, [&] { return re_certify(s, certificate, common_name); });
+    const Id id = certifying(s, [&] { return re_certify(s, certificate, common_name, key); });
     s.track(id);
     const std::string renewed = id.text;
     ensure(certificate != renewed, "Re-certify returned the same Unique Identifier");
-    expect_certificate(s, renewed, common_name);
+    const StoredCertificate new_one = expect_certificate(s, renewed, common_name, key);
+    ensure(new_one.der != original.der, "Re-certify returned the same certificate");
     expect_link(s, renewed, LinkType::ReplacedObjectLink, certificate);
     expect_link(s, certificate, LinkType::ReplacementObjectLink, renewed);
 }
 
-/// Validate, and what the server must say of a valid certificate, which `what` names in the
-/// failure.
-void validate(Session& s, const ValidateRequest& request, const std::string& what) {
-    const ValidateResponse answer = s.go("Validate", request);
-    const std::string indicator = to_string(answer.validity_indicator);
-    s.note("Validity Indicator: " + indicator);
-    ensure(answer.validity_indicator == ValidityIndicator::Valid, [&] {
-        return std::format("{} is {}", what, indicator);
-    });
+/// Validate: what the server says.
+ValidityIndicator validate(Session& s, const std::string& step, const ValidateRequest& request) {
+    const ValidateResponse answer = s.go(step, request);
+    s.note("Validity Indicator: " + to_string(answer.validity_indicator));
+    return answer.validity_indicator;
 }
 
 /// Validate of one X.509 certificate sent in the request: what the server says of it.
 ValidityIndicator validate_value(Session& s, const std::string& step, const Bytes& der) {
-    const Item certificate = Item::structure(
-        Tag::Certificate,
-        {Item::enumeration(Tag::CertificateType, CertificateType::X509),
-         Item::bytes(Tag::CertificateValue, der)});
-    const ValidateResponse answer = s.go(step, ValidateRequest{.certificates = {certificate}});
-    s.note("Validity Indicator: " + to_string(answer.validity_indicator));
-    return answer.validity_indicator;
+    return validate(s, step, ValidateRequest{.certificates = {certificate_object(der)}});
+}
+
+/// Validate of one certificate of the server: what the server says of it.
+ValidityIndicator validate_stored(Session& s, const std::string& id) {
+    return validate(s, "Validate", ValidateRequest{.unique_identifiers = {Id::of(id)}});
+}
+
+/// A certificate with the last byte of its signature changed.
+Bytes altered(Bytes der) {
+    der.back() ^= 1;
+    return der;
+}
+
+/// Settles a validation that must not say Valid: the server may say anything else, or refuse the
+/// certificate.
+template <std::invocable Validation>
+void expect_not_valid(Session& s, const Validation& validation) {
+    // INTEROP 2026-12-16, Cosmian KMS 5.30.0: over HTTPS it closes the connection after it
+    // answers Invalid, without saying so. HTTP allows it; what comes next is not what this looks
+    // at.
+    ValidityIndicator indicator{};
+    try {
+        indicator = validation();
+    } catch (const Fail& f) {
+        s.reconnect();
+        s.note(std::format("the altered certificate: {} refused with {}", f.step(), f.refusal()));
+        return;
+    }
+    s.reconnect();
+    ensure(
+        indicator != ValidityIndicator::Valid,
+        "a certificate with its signature altered is Valid");
+}
+
+/// Validate of a certificate with its signature altered, in the request.
+void altered_is_not_valid(Session& s, const Bytes& der) {
+    expect_not_valid(s, [&] {
+        return validate_value(s, "Validate of an altered certificate", altered(der));
+    });
 }
 
 void validate_in_request(Session& s) {
     const auto der =
         local(s, local_certificate, local_ec(NID_X9_62_prime256v1), "kmipkit-interop-validate");
     if (validate_value(s, "Validate", der) == ValidityIndicator::Valid) {
+        altered_is_not_valid(s, der);
         return;
     }
     // Whom a server trusts is its policy (6.1.57 of KMIP 2.1), and
@@ -1684,44 +1764,48 @@ void validate_in_request(Session& s) {
         "the server does not hold valid a self-signed certificate it does not know, which KMIP "
         "leaves to its policy: the certificate sent is one the server issued, read with Get");
     const std::string certificate = issued(s, s.name());
-    const Item read = kit::get(s, certificate);
-    const auto value = kit::child_bytes(read, Tag::CertificateValue);
-    if (read.empty() || read.tag() != Tag::Certificate || !value) {
-        throw Fail::wrong("Get does not return a Certificate");
-    }
+    const Bytes read = get_certificate(s, certificate).der;
     const ValidityIndicator indicator =
-        validate_value(s, "Validate a certificate the server issued", *value);
+        validate_value(s, "Validate a certificate the server issued", read);
     ensure(indicator == ValidityIndicator::Valid, [&] {
         return "a certificate the server issued, sent in the request, is " + to_string(indicator);
     });
+    altered_is_not_valid(s, read);
 }
 
 void validate_on_server(Session& s) {
     const std::string certificate = issued(s, s.name());
-    validate(
-        s, ValidateRequest{.unique_identifiers = {Id::of(certificate)}},
-        "a certificate the server issued");
+    const ValidityIndicator indicator = validate_stored(s, certificate);
+    ensure(indicator == ValidityIndicator::Valid, [&] {
+        return "a certificate the server issued is " + to_string(indicator);
+    });
+    const Bytes read = get_certificate(s, certificate).der;
+    expect_not_valid(s, [&] {
+        return validate_stored(s, kit::register_object(s, certificate_object(altered(read))));
+    });
 }
 
 void certificates(Session& s) {
     s.check(
         OP, "Certify", "a public key, subject as KMIP attributes",
         "Create Key Pair (RSA 2048); Certify (public key; Certificate Type X.509; Certificate "
-        "Subject CN, O, C); Get; parse the certificate",
+        "Subject CN, O, C); Get of the certificate and of the public key; compare the subject and "
+        "the key",
         certify_kmip_subject);
     // What Cosmian KMS adds to KMIP: only against it (`--vendor cosmian`).
     if (s.server_is("cosmian")) {
         s.check(
             OP, "Certify", "a public key, subject in Cosmian's Certificate Attributes structure",
             "Create Key Pair (RSA 2048); Certify (public key; subject inside a structure with "
-            "Cosmian's extension tag); Get; parse the certificate",
+            "Cosmian's extension tag); Get of the certificate and of the public key; compare the "
+            "subject and the key",
             certify_cosmian_subject);
     }
     s.check(
         OP, "Certify", "a PKCS#10 certificate request, signed by an issuer on the server",
         "Certify a self-signed issuer; Certify (Certificate Request Type PKCS#10, Certificate "
-        "Request Value; Link to the issuer's private key); Get; verify the signature with the "
-        "issuer's certificate",
+        "Request Value; Link to the issuer's private key); Get; the subject and the public key "
+        "are those of the request; verify the signature with the issuer's certificate",
         certify_pkcs10);
 
     s.check(
@@ -1732,15 +1816,20 @@ void certificates(Session& s) {
 
     s.check(
         OP, "Re-certify", "a certificate the server issued",
-        "Certify; Activate; Re-certify, with a PKCS#10 request if the server refuses without one; "
-        "Get; Get Attributes (Link)",
+        "Certify; Get; Activate; Re-certify, with a PKCS#10 request if the server refuses without "
+        "one; Get (another certificate with the same subject and public key, or the request's); "
+        "Get Attributes (Link)",
         re_certify_issued);
 
     s.check(
         OP, "Validate", "a certificate in the request",
-        "Validate (Certificate: self-signed, made here)", validate_in_request);
+        "Validate (Certificate: self-signed, made here, or else one the server issued); Validate "
+        "of the same with its signature altered (must not be Valid)",
+        validate_in_request);
     s.check(
-        OP, "Validate", "a certificate on the server", "Certify; Validate (Unique Identifier)",
+        OP, "Validate", "a certificate on the server",
+        "Certify; Validate (Unique Identifier); Get; Register the certificate with its signature "
+        "altered; Validate (its Unique Identifier; must not be Valid)",
         validate_on_server);
 }
 
@@ -1777,6 +1866,13 @@ std::vector<Id> create_split_key(Session& s, const SplitMethod& how, const std::
     for (const Id& id : ids) {
         s.track(id);
     }
+    bool distinct = true;
+    for (auto id = ids.begin(); id != ids.end(); ++id) {
+        distinct = distinct && std::find(std::next(id), ids.end(), *id) == ids.end();
+    }
+    ensure(distinct && ids.size() == static_cast<std::size_t>(how.parts), [&] {
+        return std::format("the server returned {} for {} parts", ids_line(ids), how.parts);
+    });
     return ids;
 }
 
@@ -1787,10 +1883,6 @@ void create_split_key_new(Session& s, const SplitMethod& how, bool existing) {
         of = Id::of(kit::create_aes(s, 256, kit::cipher_usage));
     }
     const std::vector<Id> ids = create_split_key(s, how, of);
-    ensure(ids.size() == static_cast<std::size_t>(how.parts), [&] {
-        return std::format(
-            "the server returned {} identifiers for {} parts", ids.size(), how.parts);
-    });
     const Item split_key = Item::enumeration(Tag::ObjectType, ObjectType::SplitKey);
     for (std::size_t i = 0; i < ids.size(); i++) {
         const Item found = kit::attribute(s, ids[i].text, Tag::ObjectType);
@@ -1804,6 +1896,7 @@ void create_split_key_new(Session& s, const SplitMethod& how, bool existing) {
 void get_split_key_parts(Session& s, const SplitMethod& how) {
     const std::string original = kit::create_aes(s, 256, kit::cipher_usage);
     const std::vector<Id> ids = create_split_key(s, how, Id::of(original));
+    std::vector<std::int32_t> numbers;
     for (std::size_t i = 0; i < ids.size(); i++) {
         const Item object = kit::get(s, ids[i].text);
         const auto part = i + 1;
@@ -1812,10 +1905,25 @@ void get_split_key_parts(Session& s, const SplitMethod& how) {
         }
         const auto parts = integer_of(object, Tag::SplitKeyParts);
         const auto threshold = integer_of(object, Tag::SplitKeyThreshold);
-        ensure(parts == how.parts && threshold == how.threshold, [&] {
-            return std::format("part {} says {} parts, threshold {}", part, parts, threshold);
-        });
+        const auto method = kit::child_enumeration<SplitKeyMethod>(object, Tag::SplitKeyMethod);
+        ensure(
+            parts == how.parts && threshold == how.threshold && method == how.method, [&] {
+                return std::format(
+                    "part {} says {} parts, threshold {}, {}", part, parts, threshold,
+                    to_string(method));
+            });
+        numbers.push_back(integer_of(object, Tag::KeyPartIdentifier));
     }
+    std::ranges::sort(numbers);
+    bool right = true;
+    std::vector<std::string> shown;
+    for (std::size_t i = 0; i < numbers.size(); i++) {
+        right = right && numbers[i] == static_cast<std::int32_t>(i + 1);
+        shown.push_back(std::to_string(numbers[i]));
+    }
+    ensure(right, [&] {
+        return std::format("the Key Part Identifiers are [{}]", kit::join(shown));
+    });
 }
 
 void join_split_key(Session& s, const SplitMethod& how) {
@@ -1884,7 +1992,33 @@ void logout(Session& s, const Item& ticket) {
     s.go("Logout", LogoutRequest{.ticket = ticket});
 }
 
+/// Create on a new connection whose requests carry `ticket` (empty: nothing) and not the
+/// credential of the run, if it has one.
+void create_with_ticket(Session& s, const Item& ticket = {}) {
+    struct reach how{};
+    how.no_credential = true;
+    s.reach(how);
+    try {
+        if (!ticket.empty()) {
+            s.with_credential(ticket_credential(ticket));
+        }
+        kit::create_aes(s, 256, kit::cipher_usage);
+    } catch (const Fail&) {
+        s.reach({});
+        throw;
+    }
+    s.reach({});
+}
+
 void login_ticket(Session& s) {
+    try {
+        create_with_ticket(s);
+        s.note(
+            "the server also does it without a Credential (it knows the client by its TLS "
+            "certificate, or asks for none): that it reads the ticket is not proved");
+    } catch (const Fail&) {
+        // It needs one.
+    }
     const Item ticket =
         s.go("Login",
              LoginRequest{.lease_time = Item::interval(Tag::LeaseTime, 60), .request_count = 5})
@@ -1893,47 +2027,34 @@ void login_ticket(Session& s) {
         std::format(
             "ticket of {} bytes",
             kit::child_bytes(ticket, Tag::TicketValue).value_or(Bytes{}).size()));
-    s.with_credential(ticket_credential(ticket));
-    std::optional<Fail> queried;
+    std::optional<Fail> created;
     try {
-        query(s, "Query with the ticket", {QueryFunction::QueryServerInformation});
+        create_with_ticket(s, ticket);
     } catch (const Fail& f) {
-        queried = f;
+        created = f;
     }
-    s.reconnect();
     // Whether Logout works is another check's business.
     try {
         logout(s, ticket);
     } catch (const Fail&) {
-        if (!queried) {
-            // Forgiven: the ticket worked.
-            return;
-        }
+        // Forgiven.
     }
-    if (queried) {
-        throw *queried;
+    if (created) {
+        throw *created;
     }
 }
 
 void logout_ticket(Session& s) {
     const Item ticket = s.go("Login", LoginRequest{}).ticket;
+    create_with_ticket(s, ticket);
     logout(s, ticket);
-    s.with_credential(ticket_credential(ticket));
-    bool worked{};
-    std::string reason;
     try {
-        query(s, "Query with the ticket", {QueryFunction::QueryServerInformation});
-        worked = true;
+        create_with_ticket(s, ticket);
     } catch (const Fail& f) {
-        worked = false;
-        s.reconnect();
-        reason = f.refusal();
+        s.note("after Logout the ticket is refused with " + f.refusal());
+        return;
     }
-    s.reconnect();
-    if (worked) {
-        throw Fail::wrong("the ticket still works after Logout");
-    }
-    s.note("after Logout the ticket is refused with " + reason);
+    throw Fail::wrong("the ticket still works after Logout");
 }
 
 void delegated_login(Session& s) {
@@ -2043,23 +2164,21 @@ namespace {
 
 void set_default_length(Session& s) {
     set_defaults(s, "Set Defaults", length_defaults());
-    // Back to the server's own; if it cannot, the check still passed.
-    try {
-        set_defaults(s, "Set Defaults (none)", {});
-    } catch (const Fail&) {
-        // Forgiven.
-    }
+    set_defaults(s, "Set Defaults (none)", {});
 }
 
 void sessions(Session& s) {
     s.check(
         OP, "Login", "a ticket that authenticates later requests",
-        "Login (Lease Time 60 s, Request Count 5); Query with the Ticket as a Credential",
+        "Create without a Credential, to see if the server needs one; Login (Lease Time 60 s, "
+        "Request Count 5); Create with the Ticket as the only Credential",
         login_ticket);
     s.also(AREA_BASE_OBJECT, "Credential");
     s.check(
         OP, "Logout", "the ticket stops working",
-        "Login; Logout (Ticket); Query with the Ticket as a Credential (must fail)", logout_ticket);
+        "Login; Create with the Ticket as the only Credential; Logout (Ticket); the same Create "
+        "(must fail)",
+        logout_ticket);
     s.check(
         OP, "Delegated Login", "rights over one operation",
         "Delegated Login (Rights: Operations [Get])", delegated_login);

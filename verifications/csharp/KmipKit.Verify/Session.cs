@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using KmipKit;
 using KmipKit.Spec;
 
@@ -290,7 +291,16 @@ public sealed class Session : IDisposable
             }
             catch (KmipException e)
             {
-                if (e.Kind != ErrorKind.Server)
+                if (e.Kind == ErrorKind.Server)
+                {
+                    // Destroyed already, with its key pair or by the check, or
+                    // refused and still there.
+                    if (Exists(id))
+                    {
+                        _leftBehind.Add(id);
+                    }
+                }
+                else
                 {
                     // Nor were the ones before it destroyed.
                     _leftBehind.AddRange(objects.GetRange(0, i + 1));
@@ -306,6 +316,25 @@ public sealed class Session : IDisposable
             {
                 _leftBehind.Add(accounts[i]);
             }
+        }
+    }
+
+    /// <summary>
+    /// Whether the server still has an object it did not destroy: it answers for
+    /// it with a State other than the destroyed ones.
+    /// </summary>
+    private bool Exists(string id)
+    {
+        try
+        {
+            GetAttributesResponse answer = _client!.GetAttributes(new GetAttributesRequest().WithUniqueIdentifier(id)
+                .WithAttributeReferences(new[] { Kit.MakeReference(Tag.State) }));
+            uint? state = answer.Attributes?.Items.FirstOrDefault(item => item.Tag == Tag.State)?.EnumerationValue;
+            return state is not (State.Destroyed or State.DestroyedCompromised);
+        }
+        catch (KmipException)
+        {
+            return false;
         }
     }
 

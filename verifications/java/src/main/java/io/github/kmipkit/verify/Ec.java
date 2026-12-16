@@ -49,7 +49,28 @@ public final class Ec {
             "7",
             "79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798",
             "483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8",
-            "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141");
+            "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141"),
+        P192("1.2.840.10045.3.1.1", RecommendedCurve.P_192,
+            "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFFFFFFFFFFFF",
+            "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFFFFFFFFFFFC",
+            "64210519E59C80E70FA7E9AB72243049FEB8DEECC146B9B1",
+            "188DA80EB03090F67CBF20EB43A18800F4FF0AFD82FF1012",
+            "07192B95FFC8DA78631011ED6B24CDD573F977A11E794811",
+            "FFFFFFFFFFFFFFFFFFFFFFFF99DEF836146BC9B1B4D22831"),
+        P224("1.3.132.0.33", RecommendedCurve.P_224,
+            "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF000000000000000000000001",
+            "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFFFFFFFFFFFFFFFFFFFE",
+            "B4050A850C04B3ABF54132565044B0B7D7BFD8BA270B39432355FFB4",
+            "B70E0CBD6BB4BF7F321390B94A03C1D356C21122343280D6115C1D21",
+            "BD376388B5F723FB4C22DFE6CD4375A05A07476444D5819985007E34",
+            "FFFFFFFFFFFFFFFFFFFFFFFFFFFF16A2E0B8F03E13DD29455C5C2A3D"),
+        BRAINPOOL_P256R1("1.3.36.3.3.2.8.1.1.7", RecommendedCurve.BRAINPOOLP256R1,
+            "A9FB57DBA1EEA9BC3E660A909D838D726E3BF623D52620282013481D1F6E5377",
+            "7D5A0975FC2C3057EEF67530417AFFE7FB8055C126DC5C6CE94A4B44F330B5D9",
+            "26DC5C6CE94A4B44F330B5D9BBD77CBF958416295CF7E1CE6BCCDC18FF8C07B6",
+            "8BD2AEB9CB7E57CB2C4B482FFC81B7AFB9DE27E1E3BD23C23A4453BD9ACE3262",
+            "547EF835C3DAC4FD97F8461A14611DC9C27745132DED8E545C1D54C72F046997",
+            "A9FB57DBA1EEA9BC3E660A909D838D718C397AA3B561A6F7901E0E82974856A7");
 
         /** The OID that names it in keys and certificates. */
         public final String oid;
@@ -170,7 +191,7 @@ public final class Ec {
         public final BigInteger y;
 
         public Public(Curve curve, BigInteger x, BigInteger y) {
-            if (!onCurve(curve, x, y)) {
+            if (x.compareTo(curve.p) >= 0 || y.compareTo(curve.p) >= 0 || !onCurve(curve, x, y)) {
                 throw new IllegalArgumentException("the point is not on the curve " + curve);
             }
             this.curve = curve;
@@ -227,13 +248,22 @@ public final class Ec {
         public final Public publicKey;
 
         public Private(Curve curve, BigInteger d) {
+            this(curve, d, null);
+        }
+
+        /** With the public key that came with it, which may not be its own; null: the one it has. */
+        Private(Curve curve, BigInteger d, Public given) {
             if (d.signum() <= 0 || d.compareTo(curve.n) >= 0) {
                 throw new IllegalArgumentException("the private number is not below the order of " + curve);
             }
             this.curve = curve;
             this.d = d;
-            BigInteger[] q = multiply(curve, d, curve.base());
-            this.publicKey = new Public(curve, q[0], q[1]);
+            if (given != null) {
+                this.publicKey = given;
+            } else {
+                BigInteger[] q = multiply(curve, d, curve.base());
+                this.publicKey = new Public(curve, q[0], q[1]);
+            }
         }
 
         /** The private number in as many bytes as the order has. */
@@ -287,7 +317,8 @@ public final class Ec {
         if (point.length == 1 + length && (point[0] == 2 || point[0] == 3)) {
             BigInteger x = new BigInteger(1, Arrays.copyOfRange(point, 1, point.length));
             BigInteger right = x.pow(3).add(curve.a.multiply(x)).add(curve.b).mod(curve.p);
-            // Every curve here has p = 3 mod 4, where this is the square root.
+            // The square root where p = 3 mod 4.
+            // shortcut: not so for P-224, whose compressed points are refused below; no check asks for them
             BigInteger y = right.modPow(curve.p.add(BigInteger.ONE).shiftRight(2), curve.p);
             if (y.testBit(0) != (point[0] == 3)) {
                 y = curve.p.subtract(y);
@@ -338,6 +369,10 @@ public final class Ec {
             }
             r = parts.get(0).integer();
             s = parts.get(1).integer();
+            // Only DER: the numbers with no more zeros than they need.
+            if (!Arrays.equals(Der.sequence(Der.integer(r), Der.integer(s)), signature)) {
+                return false;
+            }
         } catch (IllegalArgumentException e) {
             return false;
         }

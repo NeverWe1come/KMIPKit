@@ -24,6 +24,7 @@ import "C"
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
@@ -379,7 +380,11 @@ func (s *session) destroy(id string) bool {
 
 func destroyPreActive(s *session) bool {
 	id, ok := s.createAES(256, cipherUsage)
-	if !ok || !s.destroy(id) {
+	if !ok {
+		return false
+	}
+	// Without this, a server that refuses every Get would pass.
+	if _, ok := s.getBytes(id); !ok || !s.destroy(id) {
 		return false
 	}
 	if _, ok := s.get(id); ok {
@@ -467,13 +472,33 @@ func locateBySeveral(s *session) bool {
 		idsLine(found.UniqueIdentifiers), id) {
 		return false
 	}
-	otherLength := named(name).AddInteger(kmipkit.TagCryptographicLength, 256)
-	none, ok := s.locate(otherLength, nil, nil)
-	if !ok {
+	for _, other := range []*kmipkit.Item{
+		kmipkit.Enumeration(kmipkit.TagObjectType, kmipkit.ObjectTypeSecretData),
+		kmipkit.Enumeration(kmipkit.TagCryptographicAlgorithm, kmipkit.CryptographicAlgorithmTripleDES),
+		kmipkit.Integer(kmipkit.TagCryptographicLength, 256),
+	} {
+		line := itemLine(other)
+		none, ok := s.locate(named(name).Add(other), nil, nil)
+		if !ok || !s.ensure(len(none.UniqueIdentifiers) == 0, "Locate with %s still found %s", line,
+			idsLine(none.UniqueIdentifiers)) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameIDs reports whether the two lists have the same identifiers, in any
+// order.
+func sameIDs(found, expected []kmipkit.ID) bool {
+	if len(found) != len(expected) {
 		return false
 	}
-	return s.ensure(len(none.UniqueIdentifiers) == 0,
-		"Locate with another Cryptographic Length still found %s", idsLine(none.UniqueIdentifiers))
+	for _, each := range expected {
+		if !slices.ContainsFunc(found, func(id kmipkit.ID) bool { return id.Text == each.Text }) {
+			return false
+		}
+	}
+	return true
 }
 
 func locatePages(s *session) bool {
@@ -486,10 +511,13 @@ func locatePages(s *session) bool {
 			kmipkit.Text(kmipkit.TagApplicationNamespace, namespace),
 			kmipkit.Text(kmipkit.TagApplicationData, "paging"))
 	}
+	var ids []kmipkit.ID
 	for range 3 {
-		if _, ok := s.createAESNamed(128, "", group()); !ok {
+		id, ok := s.createAESNamed(128, "", group())
+		if !ok {
 			return false
 		}
+		ids = append(ids, kmipkit.TextID(id))
 	}
 	byGroup := kmipkit.NewAttributes().Add(group())
 
@@ -497,8 +525,8 @@ func locatePages(s *session) bool {
 	if !ok {
 		return false
 	}
-	if !s.ensure(len(all.UniqueIdentifiers) == 3, "Locate (the attribute) found %d of 3",
-		len(all.UniqueIdentifiers)) {
+	if !s.ensure(sameIDs(all.UniqueIdentifiers, ids), "Locate (the attribute) found %s, expected %s",
+		idsLine(all.UniqueIdentifiers), idsLine(ids)) {
 		return false
 	}
 	first, ok := s.locate(byGroup, ptr[int32](2), nil)
@@ -520,12 +548,8 @@ func locatePages(s *session) bool {
 	if !s.ensure(len(rest.UniqueIdentifiers) == 1, "Offset Items 2 returned %d", len(rest.UniqueIdentifiers)) {
 		return false
 	}
-	repeated := false
-	for _, one := range first.UniqueIdentifiers {
-		last := rest.UniqueIdentifiers[0].Text
-		repeated = repeated || (one.Text != "" && last != "" && one.Text == last)
-	}
-	return s.ensure(!repeated, "Offset Items returned an identifier of the first page")
+	pages := slices.Concat(first.UniqueIdentifiers, rest.UniqueIdentifiers)
+	return s.ensure(sameIDs(pages, ids), "the two pages are %s, expected %s", idsLine(pages), idsLine(ids))
 }
 
 func locateServerLimit(s *session) bool {
@@ -538,8 +562,8 @@ func locateServerLimit(s *session) bool {
 		s.note("%d identifiers, without Located Items: a limit of the server cannot be seen", returned)
 		return true
 	}
-	located := max(int(*all.LocatedItems), 0)
-	if !s.ensure(located >= returned, "Located Items is %d, and %d identifiers came back", located, returned) {
+	located := int(*all.LocatedItems)
+	if !s.ensure(located >= 0, "Located Items is %d", located) || !s.ensure(located >= returned, "Located Items is %d, and %d identifiers came back", located, returned) {
 		return false
 	}
 	if located == returned {
@@ -606,8 +630,9 @@ func checkUsageMask(s *session) bool {
 	if !s.ensure(answered != "" && answered == id, "Check answered for %s", answered) {
 		return false
 	}
-	// KMIP: if the check fails, the response carries the value that would
-	// pass (2.1 §6.1.8).
+	// KMIP 2.1 §6.1.8: if the client may not use the object so, the server
+	// does not return the Unique Identifier, and returns the attribute that
+	// caused the denial.
 	request.CryptographicUsageMask = ptr(kmipkit.CryptographicUsageMaskSign)
 	answer := &kmipkit.CheckResponse{}
 	if s.send("Check", request, answer) {
@@ -617,8 +642,8 @@ func checkUsageMask(s *session) bool {
 		} else {
 			s.note("Check (Sign) on an Encrypt|Decrypt key succeeded, returning mask None")
 		}
-		return s.ensure(answer.CryptographicUsageMask != nil,
-			"Check (Sign) passed on a key that cannot sign, returning no mask")
+		return s.ensure(answer.UniqueIdentifier.Text == "" && answer.CryptographicUsageMask != nil,
+			"Check allows Sign on a key that cannot sign")
 	}
 	if !s.wasRefused() {
 		return false
@@ -650,13 +675,15 @@ func lifeCycle(s *session) {
 		revokeCompromiseDate)
 
 	s.check(areaOperation, "Destroy", "a Pre-Active key",
-		"Create; Destroy; Get (must fail); Get Attributes (State)", destroyPreActive)
+		"Create; Get; Destroy; Get (must fail); Get Attributes (State)", destroyPreActive)
 	s.check(areaOperation, "Destroy", "an Active key is refused", "Create; Activate; Destroy (must fail)",
 		destroyActive)
 
 	s.check(areaOperation, "Locate", "by Name", "Create with a Name; Locate (Name)", locateByName)
 	s.check(areaOperation, "Locate", "by several attributes",
-		"Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length)",
+		"Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length); "+
+			"Locate (Name and another value of each of the other three in turn, which must find "+
+			"nothing)",
 		locateBySeveral)
 	s.check(areaOperation, "Locate", "Maximum Items and Offset Items",
 		"Create three keys with one Application Specific Information; Locate (the attribute) "+
@@ -670,8 +697,8 @@ func lifeCycle(s *session) {
 		"Create; Activate; Locate (Name, State Active), then (Name, State Pre-Active)", locateByState)
 
 	s.check(areaOperation, "Check", "Cryptographic Usage Mask",
-		"Create (Encrypt|Decrypt); Activate; Check (Encrypt); Check (Sign, must fail or return "+
-			"the allowed mask)",
+		"Create (Encrypt|Decrypt); Activate; Check (Encrypt); Check (Sign, must fail, or "+
+			"return a mask and no Unique Identifier)",
 		checkUsageMask)
 }
 
@@ -1025,27 +1052,33 @@ func addSingleValued(s *session) bool {
 	return s.ensure(itemEqual(found, comment), "Get Attributes returned %s", maybeLine(found))
 }
 
-func addMultiValued(s *session) bool {
-	first := s.newName()
-	id, ok := s.createAESNamed(256, first, nil)
+// withTwoNames is Create with a Name and Add Attribute of a second one, read
+// back: the key and both names.
+func (s *session) withTwoNames() (id string, first, second *kmipkit.Item, ok bool) {
+	name := s.newName()
+	id, ok = s.createAESNamed(256, name, nil)
 	if !ok {
-		return false
+		return "", nil, nil, false
 	}
-	second := s.newName()
-	if !s.addAttribute(id, makeName(second)) {
-		return false
+	first, second = makeName(name), makeName(s.newName())
+	if !s.addAttribute(id, second) {
+		return "", nil, nil, false
 	}
 	names, ok := s.attributes(id, kmipkit.TagName)
 	if !ok {
-		return false
+		return "", nil, nil, false
 	}
-	for _, each := range []string{first, second} {
-		if !s.ensure(itemsContain(names, makeName(each)), "the Name %s is not among %s", each,
-			itemsLine(names)) {
-			return false
+	for _, each := range []*kmipkit.Item{first, second} {
+		if !s.ensure(itemsContain(names, each), "%s is not among %s", itemLine(each), itemsLine(names)) {
+			return "", nil, nil, false
 		}
 	}
-	return true
+	return id, first, second, true
+}
+
+func addMultiValued(s *session) bool {
+	_, _, _, ok := s.withTwoNames()
+	return ok
 }
 
 func setAttributeTwice(s *session) bool {
@@ -1081,25 +1114,31 @@ func modifySingleValued(s *session) bool {
 }
 
 func modifyMultiValued(s *session) bool {
-	first := s.newName()
-	id, ok := s.createAESNamed(256, first, nil)
+	id, first, second, ok := s.withTwoNames()
 	if !ok {
 		return false
 	}
-	second := makeName(s.newName())
-	if !s.modifyAttribute(id, makeName(first), second) {
+	third := makeName(s.newName())
+	if !s.modifyAttribute(id, first, third) {
 		return false
 	}
 	found, ok := s.attributes(id, kmipkit.TagName)
 	if !ok {
 		return false
 	}
-	return s.ensure(onlyItem(found, second), "Get Attributes returned %s", itemsLine(found))
+	return s.ensure(len(found) == 2 && itemsContain(found, second) && itemsContain(found, third),
+		"Get Attributes returned %s, expected %s and %s", itemsLine(found), itemLine(second), itemLine(third))
 }
 
 func deleteByReference(s *session) bool {
 	id, ok := s.createAES(256, cipherUsage)
-	if !ok || !s.addAttribute(id, kmipkit.Text(kmipkit.TagComment, "to delete")) {
+	comment := kmipkit.Text(kmipkit.TagComment, "to delete")
+	if !ok || !s.addAttribute(id, comment) {
+		return false
+	}
+	added, ok := s.attribute(id, kmipkit.TagComment)
+	if !ok || !s.ensure(itemEqual(added, comment), "after Add Attribute, Get Attributes returned %s",
+		maybeLine(added)) {
 		return false
 	}
 	if !s.deleteAttribute(id, nil, makeReference(kmipkit.TagComment)) {
@@ -1113,20 +1152,15 @@ func deleteByReference(s *session) bool {
 }
 
 func deleteByCurrent(s *session) bool {
-	first := s.newName()
-	id, ok := s.createAESNamed(256, first, nil)
-	if !ok {
-		return false
-	}
-	second := makeName(s.newName())
-	if !s.addAttribute(id, second) || !s.deleteAttribute(id, second, nil) {
+	id, first, second, ok := s.withTwoNames()
+	if !ok || !s.deleteAttribute(id, second, nil) {
 		return false
 	}
 	found, ok := s.attributes(id, kmipkit.TagName)
 	if !ok {
 		return false
 	}
-	return s.ensure(onlyItem(found, makeName(first)), "Get Attributes returned %s", itemsLine(found))
+	return s.ensure(onlyItem(found, first), "Get Attributes returned %s", itemsLine(found))
 }
 
 func adjustInterval(s *session) bool {
@@ -1177,16 +1211,17 @@ func attributeOperations(s *session) {
 			"Attributes",
 		modifySingleValued)
 	s.check(areaOperation, "Modify Attribute", "one instance of a multi-valued attribute",
-		"Create with a Name; Modify Attribute (Current Attribute: the Name, New Attribute: "+
-			"another Name); Get Attributes",
+		"Create with a Name; Add Attribute (a second Name); Get Attributes; Modify Attribute "+
+			"(Current Attribute: the first Name, New Attribute: a third Name); Get Attributes",
 		modifyMultiValued)
 
 	s.check(areaOperation, "Delete Attribute", "by Attribute Reference",
-		"Create; Add Attribute (Comment); Delete Attribute (Attribute Reference: Comment); Get "+
-			"Attributes",
+		"Create; Add Attribute (Comment); Get Attributes; Delete Attribute (Attribute "+
+			"Reference: Comment); Get Attributes",
 		deleteByReference)
 	s.check(areaOperation, "Delete Attribute", "by Current Attribute",
-		"Create with two Names; Delete Attribute (Current Attribute: one Name); Get Attributes",
+		"Create with a Name; Add Attribute (a second Name); Get Attributes; Delete Attribute "+
+			"(Current Attribute: the second Name); Get Attributes",
 		deleteByCurrent)
 
 	s.check(areaOperation, "Adjust Attribute", "increment an Interval",
@@ -1547,53 +1582,31 @@ func deriveKeyPBKDF2(s *session) bool {
 	return s.ensure(same, "the derived key is not PBKDF2-HMAC-SHA256 of the password")
 }
 
-// reKey is Re-key, with an Offset or without (nil).
-func (s *session) reKey(old string, offset *uint32) (string, bool) {
-	answer := &kmipkit.ReKeyResponse{}
-	if !s.send("Re-key", &kmipkit.ReKeyRequest{UniqueIdentifier: kmipkit.TextID(old), Offset: offset}, answer) {
-		return "", false
-	}
-	s.track(answer.UniqueIdentifier.Text)
-	return answer.UniqueIdentifier.Text, true
-}
-
 func reKeyActive(s *session) bool {
 	old, ok := s.activeAES(256, cipherUsage)
 	if !ok {
 		return false
 	}
-	newID, ok := s.reKey(old, nil)
+	// Before Re-key: after it a server may have deactivated the old key, and
+	// not let Get read it.
+	oldKey, ok := s.getBytes(old)
 	if !ok {
 		return false
 	}
-	if !s.ensure(newID != old, "Re-key returned the same Unique Identifier") {
-		return false
-	}
-	got := &kmipkit.GetResponse{}
-	if !s.send("Get the new key", &kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID(newID)}, got) {
-		return false
-	}
-	newKey, ok := s.keyBytes(got.Object)
-	if !ok {
-		newKey = nil
-	}
-	// Cosmian KMS deactivates the old key, and does not let Get read a
-	// Deactivated key: see "Get / a Deactivated key".
-	out, ok := s.export(&kmipkit.ExportRequest{UniqueIdentifier: kmipkit.TextID(old)})
+	newID, ok := s.reKey(old, nil, nil)
 	if !ok {
 		return false
 	}
-	oldKey, ok := s.keyBytes(out.object)
+	newKey, ok := s.getBytes(newID)
 	if !ok {
-		oldKey = nil
+		return false
 	}
 	state, ok := s.state(old)
 	if !ok {
 		return false
 	}
 	s.note("State of the old key: %s", enumName(kmipkit.TagState, uint32(state)))
-	different := len(newKey) != len(oldKey) || (len(newKey) > 0 && !bytesEqual(newKey, oldKey))
-	if !s.ensure(len(newKey) == 32 && different, "the new key is not a different 256-bit key") {
+	if !s.ensure(len(newKey) == 32 && !bytesEqual(newKey, oldKey), "the new key is not a different 256-bit key") {
 		return false
 	}
 	return s.expectLink(newID, kmipkit.LinkTypeReplacedObjectLink, old) &&
@@ -1605,11 +1618,8 @@ func reKeyWithOffset(s *session) bool {
 	if !ok {
 		return false
 	}
-	newID, ok := s.reKey(old, ptr[uint32](3600))
+	newID, ok := s.reKey(old, ptr[uint32](3600), nil)
 	if !ok {
-		return false
-	}
-	if !s.ensure(newID != old, "Re-key returned the same Unique Identifier") {
 		return false
 	}
 	state, ok := s.state(newID)
@@ -1620,12 +1630,31 @@ func reKeyWithOffset(s *session) bool {
 	s.note("State of the new key: %s", stateName)
 	// Activation Date = Initial Date + Offset, so the key is not active yet
 	// (2.1 §6.1.40).
-	return s.ensure(state == kmipkit.StatePreActive,
-		"the new key is %s; with an Offset in the future it must be Pre-Active", stateName)
+	if !s.ensure(state == kmipkit.StatePreActive,
+		"the new key is %s; with an Offset in the future it must be Pre-Active", stateName) {
+		return false
+	}
+	dates, ok := s.attributes(newID, kmipkit.TagInitialDate, kmipkit.TagActivationDate)
+	if !ok {
+		return false
+	}
+	seconds := func(tag kmipkit.Tag) (int64, string) {
+		when, ok := itemsGet(dates, tag).AsDateTime()
+		if !ok {
+			return 0, "None"
+		}
+		return when.Unix(), fmt.Sprintf("Some(%d)", when.Unix())
+	}
+	initial, initialText := seconds(kmipkit.TagInitialDate)
+	activation, activationText := seconds(kmipkit.TagActivationDate)
+	apart := activation - initial - 3600
+	// A few seconds: the server may read its clock twice.
+	return s.ensure(initialText != "None" && activationText != "None" && apart >= -5 && apart <= 5,
+		"Initial Date %s and Activation Date %s are not 3600 seconds apart", initialText, activationText)
 }
 
 func reKeyKeyPairRSA(s *session) bool {
-	privateID, _, ok := s.keyPair(kmipkit.CryptographicAlgorithmRSA, 2048, 0,
+	privateID, publicID, ok := s.keyPair(kmipkit.CryptographicAlgorithmRSA, 2048, 0,
 		kmipkit.CryptographicUsageMaskSign, kmipkit.CryptographicUsageMaskVerify)
 	if !ok {
 		return false
@@ -1640,7 +1669,8 @@ func reKeyKeyPairRSA(s *session) bool {
 	newPublic := answer.PublicKeyUniqueIdentifier.Text
 	s.track(newPublic)
 	s.track(newPrivate)
-	if !s.ensure(newPrivate != privateID, "Re-key Key Pair returned the same private key") {
+	if !s.ensure(newPrivate != privateID, "Re-key Key Pair returned the same private key") ||
+		!s.ensure(newPublic != publicID, "Re-key Key Pair returned the same public key") {
 		return false
 	}
 	return s.expectLink(newPrivate, kmipkit.LinkTypePublicKeyLink, newPublic) &&
@@ -1658,11 +1688,11 @@ func keyDerivationAndRotation(s *session) {
 		deriveKeyPBKDF2)
 
 	s.check(areaOperation, "Re-key", "an Active AES key",
-		"Create; Activate; Re-key; Get the new key; Export the old key; Get Attributes (Link) "+
-			"of both",
+		"Create; Activate; Get; Re-key; Get the new key; Get Attributes (Link) of both",
 		reKeyActive)
 	s.check(areaOperation, "Re-key", "with an Offset",
-		"Create; Activate; Re-key (Offset 3600); Get Attributes (State, Activation Date)", reKeyWithOffset)
+		"Create; Activate; Re-key (Offset 3600); Get Attributes (State, Initial Date, "+
+			"Activation Date)", reKeyWithOffset)
 
 	s.check(areaOperation, "Re-key Key Pair", "an Active RSA-2048 pair",
 		"Create Key Pair; Activate; Re-key Key Pair; Get Attributes (Link) of the new and old "+
@@ -1845,32 +1875,47 @@ func (s *session) certifyARequest(commonName string) (string, bool) {
 	return s.certify("Certify a certificate request", "", kmipkit.CertificateRequestTypePKCS10, request, nil)
 }
 
-// getCertificate is Get: the certificate id, and its parse (nil if the
-// object is not a certificate).
-func (s *session) getCertificate(id string) (*kmipkit.Item, x509, bool) {
+// getCertificate is Get of a certificate.
+func (s *session) getCertificate(id string) (x509, bool) {
 	object, ok := s.get(id)
-	if !ok {
-		return nil, nil, false
-	}
-	if object.Tag != kmipkit.TagCertificate {
-		return object, nil, true
+	if !ok || !s.ensure(object.Tag == kmipkit.TagCertificate, "Get returned a %s", describe(object)) {
+		return nil, false
 	}
 	parsed := s.localX509FromDER(childBytes(object, kmipkit.TagCertificateValue))
-	return object, parsed, s.localOK(parsed != nil)
+	return parsed, s.localOK(parsed != nil)
 }
 
-func (s *session) expectCertificate(id, commonName string) bool {
-	object, parsed, ok := s.getCertificate(id)
+// expectCertificate is Get of a certificate, which must have the subject the
+// checks ask for with this common name, and this public key (or that of this
+// private key).
+func (s *session) expectCertificate(id, commonName string, key pkey) (x509, bool) {
+	certificate, ok := s.getCertificate(id)
+	if !ok {
+		return nil, false
+	}
+	subject := localSubject(certificate)
+	s.note("subject: %s", subject)
+	for _, each := range [][2]string{{"CN", commonName}, {"O", "KMIPKit interoperability"}, {"C", "ES"}} {
+		if !s.ensure(localSubjectHas(certificate, each[0], each[1]), "the %s of the subject %s is not %s",
+			each[0], subject, each[1]) {
+			return nil, false
+		}
+	}
+	return certificate, s.ensure(localSamePublicKey(certificate, key), "the certificate has another public key")
+}
+
+// expectCertificateOf is the same, with the key of a public key of the server.
+func (s *session) expectCertificateOf(id, commonName, publicID string) bool {
+	block, ok := s.getBlock(publicID, 0)
 	if !ok {
 		return false
 	}
-	if parsed == nil {
-		return s.failWrong("Get returned a %s", describe(object))
+	key := s.publicOf(block)
+	if key == nil {
+		return false
 	}
-	subject := localSubject(parsed)
-	s.note("subject: %s", subject)
-	return s.ensure(strings.Contains(subject, commonName), "the subject %s does not have the common name %s",
-		subject, commonName)
+	_, ok = s.expectCertificate(id, commonName, key)
+	return ok
 }
 
 func certifyKMIPSubject(s *session) bool {
@@ -1886,7 +1931,7 @@ func certifyKMIPSubject(s *session) bool {
 	if !ok {
 		return false
 	}
-	return s.expectCertificate(certificate, commonName) &&
+	return s.expectCertificateOf(certificate, commonName, publicID) &&
 		s.expectLink(certificate, kmipkit.LinkTypePublicKeyLink, publicID) &&
 		s.expectLink(publicID, kmipkit.LinkTypeCertificateLink, certificate)
 }
@@ -1897,7 +1942,7 @@ func certifyCosmianSubject(s *session) bool {
 	if !ok {
 		return false
 	}
-	return s.expectCertificate(certificate, commonName) &&
+	return s.expectCertificateOf(certificate, commonName, publicID) &&
 		s.expectLink(certificate, kmipkit.LinkTypePublicKeyLink, publicID) &&
 		s.expectLink(publicID, kmipkit.LinkTypeCertificateLink, certificate)
 }
@@ -1919,19 +1964,13 @@ func certifyRequest(s *session) bool {
 	if !ok {
 		return false
 	}
-	if !s.expectCertificate(certificate, commonName) {
-		return false
-	}
-	_, issued, ok := s.getCertificate(certificate)
+	issued, ok := s.expectCertificate(certificate, commonName, localRSA())
 	if !ok {
 		return false
 	}
-	_, issuer, ok := s.getCertificate(issuerCertificate)
+	issuer, ok := s.getCertificate(issuerCertificate)
 	if !ok {
 		return false
-	}
-	if issued == nil || issuer == nil {
-		return s.failWrong("Get did not return certificates")
 	}
 	issuerKey := s.localX509PublicKey(issuer)
 	if !s.localOK(issuerKey != nil) {
@@ -1952,25 +1991,26 @@ func certifyRequestAlone(s *session) bool {
 	if !ok {
 		return false
 	}
-	if !s.expectCertificate(certificate, commonName) {
-		return false
-	}
-	_, issued, ok := s.getCertificate(certificate)
+	issued, ok := s.expectCertificate(certificate, commonName, localRSA())
 	if !ok {
 		return false
 	}
-	if issued == nil {
-		return s.failWrong("Get did not return a certificate")
-	}
 	s.note("issuer: %s", localIssuer(issued))
-	return s.ensure(localSamePublicKey(issued, localRSA()),
-		"the certificate does not have the public key of the request")
+	return true
 }
 
 func reCertifyIssued(s *session) bool {
 	commonName := s.newName()
 	certificate, ok := s.issued(commonName)
 	if !ok {
+		return false
+	}
+	original, ok := s.getCertificate(certificate)
+	if !ok {
+		return false
+	}
+	key := s.localX509PublicKey(original)
+	if !s.localOK(key != nil) {
 		return false
 	}
 	// Whether the server activates certificates or not does not matter.
@@ -1995,6 +2035,7 @@ func reCertifyIssued(s *session) bool {
 		}, answer)
 		if renewed {
 			s.note("the server renews the certificate with its request sent again")
+			key = localRSA()
 		} else {
 			s.failed, s.failure = true, refusal
 		}
@@ -2008,36 +2049,72 @@ func reCertifyIssued(s *session) bool {
 	if !s.ensure(renewedID != certificate, "Re-certify returned the same Unique Identifier") {
 		return false
 	}
-	return s.expectCertificate(renewedID, commonName) &&
+	renewal, ok := s.expectCertificate(renewedID, commonName, key)
+	if !ok {
+		return false
+	}
+	before, okBefore := localX509ToDER(original)
+	after, okAfter := localX509ToDER(renewal)
+	if !s.localOK(okBefore && okAfter) {
+		return false
+	}
+	return s.ensure(!bytesEqual(before, after), "Re-certify returned the same certificate") &&
 		s.expectLink(renewedID, kmipkit.LinkTypeReplacedObjectLink, certificate) &&
 		s.expectLink(certificate, kmipkit.LinkTypeReplacementObjectLink, renewedID)
 }
 
-// validate is Validate, and what the server must say of a valid
-// certificate, which what names in the failure.
-func (s *session) validate(request *kmipkit.ValidateRequest, what string) bool {
+// validate is Validate of one certificate: what the server says of it.
+func (s *session) validate(step string, request *kmipkit.ValidateRequest) (kmipkit.ValidityIndicator, bool) {
 	answer := &kmipkit.ValidateResponse{}
-	if !s.send("Validate", request, answer) {
-		return false
-	}
-	indicator := enumName(kmipkit.TagValidityIndicator, uint32(answer.ValidityIndicator))
-	s.note("Validity Indicator: %s", indicator)
-	return s.ensure(answer.ValidityIndicator == kmipkit.ValidityIndicatorValid,
-		"%s is %s", what, indicator)
-}
-
-// validateValue is Validate of one X.509 certificate sent in the request:
-// what the server says of it.
-func (s *session) validateValue(step string, der []byte) (kmipkit.ValidityIndicator, bool) {
-	certificate := kmipkit.Structure(kmipkit.TagCertificate,
-		kmipkit.Enumeration(kmipkit.TagCertificateType, kmipkit.CertificateTypeX509),
-		kmipkit.Bytes(kmipkit.TagCertificateValue, der))
-	answer := &kmipkit.ValidateResponse{}
-	if !s.send(step, &kmipkit.ValidateRequest{Certificates: []*kmipkit.Item{certificate}}, answer) {
+	if !s.send(step, request, answer) {
 		return 0, false
 	}
 	s.note("Validity Indicator: %s", enumName(kmipkit.TagValidityIndicator, uint32(answer.ValidityIndicator)))
 	return answer.ValidityIndicator, true
+}
+
+// x509Object is the Certificate object with this X.509 certificate.
+func x509Object(der []byte) *kmipkit.Item {
+	return kmipkit.Structure(kmipkit.TagCertificate,
+		kmipkit.Enumeration(kmipkit.TagCertificateType, kmipkit.CertificateTypeX509),
+		kmipkit.Bytes(kmipkit.TagCertificateValue, der))
+}
+
+// validateValue is Validate of one X.509 certificate sent in the request.
+func (s *session) validateValue(step string, der []byte) (kmipkit.ValidityIndicator, bool) {
+	return s.validate(step, &kmipkit.ValidateRequest{Certificates: []*kmipkit.Item{x509Object(der)}})
+}
+
+// validateStored is Validate of one certificate of the server.
+func (s *session) validateStored(id string) (kmipkit.ValidityIndicator, bool) {
+	return s.validate("Validate", &kmipkit.ValidateRequest{UniqueIdentifiers: []kmipkit.ID{kmipkit.TextID(id)}})
+}
+
+// altered is a certificate with the last byte of its signature changed.
+func altered(der []byte) []byte {
+	changed := slices.Clone(der)
+	changed[len(changed)-1] ^= 1
+	return changed
+}
+
+// expectNotValid settles a validation that must not say Valid: the server may
+// say anything else, or refuse the certificate. answered is whether the
+// validation was, and indicator what it said.
+func (s *session) expectNotValid(indicator kmipkit.ValidityIndicator, answered bool) bool {
+	// INTEROP 2026-12-16, Cosmian KMS 5.30.0: over HTTPS it closes the
+	// connection after it answers Invalid, without saying so. HTTP allows
+	// it; what comes next is not what this looks at.
+	s.reconnect()
+	if answered {
+		return s.ensure(indicator != kmipkit.ValidityIndicatorValid,
+			"a certificate with its signature altered is Valid")
+	}
+	if !s.wasRefused() {
+		return false
+	}
+	s.note("the altered certificate: %s refused with %s", s.refusalStep(), s.refusalReason())
+	s.forgive()
+	return true
 }
 
 func validateInRequest(s *session) bool {
@@ -2049,8 +2126,9 @@ func validateInRequest(s *session) bool {
 	if !ok {
 		return false
 	}
+	const ofAltered = "Validate of an altered certificate"
 	if indicator == kmipkit.ValidityIndicatorValid {
-		return true
+		return s.expectNotValid(s.validateValue(ofAltered, altered(der)))
 	}
 	// Whom a server trusts is its policy (6.1.57 of KMIP 2.1), and nothing
 	// makes it trust a certificate no authority it knows signed: one it
@@ -2063,50 +2141,67 @@ func validateInRequest(s *session) bool {
 	if !ok {
 		return false
 	}
-	read, ok := s.get(certificate)
+	read, ok := s.getCertificate(certificate)
 	if !ok {
 		return false
 	}
-	if read == nil || read.Tag != kmipkit.TagCertificate || read.Child(kmipkit.TagCertificateValue) == nil {
-		return s.failWrong("Get does not return a Certificate")
-	}
-	indicator, ok = s.validateValue("Validate a certificate the server issued",
-		childBytes(read, kmipkit.TagCertificateValue))
-	if !ok {
+	der, ok = localX509ToDER(read)
+	if !s.localOK(ok) {
 		return false
 	}
-	return s.ensure(indicator == kmipkit.ValidityIndicatorValid,
+	indicator, ok = s.validateValue("Validate a certificate the server issued", der)
+	if !ok || !s.ensure(indicator == kmipkit.ValidityIndicatorValid,
 		"a certificate the server issued, sent in the request, is %s",
-		enumName(kmipkit.TagValidityIndicator, uint32(indicator)))
+		enumName(kmipkit.TagValidityIndicator, uint32(indicator))) {
+		return false
+	}
+	return s.expectNotValid(s.validateValue(ofAltered, altered(der)))
 }
 
 func validateOnServer(s *session) bool {
-	commonName := s.newName()
-	certificate, ok := s.issued(commonName)
+	certificate, ok := s.issued(s.newName())
 	if !ok {
 		return false
 	}
-	return s.validate(&kmipkit.ValidateRequest{UniqueIdentifiers: []kmipkit.ID{kmipkit.TextID(certificate)}},
-		"a certificate the server issued")
+	indicator, ok := s.validateStored(certificate)
+	if !ok || !s.ensure(indicator == kmipkit.ValidityIndicatorValid, "a certificate the server issued is %s",
+		enumName(kmipkit.TagValidityIndicator, uint32(indicator))) {
+		return false
+	}
+	read, ok := s.getCertificate(certificate)
+	if !ok {
+		return false
+	}
+	der, ok := localX509ToDER(read)
+	if !s.localOK(ok) {
+		return false
+	}
+	changed, ok := s.register(x509Object(altered(der)), nil)
+	if !ok {
+		return s.expectNotValid(0, false)
+	}
+	return s.expectNotValid(s.validateStored(changed))
 }
 
 func certificates(s *session) {
 	s.check(areaOperation, "Certify", "a public key, subject as KMIP attributes",
 		"Create Key Pair (RSA 2048); Certify (public key; Certificate Type X.509; Certificate "+
-			"Subject CN, O, C); Get; parse the certificate",
+			"Subject CN, O, C); Get of the certificate and of the public key; compare the subject "+
+			"and the key",
 		certifyKMIPSubject)
 	// What Cosmian KMS adds to KMIP: only against it (`--vendor cosmian`).
 	if s.serverIs("cosmian") {
 		s.check(areaOperation, "Certify",
 			"a public key, subject in Cosmian's Certificate Attributes structure",
 			"Create Key Pair (RSA 2048); Certify (public key; subject inside a structure with "+
-				"Cosmian's extension tag); Get; parse the certificate",
+				"Cosmian's extension tag); Get of the certificate and of the public key; compare "+
+				"the subject and the key",
 			certifyCosmianSubject)
 	}
 	s.check(areaOperation, "Certify", "a PKCS#10 certificate request, signed by an issuer on the server",
 		"Certify a self-signed issuer; Certify (Certificate Request Type PKCS#10, Certificate "+
-			"Request Value; Link to the issuer's private key); Get; verify the signature with the "+
-			"issuer's certificate",
+			"Request Value; Link to the issuer's private key); Get; the subject and the public key "+
+			"are those of the request; verify the signature with the issuer's certificate",
 		certifyRequest)
 
 	s.check(areaOperation, "Certify", "a PKCS#10 certificate request, signed by an authority of the server",
@@ -2115,13 +2210,16 @@ func certificates(s *session) {
 		certifyRequestAlone)
 
 	s.check(areaOperation, "Re-certify", "a certificate the server issued",
-		"Certify; Activate; Re-certify, with a PKCS#10 request if the server refuses without "+
-			"one; Get; Get Attributes (Link)", reCertifyIssued)
+		"Certify; Get; Activate; Re-certify, with a PKCS#10 request if the server refuses "+
+			"without one; Get (another certificate with the same subject and public key, or the "+
+			"request's); Get Attributes (Link)", reCertifyIssued)
 
 	s.check(areaOperation, "Validate", "a certificate in the request",
-		"Validate (Certificate: self-signed, made here)", validateInRequest)
+		"Validate (Certificate: self-signed, made here, or else one the server issued); "+
+			"Validate of the same with its signature altered (must not be Valid)", validateInRequest)
 	s.check(areaOperation, "Validate", "a certificate on the server",
-		"Certify; Validate (Unique Identifier)", validateOnServer)
+		"Certify; Validate (Unique Identifier); Get; Register the certificate with its "+
+			"signature altered; Validate (its Unique Identifier; must not be Valid)", validateOnServer)
 }
 
 // ---- Create Split Key, Join Split Key ------------------------------------------------
@@ -2160,15 +2258,18 @@ func (s *session) createSplitKey(how splitMethod, of string) ([]kmipkit.ID, bool
 	}, created) {
 		return nil, false
 	}
-	for _, id := range created.UniqueIdentifiers {
+	ids := created.UniqueIdentifiers
+	different := map[string]bool{}
+	for _, id := range ids {
 		s.track(id.Text)
+		different[id.Text] = true
 	}
-	return created.UniqueIdentifiers, true
+	return ids, s.ensure(len(ids) == int(how.parts) && len(different) == len(ids),
+		"the server returned %s for %d parts", idsLine(ids), how.parts)
 }
 
 // createSplitKeyNew is Create Split Key of a new key, or, with existing, of a
-// key created first: the parts are as many as asked for, and each is a Split
-// Key.
+// key created first: each part is a Split Key.
 func createSplitKeyNew(how splitMethod, existing bool) checkBody {
 	return func(s *session) bool {
 		of := ""
@@ -2181,10 +2282,6 @@ func createSplitKeyNew(how splitMethod, existing bool) checkBody {
 		}
 		ids, ok := s.createSplitKey(how, of)
 		if !ok {
-			return false
-		}
-		if !s.ensure(len(ids) == int(how.parts), "the server returned %d identifiers for %d parts", len(ids),
-			how.parts) {
 			return false
 		}
 		splitKey := kmipkit.Enumeration(kmipkit.TagObjectType, kmipkit.ObjectTypeSplitKey)
@@ -2211,6 +2308,7 @@ func getSplitKeyParts(how splitMethod) checkBody {
 		if !ok {
 			return false
 		}
+		var numbers []int32
 		for i, id := range ids {
 			object, ok := s.get(id.Text)
 			if !ok {
@@ -2221,12 +2319,18 @@ func getSplitKeyParts(how splitMethod) checkBody {
 			}
 			parts, _ := object.Child(kmipkit.TagSplitKeyParts).AsInteger()
 			threshold, _ := object.Child(kmipkit.TagSplitKeyThreshold).AsInteger()
-			if !s.ensure(parts == how.parts && threshold == how.threshold, "part %d says %d parts, threshold %d",
-				i+1, parts, threshold) {
+			method := childEnumeration(object, kmipkit.TagSplitKeyMethod)
+			if !s.ensure(parts == how.parts && threshold == how.threshold && method == uint32(how.method),
+				"part %d says %d parts, threshold %d, %s", i+1, parts, threshold,
+				enumName(kmipkit.TagSplitKeyMethod, method)) {
 				return false
 			}
+			number, _ := object.Child(kmipkit.TagKeyPartIdentifier).AsInteger()
+			numbers = append(numbers, number)
 		}
-		return true
+		slices.Sort(numbers)
+		return s.ensure(slices.Equal(numbers, []int32{1, 2, 3}), "the Key Part Identifiers are %s",
+			strings.ReplaceAll(fmt.Sprint(numbers), " ", ", "))
 	}
 }
 
@@ -2301,10 +2405,15 @@ func ticketCredential(ticket *kmipkit.Item) *kmipkit.Item {
 		value)
 }
 
-// queryWithTicket is Query (Query Server Information), under the step name
-// the Rust verifier gives it once the ticket is the credential.
-func (s *session) queryWithTicket() bool {
-	_, ok := s.query("Query with the ticket", kmipkit.QueryFunctionQueryServerInformation)
+// createWithTicket is Create on a new connection whose requests carry ticket
+// (nil: none) and not the credential of the run, if it has one.
+func (s *session) createWithTicket(ticket *kmipkit.Item) bool {
+	s.reachAs(reach{noCredential: true})
+	defer s.reachAsTheRun()
+	if ticket != nil && !s.withCredential(ticketCredential(ticket)) {
+		return false
+	}
+	_, ok := s.createAES(256, cipherUsage)
 	return ok
 }
 
@@ -2314,6 +2423,11 @@ func (s *session) logout(ticket *kmipkit.Item) bool {
 }
 
 func loginTicket(s *session) bool {
+	if s.createWithTicket(nil) {
+		s.note("the server also does it without a Credential (it knows the client by its " +
+			"TLS certificate, or asks for none): that it reads the ticket is not proved")
+	}
+	s.forgive()
 	answer := &kmipkit.LoginResponse{}
 	if !s.send("Login", &kmipkit.LoginRequest{
 		LeaseTime:    kmipkit.Interval(kmipkit.TagLeaseTime, 60),
@@ -2324,11 +2438,7 @@ func loginTicket(s *session) bool {
 	// A copy: the ticket outlives the connection it came on.
 	ticket := answer.Ticket.Clone()
 	s.note("ticket of %d bytes", len(childBytes(ticket, kmipkit.TagTicketValue)))
-	if !s.withCredential(ticketCredential(ticket)) {
-		return false
-	}
-	worked := s.queryWithTicket()
-	s.reconnect()
+	worked := s.createWithTicket(ticket)
 	// Whether Logout works is another check's business.
 	if !s.logout(ticket) && worked {
 		s.forgive()
@@ -2342,12 +2452,10 @@ func logoutTicket(s *session) bool {
 		return false
 	}
 	ticket := answer.Ticket.Clone()
-	if !s.logout(ticket) || !s.withCredential(ticketCredential(ticket)) {
+	if !s.createWithTicket(ticket) || !s.logout(ticket) {
 		return false
 	}
-	worked := s.queryWithTicket()
-	s.reconnect()
-	if worked {
+	if s.createWithTicket(ticket) {
 		return s.failWrong("the ticket still works after Logout")
 	}
 	if !s.wasRefused() {
@@ -2470,19 +2578,18 @@ func setDefaultLength(s *session) bool {
 	if !s.setDefaults("Set Defaults", defaults) {
 		return false
 	}
-	// Back to the server's own; if it cannot, the check still passed.
-	if !s.setDefaults("Set Defaults (none)", nil) {
-		s.forgive()
-	}
-	return true
+	// Back to the server's own.
+	return s.setDefaults("Set Defaults (none)", nil)
 }
 
 func sessions(s *session) {
 	s.check(areaOperation, "Login", "a ticket that authenticates later requests",
-		"Login (Lease Time 60 s, Request Count 5); Query with the Ticket as a Credential", loginTicket)
+		"Create without a Credential, to see if the server needs one; Login (Lease Time 60 s, "+
+			"Request Count 5); Create with the Ticket as the only Credential", loginTicket)
 	s.also(areaBaseObject, "Credential")
 	s.check(areaOperation, "Logout", "the ticket stops working",
-		"Login; Logout (Ticket); Query with the Ticket as a Credential (must fail)", logoutTicket)
+		"Login; Create with the Ticket as the only Credential; Logout (Ticket); the same "+
+			"Create (must fail)", logoutTicket)
 	s.check(areaOperation, "Delegated Login", "rights over one operation",
 		"Delegated Login (Rights: Operations [Get])", delegatedLogin)
 

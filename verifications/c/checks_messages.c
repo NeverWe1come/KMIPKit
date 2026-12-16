@@ -250,10 +250,16 @@ static bool several_operations(session *s, const void *argument)
     }
     kmip_create_response first = KMIP_CREATE_RESPONSE_INIT, second = KMIP_CREATE_RESPONSE_INIT;
     answer first_answer = get_create(s, results, first_receipt, &first);
+    answer second_answer = get_create(s, results, second_receipt, &second);
+    if (answered(first_answer)) {
+        track(s, first.unique_identifier.text);
+    }
+    if (answered(second_answer)) {
+        track(s, second.unique_identifier.text);
+    }
     if (!answered(first_answer)) {
         return fail_answer(s, "Create (1st)", first_answer);
     }
-    answer second_answer = get_create(s, results, second_receipt, &second);
     if (!answered(second_answer)) {
         return fail_answer(s, "Create (2nd)", second_answer);
     }
@@ -263,8 +269,6 @@ static bool several_operations(session *s, const void *argument)
         return fail_step(s, "Query", status, error);
     }
     keep_response(s, &queried);
-    track(s, first.unique_identifier.text);
-    track(s, second.unique_identifier.text);
     if (!ensure(s, queried.operations.count > 0, "Query returned no operations")) {
         return false;
     }
@@ -362,7 +366,8 @@ static bool id_placeholder(session *s, const void *argument)
     }
     kmip_bytes bytes;
     return ensure(s, kit_key_bytes(s, key.object, &bytes) && bytes.len == 32, "Get returned %s",
-                  kit_describe(s, key.object));
+                  kit_describe(s, key.object)) &&
+           kit_expect_state(s, id, KMIP_STATE_ACTIVE);
 }
 
 /* The three requests of the checks of the Batch Error Continuation Option:
@@ -370,6 +375,7 @@ static bool id_placeholder(session *s, const void *argument)
 typedef struct with_a_failure {
     answer first, failed, last;
     kmip_create_response first_created, last_created;
+    const char *last_name;
 } with_a_failure;
 
 /* Sends them, with `option` (0: none) in the header. */
@@ -395,6 +401,7 @@ static bool send_with_a_failure(session *s, uint32_t option, with_a_failure *out
         return false;
     }
     memset(out, 0, sizeof *out);
+    out->last_name = second_name;
     out->first_created = (kmip_create_response)KMIP_CREATE_RESPONSE_INIT;
     out->last_created = (kmip_create_response)KMIP_CREATE_RESPONSE_INIT;
     out->first = get_create(s, results, first_receipt, &out->first_created);
@@ -424,7 +431,20 @@ static bool stop(session *s, const void *argument)
         return false;
     }
     note(s, "the request after the failure: %s", describe(s, sent->last));
-    if (!ensure(s, !answered(sent->last),
+    if (!ensure(s, sent->last.status == KMIP_STATUS_NOT_PERFORMED || refused(sent->last),
+                "the server did not stop at the request that failed")) {
+        return false;
+    }
+    kmip_attributes *wanted = keep_attributes(s);
+    kmip_attributes_add_name(wanted, sent->last_name, 0);
+    kmip_locate_response found = KMIP_LOCATE_RESPONSE_INIT;
+    if (!locate(s, wanted, NULL, NULL, &found)) {
+        return false;
+    }
+    for (size_t i = 0; i < found.unique_identifiers.count; i++) {
+        track(s, found.unique_identifiers.items[i].text);
+    }
+    if (!ensure(s, found.unique_identifiers.count == 0,
                 "the server performed the request after the one that failed")) {
         return false;
     }
@@ -455,8 +475,12 @@ static bool continue_after_a_failure(session *s, const void *argument)
     if (!answered(sent->last)) {
         return fail_answer(s, "Create (after the failure)", sent->last);
     }
-    return ensure(s, exists(s, sent->last_created.unique_identifier.text),
-                  "the object created after the failure does not exist");
+    const char *first = sent->first_created.unique_identifier.text;
+    const char *last = sent->last_created.unique_identifier.text;
+    return ensure(s, strcmp(first, last) != 0,
+                  "both Create answer with the same Unique Identifier") &&
+           ensure(s, exists(s, first), "%s was created and does not exist", first) &&
+           ensure(s, exists(s, last), "%s was created and does not exist", last);
 }
 
 static bool undo(session *s, const void *argument)
@@ -517,25 +541,30 @@ static void batches(session *s)
     check(s, AREA, "Batch: ID Placeholder",
           "written as the Unique Identifier Enumeration value ID Placeholder",
           "One message with Create (AES-256), Activate and Get, the last two on the ID "
-          "Placeholder",
+          "Placeholder; then Get Attributes (State)",
           id_placeholder, &written);
     check(s, AREA, "Batch: ID Placeholder", "by leaving the Unique Identifier out",
           "One message with Create (AES-256), Activate and Get, the last two on the ID "
-          "Placeholder",
+          "Placeholder; then Get Attributes (State)",
           id_placeholder, &left_out);
 
     static const uint32_t no_option = 0;
     static const uint32_t stop_option = KMIP_BATCH_ERROR_CONTINUATION_OPTION_STOP;
     check(s, AREA, "Batch Error Continuation Option: Stop (and the default)",
           "no Batch Error Continuation Option",
-          "One message with Create, Get of an object that does not exist, and Create", stop,
-          &no_option);
+          "One message with Create, Get of an object that does not exist, and Create; then Get "
+          "Attributes of the first key and Locate (the Name of the second, which must find "
+          "nothing)",
+          stop, &no_option);
     check(s, AREA, "Batch Error Continuation Option: Stop (and the default)", "Stop",
-          "One message with Create, Get of an object that does not exist, and Create", stop,
-          &stop_option);
+          "One message with Create, Get of an object that does not exist, and Create; then Get "
+          "Attributes of the first key and Locate (the Name of the second, which must find "
+          "nothing)",
+          stop, &stop_option);
 
     check(s, AREA, "Batch Error Continuation Option: Continue", "a failure in the middle",
-          "One message (Continue) with Create, Get of an object that does not exist, and Create",
+          "One message (Continue) with Create, Get of an object that does not exist, and Create; "
+          "then Get Attributes of both keys",
           continue_after_a_failure, NULL);
 
     check(s, AREA, "Batch Error Continuation Option: Undo", "a failure after a Create",
@@ -614,8 +643,9 @@ static void asynchronous(session *s)
     };
     for (size_t i = 0; i < sizeof indicators / sizeof indicators[0]; i++) {
         check(s, AREA, indicators[i].row, "on a Create",
-              "Create (AES-256) with the Asynchronous Indicator in the header; Poll, if the "
-              "answer is Operation Pending",
+              "Create (AES-256) with the Asynchronous Indicator in the header; if the answer is "
+              "Operation Pending, Poll, whose answer must be that of the Create, and Locate (the "
+              "Name)",
               asynchronous_create, &indicators[i].indicator);
     }
 }

@@ -159,13 +159,8 @@ void re_key_old_decrypts(Session& s) {
 
 void re_key_new_length(Session& s) {
     const std::string old = kit::active_aes(s, 128, kit::cipher_usage);
-    const Id new_id = s.go("Re-key",
-                           ReKeyRequest{
-                               .unique_identifier = Id::of(old),
-                               .attributes = Attributes{}.cryptographic_length(256)})
-                          .unique_identifier;
-    s.track(new_id);
-    const std::size_t length = kit::get_bytes(s, new_id.text).size();
+    const std::string new_id = re_key(s, old, {}, Attributes{}.cryptographic_length(256));
+    const std::size_t length = kit::get_bytes(s, new_id).size();
     ensure(length == 32, [&] { return std::format("the new key has {} bits", length * 8); });
 }
 
@@ -353,7 +348,10 @@ void rotate_automatic(Session& s) {
     s.note(std::format(
         "Rotate Generation of the key: {}; its replacements: {}",
         maybe_line(kit::attribute(s, id, Tag::RotateGeneration)), ids_line(replacements)));
-    ensure(!replacements.empty(), "the key has no replacement 4 seconds later");
+    // Another than the key itself, which it may link to.
+    ensure(
+        std::ranges::any_of(replacements, [&](const std::string& each) { return each != id; }),
+        "the key has no replacement 4 seconds later");
 }
 
 void replacing(Session& s) {
@@ -475,6 +473,8 @@ std::optional<Fail> failure_of(const Step& step) {
 }
 
 void create_outside_constraints(Session& s) {
+    // Without the constraints first: the refusal is then theirs.
+    kit::create_aes(s, 128, kit::cipher_usage);
     const Item constraints = Item::structure(
         Tag::Constraints,
         {Item::structure(
@@ -508,8 +508,9 @@ void enforcing(Session& s) {
     s.check(
         AREA, "Set Constraints: a Create outside them is refused",
         "symmetric keys of 256 bits only",
-        "Set Constraints (Object Types: Symmetric Key; Attributes: Cryptographic Length 256); "
-        "Create (AES-128); Create (AES-256); Set Constraints (none, or else empty)",
+        "Create (AES-128), which must work; Set Constraints (Object Types: Symmetric Key; "
+        "Attributes: Cryptographic Length 256); Create (AES-128); Create (AES-256); Set "
+        "Constraints (none, or else empty)",
         create_outside_constraints);
 }
 

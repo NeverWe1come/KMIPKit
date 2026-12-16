@@ -135,13 +135,16 @@ void several_operations(Session& s) {
     ensure(results.count() == 3, [&] {
         return std::format("{} answers for 3 requests", results.count());
     });
-    const CreateResponse first =
-        s.settle("Create (1st)", [&] { return results.get(first_receipt); });
-    const CreateResponse second =
-        s.settle("Create (2nd)", [&] { return results.get(second_receipt); });
+    const auto first_answer = answer_of([&] { return results.get(first_receipt); });
+    const auto second_answer = answer_of([&] { return results.get(second_receipt); });
+    for (const auto* created : {&first_answer, &second_answer}) {
+        if (created->response) {
+            s.track(created->response->unique_identifier);
+        }
+    }
+    const CreateResponse first = response_of(s, "Create (1st)", first_answer);
+    const CreateResponse second = response_of(s, "Create (2nd)", second_answer);
     const QueryResponse queried = s.settle("Query", [&] { return results.get(query_receipt); });
-    s.track(first.unique_identifier);
-    s.track(second.unique_identifier);
     ensure(!queried.operations.empty(), "Query returned no operations");
     const Bytes first_key = kit::get_bytes(s, first.unique_identifier.text);
     ensure(first_key.size() == 32, [&] {
@@ -195,6 +198,7 @@ void id_placeholder(Session& s, bool omitted) {
     const auto bytes = kit::key_bytes(s, key.object);
     ensure(
         bytes && bytes->size() == 32, [&] { return "Get returned " + kit::describe(key.object); });
+    kit::expect_state(s, id, State::Active);
 }
 
 /// The answers to the three requests of the checks of the Batch Error Continuation Option:
@@ -203,6 +207,7 @@ struct WithAFailure {
     Answer<CreateResponse> first;
     Answer<GetResponse> failed;
     Answer<CreateResponse> last;
+    std::string last_name;
 };
 
 /// Sends them, with `option` in the header, if there is one. Remembers the objects they make.
@@ -220,7 +225,7 @@ WithAFailure send_with_a_failure(Session& s, std::optional<BatchErrorContinuatio
     WithAFailure sent{
         answer_of([&] { return results.get(first); }),
         answer_of([&] { return results.get(missing); }),
-        answer_of([&] { return results.get(last); })};
+        answer_of([&] { return results.get(last); }), second_name};
     for (const auto* created : {&sent.first, &sent.last}) {
         if (created->response) {
             s.track(created->response->unique_identifier);
@@ -241,7 +246,16 @@ void stop(Session& s, std::optional<BatchErrorContinuationOption> option) {
     const CreateResponse first = response_of(s, "Create (1st)", sent.first);
     expect_refused(sent.failed);
     s.note("the request after the failure: " + describe(sent.last));
-    ensure(!sent.last.response, "the server performed the request after the one that failed");
+    ensure(
+        sent.last.refused() ||
+            (sent.last.error && sent.last.error->kind() == ErrorKind::NotPerformed),
+        "the server did not stop at the request that failed");
+    const std::vector<Id> found =
+        locate(s, Attributes{}.name(sent.last_name)).unique_identifiers;
+    for (const Id& id : found) {
+        s.track(id);
+    }
+    ensure(found.empty(), "the server performed the request after the one that failed");
     ensure(
         exists(s, first.unique_identifier.text),
         "the object created before the failure does not exist");
@@ -250,11 +264,14 @@ void stop(Session& s, std::optional<BatchErrorContinuationOption> option) {
 void continue_after_a_failure(Session& s) {
     const WithAFailure sent = send_with_a_failure(s, BatchErrorContinuationOption::Continue);
     expect_refused(sent.failed);
-    response_of(s, "Create (1st)", sent.first);
-    const CreateResponse last = response_of(s, "Create (after the failure)", sent.last);
-    ensure(
-        exists(s, last.unique_identifier.text),
-        "the object created after the failure does not exist");
+    const std::string first = response_of(s, "Create (1st)", sent.first).unique_identifier.text;
+    const std::string last =
+        response_of(s, "Create (after the failure)", sent.last).unique_identifier.text;
+    ensure(first != last, "both Create answer with the same Unique Identifier");
+    for (const std::string& id : {first, last}) {
+        ensure(
+            exists(s, id), [&] { return std::format("{} was created and does not exist", id); });
+    }
 }
 
 void undo(Session& s) {
@@ -287,7 +304,8 @@ void batches(Session& s) {
         several_operations);
 
     const std::string placeholders =
-        "One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder";
+        "One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder; "
+        "then Get Attributes (State)";
     s.check(
         AREA, "Batch: ID Placeholder",
         "written as the Unique Identifier Enumeration value ID Placeholder", placeholders,
@@ -297,7 +315,8 @@ void batches(Session& s) {
         [](Session& x) { id_placeholder(x, true); });
 
     const std::string a_failure =
-        "One message with Create, Get of an object that does not exist, and Create";
+        "One message with Create, Get of an object that does not exist, and Create; then Get "
+        "Attributes of the first key and Locate (the Name of the second, which must find nothing)";
     s.check(
         AREA, "Batch Error Continuation Option: Stop (and the default)",
         "no Batch Error Continuation Option", a_failure, [](Session& x) { stop(x, {}); });
@@ -307,7 +326,8 @@ void batches(Session& s) {
 
     s.check(
         AREA, "Batch Error Continuation Option: Continue", "a failure in the middle",
-        "One message (Continue) with Create, Get of an object that does not exist, and Create",
+        "One message (Continue) with Create, Get of an object that does not exist, and Create; "
+        "then Get Attributes of both keys",
         continue_after_a_failure);
 
     s.check(
@@ -357,8 +377,9 @@ void asynchronous(Session& s) {
           AsynchronousIndicator::Mandatory}) {
         s.check(
             AREA, "Asynchronous Indicator: " + to_string(indicator), "on a Create",
-            "Create (AES-256) with the Asynchronous Indicator in the header; Poll, if the answer "
-            "is Operation Pending",
+            "Create (AES-256) with the Asynchronous Indicator in the header; if the answer is "
+            "Operation Pending, Poll, whose answer must be that of the Create, and Locate (the "
+            "Name)",
             [&](Session& x) { asynchronous_create(x, indicator); });
     }
 }

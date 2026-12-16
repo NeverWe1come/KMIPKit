@@ -226,12 +226,17 @@ std::string register_object(Session& s, const Item& object, Attributes attribute
     return id;
 }
 
+std::int32_t key_bits(CryptographicAlgorithm algorithm, std::size_t bytes) {
+    return static_cast<std::int32_t>(
+        bytes * (algorithm == CryptographicAlgorithm::TripleDES ? 7 : 8));
+}
+
 std::string register_symmetric(
     Session& s,
     CryptographicAlgorithm algorithm,
     std::span<const std::uint8_t> material,
     CryptographicUsageMask usage) {
-    const auto bits = static_cast<std::int32_t>(material.size() * 8);
+    const std::int32_t bits = key_bits(algorithm, material.size());
     const std::string id = register_object(
         s, symmetric_key(material, algorithm, bits), key_attributes(algorithm, bits, usage));
     activate(s, id);
@@ -310,12 +315,17 @@ Item get(Session& s, const std::string& id) {
 }
 
 Bytes get_bytes(Session& s, const std::string& id) {
+    return get_bytes_of(s, id, ObjectType::SymmetricKey);
+}
+
+Bytes get_bytes_of(Session& s, const std::string& id, ObjectType type) {
     const Item object = get(s, id);
-    auto found = key_bytes(s, object);
-    if (!found) {
-        throw Fail::wrong("Get returned no key bytes: " + describe(object));
-    }
-    return *std::move(found);
+    ensure(Structures::object_type_of(object) == type, [&] {
+        return std::format("Get returned a {}, not a {}", describe(object), to_string(type));
+    });
+    const Item& block = key_block_of(object);
+    ensure(!block.empty(), "Get returned no key block");
+    return block_bytes(block);
 }
 
 Item get_block(Session& s, const std::string& id, KeyFormatType format) {
@@ -347,10 +357,7 @@ const Item& key_block_of(const Item& object) {
 }
 
 const Item& key_material(const Item& block) {
-    // A wrapped key has Key Wrapping Data, and its Key Value is not to be read as key material.
-    if (!child(block, Tag::KeyWrappingData).empty()) {
-        return NOTHING;
-    }
+    // The Key Value of a wrapped key is a Byte String, with nothing inside.
     return child(child(block, Tag::KeyValue), Tag::KeyMaterial);
 }
 
@@ -432,6 +439,18 @@ Item tolerable(const Item& item, Version version) {
     return item;
 }
 
+/// The State among these attributes, if there is one, must be an Enumeration: the one attribute
+/// the checks of the tolerant reading compare the value of. Rust decodes them all.
+static void expect_readable_state(const std::string& step, const std::vector<Item>& attributes) {
+    const Item& state = items_get(attributes, Tag::State);
+    if (!state.empty() && state.type() != ItemType::Enumeration) {
+        throw Fail::unreadable(
+            step,
+            "the response cannot be read, even accepting the encodings of `kit::tolerable`: State "
+            "is not an Enumeration");
+    }
+}
+
 Exported export_object(Session& s, const ExportRequest& request) {
     const Item payload = send_tolerant(s, "Export", request);
     Exported out;
@@ -447,13 +466,16 @@ Exported export_object(Session& s, const ExportRequest& request) {
     if (out.object.empty()) {
         throw Fail::wrong("Export: the response has no object");
     }
+    expect_readable_state("Export", out.attributes);
     return out;
 }
 
 std::vector<Item> all_attributes(Session& s, const std::string& id) {
     const Item payload = send_tolerant(
         s, "Get Attributes", GetAttributesRequest{.unique_identifier = Id::of(id)});
-    return child(payload, Tag::Attributes).children();
+    std::vector<Item> found = child(payload, Tag::Attributes).children();
+    expect_readable_state("Get Attributes", found);
+    return found;
 }
 
 } // namespace kmipkit::verify::kit

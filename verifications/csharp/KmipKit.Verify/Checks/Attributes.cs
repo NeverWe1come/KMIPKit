@@ -177,7 +177,7 @@ public static class Attributes
             Item.DateTime(Tag.ActivationDate, Later), Settable.Always),
         Fixed("Alternative Name",
             "AlternativeName(AlternativeName { value: \"kmipkit-interop-alternative\", "
-                + "name_type: Known(UninterpretedTextString) })",
+                + "name_type: UninterpretedTextString })",
             Item.Structure(Tag.AlternativeName, Item.Text(Tag.AlternativeNameValue, "kmipkit-interop-alternative"),
                 Item.Enumeration(Tag.AlternativeNameType, AlternativeNameType.UninterpretedTextString)),
             Settable.Always),
@@ -192,8 +192,8 @@ public static class Attributes
         Fixed("Contact Information", "ContactInformation(\"kmipkit-interop@example.com\")",
             Item.Text(Tag.ContactInformation, "kmipkit-interop@example.com"), Settable.Always),
         Fixed("Cryptographic Parameters",
-            "CryptographicParameters(CryptographicParameters { block_cipher_mode: Some(Known(Cbc)), "
-                + "padding_method: Some(Known(Pkcs5)), hashing_algorithm: None, key_role_type: None, "
+            "CryptographicParameters(CryptographicParameters { block_cipher_mode: Some(Cbc), "
+                + "padding_method: Some(Pkcs5), hashing_algorithm: None, key_role_type: None, "
                 + "digital_signature_algorithm: None, cryptographic_algorithm: None, random_iv: None, "
                 + "iv_length: None, tag_length: None, fixed_field_length: None, "
                 + "invocation_field_length: None, counter_length: None, initial_counter_value: None, "
@@ -211,12 +211,12 @@ public static class Attributes
             Item.Text(Tag.Description, "a description by kmipkit-interop"), Settable.Always),
         Fixed("Extractable", "Extractable(false)", Item.Bool(Tag.Extractable, false), Settable.AtCreation),
         new ClientAttribute("Link",
-            "Link(Link { link_type: Known(ParentLink), linked_object: Id(\"kmipkit-interop-parent\") })",
+            "Link(Link { link_type: ParentLink, linked_object: Id(\"kmipkit-interop-parent\") })",
             s => Kit.MakeLink(s, LinkType.ParentLink, "kmipkit-interop-parent"), Settable.Always),
         Fixed("Name",
-            "Name(Name { value: \"kmipkit-interop-named\", name_type: Known(UninterpretedTextString) })",
+            "Name(Name { value: \"kmipkit-interop-named\", name_type: UninterpretedTextString })",
             Kit.MakeName("kmipkit-interop-named"), Settable.Always),
-        Fixed("NIST Key Type", "NistKeyType(Known(SymmetricDataEncryptionKey))",
+        Fixed("NIST Key Type", "NistKeyType(SymmetricDataEncryptionKey)",
             Item.Enumeration(Tag.NistKeyType, NistKeyType.SymmetricDataEncryptionKey), Settable.AtCreation),
         Fixed("Object Group", "ObjectGroup(\"kmipkit-interop-group\")",
             Item.Text(Tag.ObjectGroup, "kmipkit-interop-group"), Settable.Always),
@@ -226,7 +226,7 @@ public static class Attributes
             Item.DateTime(Tag.ProcessStartDate, Later + 3_600), Settable.Always),
         Fixed("Protect Stop Date", "ProtectStopDate(4102452000)",
             Item.DateTime(Tag.ProtectStopDate, Later + 7_200), Settable.Always),
-        Fixed("Protection Level", "ProtectionLevel(Known(High))",
+        Fixed("Protection Level", "ProtectionLevel(High)",
             Item.Enumeration(Tag.ProtectionLevel, ProtectionLevel.High), Settable.Always),
         Fixed("Protection Period", "ProtectionPeriod(86400)",
             Item.Interval(Tag.ProtectionPeriod, 86_400), Settable.Always),
@@ -238,11 +238,11 @@ public static class Attributes
             Settable.AtCreation),
         Fixed("Rotate Interval", "RotateInterval(86400)", Item.Interval(Tag.RotateInterval, 86_400), Settable.Always),
         new ClientAttribute("Rotate Name",
-            "RotateName(RotateName { value: \"kmipkit-interop-rotated\", name_type: Known(UninterpretedTextString) })",
+            "RotateName(RotateName { value: \"kmipkit-interop-rotated\", name_type: UninterpretedTextString })",
             RotateName, Settable.Always),
         Fixed("Rotate Offset", "RotateOffset(3600)", Item.Interval(Tag.RotateOffset, 3_600), Settable.Always),
         Fixed("Sensitive", "Sensitive(true)", Item.Bool(Tag.Sensitive, true), Settable.Always),
-        Fixed("Usage Limits", "UsageLimits(UsageLimits { total: 1000, count: None, unit: Known(Object) })",
+        Fixed("Usage Limits", "UsageLimits(UsageLimits { total: 1000, count: None, unit: Object })",
             UsageLimits(1000), Settable.AtCreation),
         Fixed("Vendor Attribute",
             "Vendor(VendorAttribute { vendor_identification: \"kmipkit\", attribute_name: \"interop\", "
@@ -366,7 +366,31 @@ public static class Attributes
         _ => throw new InvalidOperationException(fixture.ToString()),
     };
 
-    private static string MakeFixture(Fixture fixture, Session s)
+    /// <summary>Makes the object, and the public key it must link to; null if it is not made with one.</summary>
+    private static (string Id, string? PublicKey) MakeFixture(Fixture fixture, Session s)
+    {
+        switch (fixture)
+        {
+            case Fixture.EcPrivateKey:
+            {
+                Kit.Pair pair = Kit.CreateKeyPair(s, CryptographicAlgorithm.Ec, 256, RecommendedCurve.P256,
+                    CryptographicUsageMask.Sign, CryptographicUsageMask.Verify);
+                return (pair.PrivateId, pair.PublicId);
+            }
+            case Fixture.KeyCertificate:
+            {
+                // KMIP links the certificate to the public key it certifies
+                // (2.1, 6.1.7): only if the server holds that key. A PKCS#10
+                // request has its key in it, which is no object of the server.
+                Operations.Certified made = Operations.SelfSigned(s, CertificateName);
+                return (made.Certificate, made.PublicId);
+            }
+            default:
+                return (MakeAlone(fixture, s), null);
+        }
+    }
+
+    private static string MakeAlone(Fixture fixture, Session s)
     {
         switch (fixture)
         {
@@ -388,16 +412,7 @@ public static class Attributes
                 return id;
             }
             case Fixture.ReplacementKey:
-            {
-                string old = Kit.ActiveAes(s, 256, Kit.CipherUsage);
-                string replacement = Kit.TextOf(
-                    s.Go("Re-key", new ReKeyRequest().WithUniqueIdentifier(old)).UniqueIdentifier)!;
-                s.Track(replacement);
-                return replacement;
-            }
-            case Fixture.EcPrivateKey:
-                return Kit.CreateKeyPair(s, CryptographicAlgorithm.Ec, 256, RecommendedCurve.P256,
-                    CryptographicUsageMask.Sign, CryptographicUsageMask.Verify).PrivateId;
+                return Kit.ReKey(s, Kit.ActiveAes(s, 256, Kit.CipherUsage));
             case Fixture.Certificate:
             {
                 byte[] der = Local.Certificate(Local.Rsa(), CertificateName);
@@ -408,11 +423,6 @@ public static class Attributes
             }
             case Fixture.IssuedCertificate:
                 return Operations.Issued(s, CertificateName);
-            case Fixture.KeyCertificate:
-                // KMIP links the certificate to the public key it certifies
-                // (2.1, 6.1.7): only if the server holds that key. A PKCS#10
-                // request has its key in it, which is no object of the server.
-                return Operations.SelfSigned(s, CertificateName).Certificate;
             case Fixture.OpaqueObject:
             {
                 Item opaque = Item.Structure(Tag.OpaqueObject,
@@ -516,8 +526,7 @@ public static class Attributes
         new ServerAttribute("Key Value Present", Tag.KeyValuePresent, Fixture.KeyWithoutValue, IsFalse),
         new ServerAttribute("Last Change Date", Tag.LastChangeDate, Fixture.NewKey, null),
         new ServerAttribute("Lease Time", Tag.LeaseTime, Fixture.NewKey, null),
-        new ServerAttribute("Link", Tag.Link, Fixture.EcPrivateKey,
-            a => Kit.ChildEnumeration(a, Tag.LinkType) == LinkType.PublicKeyLink),
+        new ServerAttribute("Link", Tag.Link, Fixture.EcPrivateKey, null),
         new ServerAttribute("Never Extractable", Tag.NeverExtractable, Fixture.NewKey, IsFalse),
         new ServerAttribute("Object Type", Tag.ObjectType, Fixture.NewKey,
             a => IsEnumeration(a, ObjectType.SymmetricKey)),
@@ -553,7 +562,12 @@ public static class Attributes
 
     private static void SetByTheServerCheck(Session s, ServerAttribute wanted)
     {
-        string id = MakeFixture(wanted.Fixture, s);
+        // Before making an object a server may refuse to make.
+        if (!Kmip.TagInVersion(wanted.Tag, s.Version))
+        {
+            throw new Fail(Outcome.NotInVersion($"{Kmip.TagName(wanted.Tag)} does not exist in KMIP {s.Version.Label()}"));
+        }
+        var (id, publicKey) = MakeFixture(wanted.Fixture, s);
         IReadOnlyList<Item> found = ReadAttribute(s, id, Kit.MakeReference(wanted.Tag));
         Item? attribute = Kit.ItemsGet(found, wanted.Tag);
         if (attribute is null)
@@ -565,6 +579,11 @@ public static class Attributes
             throw Fail.Wrong("Get Attributes does not return the attribute");
         }
         s.Note("the server's value: " + Kit.ItemLine(attribute));
+        if (wanted.Tag == Tag.Link && publicKey is not null)
+        {
+            Session.Ensure(Kit.ItemsContain(found, Kit.MakeLink(s, LinkType.PublicKeyLink, publicKey)),
+                () => $"no Public Key Link to the public key: {Kit.ItemsLine(found)}");
+        }
         if (wanted.Tag == Tag.UniqueIdentifier)
         {
             Session.Ensure(attribute.TextValue == id, () => $"the attribute is {Kit.ItemLine(attribute)}");
@@ -658,8 +677,10 @@ public static class Attributes
         Session.Ensure(identifier.Length > 0, "the Short Unique Identifier is empty");
     }
 
+    /// <summary>Get must not return the key value in the clear, where it returns that of an ordinary key.</summary>
     private static void RefusedInTheClear(Session s, string id)
     {
+        Kit.GetBytes(s, Kit.CreateAes(s, 256, Kit.CipherUsage));
         GetResponse got;
         try
         {
@@ -755,12 +776,16 @@ public static class Attributes
             ShortIdentifierByHand);
 
         s.Check(TableArea, "Sensitive", "a sensitive key is not returned in the clear",
-            "Create (AES-256, Sensitive true); Get", x => ProtectedKey(x, Tag.Sensitive, true, 0));
+            "Create (AES-256, Sensitive true); Create (AES-256); Get of the second, which must work; Get of the first, "
+                + "which must fail",
+            x => ProtectedKey(x, Tag.Sensitive, true, 0));
         s.Check(TableArea, "Always Sensitive", "true for a key created sensitive",
             "Create (AES-256, Sensitive true); Get Attributes (Always Sensitive)",
             x => ProtectedKey(x, Tag.Sensitive, true, Tag.AlwaysSensitive));
         s.Check(TableArea, "Extractable", "a key that is not extractable is not returned",
-            "Create (AES-256, Extractable false); Get", x => ProtectedKey(x, Tag.Extractable, false, 0));
+            "Create (AES-256, Extractable false); Create (AES-256); Get of the second, which must work; Get of the "
+                + "first, which must fail",
+            x => ProtectedKey(x, Tag.Extractable, false, 0));
         s.Check(TableArea, "Never Extractable", "true for a key created not extractable",
             "Create (AES-256, Extractable false); Get Attributes (Never Extractable)",
             x => ProtectedKey(x, Tag.Extractable, false, Tag.NeverExtractable));

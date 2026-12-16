@@ -28,6 +28,7 @@ import io.github.kmipkit.spec.CryptographicAlgorithm;
 import io.github.kmipkit.spec.ObjectType;
 import io.github.kmipkit.spec.QueryFunction;
 import io.github.kmipkit.spec.ResultStatus;
+import io.github.kmipkit.spec.State;
 import io.github.kmipkit.spec.Tag;
 import io.github.kmipkit.spec.UniqueIdentifier;
 import io.github.kmipkit.verify.Area;
@@ -193,10 +194,15 @@ public final class Messages {
             int count = results.size();
             Session.ensure(count == 3, () -> count + " answers for 3 requests");
             Answer first = answerOf(results, firstReceipt);
+            Answer second = answerOf(results, secondReceipt);
+            for (Answer created : List.of(first, second)) {
+                if (created.answered()) {
+                    s.track(created.as(CreateResponse.class).uniqueIdentifier());
+                }
+            }
             if (!first.answered()) {
                 throw failAnswer("Create (1st)", first);
             }
-            Answer second = answerOf(results, secondReceipt);
             if (!second.answered()) {
                 throw failAnswer("Create (2nd)", second);
             }
@@ -206,8 +212,6 @@ public final class Messages {
             }
             String firstId = Kit.text(first.as(CreateResponse.class).uniqueIdentifier());
             String secondId = Kit.text(second.as(CreateResponse.class).uniqueIdentifier());
-            s.track(firstId);
-            s.track(secondId);
             List<Integer> operations = queried.as(QueryResponse.class).operations();
             Session.ensure(operations != null && !operations.isEmpty(), "Query returned no operations");
             byte[] key = Kit.getBytes(s, firstId);
@@ -278,14 +282,16 @@ public final class Messages {
             Session.ensure(returned.equals(id), () -> "Get returned " + returned + " after creating " + id);
             byte[] bytes = Kit.keyBytes(s, key.object());
             Session.ensure(bytes != null && bytes.length == 32, () -> "Get returned " + Kit.describe(key.object()));
+            Kit.expectState(s, id, State.ACTIVE);
         }
     }
 
     /**
      * The three requests of the checks of the Batch Error Continuation
-     * Option: Create, Get of an object that does not exist, and Create.
+     * Option: Create, Get of an object that does not exist, and Create with
+     * the Name {@code lastName}.
      */
-    private record WithAFailure(Answer first, Answer failed, Answer last) {
+    private record WithAFailure(Answer first, Answer failed, Answer last, String lastName) {
         String firstId() {
             return Kit.text(first.as(CreateResponse.class).uniqueIdentifier());
         }
@@ -308,7 +314,7 @@ public final class Messages {
             Receipt<CreateResponse> lastReceipt = add(batch, create(256, secondName, 0));
             BatchResults results = send(s, "Batch", batch);
             return new WithAFailure(answerOf(results, firstReceipt), answerOf(results, missingReceipt),
-                answerOf(results, lastReceipt));
+                answerOf(results, lastReceipt), secondName);
         }
     }
 
@@ -325,7 +331,14 @@ public final class Messages {
         Session.ensure(sent.failed().refused(),
             () -> "Get of an object that does not exist: " + describe(sent.failed()));
         s.note("the request after the failure: " + describe(sent.last()));
-        Session.ensure(!sent.last().answered(), "the server performed the request after the one that failed");
+        Session.ensure(sent.last().refused()
+                || sent.last().error() != null && sent.last().error().kind() == ErrorKind.NOT_PERFORMED,
+            "the server did not stop at the request that failed");
+        List<Id> found = Operations.locate(s, new Attributes().addName(sent.lastName()));
+        for (Id id : found) {
+            s.track(id);
+        }
+        Session.ensure(found.isEmpty(), "the server performed the request after the one that failed");
         Session.ensure(exists(s, sent.firstId()), "the object created before the failure does not exist");
     }
 
@@ -345,7 +358,10 @@ public final class Messages {
         if (!sent.last().answered()) {
             throw failAnswer("Create (after the failure)", sent.last());
         }
-        Session.ensure(exists(s, sent.lastId()), "the object created after the failure does not exist");
+        Session.ensure(!sent.firstId().equals(sent.lastId()), "both Create answer with the same Unique Identifier");
+        for (String id : List.of(sent.firstId(), sent.lastId())) {
+            Session.ensure(exists(s, id), () -> id + " was created and does not exist");
+        }
     }
 
     private static void undo(Session s) throws Fail {
@@ -379,20 +395,24 @@ public final class Messages {
             Messages::severalOperations);
 
         s.check(AREA, "Batch: ID Placeholder", "written as the Unique Identifier Enumeration value ID Placeholder",
-            "One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder",
+            "One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder; then Get Attributes "
+                + "(State)",
             x -> idPlaceholder(x, false));
         s.check(AREA, "Batch: ID Placeholder", "by leaving the Unique Identifier out",
-            "One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder",
+            "One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder; then Get Attributes "
+                + "(State)",
             x -> idPlaceholder(x, true));
 
+        String stopped = "One message with Create, Get of an object that does not exist, and Create; then Get Attributes "
+            + "of the first key and Locate (the Name of the second, which must find nothing)";
         s.check(AREA, "Batch Error Continuation Option: Stop (and the default)", "no Batch Error Continuation Option",
-            "One message with Create, Get of an object that does not exist, and Create", x -> stop(x, 0));
+            stopped, x -> stop(x, 0));
         s.check(AREA, "Batch Error Continuation Option: Stop (and the default)", "Stop",
-            "One message with Create, Get of an object that does not exist, and Create",
-            x -> stop(x, BatchErrorContinuationOption.STOP));
+            stopped, x -> stop(x, BatchErrorContinuationOption.STOP));
 
         s.check(AREA, "Batch Error Continuation Option: Continue", "a failure in the middle",
-            "One message (Continue) with Create, Get of an object that does not exist, and Create",
+            "One message (Continue) with Create, Get of an object that does not exist, and Create; then Get "
+                + "Attributes of both keys",
             Messages::continueAfterAFailure);
 
         s.check(AREA, "Batch Error Continuation Option: Undo", "a failure after a Create",
@@ -454,8 +474,8 @@ public final class Messages {
                 new Indicator("Asynchronous Indicator: Optional", AsynchronousIndicator.OPTIONAL),
                 new Indicator("Asynchronous Indicator: Mandatory", AsynchronousIndicator.MANDATORY))) {
             s.check(AREA, i.row(), "on a Create",
-                "Create (AES-256) with the Asynchronous Indicator in the header; Poll, if the answer is Operation "
-                    + "Pending",
+                "Create (AES-256) with the Asynchronous Indicator in the header; if the answer is Operation Pending, "
+                    + "Poll, whose answer must be that of the Create, and Locate (the Name)",
                 x -> asynchronousCreate(x, i.indicator()));
         }
     }

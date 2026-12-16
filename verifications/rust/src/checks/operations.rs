@@ -7,7 +7,7 @@ use kmipkit::protocol::attributes::{
     ApplicationSpecificInformation, Attribute, CryptographicParameters, Link, Name,
     RevocationReason, UsageLimits,
 };
-use kmipkit::protocol::credential::Credential;
+use kmipkit::protocol::credential::{Credential, Ticket};
 use kmipkit::protocol::objects::{Certificate, KeyBlock, ManagedObject};
 use kmipkit::protocol::operations::{
     AdjustmentValue, AttributeReference, Constraint, Constraints, DefaultsInformation,
@@ -24,8 +24,11 @@ use kmipkit::spec::{
 };
 use kmipkit::ttlv::{TagId, Ttlv, Value};
 use openssl::nid::Nid;
+use openssl::pkey::{HasPublic, PKeyRef};
+use openssl::x509::{X509, X509Req};
 
-use crate::harness::{Area, Checked, Fail, Outcome, Session, ensure};
+use super::objects::public_of;
+use crate::harness::{Area, Checked, Fail, Outcome, Reach, Session, ensure};
 use crate::kit::{self, cipher_usage, mac_usage};
 use crate::local;
 
@@ -346,9 +349,11 @@ fn life_cycle(s: &mut Session) {
         OP,
         "Destroy",
         "a Pre-Active key",
-        "Create; Destroy; Get (must fail); Get Attributes (State)",
+        "Create; Get; Destroy; Get (must fail); Get Attributes (State)",
         |s| {
             let id = kit::create_aes(s, 256, cipher_usage())?;
+            // Without this, a server that refuses every Get would pass.
+            kit::get_bytes(s, &id)?;
             s.go("Destroy", |c| c.destroy(&id))?;
             match s.go("Get", |c| c.get(&id)) {
                 Err(Fail(Outcome::Refused { reason, .. })) => {
@@ -414,7 +419,7 @@ fn life_cycle(s: &mut Session) {
         OP,
         "Locate",
         "by several attributes",
-        "Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length)",
+        "Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length); Locate (Name and another value of each of the other three in turn, which must find nothing)",
         |s| {
             let name = s.name();
             let id = s
@@ -438,17 +443,22 @@ fn life_cycle(s: &mut Session) {
                     found.unique_identifiers
                 )
             })?;
-            let none = s.go("Locate", |c| {
-                c.locate()
-                    .name(&name)
-                    .attribute(Attribute::CryptographicLength(256))
-            })?;
-            ensure(none.unique_identifiers.is_empty(), || {
-                format!(
-                    "Locate with another Cryptographic Length still found {:?}",
-                    none.unique_identifiers
-                )
-            })
+            for other in [
+                Attribute::ObjectType(ObjectType::SecretData.into()),
+                Attribute::CryptographicAlgorithm(CryptographicAlgorithm::TripleDes.into()),
+                Attribute::CryptographicLength(256),
+            ] {
+                let none = s.go("Locate", |c| {
+                    c.locate().name(&name).attribute(other.clone())
+                })?;
+                ensure(none.unique_identifiers.is_empty(), || {
+                    format!(
+                        "Locate with {other:?} still found {:?}",
+                        none.unique_identifiers
+                    )
+                })?;
+            }
+            Ok(())
         },
     );
     s.check(
@@ -478,8 +488,11 @@ fn life_cycle(s: &mut Session) {
             }
             let by_group = || Attribute::ApplicationSpecificInformation(group.clone());
             let all = s.go("Locate", |c| c.locate().attribute(by_group()))?;
-            ensure(all.unique_identifiers.len() == 3, || {
-                format!("Locate (the attribute) found {} of 3", all.unique_identifiers.len())
+            ensure(same_ids(&all.unique_identifiers, &ids), || {
+                format!(
+                    "Locate (the attribute) found {:?}, expected {ids:?}",
+                    all.unique_identifiers
+                )
             })?;
             let first = s.go("Locate", |c| c.locate().attribute(by_group()).maximum_items(2))?;
             ensure(first.unique_identifiers.len() == 2, || {
@@ -495,8 +508,9 @@ fn life_cycle(s: &mut Session) {
             ensure(rest.unique_identifiers.len() == 1, || {
                 format!("Offset Items 2 returned {}", rest.unique_identifiers.len())
             })?;
-            ensure(!first.unique_identifiers.contains(&rest.unique_identifiers[0]), || {
-                "Offset Items returned an identifier of the first page".into()
+            let pages = [first.unique_identifiers, rest.unique_identifiers].concat();
+            ensure(same_ids(&pages, &ids), || {
+                format!("the two pages are {pages:?}, expected {ids:?}")
             })
         },
     );
@@ -514,7 +528,8 @@ fn life_cycle(s: &mut Session) {
                 ));
                 return Ok(());
             };
-            let located = usize::try_from(located).unwrap_or(0);
+            let located = usize::try_from(located)
+                .map_err(|_| Fail::wrong(format!("Located Items is {located}")))?;
             ensure(located >= returned, || {
                 format!("Located Items is {located}, and {returned} identifiers came back")
             })?;
@@ -572,24 +587,27 @@ fn life_cycle(s: &mut Session) {
         OP,
         "Check",
         "Cryptographic Usage Mask",
-        "Create (Encrypt|Decrypt); Activate; Check (Encrypt); Check (Sign, must fail or return the allowed mask)",
+        "Create (Encrypt|Decrypt); Activate; Check (Encrypt); Check (Sign, must fail, or return a mask and no Unique Identifier)",
         |s| {
             let id = kit::active_aes(s, 256, cipher_usage())?;
             let allowed = s.go("Check", |c| c.check(&id).usage(CryptographicUsageMask::ENCRYPT))?;
             ensure(allowed.unique_identifier.as_ref() == Some(&id), || {
                 format!("Check answered for {:?}", allowed.unique_identifier)
             })?;
-            // KMIP: if the check fails, the response carries the value that
-            // would pass (2.1 §6.1.8).
+            // KMIP 2.1 §6.1.8: if the client may not use the object so, the
+            // server does not return the Unique Identifier, and returns the
+            // attribute that caused the denial.
             match s.go("Check", |c| c.check(&id).usage(CryptographicUsageMask::SIGN)) {
                 Ok(answer) => {
                     s.note(format!(
                         "Check (Sign) on an Encrypt|Decrypt key succeeded, returning mask {:?}",
                         answer.cryptographic_usage_mask
                     ));
-                    ensure(answer.cryptographic_usage_mask.is_some(), || {
-                        "Check (Sign) passed on a key that cannot sign, returning no mask".into()
-                    })
+                    ensure(
+                        answer.unique_identifier.is_none()
+                            && answer.cryptographic_usage_mask.is_some(),
+                        || "Check allows Sign on a key that cannot sign".into(),
+                    )
                 }
                 Err(Fail(Outcome::Refused { reason, .. })) => {
                     s.note(format!("Check (Sign) refused with {reason}"));
@@ -599,6 +617,11 @@ fn life_cycle(s: &mut Session) {
             }
         },
     );
+}
+
+/// Whether the two lists have the same identifiers, in any order.
+fn same_ids(found: &[Identifier], expected: &[Identifier]) -> bool {
+    found.len() == expected.len() && expected.iter().all(|id| found.contains(id))
 }
 
 // --- Register, Get, Export, Import ----------------------------------------------
@@ -898,26 +921,7 @@ fn attributes(s: &mut Session) {
         "Add Attribute",
         "another instance of a multi-valued attribute",
         "Create with a Name; Add Attribute (a second Name); Get Attributes (Name)",
-        |s| {
-            let first = s.name();
-            let id = s
-                .go("Create", |c| {
-                    c.create_aes_key(256).name(&first).usage(cipher_usage())
-                })?
-                .unique_identifier;
-            s.track(&id);
-            let second = s.name();
-            s.go("Add Attribute", |c| {
-                c.add_attribute(&id, Attribute::Name(Name::new(&second)))
-            })?;
-            let names = kit::attributes(s, &id, &[Tag::Name])?;
-            for name in [&first, &second] {
-                ensure(names.contains(&Attribute::Name(Name::new(name))), || {
-                    format!("the Name {name} is not among {names:?}")
-                })?;
-            }
-            Ok(())
-        },
+        |s| with_two_names(s).map(|_| ()),
     );
 
     s.check(
@@ -961,22 +965,18 @@ fn attributes(s: &mut Session) {
         OP,
         "Modify Attribute",
         "one instance of a multi-valued attribute",
-        "Create with a Name; Modify Attribute (Current Attribute: the Name, New Attribute: another Name); Get Attributes",
+        "Create with a Name; Add Attribute (a second Name); Get Attributes; Modify Attribute (Current Attribute: the first Name, New Attribute: a third Name); Get Attributes",
         |s| {
-            let first = s.name();
-            let id = s
-                .go("Create", |c| c.create_aes_key(256).name(&first).usage(cipher_usage()))?
-                .unique_identifier;
-            s.track(&id);
-            let second = Attribute::Name(Name::new(s.name()));
+            let (id, first, second) = with_two_names(s)?;
+            let third = Attribute::Name(Name::new(s.name()));
             s.go("Modify Attribute", |c| {
-                c.modify_attribute(&id, second.clone())
-                    .replacing(Attribute::Name(Name::new(&first)))
+                c.modify_attribute(&id, third.clone()).replacing(first)
             })?;
             let found = kit::attributes(s, &id, &[Tag::Name])?;
-            ensure(found == [second.clone()], || {
-                format!("Get Attributes returned {found:?}")
-            })
+            ensure(
+                found.len() == 2 && found.contains(&second) && found.contains(&third),
+                || format!("Get Attributes returned {found:?}, expected {second:?} and {third:?}"),
+            )
         },
     );
 
@@ -984,11 +984,14 @@ fn attributes(s: &mut Session) {
         OP,
         "Delete Attribute",
         "by Attribute Reference",
-        "Create; Add Attribute (Comment); Delete Attribute (Attribute Reference: Comment); Get Attributes",
+        "Create; Add Attribute (Comment); Get Attributes; Delete Attribute (Attribute Reference: Comment); Get Attributes",
         |s| {
             let id = kit::create_aes(s, 256, cipher_usage())?;
-            s.go("Add Attribute", |c| {
-                c.add_attribute(&id, Attribute::Comment("to delete".into()))
+            let comment = Attribute::Comment("to delete".into());
+            s.go("Add Attribute", |c| c.add_attribute(&id, comment.clone()))?;
+            let added = kit::attribute(s, &id, Tag::Comment)?;
+            ensure(added.as_ref() == Some(&comment), || {
+                format!("after Add Attribute, Get Attributes returned {added:?}")
             })?;
             s.go("Delete Attribute", |c| c.delete_attribute(&id, Tag::Comment))?;
             let found = kit::attribute(s, &id, Tag::Comment)?;
@@ -999,27 +1002,17 @@ fn attributes(s: &mut Session) {
         OP,
         "Delete Attribute",
         "by Current Attribute",
-        "Create with two Names; Delete Attribute (Current Attribute: one Name); Get Attributes",
+        "Create with a Name; Add Attribute (a second Name); Get Attributes; Delete Attribute (Current Attribute: the second Name); Get Attributes",
         |s| {
-            let first = s.name();
-            let id = s
-                .go("Create", |c| {
-                    c.create_aes_key(256).name(&first).usage(cipher_usage())
-                })?
-                .unique_identifier;
-            s.track(&id);
-            let second = s.name();
-            s.go("Add Attribute", |c| {
-                c.add_attribute(&id, Attribute::Name(Name::new(&second)))
-            })?;
+            let (id, first, second) = with_two_names(s)?;
             s.go("Delete Attribute", |c| {
                 c.delete_attribute(&id, Tag::Name).with(|request| {
                     request.attribute_reference = None;
-                    request.current_attribute = Some(Attribute::Name(Name::new(&second)));
+                    request.current_attribute = Some(second);
                 })
             })?;
             let found = kit::attributes(s, &id, &[Tag::Name])?;
-            ensure(found == [Attribute::Name(Name::new(&first))], || {
+            ensure(found == [first], || {
                 format!("Get Attributes returned {found:?}")
             })
         },
@@ -1049,6 +1042,28 @@ fn attributes(s: &mut Session) {
             })
         },
     );
+}
+
+/// *Create* with a *Name* and *Add Attribute* of a second one, read back:
+/// the key and both names.
+fn with_two_names(s: &mut Session) -> Checked<(Identifier, Attribute, Attribute)> {
+    let first = s.name();
+    let id = s
+        .go("Create", |c| {
+            c.create_aes_key(256).name(&first).usage(cipher_usage())
+        })?
+        .unique_identifier;
+    s.track(&id);
+    let first = Attribute::Name(Name::new(first));
+    let second = Attribute::Name(Name::new(s.name()));
+    s.go("Add Attribute", |c| c.add_attribute(&id, second.clone()))?;
+    let names = kit::attributes(s, &id, &[Tag::Name])?;
+    for name in [&first, &second] {
+        ensure(names.contains(name), || {
+            format!("{name:?} is not among {names:?}")
+        })?;
+    }
+    Ok((id, first, second))
 }
 
 // --- Encrypt, Decrypt, Sign, Signature Verify, MAC, MAC Verify, Hash, RNG -------
@@ -1326,7 +1341,7 @@ fn cryptography(s: &mut Session) {
 
 /// Runs a verification that must not say *Valid*: the server may answer
 /// *Invalid* or refuse.
-fn expect_invalid(
+pub(super) fn expect_invalid(
     s: &mut Session,
     what: &str,
     verify: impl FnOnce(&mut Session) -> Checked<Option<Enumerated<ValidityIndicator>>>,
@@ -1414,25 +1429,14 @@ fn key_derivation_and_rotation(s: &mut Session) {
         OP,
         "Re-key",
         "an Active AES key",
-        "Create; Activate; Re-key; Get the new key; Export the old key; Get Attributes (Link) of both",
+        "Create; Activate; Get; Re-key; Get the new key; Get Attributes (Link) of both",
         |s| {
             let old = kit::active_aes(s, 256, cipher_usage())?;
-            let new = s.go("Re-key", |c| c.re_key(&old))?.unique_identifier;
-            s.track(&new);
-            ensure(new != old, || "Re-key returned the same Unique Identifier".into())?;
-            let new_key = s
-                .go("Get the new key", |c| c.get(&new))?
-                .object
-                .key_bytes()
-                .map(<[u8]>::to_vec)
-                .unwrap_or_default();
-            // Cosmian KMS deactivates the old key, and does not let Get
-            // read a Deactivated key: see "Get / a Deactivated key".
-            let old_key = kit::export(s, &old, |_| ())?
-                .object
-                .key_bytes()
-                .map(<[u8]>::to_vec)
-                .unwrap_or_default();
+            // Before Re-key: after it a server may have deactivated the old
+            // key, and not let Get read it.
+            let old_key = kit::get_bytes(s, &old)?;
+            let new = kit::re_key(s, &old, |_| ())?;
+            let new_key = kit::get_bytes(s, &new)?;
             let state = kit::state(s, &old)?;
             s.note(format!("State of the old key: {state}"));
             ensure(new_key.len() == 32 && new_key != old_key, || {
@@ -1446,18 +1450,10 @@ fn key_derivation_and_rotation(s: &mut Session) {
         OP,
         "Re-key",
         "with an Offset",
-        "Create; Activate; Re-key (Offset 3600); Get Attributes (State, Activation Date)",
+        "Create; Activate; Re-key (Offset 3600); Get Attributes (State, Initial Date, Activation Date)",
         |s| {
             let old = kit::active_aes(s, 256, cipher_usage())?;
-            let new = s
-                .go("Re-key", |c| {
-                    c.re_key(&old).with(|request| request.offset = Some(3600))
-                })?
-                .unique_identifier;
-            s.track(&new);
-            ensure(new != old, || {
-                "Re-key returned the same Unique Identifier".into()
-            })?;
+            let new = kit::re_key(s, &old, |request| request.offset = Some(3600))?;
             let state = kit::state(s, &new)?;
             s.note(format!("State of the new key: {state}"));
             // Activation Date = Initial Date + Offset, so the key is not
@@ -1466,7 +1462,27 @@ fn key_derivation_and_rotation(s: &mut Session) {
                 format!(
                     "the new key is {state}; with an Offset in the future it must be Pre-Active"
                 )
-            })
+            })?;
+            let dates = kit::attributes(s, &new, &[Tag::InitialDate, Tag::ActivationDate])?;
+            let initial = dates.iter().find_map(|date| match date {
+                Attribute::InitialDate(date) => Some(*date),
+                _ => None,
+            });
+            let activation = dates.iter().find_map(|date| match date {
+                Attribute::ActivationDate(date) => Some(*date),
+                _ => None,
+            });
+            // A few seconds: the server may read its clock twice.
+            ensure(
+                initial
+                    .zip(activation)
+                    .is_some_and(|(initial, activation)| (activation - initial - 3600).abs() <= 5),
+                || {
+                    format!(
+                        "Initial Date {initial:?} and Activation Date {activation:?} are not 3600 seconds apart"
+                    )
+                },
+            )
         },
     );
 
@@ -1476,7 +1492,7 @@ fn key_derivation_and_rotation(s: &mut Session) {
         "an Active RSA-2048 pair",
         "Create Key Pair; Activate; Re-key Key Pair; Get Attributes (Link) of the new and old private keys",
         |s| {
-            let (private, _public) = kit::key_pair(
+            let (private, public) = kit::key_pair(
                 s,
                 CryptographicAlgorithm::Rsa,
                 Some(2048),
@@ -1489,6 +1505,9 @@ fn key_derivation_and_rotation(s: &mut Session) {
             s.track(&new.private_key_unique_identifier);
             ensure(new.private_key_unique_identifier != private, || {
                 "Re-key Key Pair returned the same private key".into()
+            })?;
+            ensure(new.public_key_unique_identifier != public, || {
+                "Re-key Key Pair returned the same public key".into()
             })?;
             expect_link(
                 s,
@@ -1551,6 +1570,18 @@ pub fn link_attribute(
             }
             LinkType::PublicKeyLink => {
                 return (Tag::PublicKeyLink, Attribute::PublicKeyLink(linked));
+            }
+            LinkType::Pkcs12CertificateLink => {
+                return (
+                    Tag::Pkcs12CertificateLink,
+                    Attribute::Pkcs12CertificateLink(linked),
+                );
+            }
+            LinkType::Pkcs12PasswordLink => {
+                return (
+                    Tag::Pkcs12PasswordLink,
+                    Attribute::Pkcs12PasswordLink(linked),
+                );
             }
             LinkType::ReplacedObjectLink => {
                 return (
@@ -1715,6 +1746,47 @@ fn validate_value(
     Ok(answer.validity_indicator)
 }
 
+/// *Validate* of one certificate of the server: what the server says of it.
+fn validate_stored(s: &mut Session, id: &Identifier) -> Checked<Enumerated<ValidityIndicator>> {
+    let answer = s.go("Validate", |c| {
+        c.validate()
+            .with(|request| request.unique_identifiers = vec![id.clone()])
+    })?;
+    s.note(format!("Validity Indicator: {}", answer.validity_indicator));
+    Ok(answer.validity_indicator)
+}
+
+/// A certificate with the last byte of its signature changed.
+fn altered(mut der: Vec<u8>) -> Vec<u8> {
+    *der.last_mut().expect("a certificate") ^= 1;
+    der
+}
+
+/// Runs a validation that must not say *Valid*: the server may say anything
+/// else, or refuse the certificate.
+fn expect_not_valid(
+    s: &mut Session,
+    validate: impl FnOnce(&mut Session) -> Checked<Enumerated<ValidityIndicator>>,
+) -> Checked {
+    let answer = validate(s);
+    // INTEROP 2026-12-16, Cosmian KMS 5.30.0: over HTTPS it closes the
+    // connection after it answers Invalid, without saying so. HTTP allows
+    // it; what comes next is not what this looks at.
+    s.reconnect();
+    match answer {
+        Ok(indicator) => ensure(indicator != ValidityIndicator::Valid, || {
+            "a certificate with its signature altered is Valid".into()
+        }),
+        Err(Fail(Outcome::Refused { step, reason, .. })) => {
+            s.note(format!(
+                "the altered certificate: {step} refused with {reason}"
+            ));
+            Ok(())
+        }
+        Err(other) => Err(other),
+    }
+}
+
 /// *Certify* of a PKCS#10 request made here, with nothing else: the server
 /// chooses who signs. The certificate.
 fn certify_request(s: &mut Session, common_name: &str) -> Checked<Identifier> {
@@ -1748,7 +1820,8 @@ fn certifying<T>(s: &mut Session, result: Checked<T>) -> Checked<T> {
     result
 }
 
-fn expect_certificate(s: &mut Session, id: &Identifier, common_name: &str) -> Checked {
+/// *Get* of a certificate.
+pub fn get_certificate(s: &mut Session, id: &Identifier) -> Checked<X509> {
     let object = kit::get(s, id)?;
     let ManagedObject::Certificate(certificate) = &object else {
         return Err(Fail::wrong(format!(
@@ -1756,14 +1829,48 @@ fn expect_certificate(s: &mut Session, id: &Identifier, common_name: &str) -> Ch
             kit::describe(&object)
         )));
     };
-    let parsed = local::ok(openssl::x509::X509::from_der(
-        &certificate.certificate_value,
-    ))?;
-    let subject = format!("{:?}", parsed.subject_name());
-    s.note(format!("subject: {subject}"));
-    ensure(subject.contains(common_name), || {
-        format!("the subject {subject} does not have the common name {common_name}")
-    })
+    local::ok(X509::from_der(&certificate.certificate_value))
+}
+
+/// *Get* of a certificate, which must have the subject the checks ask for
+/// with this common name, and this public key.
+fn expect_certificate<T: HasPublic>(
+    s: &mut Session,
+    id: &Identifier,
+    common_name: &str,
+    key: &PKeyRef<T>,
+) -> Checked<X509> {
+    let certificate = get_certificate(s, id)?;
+    let subject = certificate.subject_name();
+    s.note(format!("subject: {subject:?}"));
+    for (field, label, expected) in [
+        (Nid::COMMONNAME, "CN", common_name),
+        (Nid::ORGANIZATIONNAME, "O", "KMIPKit interoperability"),
+        (Nid::COUNTRYNAME, "C", "ES"),
+    ] {
+        let found: Vec<&[u8]> = subject
+            .entries_by_nid(field)
+            .map(|entry| entry.data().as_slice())
+            .collect();
+        ensure(found == [expected.as_bytes()], || {
+            format!("the {label} of the subject {subject:?} is not {expected}")
+        })?;
+    }
+    ensure(local::ok(certificate.public_key())?.public_eq(key), || {
+        "the certificate has another public key".into()
+    })?;
+    Ok(certificate)
+}
+
+/// The same, with the key of a public key of the server.
+fn expect_certificate_of(
+    s: &mut Session,
+    id: &Identifier,
+    common_name: &str,
+    public: &Identifier,
+) -> Checked<X509> {
+    let key = public_of(&kit::get_block(s, public, None)?)?;
+    expect_certificate(s, id, common_name, &key)
 }
 
 fn certificates(s: &mut Session) {
@@ -1771,7 +1878,7 @@ fn certificates(s: &mut Session) {
         OP,
         "Certify",
         "a public key, subject as KMIP attributes",
-        "Create Key Pair (RSA 2048); Certify (public key; Certificate Type X.509; Certificate Subject CN, O, C); Get; parse the certificate",
+        "Create Key Pair (RSA 2048); Certify (public key; Certificate Type X.509; Certificate Subject CN, O, C); Get of the certificate and of the public key; compare the subject and the key",
         |s| {
             let (_private, public) = kit::key_pair(
                 s,
@@ -1793,7 +1900,7 @@ fn certificates(s: &mut Session) {
             });
             let certificate = certifying(s, certified)?.unique_identifier;
             s.track(&certificate);
-            expect_certificate(s, &certificate, &common_name)?;
+            expect_certificate_of(s, &certificate, &common_name, &public)?;
             expect_link(s, &certificate, LinkType::PublicKeyLink, &public)?;
             expect_link(s, &public, LinkType::CertificateLink, &certificate)
         },
@@ -1804,11 +1911,11 @@ fn certificates(s: &mut Session) {
         OP,
         "Certify",
         "a public key, subject in Cosmian's Certificate Attributes structure",
-        "Create Key Pair (RSA 2048); Certify (public key; subject inside a structure with Cosmian's extension tag); Get; parse the certificate",
+        "Create Key Pair (RSA 2048); Certify (public key; subject inside a structure with Cosmian's extension tag); Get of the certificate and of the public key; compare the subject and the key",
         |s| {
             let common_name = s.name();
             let (certificate, _private, public) = self_signed(s, &common_name)?;
-            expect_certificate(s, &certificate, &common_name)?;
+            expect_certificate_of(s, &certificate, &common_name, &public)?;
             expect_link(s, &certificate, LinkType::PublicKeyLink, &public)?;
             expect_link(s, &public, LinkType::CertificateLink, &certificate)
         },
@@ -1818,7 +1925,7 @@ fn certificates(s: &mut Session) {
         OP,
         "Certify",
         "a PKCS#10 certificate request, signed by an issuer on the server",
-        "Certify a self-signed issuer; Certify (Certificate Request Type PKCS#10, Certificate Request Value; Link to the issuer's private key); Get; verify the signature with the issuer's certificate",
+        "Certify a self-signed issuer; Certify (Certificate Request Type PKCS#10, Certificate Request Value; Link to the issuer's private key); Get; the subject and the public key are those of the request; verify the signature with the issuer's certificate",
         |s| {
             let issuer_name = s.name();
             let (issuer_certificate, issuer_private, _public) = self_signed(s, &issuer_name)?;
@@ -1836,16 +1943,8 @@ fn certificates(s: &mut Session) {
             });
             let certificate = certifying(s, certified)?.unique_identifier;
             s.track(&certificate);
-            expect_certificate(s, &certificate, &common_name)?;
-            let issued = kit::get(s, &certificate)?;
-            let issuer = kit::get(s, &issuer_certificate)?;
-            let (ManagedObject::Certificate(issued), ManagedObject::Certificate(issuer)) =
-                (&issued, &issuer)
-            else {
-                return Err(Fail::wrong("Get did not return certificates"));
-            };
-            let issued = local::ok(openssl::x509::X509::from_der(&issued.certificate_value))?;
-            let issuer = local::ok(openssl::x509::X509::from_der(&issuer.certificate_value))?;
+            let issued = expect_certificate(s, &certificate, &common_name, local::rsa())?;
+            let issuer = get_certificate(s, &issuer_certificate)?;
             let issuer_key = local::ok(issuer.public_key())?;
             ensure(local::ok(issued.verify(&issuer_key))?, || {
                 "the certificate is not signed by the issuer".into()
@@ -1861,16 +1960,9 @@ fn certificates(s: &mut Session) {
         |s| {
             let common_name = s.name();
             let certificate = certify_request(s, &common_name)?;
-            expect_certificate(s, &certificate, &common_name)?;
-            let ManagedObject::Certificate(issued) = kit::get(s, &certificate)? else {
-                return Err(Fail::wrong("Get did not return a certificate"));
-            };
-            let issued = local::ok(openssl::x509::X509::from_der(&issued.certificate_value))?;
-            let key = local::ok(issued.public_key())?;
+            let issued = expect_certificate(s, &certificate, &common_name, local::rsa())?;
             s.note(format!("issuer: {:?}", issued.issuer_name()));
-            ensure(key.public_eq(local::rsa()), || {
-                "the certificate does not have the public key of the request".into()
-            })
+            Ok(())
         },
     );
 
@@ -1878,10 +1970,12 @@ fn certificates(s: &mut Session) {
         OP,
         "Re-certify",
         "a certificate the server issued",
-        "Certify; Activate; Re-certify, with a PKCS#10 request if the server refuses without one; Get; Get Attributes (Link)",
+        "Certify; Get; Activate; Re-certify, with a PKCS#10 request if the server refuses without one; Get (another certificate with the same subject and public key, or the request's); Get Attributes (Link)",
         |s| {
             let common_name = s.name();
             let certificate = issued(s, &common_name)?;
+            let original = get_certificate(s, &certificate)?;
+            let mut key = local::ok(original.public_key())?;
             let _ = kit::activate(s, &certificate);
             let mut renewed = s.go("Re-certify", |c| c.re_certify(&certificate));
             // A server that does not keep the request a certificate came
@@ -1891,12 +1985,13 @@ fn certificates(s: &mut Session) {
                 let again = s.go("Re-certify with a certificate request", |c| {
                     c.re_certify(&certificate).with(|r| {
                         r.certificate_request_type = Some(CertificateRequestType::Pkcs10.into());
-                        r.certificate_request_value = Some(request);
+                        r.certificate_request_value = Some(request.clone());
                     })
                 });
                 if again.is_ok() {
                     s.note("the server renews the certificate with its request sent again");
                     renewed = again;
+                    key = local::ok(X509Req::from_der(&request).and_then(|r| r.public_key()))?;
                 }
             }
             let renewed = certifying(s, renewed)?.unique_identifier;
@@ -1904,7 +1999,10 @@ fn certificates(s: &mut Session) {
             ensure(renewed != certificate, || {
                 "Re-certify returned the same Unique Identifier".into()
             })?;
-            expect_certificate(s, &renewed, &common_name)?;
+            let new = expect_certificate(s, &renewed, &common_name, &key)?;
+            ensure(local::ok(new.to_der())? != local::ok(original.to_der())?, || {
+                "Re-certify returned the same certificate".into()
+            })?;
             expect_link(s, &renewed, LinkType::ReplacedObjectLink, &certificate)?;
             expect_link(s, &certificate, LinkType::ReplacementObjectLink, &renewed)
         },
@@ -1914,14 +2012,16 @@ fn certificates(s: &mut Session) {
         OP,
         "Validate",
         "a certificate in the request",
-        "Validate (Certificate: self-signed, made here)",
+        "Validate (Certificate: self-signed, made here, or else one the server issued); Validate of the same with its signature altered (must not be Valid)",
         |s| {
             let der = local::ok(local::certificate(
                 local::ec(Nid::X9_62_PRIME256V1),
                 "kmipkit-interop-validate",
             ))?;
-            if validate_value(s, "Validate", der)? == ValidityIndicator::Valid {
-                return Ok(());
+            if validate_value(s, "Validate", der.clone())? == ValidityIndicator::Valid {
+                return expect_not_valid(s, |s| {
+                    validate_value(s, "Validate of an altered certificate", altered(der))
+                });
             }
             // Whom a server trusts is its policy (6.1.57 of KMIP 2.1), and
             // nothing makes it trust a certificate no authority it knows
@@ -1933,17 +2033,14 @@ fn certificates(s: &mut Session) {
             );
             let common_name = s.name();
             let certificate = issued(s, &common_name)?;
-            let read = s.go("Get", |c| c.get(&certificate))?;
-            let ManagedObject::Certificate(read) = read.object else {
-                return Err(Fail::wrong("Get does not return a Certificate"));
-            };
-            let indicator = validate_value(
-                s,
-                "Validate a certificate the server issued",
-                read.certificate_value,
-            )?;
+            let der = local::ok(get_certificate(s, &certificate)?.to_der())?;
+            let indicator =
+                validate_value(s, "Validate a certificate the server issued", der.clone())?;
             ensure(indicator == ValidityIndicator::Valid, || {
                 format!("a certificate the server issued, sent in the request, is {indicator}")
+            })?;
+            expect_not_valid(s, |s| {
+                validate_value(s, "Validate of an altered certificate", altered(der))
             })
         },
     );
@@ -1951,24 +2048,23 @@ fn certificates(s: &mut Session) {
         OP,
         "Validate",
         "a certificate on the server",
-        "Certify; Validate (Unique Identifier)",
+        "Certify; Validate (Unique Identifier); Get; Register the certificate with its signature altered; Validate (its Unique Identifier; must not be Valid)",
         |s| {
             let common_name = s.name();
             let certificate = issued(s, &common_name)?;
-            let answer = s.go("Validate", |c| {
-                c.validate()
-                    .with(|request| request.unique_identifiers = vec![certificate.clone()])
+            let indicator = validate_stored(s, &certificate)?;
+            ensure(indicator == ValidityIndicator::Valid, || {
+                format!("a certificate the server issued is {indicator}")
             })?;
-            s.note(format!("Validity Indicator: {}", answer.validity_indicator));
-            ensure(
-                answer.validity_indicator == ValidityIndicator::Valid,
-                || {
-                    format!(
-                        "a certificate the server issued is {}",
-                        answer.validity_indicator
-                    )
-                },
-            )
+            let der = altered(local::ok(get_certificate(s, &certificate)?.to_der())?);
+            let object = ManagedObject::Certificate(Certificate {
+                certificate_type: CertificateType::X509.into(),
+                certificate_value: der,
+            });
+            expect_not_valid(s, |s| {
+                let id = kit::register(s, object, Vec::new())?;
+                validate_stored(s, &id)
+            })
         },
     );
 }
@@ -2004,9 +2100,6 @@ fn split_keys(s: &mut Session) {
             &format!("Create Split Key ({parts} parts, threshold {threshold}, {label}, AES-256); Get Attributes (Object Type) of each part"),
             |s| {
                 let ids = create_split_key(s, method, parts, threshold, None)?;
-                ensure(ids.len() == parts as usize, || {
-                    format!("the server returned {} identifiers for {parts} parts", ids.len())
-                })?;
                 for (index, id) in ids.iter().enumerate() {
                     let found = kit::attribute(s, id, Tag::ObjectType)?;
                     ensure(
@@ -2026,9 +2119,6 @@ fn split_keys(s: &mut Session) {
                 |s| {
                     let original = kit::create_aes(s, 256, cipher_usage())?;
                     let ids = create_split_key(s, method, parts, threshold, Some(&original))?;
-                    ensure(ids.len() == parts as usize, || {
-                        format!("the server returned {} identifiers for {parts} parts", ids.len())
-                    })?;
                     for (index, id) in ids.iter().enumerate() {
                         let found = kit::attribute(s, id, Tag::ObjectType)?;
                         ensure(
@@ -2047,6 +2137,7 @@ fn split_keys(s: &mut Session) {
                 |s| {
                     let original = kit::create_aes(s, 256, cipher_usage())?;
                     let ids = create_split_key(s, method, parts, threshold, Some(&original))?;
+                    let mut numbers = Vec::new();
                     for (index, id) in ids.iter().enumerate() {
                         let object = kit::get(s, id)?;
                         let ManagedObject::SplitKey(split) = &object else {
@@ -2058,18 +2149,24 @@ fn split_keys(s: &mut Session) {
                         };
                         ensure(
                             split.split_key_parts == parts
-                                && split.split_key_threshold == threshold,
+                                && split.split_key_threshold == threshold
+                                && split.split_key_method == method,
                             || {
                                 format!(
-                                    "part {} says {} parts, threshold {}",
+                                    "part {} says {} parts, threshold {}, {}",
                                     index + 1,
                                     split.split_key_parts,
-                                    split.split_key_threshold
+                                    split.split_key_threshold,
+                                    split.split_key_method
                                 )
                             },
                         )?;
+                        numbers.push(split.key_part_identifier);
                     }
-                    Ok(())
+                    numbers.sort_unstable();
+                    ensure(numbers == [1, 2, 3], || {
+                        format!("the Key Part Identifiers are {numbers:?}")
+                    })
                 },
             );
         }
@@ -2129,7 +2226,12 @@ fn create_split_key(
     for id in &created.unique_identifiers {
         s.track(id);
     }
-    Ok(created.unique_identifiers)
+    let ids = created.unique_identifiers;
+    ensure(
+        ids.len() == parts as usize && (1..ids.len()).all(|i| !ids[..i].contains(&ids[i])),
+        || format!("the server returned {ids:?} for {parts} parts"),
+    )?;
+    Ok(ids)
 }
 
 // --- Login, Logout, constraints, defaults -------------------------------------------
@@ -2150,13 +2252,35 @@ pub(super) fn clear_constraints(s: &mut Session) -> Checked {
     .map(|_| ())
 }
 
+/// *Create* on a new connection whose requests carry `ticket` and not the
+/// credential of the run, if it has one.
+fn create_with_ticket(s: &mut Session, ticket: Option<Ticket>) -> Checked {
+    s.reach(Reach {
+        no_credential: true,
+        ..Reach::default()
+    });
+    let result = match ticket {
+        Some(ticket) => s.with_credential(Credential::Ticket(ticket)),
+        None => Ok(()),
+    }
+    .and_then(|()| kit::create_aes(s, 256, cipher_usage()));
+    s.reach(Reach::default());
+    result.map(|_| ())
+}
+
 fn sessions(s: &mut Session) {
     s.check(
         OP,
         "Login",
         "a ticket that authenticates later requests",
-        "Login (Lease Time 60 s, Request Count 5); Query with the Ticket as a Credential",
+        "Create without a Credential, to see if the server needs one; Login (Lease Time 60 s, Request Count 5); Create with the Ticket as the only Credential",
         |s| {
+            if create_with_ticket(s, None).is_ok() {
+                s.note(
+                    "the server also does it without a Credential (it knows the client by its \
+                     TLS certificate, or asks for none): that it reads the ticket is not proved",
+                );
+            }
             let ticket = s
                 .go("Login", |c| {
                     c.login()
@@ -2165,13 +2289,9 @@ fn sessions(s: &mut Session) {
                 })?
                 .ticket;
             s.note(format!("ticket of {} bytes", ticket.ticket_value.len()));
-            s.with_credential(Credential::Ticket(ticket.clone()))?;
-            let result = s.go("Query with the ticket", |c| {
-                c.query([QueryFunction::QueryServerInformation])
-            });
-            s.reconnect();
+            let result = create_with_ticket(s, Some(ticket.clone()));
             let _ = s.go("Logout", |c| c.logout(ticket));
-            result.map(|_| ())
+            result
         },
     );
     s.also(Area::BaseObject, "Credential");
@@ -2179,16 +2299,12 @@ fn sessions(s: &mut Session) {
         OP,
         "Logout",
         "the ticket stops working",
-        "Login; Logout (Ticket); Query with the Ticket as a Credential (must fail)",
+        "Login; Create with the Ticket as the only Credential; Logout (Ticket); the same Create (must fail)",
         |s| {
             let ticket = s.go("Login", |c| c.login())?.ticket;
+            create_with_ticket(s, Some(ticket.clone()))?;
             s.go("Logout", |c| c.logout(ticket.clone()))?;
-            s.with_credential(Credential::Ticket(ticket))?;
-            let result = s.go("Query with the ticket", |c| {
-                c.query([QueryFunction::QueryServerInformation])
-            });
-            s.reconnect();
-            match result {
+            match create_with_ticket(s, Some(ticket)) {
                 Err(Fail(Outcome::Refused { reason, .. })) => {
                     s.note(format!("after Logout the ticket is refused with {reason}"));
                     Ok(())
@@ -2295,10 +2411,9 @@ fn sessions(s: &mut Session) {
                 }],
             };
             let set = s.go("Set Defaults", |c| c.set_defaults(Some(defaults)));
-            if set.is_ok() {
-                let _ = s.go("Set Defaults (none)", |c| c.set_defaults(None));
-            }
-            set.map(|_| ())
+            set?;
+            s.go("Set Defaults (none)", |c| c.set_defaults(None))
+                .map(|_| ())
         },
     );
 }

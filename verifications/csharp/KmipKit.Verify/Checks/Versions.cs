@@ -206,19 +206,22 @@ public static class Versions
 
     /// <summary>
     /// Waits for a pending Create with Poll and tracks its key, found by its
-    /// name, whatever Poll says. Returns how many times Poll said it was still
-    /// pending.
+    /// name, whatever Poll says. The last answer must be that of the Create
+    /// (KMIP 2.1 §6.1.38), with the same key. Returns how many times Poll said
+    /// it was still pending.
     /// </summary>
     internal static int Finish(Session s, Pending create)
     {
         int pending = 0;
         bool unfinished = false;
         Fail? failure = null;
+        IReadOnlyList<Item>? created = null;
         while (true)
         {
             try
             {
-                s.Client().Send(new PollRequest().WithAsynchronousCorrelationValue(create.Correlation), null);
+                created = s.Client().Send(
+                    new PollRequest().WithAsynchronousCorrelationValue(create.Correlation), null).Fields;
                 break;
             }
             catch (KmipException e)
@@ -237,6 +240,13 @@ public static class Versions
             }
             pending++;
             Thread.Sleep(250);
+        }
+        uint? type = Kit.ItemsGet(Operations.ListOf(created), Tag.ObjectType)?.EnumerationValue;
+        string? key = Kit.ItemsGet(Operations.ListOf(created), Tag.UniqueIdentifier)?.TextValue;
+        if (failure is null && (type is null || key is null))
+        {
+            failure = new Fail(Outcome.Library("Poll",
+                "the response is not that of the Create: it lacks the Object Type or the Unique Identifier"));
         }
         IReadOnlyList<Id> found = [];
         try
@@ -264,6 +274,9 @@ public static class Versions
         }
         Session.Ensure(found.Count == 1,
             () => $"Poll ended, and Locate finds {found.Count} keys with the Name");
+        Session.Ensure(type == ObjectType.SymmetricKey && key == found[0].Text,
+            () => $"Poll answers with the {Kit.EnumName(Tag.ObjectType, type!.Value)} {key}, and the key created is "
+                + found[0].Text);
         return pending;
     }
 
@@ -324,6 +337,7 @@ public static class Versions
         Session.Ensure(pending == 0, "Poll answers Operation Pending after Process");
     }
 
+    /// <summary>Whether the Defaults Information has the Cryptographic Length 256 among the attributes of Symmetric Keys.</summary>
     private static bool HasDefaultLength(Item? information)
     {
         if (information is null)
@@ -331,8 +345,15 @@ public static class Versions
             return false;
         }
         Item length = Item.Integer(Tag.CryptographicLength, 256);
+        Item symmetric = Item.Enumeration(Tag.ObjectType, ObjectType.SymmetricKey);
         foreach (Item defaults in information.ChildrenWith(Tag.ObjectDefaults))
         {
+            Item? types = defaults.Child(Tag.ObjectTypes);
+            if (!Kit.ItemsContain(defaults.Children, symmetric)
+                && (types is null || !Kit.ItemsContain(types.Children, symmetric)))
+            {
+                continue;
+            }
             foreach (Item attributes in defaults.ChildrenWith(Tag.Attributes))
             {
                 if (Kit.ItemsContain(attributes.Children, length))
@@ -380,8 +401,7 @@ public static class Versions
     {
         Since(s, KmipVersion.V2_1, "Rotate Latest");
         string id = Kit.ActiveAes(s, 256, Kit.CipherUsage);
-        string replacement = Kit.TextOf(s.Go("Re-key", new ReKeyRequest().WithUniqueIdentifier(id)).UniqueIdentifier)!;
-        s.Track(replacement);
+        string replacement = Kit.ReKey(s, id);
         Item? found = Kit.GetAttribute(s, id, Tag.RotateLatest);
         s.Note(found is not null ? "the replaced key has the attribute" : "the replaced key has no Rotate Latest");
         Session.Ensure(found is null || found.BooleanValue != true,
@@ -395,10 +415,11 @@ public static class Versions
     {
         s.Check(Area.Operation, "Query Asynchronous Requests", "a pending Create is listed",
             "Create (Asynchronous Indicator Mandatory); Query Asynchronous Requests (its Asynchronous Correlation "
-                + "Value); Poll",
+                + "Value); Poll, whose answer must be that of the Create",
             PendingCreateIsListed);
         s.Check(Area.Operation, "Process", "a pending Create",
-            "Create (Asynchronous Indicator Mandatory); Process; Poll, which must not answer Operation Pending",
+            "Create (Asynchronous Indicator Mandatory); Process; Poll, whose answer must be that of the Create, "
+                + "and not Operation Pending",
             ProcessPendingCreate);
         s.Check(Area.Operation, "Set Defaults", "Query Defaults Information returns them",
             "Set Defaults (Object Defaults: Symmetric Key, Cryptographic Length 256); Query (Query Defaults "
@@ -675,12 +696,13 @@ public static class Versions
     {
         Since(s, KmipVersion.V3_0, "Encrypt Counter");
         string id = Kit.ActiveAes(s, 256, Kit.CipherUsage);
-        foreach (int nonce in new[] { 46, 47 })
+        ExpectCount(s, id, Tag.EncryptCounter, 0);
+        for (int i = 0; i < 2; i++)
         {
             s.Go("Encrypt", new EncryptRequest().WithUniqueIdentifier(id).WithData(Kit.Bytes(43, 16))
-                .WithCryptographicParameters(Operations.Gcm()).WithIvCounterNonce(Kit.Bytes(nonce, 12)));
+                .WithCryptographicParameters(Operations.Gcm()).WithIvCounterNonce(Kit.Bytes(46 + i, 12)));
+            ExpectCount(s, id, Tag.EncryptCounter, i + 1);
         }
-        ExpectCount(s, id, Tag.EncryptCounter, 2);
     }
 
     private static void DecryptCounter(Session s)
@@ -693,6 +715,7 @@ public static class Versions
     {
         Since(s, KmipVersion.V3_0, "Sign Counter");
         string privateId = RsaPair(s).PrivateId;
+        ExpectCount(s, privateId, Tag.SignCounter, 0);
         s.Go("Sign", new SignRequest().WithUniqueIdentifier(privateId).WithData(Kit.Bytes(44, 32))
             .WithCryptographicParameters(Pkcs1()));
         ExpectCount(s, privateId, Tag.SignCounter, 1);
@@ -704,8 +727,11 @@ public static class Versions
         Kit.Pair pair = RsaPair(s);
         byte[] data = Kit.Bytes(44, 32);
         byte[] signature = Sign(s, pair.PrivateId, data, Pkcs1());
-        s.Go("Signature Verify", new SignatureVerifyRequest().WithUniqueIdentifier(pair.PublicId).WithData(data)
-            .WithSignatureData(signature).WithCryptographicParameters(Pkcs1()));
+        ExpectCount(s, pair.PublicId, Tag.SignatureVerifyCounter, 0);
+        uint validity = s.Go("Signature Verify", new SignatureVerifyRequest().WithUniqueIdentifier(pair.PublicId)
+            .WithData(data).WithSignatureData(signature).WithCryptographicParameters(Pkcs1())).ValidityIndicator;
+        Session.Ensure(validity == ValidityIndicator.Valid,
+            () => $"the signature is {Operations.MaybeEnum(Tag.ValidityIndicator, validity)}");
         ExpectCount(s, pair.PublicId, Tag.SignatureVerifyCounter, 1);
     }
 
@@ -732,15 +758,16 @@ public static class Versions
             "Create (AES-256); Get Attributes (Object Class)", ObjectClassCheck);
         s.Check(Area.Attribute, "Encrypt Counter", "goes up with each Encrypt",
             "Create (AES-256); Activate; Encrypt (AES, GCM, IV/Counter/Nonce: 12 bytes) twice; Get Attributes "
-                + "(Encrypt Counter)",
+                + "(Encrypt Counter) before and after each: 0, 1, 2",
             EncryptCounter);
         s.Check(Area.Attribute, "Decrypt Counter", "0 for a key never used",
             "Create (AES-256); Get Attributes (Decrypt Counter)", DecryptCounter);
         s.Check(Area.Attribute, "Sign Counter", "goes up with each Sign",
-            "Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter)", SignCounter);
+            "Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter) before and after: 0, 1",
+            SignCounter);
         s.Check(Area.Attribute, "Signature Verify Counter", "goes up with each Signature Verify",
-            "Create Key Pair (RSA-2048); Activate; Sign; Signature Verify once; Get Attributes (Signature Verify "
-                + "Counter)",
+            "Create Key Pair (RSA-2048); Activate; Sign; Signature Verify once (Valid); Get Attributes (Signature "
+                + "Verify Counter) before and after: 0, 1",
             SignatureVerifyCounter);
         s.Check(Area.Attribute, "Certify Counter", "0 for a key never used",
             "Create Key Pair (RSA-2048); Get Attributes (Certify Counter) of the public key",
@@ -752,17 +779,41 @@ public static class Versions
 
     // ---- KMIP 3.0: key encapsulation and post-quantum keys
 
-    private sealed record Mechanism(string Variant, uint Algorithm, int Bits, uint Kem);
+    /// <summary>
+    /// A way of encapsulating a key: <paramref name="Bits"/> 0 leaves Cryptographic
+    /// Length out; <paramref name="Length"/> is the bytes sent to the peer, which each
+    /// mechanism fixes: FIPS 203, table 3, and the RSA modulus (SP 800-56B, 7.2.1.2).
+    /// </summary>
+    private sealed record Mechanism(string Variant, uint Algorithm, int Bits, uint Kem, int Length);
 
     private static readonly IReadOnlyList<Mechanism> Mechanisms = [
-        new Mechanism("ML-KEM-768", CryptographicAlgorithm.MlKem768, 0, KemAlgorithm.Mlkem),
-        new Mechanism("RSA-2048, RSASVE", CryptographicAlgorithm.Rsa, 2048, KemAlgorithm.Rsasve),
+        new Mechanism("ML-KEM-768", CryptographicAlgorithm.MlKem768, 0, KemAlgorithm.Mlkem, 1088),
+        new Mechanism("RSA-2048, RSASVE", CryptographicAlgorithm.Rsa, 2048, KemAlgorithm.Rsasve, 256),
     ];
 
+    /// <summary>
+    /// What the private key of an encapsulation is for. KMIP has no usage of
+    /// its own for it; these are those of agreeing on a key.
+    /// </summary>
+    internal const uint KemPrivateUsage = CryptographicUsageMask.UnwrapKey | CryptographicUsageMask.Decrypt;
+
+    /// <summary>The same, of the public key.</summary>
+    internal const uint KemPublicUsage = CryptographicUsageMask.WrapKey | CryptographicUsageMask.Encrypt;
+
     private static Kit.Pair KemPair(Session s, uint algorithm, int bits) =>
-        Kit.KeyPair(s, algorithm, bits, 0,
-            CryptographicUsageMask.UnwrapKey | CryptographicUsageMask.Decrypt,
-            CryptographicUsageMask.WrapKey | CryptographicUsageMask.Encrypt);
+        Kit.KeyPair(s, algorithm, bits, 0, KemPrivateUsage, KemPublicUsage);
+
+    /// <summary>
+    /// The secret an encapsulation made: 32 bytes for ML-KEM (FIPS 203); what
+    /// RSASVE gives, KMIP does not say how long.
+    /// </summary>
+    private static byte[] SharedSecret(Session s, string id, uint kem)
+    {
+        byte[] secret = Kit.BytesOf(s, id, ObjectType.SecretData);
+        Session.Ensure(kem == KemAlgorithm.Mlkem ? secret.Length == 32 : secret.Length > 0,
+            () => $"a secret of {secret.Length} bytes");
+        return secret;
+    }
 
     private static Item KemParameters(uint kem) => new Kit.Parameters().Kem(kem).ToItem();
 
@@ -782,8 +833,9 @@ public static class Versions
         Kit.Pair pair = KemPair(s, how.Algorithm, how.Bits);
         Encapsulated made = Encapsulate(s, pair.PublicId, how.Kem);
         s.Note($"{made.Data.Length} bytes encapsulated");
-        Session.Ensure(made.Data.Length > 0, "no encapsulated Data");
-        Session.Ensure(Kit.GetBytes(s, made.Secret).Length > 0, "the new secret is empty");
+        Session.Ensure(made.Data.Length == how.Length,
+            () => $"{made.Data.Length} bytes of Data, expected {how.Length}");
+        SharedSecret(s, made.Secret, how.Kem);
     }
 
     private static void DecapsulateSame(Session s, Mechanism how)
@@ -796,8 +848,9 @@ public static class Versions
             .WithData(made.Data)
             .WithCryptographicParameters(KemParameters(how.Kem))).UniqueIdentifier)!;
         s.Track(received);
-        byte[] sent = Kit.GetBytes(s, made.Secret);
-        Session.Ensure(sent.AsSpan().SequenceEqual(Kit.GetBytes(s, received)),
+        Session.Ensure(made.Secret != received, "Decapsulate answers with the object Encapsulate made");
+        byte[] sent = SharedSecret(s, made.Secret, how.Kem);
+        Session.Ensure(sent.AsSpan().SequenceEqual(SharedSecret(s, received, how.Kem)),
             "Decapsulate recovers another secret than Encapsulate made");
     }
 
@@ -826,18 +879,9 @@ public static class Versions
             .ValidityIndicator;
         Session.Ensure(same == ValidityIndicator.Valid,
             () => $"the signature is {Operations.MaybeEnum(Tag.ValidityIndicator, same)}");
-        uint other;
-        try
-        {
-            other = s.Go("Signature Verify (another Context String)",
-                MakeVerify().WithCryptographicParameters(WithContext("another"))).ValidityIndicator;
-        }
-        catch (Fail f)
-        {
-            Operations.Refusal(f);
-            return;
-        }
-        Session.Ensure(other != ValidityIndicator.Valid, "the signature is Valid with another Context String");
+        const string what = "Signature Verify (another Context String)";
+        Operations.ExpectInvalid(s, what,
+            () => s.Go(what, MakeVerify().WithCryptographicParameters(WithContext("another"))).ValidityIndicator);
     }
 
     private static void Encapsulation(Session s)
@@ -846,11 +890,12 @@ public static class Versions
         {
             Mechanism m = how;
             s.Check(Area.Operation, "Encapsulate", m.Variant,
-                $"Create Key Pair ({m.Variant}); Activate; Encapsulate with the public key; Get the new secret",
+                $"Create Key Pair ({m.Variant}); Activate; Encapsulate with the public key ({m.Length} "
+                    + "bytes of Data); Get the new Secret Data",
                 x => EncapsulateNew(x, m));
             s.Check(Area.Operation, "Decapsulate", m.Variant,
                 $"Create Key Pair ({m.Variant}); Activate; Encapsulate; Decapsulate with the private key; "
-                    + "Get both secrets, which must be the same",
+                    + "Get both Secret Data, which must be two objects with the same secret",
                 x => DecapsulateSame(x, m));
         }
         s.Check(Area.KeyFormat, "ML-KEM Private Key: Seed Private Key", "generated by the server",

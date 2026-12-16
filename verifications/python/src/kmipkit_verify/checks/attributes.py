@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from kmipkit import Attributes, Item, tag_name
+from kmipkit import Attributes, Item, tag_in_version, tag_name
 from kmipkit.constants import (
     AlternativeNameType,
     BlockCipherMode,
@@ -52,13 +52,12 @@ from kmipkit.operations import (
     LocateRequest,
     ModifyAttributeRequest,
     ObtainLeaseRequest,
-    ReKeyRequest,
     RevokeRequest,
 )
 
 from .. import kit, local
 from ..catalogue import Area
-from ..harness import Session, Way
+from ..harness import Session, Way, version_label
 from ..kit import CIPHER_USAGE
 from .operations import gcm, issued, self_signed
 
@@ -324,7 +323,7 @@ CLIENT_ATTRIBUTES = (
     ClientAttribute(
         row="Alternative Name",
         printed='AlternativeName(AlternativeName { value: "kmipkit-interop-alternative", '
-        "name_type: Known(UninterpretedTextString) })",
+        "name_type: UninterpretedTextString })",
         tag=Tag.ALTERNATIVE_NAME,
         kind=ValueKind.BUILT,
         build=_build_alternative_name,
@@ -358,8 +357,8 @@ CLIENT_ATTRIBUTES = (
     ClientAttribute(
         row="Cryptographic Parameters",
         printed="CryptographicParameters(CryptographicParameters { block_cipher_mode: "
-        "Some(Known(Cbc)), "
-        "padding_method: Some(Known(Pkcs5)), hashing_algorithm: None, key_role_type: None, "
+        "Some(Cbc), "
+        "padding_method: Some(Pkcs5), hashing_algorithm: None, key_role_type: None, "
         "digital_signature_algorithm: None, cryptographic_algorithm: None, random_iv: None, "
         "iv_length: None, tag_length: None, fixed_field_length: None, "
         "invocation_field_length: None, counter_length: None, initial_counter_value: None, "
@@ -406,8 +405,7 @@ CLIENT_ATTRIBUTES = (
     ),
     ClientAttribute(
         row="Link",
-        printed="Link(Link { link_type: Known(ParentLink), linked_object: "
-        'Id("kmipkit-interop-parent") })',
+        printed='Link(Link { link_type: ParentLink, linked_object: Id("kmipkit-interop-parent") })',
         tag=Tag.LINK,
         kind=ValueKind.BUILT,
         build=_build_link,
@@ -415,8 +413,7 @@ CLIENT_ATTRIBUTES = (
     ),
     ClientAttribute(
         row="Name",
-        printed='Name(Name { value: "kmipkit-interop-named", name_type: '
-        "Known(UninterpretedTextString) })",
+        printed='Name(Name { value: "kmipkit-interop-named", name_type: UninterpretedTextString })',
         tag=Tag.NAME,
         kind=ValueKind.BUILT,
         build=_build_name,
@@ -424,7 +421,7 @@ CLIENT_ATTRIBUTES = (
     ),
     ClientAttribute(
         row="NIST Key Type",
-        printed="NistKeyType(Known(SymmetricDataEncryptionKey))",
+        printed="NistKeyType(SymmetricDataEncryptionKey)",
         tag=Tag.NIST_KEY_TYPE,
         kind=ValueKind.ENUMERATION,
         number=NistKeyType.SYMMETRIC_DATA_ENCRYPTION_KEY,
@@ -464,7 +461,7 @@ CLIENT_ATTRIBUTES = (
     ),
     ClientAttribute(
         row="Protection Level",
-        printed="ProtectionLevel(Known(High))",
+        printed="ProtectionLevel(High)",
         tag=Tag.PROTECTION_LEVEL,
         kind=ValueKind.ENUMERATION,
         number=ProtectionLevel.HIGH,
@@ -513,7 +510,7 @@ CLIENT_ATTRIBUTES = (
     ClientAttribute(
         row="Rotate Name",
         printed='RotateName(RotateName { value: "kmipkit-interop-rotated", name_type: '
-        "Known(UninterpretedTextString) })",
+        "UninterpretedTextString })",
         tag=Tag.ROTATE_NAME,
         kind=ValueKind.BUILT,
         build=_build_rotate_name,
@@ -537,7 +534,7 @@ CLIENT_ATTRIBUTES = (
     ),
     ClientAttribute(
         row="Usage Limits",
-        printed="UsageLimits(UsageLimits { total: 1000, count: None, unit: Known(Object) })",
+        printed="UsageLimits(UsageLimits { total: 1000, count: None, unit: Object })",
         tag=Tag.USAGE_LIMITS,
         kind=ValueKind.BUILT,
         build=_build_usage_limits,
@@ -736,8 +733,30 @@ def _revoke_as_compromised(s: Session, identifier: str) -> bool:
     return revoked is not None
 
 
-def _fixture_make(s: Session, fixture: Fixture) -> str | None:
-    """Makes the object of a fixture on the server."""
+def _fixture_make(s: Session, fixture: Fixture) -> tuple[str, str | None] | None:
+    """Makes the object of a fixture on the server: the object, and the
+    public key it must link to, if it is made with one."""
+    if fixture is Fixture.EC_PRIVATE_KEY:
+        return kit.create_key_pair(
+            s,
+            CryptographicAlgorithm.EC,
+            256,
+            RecommendedCurve.P_256,
+            CryptographicUsageMask.SIGN,
+            CryptographicUsageMask.VERIFY,
+        )
+    if fixture is Fixture.KEY_CERTIFICATE:
+        # KMIP links the certificate to the public key it certifies (2.1,
+        # 6.1.7): only if the server holds that key. A PKCS#10 request has its
+        # key in it, which is no object of the server.
+        made = self_signed(s, CERTIFICATE_NAME)
+        return (made[0], made[2]) if made is not None else None
+    identifier = _fixture_object(s, fixture)
+    return (identifier, None) if identifier is not None else None
+
+
+def _fixture_object(s: Session, fixture: Fixture) -> str | None:
+    """The fixtures that are one object."""
     if fixture is Fixture.NEW_KEY:
         return kit.create_aes(s, 256, CIPHER_USAGE)
     if fixture is Fixture.ACTIVE_KEY:
@@ -760,21 +779,7 @@ def _fixture_make(s: Session, fixture: Fixture) -> str | None:
         old = kit.active_aes(s, 256, CIPHER_USAGE)
         if old is None:
             return None
-        replaced = s.go("Re-key", ReKeyRequest(unique_identifier=old))
-        if replaced is None:
-            return None
-        s.track(replaced.unique_identifier)
-        return str(replaced.unique_identifier)
-    if fixture is Fixture.EC_PRIVATE_KEY:
-        pair = kit.create_key_pair(
-            s,
-            CryptographicAlgorithm.EC,
-            256,
-            RecommendedCurve.P_256,
-            CryptographicUsageMask.SIGN,
-            CryptographicUsageMask.VERIFY,
-        )
-        return pair[0] if pair is not None else None
+        return kit.re_key(s, old)
     if fixture is Fixture.CERTIFICATE:
         der = local.ok(s, local.certificate(local.rsa_key(), CERTIFICATE_NAME))
         if der is None:
@@ -787,12 +792,6 @@ def _fixture_make(s: Session, fixture: Fixture) -> str | None:
         return kit.register(s, certificate)
     if fixture is Fixture.ISSUED_CERTIFICATE:
         return issued(s, CERTIFICATE_NAME)
-    if fixture is Fixture.KEY_CERTIFICATE:
-        # KMIP links the certificate to the public key it certifies (2.1,
-        # 6.1.7): only if the server holds that key. A PKCS#10 request has its
-        # key in it, which is no object of the server.
-        made = self_signed(s, CERTIFICATE_NAME)
-        return made[0] if made is not None else None
     if fixture is Fixture.KEY_WITHOUT_VALUE:
         # A key block with no Key Value: the format, the algorithm and the
         # length, and nothing else.
@@ -887,10 +886,6 @@ def _is_a_symmetric_key_format(attribute: Item | None) -> bool:
 
 def _is_the_location_given(attribute: Item | None) -> bool:
     return kit.item_equal(attribute, _key_value_location())
-
-
-def _is_a_public_key_link(attribute: Item | None) -> bool:
-    return kit.child_enumeration(attribute, Tag.LINK_TYPE) == LinkType.PUBLIC_KEY_LINK
 
 
 def _is_symmetric_key(attribute: Item | None) -> bool:
@@ -1019,7 +1014,7 @@ SERVER_ATTRIBUTES = (
     ),
     ServerAttribute("Last Change Date", Tag.LAST_CHANGE_DATE, Fixture.NEW_KEY, None),
     ServerAttribute("Lease Time", Tag.LEASE_TIME, Fixture.NEW_KEY, None),
-    ServerAttribute("Link", Tag.LINK, Fixture.EC_PRIVATE_KEY, _is_a_public_key_link),
+    ServerAttribute("Link", Tag.LINK, Fixture.EC_PRIVATE_KEY, None),
     ServerAttribute("Never Extractable", Tag.NEVER_EXTRACTABLE, Fixture.NEW_KEY, _is_false),
     ServerAttribute("Object Type", Tag.OBJECT_TYPE, Fixture.NEW_KEY, _is_symmetric_key),
     ServerAttribute(
@@ -1053,9 +1048,15 @@ SERVER_ATTRIBUTES = (
 
 def _set_by_the_server_body(s: Session, argument: Any) -> bool:
     wanted: ServerAttribute = argument
-    identifier = _fixture_make(s, wanted.fixture)
-    if identifier is None:
+    # Before making an object a server may refuse to make.
+    if not tag_in_version(wanted.tag, s.version):
+        return s.fail_not_in_version(
+            f"{tag_name(wanted.tag)} does not exist in KMIP {version_label(s.version)}"
+        )
+    made = _fixture_make(s, wanted.fixture)
+    if made is None:
         return False
+    identifier, public = made
     found = _read_attribute(s, identifier, kit.make_reference(wanted.tag))
     if found is None:
         return False
@@ -1071,6 +1072,13 @@ def _set_by_the_server_body(s: Session, argument: Any) -> bool:
             return False
         return s.fail_wrong("Get Attributes does not return the attribute")
     s.note(f"the server's value: {kit.item_line(attribute)}")
+    if wanted.tag == Tag.LINK and public is not None:
+        link = kit.make_link(s, LinkType.PUBLIC_KEY_LINK, public)
+        if not s.ensure(
+            kit.items_contain(found, link),
+            f"no Public Key Link to the public key: {kit.items_line(found)}",
+        ):
+            return False
     if wanted.tag == Tag.UNIQUE_IDENTIFIER:
         text = kit.item_text(attribute)
         if not s.ensure(
@@ -1203,7 +1211,11 @@ def _short_identifier_by_hand(s: Session, argument: Any) -> bool:
 
 
 def _refused_in_the_clear(s: Session, identifier: str) -> bool:
-    """Get must not return the key value in the clear."""
+    """Get must not return the key value in the clear, where it returns that
+    of an ordinary key."""
+    ordinary = kit.create_aes(s, 256, CIPHER_USAGE)
+    if ordinary is None or kit.get_bytes(s, ordinary) is None:
+        return False
     got = s.go("Get", GetRequest(unique_identifier=identifier))
     if got is not None:
         return s.fail_wrong(f"Get returns {kit.describe(s, got.object)}")
@@ -1330,7 +1342,8 @@ def _special_cases(s: Session) -> None:
         AREA,
         "Sensitive",
         "a sensitive key is not returned in the clear",
-        "Create (AES-256, Sensitive true); Get",
+        "Create (AES-256, Sensitive true); Create (AES-256); Get of the second, which must work; Get of "
+        "the first, which must fail",
         _protected_key_body,
         sensitive,
     )
@@ -1346,7 +1359,8 @@ def _special_cases(s: Session) -> None:
         AREA,
         "Extractable",
         "a key that is not extractable is not returned",
-        "Create (AES-256, Extractable false); Get",
+        "Create (AES-256, Extractable false); Create (AES-256); Get of the second, which must work; Get of "
+        "the first, which must fail",
         _protected_key_body,
         not_extractable,
     )

@@ -143,7 +143,7 @@ func reKeyMovesTheName(s *session) bool {
 		return s.failWrong("the key has no Name before Re-key")
 	}
 	name := before[0]
-	replacement, ok := s.reKey(old, nil)
+	replacement, ok := s.reKey(old, nil, nil)
 	if !ok {
 		return false
 	}
@@ -172,7 +172,7 @@ func reKeyOldKeyDecrypts(s *session) bool {
 	if !ok {
 		return false
 	}
-	if _, ok := s.reKey(old, nil); !ok {
+	if _, ok := s.reKey(old, nil, nil); !ok {
 		return false
 	}
 	state, ok := s.state(old)
@@ -189,15 +189,11 @@ func reKeyNewLength(s *session) bool {
 	if !ok {
 		return false
 	}
-	answer := &kmipkit.ReKeyResponse{}
-	if !s.send("Re-key", &kmipkit.ReKeyRequest{
-		UniqueIdentifier: kmipkit.TextID(old),
-		Attributes:       kmipkit.NewAttributes().AddInteger(kmipkit.TagCryptographicLength, 256),
-	}, answer) {
+	replacement, ok := s.reKey(old, nil, kmipkit.NewAttributes().AddInteger(kmipkit.TagCryptographicLength, 256))
+	if !ok {
 		return false
 	}
-	s.track(answer.UniqueIdentifier.Text)
-	key, ok := s.getBytes(answer.UniqueIdentifier.Text)
+	key, ok := s.getBytes(replacement)
 	return ok && s.ensure(len(key) == 32, "the new key has %d bits", len(key)*8)
 }
 
@@ -220,7 +216,7 @@ func locateByNameAndState(s *session) bool {
 	if !ok || !s.activate(old) {
 		return false
 	}
-	replacement, ok := s.reKey(old, nil)
+	replacement, ok := s.reKey(old, nil, nil)
 	if !ok {
 		return false
 	}
@@ -238,7 +234,7 @@ func locateByRotateNameAndLatest(s *session) bool {
 	if !ok || !s.activate(old) {
 		return false
 	}
-	replacement, ok := s.reKey(old, nil)
+	replacement, ok := s.reKey(old, nil, nil)
 	if !ok {
 		return false
 	}
@@ -406,7 +402,8 @@ func rotateAutomaticShortInterval(s *session) bool {
 	}
 	s.note("Rotate Generation of the key: %s; its replacements: %s", optionalLine(generation),
 		quotedList(replacements))
-	return s.ensure(len(replacements) > 0, "the key has no replacement 4 seconds later")
+	// More than the key itself, which it may link to.
+	return s.ensure(len(seen) > 1, "the key has no replacement 4 seconds later")
 }
 
 func agilityReplacing(s *session) {
@@ -611,6 +608,10 @@ func (s *session) agilitySendCreate(bits int32) (id string, connected bool, err 
 }
 
 func setConstraintsRefusesCreate(s *session) bool {
+	// Without the constraints first: the refusal is then theirs.
+	if _, ok := s.createAES(128, cipherUsage); !ok {
+		return false
+	}
 	constraints := kmipkit.Structure(kmipkit.TagConstraints, kmipkit.Structure(kmipkit.TagConstraint,
 		kmipkit.Structure(kmipkit.TagObjectTypes,
 			kmipkit.Enumeration(kmipkit.TagObjectType, kmipkit.ObjectTypeSymmetricKey)),
@@ -651,8 +652,8 @@ func agilityEnforcing(s *session) {
 		"Create (Protect Stop Date: 5 seconds later); Activate; Encrypt; wait 7 seconds; Encrypt",
 		protectStopDateRefusesEncrypt)
 	s.check(areaAgility, "Set Constraints: a Create outside them is refused", "symmetric keys of 256 bits only",
-		"Set Constraints (Object Types: Symmetric Key; Attributes: Cryptographic Length 256); Create (AES-128); "+
-			"Create (AES-256); Set Constraints (none, or else empty)",
+		"Create (AES-128), which must work; Set Constraints (Object Types: Symmetric Key; Attributes: "+
+			"Cryptographic Length 256); Create (AES-128); Create (AES-256); Set Constraints (none, or else empty)",
 		setConstraintsRefusesCreate)
 }
 
@@ -771,7 +772,7 @@ func markReKey(s *session) bool {
 	if !ok || !s.activate(id) {
 		return false
 	}
-	replacement, ok := s.reKey(id, nil)
+	replacement, ok := s.reKey(id, nil, nil)
 	// 3.0 Table 57 (and 2.1 §4.4): set implicitly by Re-key, Re-key Key Pair
 	// and Re-certify.
 	return ok && s.agilityHasMark(replacement, "rotated", "the new key")

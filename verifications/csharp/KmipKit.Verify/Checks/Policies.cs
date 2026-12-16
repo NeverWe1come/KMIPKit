@@ -259,7 +259,7 @@ public static class Policies
                 Make(s, guard, recipe.Recipe, s.Name());
                 made = true;
             }
-            catch (Fail)
+            catch (Fail f) when (f.WasRefused)
             {
                 made = false;
             }

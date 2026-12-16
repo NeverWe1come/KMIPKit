@@ -14,6 +14,7 @@ import io.github.kmipkit.Item;
 import io.github.kmipkit.Kmip;
 import io.github.kmipkit.KmipException;
 import io.github.kmipkit.KmipVersion;
+import io.github.kmipkit.ReKeyRequest;
 import io.github.kmipkit.RegisterRequest;
 import io.github.kmipkit.Request;
 import io.github.kmipkit.RevokeRequest;
@@ -238,6 +239,8 @@ public final class Kit {
             case LinkType.CERTIFICATE_LINK -> Tag.CERTIFICATE_LINK;
             case LinkType.PRIVATE_KEY_LINK -> Tag.PRIVATE_KEY_LINK;
             case LinkType.PUBLIC_KEY_LINK -> Tag.PUBLIC_KEY_LINK;
+            case LinkType.PKCS_12_CERTIFICATE_LINK -> Tag.PKCS_12_CERTIFICATE_LINK;
+            case LinkType.PKCS_12_PASSWORD_LINK -> Tag.PKCS_12_PASSWORD_LINK;
             case LinkType.REPLACED_OBJECT_LINK -> Tag.REPLACED_OBJECT_LINK;
             case LinkType.REPLACEMENT_OBJECT_LINK -> Tag.REPLACEMENT_OBJECT_LINK;
             default -> Tag.LINK;
@@ -537,9 +540,17 @@ public final class Kit {
         return id;
     }
 
+    /**
+     * The Cryptographic Length of a key of this many bytes: that of a 3DES key
+     * does not count the parity bit every byte has.
+     */
+    public static int keyBits(int algorithm, int bytes) {
+        return bytes * (algorithm == CryptographicAlgorithm._3DES ? 7 : 8);
+    }
+
     /** Register and Activate: a symmetric key the check knows the bytes of. */
     public static String registerSymmetric(Session s, int algorithm, byte[] material, int usage) throws Fail {
-        int bits = material.length * 8;
+        int bits = keyBits(algorithm, material.length);
         String id = register(s, symmetricKey(material, algorithm, bits), keyAttributes(algorithm, bits, usage));
         activate(s, id);
         return id;
@@ -700,14 +711,34 @@ public final class Kit {
         }
     }
 
-    /** Get: the key material as bytes. */
+    /** Get: the bytes of a Symmetric Key. */
     public static byte[] getBytes(Session s, String id) throws Fail {
+        return bytesOf(s, id, ObjectType.SYMMETRIC_KEY);
+    }
+
+    /** Get: the bytes of an object, which must be of this type. */
+    public static byte[] bytesOf(Session s, String id, int expected) throws Fail {
         Item object = get(s, id);
-        byte[] bytes = keyBytes(s, object);
-        if (bytes == null) {
-            throw Fail.wrong("Get returned no key bytes: " + describe(object));
+        Session.ensure(objectType(object) == expected, () -> "Get returned a " + describe(object) + ", not a "
+            + enumName(Tag.OBJECT_TYPE, expected));
+        Item block = keyBlock(object);
+        if (block == null) {
+            throw Fail.wrong("Get returned no key block");
         }
-        return bytes;
+        return blockBytes(block);
+    }
+
+    /** Re-key: the new key, which must be another object. */
+    public static String reKey(Session s, String old) throws Fail {
+        return reKey(s, old, new ReKeyRequest());
+    }
+
+    /** The same, with what {@code request} adds to it. */
+    public static String reKey(Session s, String old, ReKeyRequest request) throws Fail {
+        String id = text(s.go("Re-key", request.uniqueIdentifier(old)).uniqueIdentifier());
+        s.track(id);
+        Session.ensure(!old.equals(id), "Re-key returned the same Unique Identifier");
+        return id;
     }
 
     /** Get in a format (0: the server's choice): the key block. */
@@ -803,7 +834,16 @@ public final class Kit {
      * the flexible way too: a raw send never sets attributes apart.
      */
     public static Item sendTolerant(Session s, String step, Request<?> request) throws Fail {
-        return tolerable(s.goRaw(step, request, null), s.version());
+        Item payload = tolerable(s.goRaw(step, request, null), s.version());
+        // The items are not read as attributes: State, which the checks look
+        // for, must be what the library would read.
+        Item attributes = payload.child(Tag.ATTRIBUTES);
+        Item state = attributes != null ? attributes.child(Tag.STATE) : null;
+        if (state != null && state.type() != ItemType.ENUMERATION) {
+            throw new Fail(Outcome.library(step, "the response cannot be read, even accepting the encodings of "
+                + "`kit::tolerable`: State is not an Enumeration"));
+        }
+        return payload;
     }
 
     /** What Export answered, read by {@link #export}. */

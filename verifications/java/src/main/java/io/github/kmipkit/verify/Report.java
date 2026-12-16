@@ -326,7 +326,11 @@ public final class Report {
                 // The outcomes, grouped by equal outcome.
                 Map<String, List<Config>> groups = new LinkedHashMap<>();
                 for (Record x : variant) {
-                    groups.computeIfAbsent(stable(x.outcome().text()), k -> new ArrayList<>()).add(x.config());
+                    List<Config> group = groups.computeIfAbsent(stable(x.outcome().text()), k -> new ArrayList<>());
+                    // Two checks of a row may have the same variant.
+                    if (!group.contains(x.config())) {
+                        group.add(x.config());
+                    }
                 }
                 for (Map.Entry<String, List<Config>> group : groups.entrySet()) {
                     w.append("        - ").append(configurations(group.getValue(), r.configs())).append(": ")
@@ -566,7 +570,7 @@ public final class Report {
                         each.append(i > 0 ? ", " : "").append(transports.get(i).label()).append(' ').append(m.symbol);
                     }
                     if (differ) {
-                        differs = true;
+                        differs = differs || claims == null;
                         w.append(' ').append(overall.symbol).append(" (").append(each).append(") |");
                     } else {
                         w.append(' ').append(overall.symbol).append(" |");

@@ -54,11 +54,15 @@ public:
     [[nodiscard]] static Fail wrong(const std::string& what);
     /// What the check sends does not exist in the KMIP version of the session.
     [[nodiscard]] static Fail not_in_version(const std::string& what);
+    /// A response the check reads itself, and cannot: `what` is why.
+    [[nodiscard]] static Fail unreadable(const std::string& step, const std::string& what);
     /// The server refused `step`, for the checks that read the response message themselves.
     [[nodiscard]] static Fail refused(
         const std::string& step, std::optional<ResultReason> reason, const std::string& message);
 
     [[nodiscard]] const char* what() const noexcept override { return text_.c_str(); }
+    /// The request that failed; empty if it was none.
+    [[nodiscard]] const std::string& step() const noexcept { return step_; }
     /// Whether the server refused a request.
     [[nodiscard]] bool was_refused() const noexcept { return kind_ == OUTCOME_REFUSED; }
     /// Whether the library failed, not the server.

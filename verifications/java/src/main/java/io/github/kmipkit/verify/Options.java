@@ -3,6 +3,9 @@ package io.github.kmipkit.verify;
 import io.github.kmipkit.KmipException;
 import io.github.kmipkit.Profile;
 import java.math.BigInteger;
+import java.net.Inet6Address;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -128,6 +131,16 @@ public final class Options {
                     + "\": a switch is 1, true, yes or on, or 0, false, no or off";
             }
         }
+        for (String name : new String[] {"transports", "versions"}) {
+            List<String> items = optionList(name);
+            if (items != null && items.isEmpty()) {
+                return "--" + name + " " + valueOf(name) + ": the list is empty";
+            }
+        }
+        String address = option("ipv6-host");
+        if (address != null && !isIpv6(address)) {
+            return "--ipv6-host " + address + ": not an IPv6 address";
+        }
         return null;
     }
 
@@ -136,6 +149,24 @@ public final class Options {
             int port = Integer.parseInt(value);
             return port >= 1 && port <= 65535;
         } catch (NumberFormatException notOne) {
+            return false;
+        }
+    }
+
+    /**
+     * Whether it is an IPv6 address, without looking at the zone of a
+     * link-local one, which is the system's.
+     */
+    private static boolean isIpv6(String address) {
+        String bare = address.split("%", 2)[0];
+        // Only what cannot be a name, which the JDK would look up.
+        if (!bare.contains(":") || !bare.matches("[0-9A-Fa-f:.]+")) {
+            return false;
+        }
+        try {
+            // An IPv4-mapped address comes out as an Inet4Address.
+            return InetAddress.getByName(bare) instanceof Inet6Address;
+        } catch (UnknownHostException e) {
             return false;
         }
     }

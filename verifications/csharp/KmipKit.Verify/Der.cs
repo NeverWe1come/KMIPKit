@@ -142,15 +142,7 @@ public static class Der
         /// <summary>The element inside an OCTET STRING, a BIT STRING or a [n] EXPLICIT.</summary>
         public Node Inner()
         {
-            if (Tag == BitStringTag)
-            {
-                if (Content.Length < 1)
-                {
-                    throw new ArgumentException("DER: empty BIT STRING");
-                }
-                return Parse(Content[1..]);
-            }
-            return Parse(Content);
+            return Parse(Tag == BitStringTag ? Bits() : Content);
         }
 
         /// <summary>The value of an INTEGER.</summary>
@@ -164,9 +156,9 @@ public static class Der
         public byte[] Bits()
         {
             Expect(BitStringTag);
-            if (Content.Length < 1)
+            if (Content.Length < 1 || Content[0] != 0)
             {
-                throw new ArgumentException("DER: empty BIT STRING");
+                throw new ArgumentException("DER: a BIT STRING that is not of whole bytes");
             }
             return Content[1..];
         }

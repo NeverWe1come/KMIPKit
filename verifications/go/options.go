@@ -5,6 +5,7 @@ package main
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
 	"slices"
 	"strconv"
@@ -109,6 +110,18 @@ func parseOptions(arguments []string) error {
 	// done.
 	if mode := valueOf("connection"); mode != "" && mode != "persistent" && mode != "per-request" {
 		return fmt.Errorf("--connection %s: persistent or per-request", mode)
+	}
+	for _, name := range []string{"transports", "versions"} {
+		if items, set := optionList(name); set && len(items) == 0 {
+			return fmt.Errorf("--%s %s: the list is empty", name, option(name))
+		}
+	}
+	if value := option("ipv6-host"); value != "" {
+		// Without the zone of a link-local address, which is the system's.
+		bare, _, _ := strings.Cut(value, "%")
+		if address, err := netip.ParseAddr(bare); err != nil || !address.Is6() || address.Is4In6() {
+			return fmt.Errorf("--ipv6-host %s: not an IPv6 address", value)
+		}
 	}
 	for _, f := range flags {
 		if value := valueOf(f.name); f.value == "PORT" && value != "" {

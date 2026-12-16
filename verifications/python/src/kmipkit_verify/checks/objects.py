@@ -52,7 +52,7 @@ from .. import kit, local
 from ..catalogue import Area
 from ..harness import Reach, Session
 from ..options import option
-from .operations import register_password
+from .operations import certificate_der, expect_invalid, get_certificate, register_password
 
 SIGN = CryptographicUsageMask.SIGN
 VERIFY = CryptographicUsageMask.VERIFY
@@ -179,16 +179,56 @@ def _ec_private(curve: local.Curve, d: bytes | None) -> ec.EllipticCurvePrivateK
         return None
 
 
+def _first_tag(der: bytes, version: int) -> int | None:
+    """The tag of what comes first inside the SEQUENCE a key in DER is, after
+    `version` bytes: what tells one structure of a key from another, which
+    the readers of `cryptography` take all alike."""
+    inside = 2 + (der[1] & 0x7F if len(der) > 1 and der[1] & 0x80 else 0) + version
+    return der[inside] if len(der) > inside else None
+
+
+# The tag after the version number of a private key: a SEQUENCE (the
+# algorithm), an INTEGER (the modulus) or an OCTET STRING (the key).
+_PRIVATE_TAGS: dict[int, int] = {
+    KeyFormatType.PKCS_8: 0x30,
+    KeyFormatType.PKCS_1: 0x02,
+    KeyFormatType.ECPRIVATEKEY: 0x04,
+}
+
+
 def private_of(s: Session, block: Item | None) -> local.PrivateKey | None:
-    """The private key a key block holds, whatever its format; None, with the
-    failure recorded, if it cannot be read."""
+    """The private key in a key block, read as its format says, whose numbers
+    must fit together; None, with the failure recorded, if it cannot be
+    read."""
+    key = _read_private(s, block)
+    if key is None or not s.ensure(
+        _works(key), "the private key does not belong to its public key"
+    ):
+        return None
+    return key
+
+
+def _works(key: local.PrivateKey) -> bool:
+    """Whether the private part of an RSA or EC key is the one of its public
+    part, which is all that comparing public keys looks at."""
+    data = b"signed with the key returned"
+    signature = local.sign(key, HashingAlgorithm.SHA_256, local.RsaScheme.PKCS1, data)
+    return signature is not None and bool(
+        local.verify(key, HashingAlgorithm.SHA_256, local.RsaScheme.PKCS1, data, signature)
+    )
+
+
+def _read_private(s: Session, block: Item | None) -> local.PrivateKey | None:
     format_type = _format_of(block)
     material = kit.key_material(block)
     kind = material.type if material is not None else None
     if material is not None and kind == ItemType.BYTE_STRING:
-        # PKCS#8, PKCS#1 or ECPrivateKey: the reader tells which.
+        der = material.get_bytes() or b""
+        expected = _PRIVATE_TAGS.get(format_type)
         try:
-            return serialization.load_der_private_key(material.get_bytes() or b"", None)
+            if expected is not None and _first_tag(der, 3) != expected:
+                raise ValueError("it is another structure")
+            return serialization.load_der_private_key(der, None)
         except (ValueError, TypeError) as error:
             s.fail_wrong(
                 f"OpenSSL cannot read the {_format_name(s, format_type)} private key: "
@@ -203,7 +243,10 @@ def private_of(s: Session, block: Item | None) -> local.PrivateKey | None:
         and material.child(Tag.PRIVATE_EXPONENT) is not None
         and material.child(Tag.PUBLIC_EXPONENT) is not None
     ):
-        return local.ok(s, _rsa_private(material))
+        key = _rsa_private(material)
+        # `cryptography` does not hold a key whose numbers do not fit together.
+        s.ensure(key is not None, "the private key does not belong to its public key")
+        return key
     if (
         material is not None
         and kind == ItemType.STRUCTURE
@@ -222,14 +265,17 @@ def private_of(s: Session, block: Item | None) -> local.PrivateKey | None:
 
 
 def public_of(s: Session, block: Item | None) -> local.PublicKey | None:
-    """The same for a public key."""
+    """The public key in a key block, read as its format says."""
     format_type = _format_of(block)
     material = kit.key_material(block)
     kind = material.type if material is not None else None
     if material is not None and kind == ItemType.BYTE_STRING:
-        # SubjectPublicKeyInfo or, if it is not, a PKCS#1 RSAPublicKey.
+        # A PKCS#1 RSAPublicKey starts with a number, a SubjectPublicKeyInfo
+        # with a SEQUENCE.
         der = material.get_bytes() or b""
         try:
+            if _first_tag(der, 0) != (0x02 if format_type == KeyFormatType.PKCS_1 else 0x30):
+                raise ValueError("it is another structure")
             return serialization.load_der_public_key(der)
         except (ValueError, TypeError) as error:
             s.fail_wrong(
@@ -634,6 +680,8 @@ def _pgp_create_get_register(s: Session, argument: Any) -> bool:
         f"PGP Key Version {version}, key block format "
         f"{_format_name(s, _format_of(key.child(Tag.KEY_BLOCK)))}"
     )
+    material = kit.key_material(kit.key_block(key))
+    expected = material.clone() if material is not None else None
     copy = kit.register(s, key)
     if copy is None:
         return False
@@ -641,7 +689,12 @@ def _pgp_create_get_register(s: Session, argument: Any) -> bool:
     if again is None or not _expect_object(s, again, Tag.PGP_KEY):
         return False
     copied = _child_integer(again, Tag.PGP_KEY_VERSION)
-    return s.ensure(copied == version, f"the registered copy has PGP Key Version {copied}")
+    return s.ensure(
+        copied == version, f"the registered copy has PGP Key Version {copied}"
+    ) and s.ensure(
+        kit.key_material(kit.key_block(again)) == expected,
+        "the registered copy has other key material",
+    )
 
 
 def _pgp_register_made_here(s: Session, argument: Any) -> bool:
@@ -945,18 +998,21 @@ def _additional_data(s: Session, argument: Any) -> bool:
         "OpenSSL cannot open the ciphertext with the same additional data",
     ):
         return False
-    decrypted = s.go(
-        "Decrypt with other additional data",
-        DecryptRequest(
+
+    def decrypt(additional: bytes) -> DecryptRequest:
+        return DecryptRequest(
             unique_identifier=identifier,
             data=ciphertext,
             cryptographic_parameters=_gcm(),
             iv_counter_nonce=iv,
             authenticated_encryption_tag=tag,
-            authenticated_encryption_additional_data=b"another header",
-        ),
-    )
-    if decrypted is not None:
+            authenticated_encryption_additional_data=additional,
+        )
+
+    same = s.go("Decrypt with the same additional data", decrypt(aad))
+    if same is None or not s.ensure(same.data == plaintext, "Decrypt returned other data"):
+        return False
+    if s.go("Decrypt with other additional data", decrypt(b"another header")) is not None:
         return s.fail_wrong("Decrypt accepted other additional data")
     if not s.was_refused():
         return False
@@ -984,6 +1040,7 @@ def _hash_in_parts(s: Session, argument: Any) -> bool:
     )
     if middle is None:
         return False
+    correlation = middle.correlation_value or correlation
     last = s.go(
         "Hash (Final)",
         HashRequest(
@@ -1034,6 +1091,7 @@ def _mac_in_parts(s: Session, argument: Any) -> bool:
     )
     if middle is None:
         return False
+    correlation = middle.correlation_value or correlation
     last = s.go(
         "MAC (Final)",
         MacRequest(
@@ -1188,7 +1246,7 @@ def _base_objects(s: Session) -> None:
         "Authenticated Encryption Additional Data",
         "AES-GCM with additional data",
         "Register (AES-256); Encrypt (AES, GCM, Additional Data); open with OpenSSL; Decrypt "
-        "with other Additional Data (must fail)",
+        "with the same Additional Data, then with other (must fail)",
         _additional_data,
     )
 
@@ -1346,8 +1404,8 @@ def _transparent_symmetric(s: Session, argument: Any) -> bool:
     )
     if identifier is None:
         return False
-    block = kit.get_block(s, identifier, 0)
-    if block is None:
+    block = kit.get_block(s, identifier, KeyFormatType.RAW)
+    if block is None or not _expect_format(s, block, KeyFormatType.RAW):
         return False
     found = kit.block_bytes(s, block)
     if found is None or not s.ensure(found == material, "Get returned other key material"):
@@ -1534,18 +1592,17 @@ class _NumbersCase:
     format_type: int
     algorithm: int
     usage: int
-    compare: bool  # whether the numbers Get returns are compared
     fields: tuple[_NumberField, ...] = field(default=())
 
 
 def _same_numbers(found: Item | None, expected: Item, fields: tuple[_NumberField, ...]) -> bool:
     """Whether two structures hold the same numbers in these fields, whatever
-    their leading zeros."""
+    their leading zeros. The optional ones are not compared."""
     if found is None or found.type != ItemType.STRUCTURE:
         return False
-    # A field neither has (the optional ones) is the same in both.
     return all(
-        _number_of(found, number_field.tag) == _number_of(expected, number_field.tag)
+        number_field.optional
+        or _number_of(found, number_field.tag) == _number_of(expected, number_field.tag)
         for number_field in fields
     )
 
@@ -1568,11 +1625,9 @@ def _transparent_numbers(s: Session, argument: Any) -> bool:
     got = kit.get_block(s, identifier, 0)
     if got is None or not _expect_format(s, got, case.format_type):
         return False
-    if not case.compare:
-        return True
     return s.ensure(
         _same_numbers(kit.key_material(got), expected, case.fields),
-        "Get returned another DSA key",
+        f"Get returned another {'DH' if case.dh else 'DSA'} key",
     )
 
 
@@ -1583,8 +1638,8 @@ def _transparent_keys(s: Session) -> None:
         area,
         "Symmetric Key",
         "Register in this structure, Get in it and in Raw",
-        "Register (Symmetric Key, Transparent Symmetric Key); Get; Get (Key Format Type "
-        "Transparent Symmetric Key)",
+        "Register (Symmetric Key, Transparent Symmetric Key); Get (Key Format Type Raw); Get (Key "
+        "Format Type Transparent Symmetric Key)",
         _transparent_symmetric,
     )
     s.also(Area.KEY_FORMAT, "Symmetric Key: Transparent Symmetric Key")
@@ -1669,7 +1724,6 @@ def _transparent_keys(s: Session) -> None:
         KeyFormatType.TRANSPARENT_DSA_PRIVATE_KEY,
         CryptographicAlgorithm.DSA,
         SIGN,
-        True,
         (
             _NumberField(Tag.P, "p"),
             _NumberField(Tag.Q, "q"),
@@ -1693,7 +1747,6 @@ def _transparent_keys(s: Session) -> None:
         KeyFormatType.TRANSPARENT_DSA_PUBLIC_KEY,
         CryptographicAlgorithm.DSA,
         VERIFY,
-        True,
         (
             _NumberField(Tag.P, "p"),
             _NumberField(Tag.Q, "q"),
@@ -1719,7 +1772,6 @@ def _transparent_keys(s: Session) -> None:
         KeyFormatType.TRANSPARENT_DH_PRIVATE_KEY,
         CryptographicAlgorithm.DH,
         CryptographicUsageMask.KEY_AGREEMENT,
-        False,
         (
             _NumberField(Tag.P, "p"),
             _NumberField(Tag.Q, "q", True),
@@ -1741,7 +1793,6 @@ def _transparent_keys(s: Session) -> None:
         KeyFormatType.TRANSPARENT_DH_PUBLIC_KEY,
         CryptographicAlgorithm.DH,
         CryptographicUsageMask.KEY_AGREEMENT,
-        False,
         (
             _NumberField(Tag.P, "p"),
             _NumberField(Tag.Q, "q", True),
@@ -1999,7 +2050,7 @@ def _register_in_format(s: Session, argument: Any) -> bool:
     returned = KeyFormatType.PKCS_8
     if not case.key.private and case.key.ec and case.key.format_type != KeyFormatType.PKCS_8:
         returned = KeyFormatType.TRANSPARENT_EC_PUBLIC_KEY
-    return _get_is_key(s, identifier, returned, 0, case.key.private, key)
+    return _get_is_key(s, identifier, returned, returned, case.key.private, key)
 
 
 def _fetch_checks(s: Session, cases: tuple[_FormatCase, ...], registered: str) -> None:
@@ -2180,7 +2231,7 @@ def _compressed_point(s: Session, argument: Any) -> bool:
     return s.ensure(
         point is not None and len(point) == case.point_length and point[0] in case.first_bytes,
         case.wrong,
-    )
+    ) and _same_key(s, public_of(s, block), local.ec_key(CURVE))
 
 
 def _ec_formats(s: Session) -> None:
@@ -2338,7 +2389,9 @@ def _import_pkcs12(s: Session, archive: bytes, linked: str) -> tuple[str, str] |
         Tag.PRIVATE_KEY,
         kit.make_key_block(KeyFormatType.PKCS_12, archive, CryptographicAlgorithm.EC, 256),
     )
-    attributes = Attributes().add_item(kit.make_link(s, LinkType.PKCS_12_PASSWORD_LINK, linked))
+    attributes = Attributes().add_item(
+        kit.make_link_attribute(s, LinkType.PKCS_12_PASSWORD_LINK, linked)
+    )
     asked = s.new_name()
     answer = s.go(
         "Import",
@@ -2380,22 +2433,31 @@ def _pkcs12_import(s: Session, argument: Any) -> bool:
         s.track(f"{new_id}_pk")
     if not _get_is_key(s, imported, KeyFormatType.PKCS_8, 0, True, local.ec_key(CURVE)):
         return False
-    links = kit.attributes(s, imported, [Tag.LINK])
+    kinds = (LinkType.PKCS_12_CERTIFICATE_LINK, LinkType.CERTIFICATE_LINK)
+    # In 2.x both are in Link.
+    links = kit.attributes(s, imported, list(dict.fromkeys(kit.link_tag(s, k) for k in kinds)))
     if links is None:
         return False
     s.note(f"links of the private key: {kit.items_line(links)}")
-    to_certificate = False
-    for link in links:
-        linked = _linked_object(link)
-        if linked is None:
+    certificate = None
+    for item in links:
+        link = item.as_link()
+        if link is None or link[1] == secret:
             continue
-        if linked != secret:
-            s.track(linked)
-        kind = kit.child_enumeration(link, Tag.LINK_TYPE)
-        if kind in (LinkType.PKCS_12_CERTIFICATE_LINK, LinkType.CERTIFICATE_LINK):
-            to_certificate = True
-    return s.ensure(
-        to_certificate, f"the private key has no link to its certificate: {kit.items_line(links)}"
+        s.track(link[1])
+        if link[0] in kinds:
+            certificate = link[1]
+    if certificate is None:
+        return s.fail_wrong(
+            f"the private key has no link to its certificate: {kit.items_line(links)}"
+        )
+    expected = local.ok(s, local.pkcs12_certificate(archive, PKCS12_PASSWORD))
+    if expected is None:
+        return False
+    found = get_certificate(s, certificate)
+    return found is not None and s.ensure(
+        certificate_der(found) == certificate_der(expected),
+        "the certificate it links to is not the one of the archive",
     )
 
 
@@ -2434,25 +2496,30 @@ def _verify_with_certificate(s: Session, argument: Any) -> bool:
     signature = local.ok(s, local.sign(key, HashingAlgorithm.SHA_256, local.RsaScheme.PKCS1, data))
     if signature is None:
         return False
-    verified = s.go(
-        "Signature Verify",
-        SignatureVerifyRequest(
+
+    def verify(data: bytes) -> SignatureVerifyRequest:
+        return SignatureVerifyRequest(
             unique_identifier=identifier,
             data=data,
             signature_data=signature,
             cryptographic_parameters=kit.padded(
                 CryptographicAlgorithm.RSA, PaddingMethod.PKCS1_V1_5, HashingAlgorithm.SHA_256
             ),
-        ),
-    )
+        )
+
+    verified = s.go("Signature Verify", verify(data))
     if verified is None:
         return False
     validity = verified.validity_indicator
     # As the Rust verifier prints an optional enumeration.
-    found = (
-        "None" if validity == 0 else f"Some(Known({s.enum_name(Tag.VALIDITY_INDICATOR, validity)}))"
+    found = "None" if validity == 0 else f"Some({s.enum_name(Tag.VALIDITY_INDICATOR, validity)})"
+    if not s.ensure(validity == ValidityIndicator.VALID, f"a valid signature gives {found}"):
+        return False
+    what = "Signature Verify of altered data"
+    altered = s.go(what, verify(b"something else"))
+    return expect_invalid(
+        s, what, altered is not None, altered.validity_indicator if altered is not None else 0
     )
-    return s.ensure(validity == ValidityIndicator.VALID, f"a valid signature gives {found}")
 
 
 def _other_formats(s: Session) -> None:
@@ -2463,7 +2530,8 @@ def _other_formats(s: Session) -> None:
         "Private Key: PKCS#12",
         "Import an archive with a key and its certificate",
         "Register (Secret Data: the password); Import (Private Key, PKCS#12 key block, Link "
-        "PKCS#12 Password Link to the secret); Get; Get Attributes (Link)",
+        "PKCS#12 Password Link to the secret); Get; Get Attributes (Link); Get of the "
+        "certificate it links to, which must be the one of the archive",
         _pkcs12_import,
     )
     # The way Cosmian KMS documents: only against it (`--vendor cosmian`).
@@ -2485,7 +2553,7 @@ def _other_formats(s: Session) -> None:
         "Signature Verify with a registered certificate",
         "Register (Certificate, X.509, RSA, Cryptographic Usage Mask Verify); Activate; "
         "Signature Verify (PKCS#1 v1.5, SHA-256) "
-        "with the certificate's identifier",
+        "with the certificate's identifier (valid, then altered data)",
         _verify_with_certificate,
     )
 

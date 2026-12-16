@@ -155,10 +155,7 @@ public final class Der {
 
         /** The element inside an OCTET STRING, a BIT STRING or a [n] EXPLICIT. */
         public Node inner() {
-            if (tag == BIT_STRING) {
-                return parse(java.util.Arrays.copyOfRange(content, 1, content.length));
-            }
-            return parse(content);
+            return parse(tag == BIT_STRING ? bits() : content);
         }
 
         /** The value of an INTEGER. */
@@ -170,6 +167,9 @@ public final class Der {
         /** The bytes of a BIT STRING of whole bytes. */
         public byte[] bits() {
             expect(BIT_STRING);
+            if (content.length == 0 || content[0] != 0) {
+                throw new IllegalArgumentException("DER: a BIT STRING that is not of whole bytes");
+            }
             return java.util.Arrays.copyOfRange(content, 1, content.length);
         }
 

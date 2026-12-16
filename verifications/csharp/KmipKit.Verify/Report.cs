@@ -377,7 +377,11 @@ public static class Report
                         groupIndex[key] = pos;
                         groups.Add((key, new List<Config>()));
                     }
-                    groups[pos].Configs.Add(x.Config);
+                    // Two checks of a row may have the same variant.
+                    if (!groups[pos].Configs.Contains(x.Config))
+                    {
+                        groups[pos].Configs.Add(x.Config);
+                    }
                 }
                 foreach (var (outcomeText, groupConfigs) in groups)
                 {
@@ -674,7 +678,7 @@ public static class Report
                     }
                     if (differ)
                     {
-                        differs = true;
+                        differs = differs || claims is null;
                         w.Append(' ').Append(SymbolOf(overall)).Append(" (").Append(each).Append(") |");
                     }
                     else

@@ -11,6 +11,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -419,7 +420,10 @@ func detail(w *strings.Builder, r *run, a area, row string, everything bool) {
 				for j := i; j < len(variant.list); j++ {
 					if !done[j] && stable(variant.list[j].outcome.text) == text {
 						done[j] = true
-						same = append(same, variant.list[j].config)
+						// Two checks of a row may have the same variant.
+						if !slices.Contains(same, variant.list[j].config) {
+							same = append(same, variant.list[j].config)
+						}
 					}
 				}
 				fmt.Fprintf(w, "        - %s: %s\n", configurations(same, r.configs), cell(text))
@@ -641,7 +645,7 @@ func (r *run) render() string {
 					differs = true
 				}
 				if breakdown != "" {
-					differs = true
+					differs = differs || r.claims == nil
 					fmt.Fprintf(w, " %s (%s) |", m.symbol(), breakdown)
 				} else {
 					fmt.Fprintf(w, " %s |", m.symbol())

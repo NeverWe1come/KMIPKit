@@ -226,10 +226,25 @@ int finish(Session& s, const Pending& create) {
     int pending = 0;
     bool unfinished = false;
     std::optional<Fail> failure;
+    std::optional<ObjectType> created_type;
+    std::optional<std::string> created_id;
     for (;; pending++) {
         try {
-            (void)s.client().send(
+            const PollResponse polled = s.client().send(
                 PollRequest{.asynchronous_correlation_value = create.correlation});
+            for (const Item& field : polled.fields) {
+                if (field.tag() == Tag::ObjectType && field.as_enumeration()) {
+                    created_type = static_cast<ObjectType>(*field.as_enumeration());
+                } else if (field.tag() == Tag::UniqueIdentifier) {
+                    created_id = field.as_text();
+                }
+            }
+            if (!created_type || !created_id) {
+                failure = Fail::unreadable(
+                    "Poll",
+                    "the response is not that of the Create: it has no Object Type or no Unique "
+                    "Identifier");
+            }
             break;
         } catch (const Error& e) {
             if (e.kind() != ErrorKind::Pending || pending >= 20) {
@@ -265,6 +280,11 @@ int finish(Session& s, const Pending& create) {
     }
     ensure(found.size() == 1, [&] {
         return std::format("Poll ended, and Locate finds {} keys with the Name", found.size());
+    });
+    ensure(created_type == ObjectType::SymmetricKey && created_id == found[0].text, [&] {
+        return std::format(
+            "Poll answers with the {} {}, and the key created is {}", to_string(*created_type),
+            *created_id, found[0].text);
     });
     return pending;
 }
@@ -322,11 +342,20 @@ void process_pending_create(Session& s) {
     ensure(pending == 0, "Poll answers Operation Pending after Process");
 }
 
-/// Whether the Defaults Information has the Cryptographic Length 256 among its attributes.
+/// Whether the Defaults Information has the Cryptographic Length 256 for symmetric keys.
 bool has_default_length(const Item& information) {
     for (std::size_t i = 0; i < information.count(); i++) {
-        const Item& attributes = kit::child(information.at(i), Tag::Attributes);
-        if (kit::child(attributes, Tag::CryptographicLength).as_integer() == 256) {
+        const Item& defaults = information.at(i);
+        const Item& attributes = kit::child(defaults, Tag::Attributes);
+        const Item& types = kit::child(defaults, Tag::ObjectTypes);
+        const auto is_symmetric = [](const Item& type) {
+            return type.as_enumeration() == to_raw(ObjectType::SymmetricKey);
+        };
+        bool symmetric = is_symmetric(kit::child(defaults, Tag::ObjectType));
+        for (std::size_t j = 0; j < types.count(); j++) {
+            symmetric = symmetric || is_symmetric(types.at(j));
+        }
+        if (symmetric && kit::child(attributes, Tag::CryptographicLength).as_integer() == 256) {
             return true;
         }
     }
@@ -377,12 +406,12 @@ void since_2_1(Session& s) {
     s.check(
         AREA_OPERATION, "Query Asynchronous Requests", "a pending Create is listed",
         "Create (Asynchronous Indicator Mandatory); Query Asynchronous Requests (its Asynchronous "
-        "Correlation Value); Poll",
+        "Correlation Value); Poll, whose answer must be that of the Create",
         pending_create_is_listed);
     s.check(
         AREA_OPERATION, "Process", "a pending Create",
-        "Create (Asynchronous Indicator Mandatory); Process; Poll, which must not answer Operation "
-        "Pending",
+        "Create (Asynchronous Indicator Mandatory); Process; Poll, whose answer must be that of "
+        "the Create, and not Operation Pending",
         process_pending_create);
     s.check(
         AREA_OPERATION, "Set Defaults", "Query Defaults Information returns them",
@@ -686,6 +715,7 @@ void object_class(Session& s) {
 void encrypt_counter(Session& s) {
     since(s, Version::V3_0, "Encrypt Counter");
     const std::string id = kit::active_aes(s, 256, kit::cipher_usage);
+    expect_count(s, id, Tag::EncryptCounter, 0);
     for (const int nonce : {46, 47}) {
         s.go(
             "Encrypt",
@@ -694,8 +724,8 @@ void encrypt_counter(Session& s) {
                 .cryptographic_parameters = gcm(),
                 .data = OperationData::of(kit::bytes(43, 16)),
                 .iv_counter_nonce = kit::bytes(nonce, 12)});
+        expect_count(s, id, Tag::EncryptCounter, nonce - 45);
     }
-    expect_count(s, id, Tag::EncryptCounter, 2);
 }
 
 void decrypt_counter(Session& s) {
@@ -706,6 +736,7 @@ void decrypt_counter(Session& s) {
 void sign_counter(Session& s) {
     since(s, Version::V3_0, "Sign Counter");
     const std::string private_id = rsa_pair(s).private_id;
+    expect_count(s, private_id, Tag::SignCounter, 0);
     s.go(
         "Sign",
         SignRequest{
@@ -720,13 +751,17 @@ void signature_verify_counter(Session& s) {
     const kit::Pair pair = rsa_pair(s);
     const auto data = kit::bytes(44, 32);
     const auto signature = sign(s, pair.private_id, data, pkcs1());
-    s.go(
-        "Signature Verify",
-        SignatureVerifyRequest{
-            .unique_identifier = Id::of(pair.public_id),
-            .cryptographic_parameters = pkcs1(),
-            .data = OperationData::of(data),
-            .signature_data = signature});
+    expect_count(s, pair.public_id, Tag::SignatureVerifyCounter, 0);
+    const auto indicator = s.go("Signature Verify",
+                                SignatureVerifyRequest{
+                                    .unique_identifier = Id::of(pair.public_id),
+                                    .cryptographic_parameters = pkcs1(),
+                                    .data = OperationData::of(data),
+                                    .signature_data = signature})
+                               .validity_indicator;
+    ensure(indicator == ValidityIndicator::Valid, [&] {
+        return "the signature is " + maybe_enum(indicator);
+    });
     expect_count(s, pair.public_id, Tag::SignatureVerifyCounter, 1);
 }
 
@@ -760,19 +795,20 @@ void attributes(Session& s) {
     s.check(
         AREA_ATTRIBUTE, "Encrypt Counter", "goes up with each Encrypt",
         "Create (AES-256); Activate; Encrypt (AES, GCM, IV/Counter/Nonce: 12 bytes) twice; Get "
-        "Attributes (Encrypt Counter)",
+        "Attributes (Encrypt Counter) before and after each: 0, 1, 2",
         encrypt_counter);
     s.check(
         AREA_ATTRIBUTE, "Decrypt Counter", "0 for a key never used",
         "Create (AES-256); Get Attributes (Decrypt Counter)", decrypt_counter);
     s.check(
         AREA_ATTRIBUTE, "Sign Counter", "goes up with each Sign",
-        "Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter)",
+        "Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter) before and "
+        "after: 0, 1",
         sign_counter);
     s.check(
         AREA_ATTRIBUTE, "Signature Verify Counter", "goes up with each Signature Verify",
-        "Create Key Pair (RSA-2048); Activate; Sign; Signature Verify once; Get Attributes "
-        "(Signature Verify Counter)",
+        "Create Key Pair (RSA-2048); Activate; Sign; Signature Verify once (Valid); Get Attributes "
+        "(Signature Verify Counter) before and after: 0, 1",
         signature_verify_counter);
     s.check(
         AREA_ATTRIBUTE, "Certify Counter", "0 for a key never used",
@@ -792,21 +828,22 @@ struct Mechanism {
     CryptographicAlgorithm algorithm;
     std::int32_t bits;
     KEMAlgorithm kem;
+    /// The bytes sent to the peer: FIPS 203, table 3, and the RSA modulus (SP 800-56B, 7.2.1.2).
+    std::size_t length;
 };
 
 const std::vector<Mechanism> MECHANISMS = {
-    {"ML-KEM-768", CryptographicAlgorithm::MLKEM768, 0, KEMAlgorithm::MLKEM},
-    {"RSA-2048, RSASVE", CryptographicAlgorithm::RSA, 2048, KEMAlgorithm::RSASVE}};
+    {"ML-KEM-768", CryptographicAlgorithm::MLKEM768, 0, KEMAlgorithm::MLKEM, 1088},
+    {"RSA-2048, RSASVE", CryptographicAlgorithm::RSA, 2048, KEMAlgorithm::RSASVE, 256}};
 
-/// Create Key Pair and Activate, for key encapsulation. KMIP has no usage
-/// of its own for it; these are those of agreeing on a key.
+/// Create Key Pair and Activate, for key encapsulation.
 kit::Pair kem_pair(Session& s, CryptographicAlgorithm algorithm, std::int32_t bits) {
     return kit::key_pair(
         s,
         {.algorithm = algorithm,
          .bits = bits,
-         .private_usage = CryptographicUsageMask::UnwrapKey | CryptographicUsageMask::Decrypt,
-         .public_usage = CryptographicUsageMask::WrapKey | CryptographicUsageMask::Encrypt});
+         .private_usage = kem_private_usage,
+         .public_usage = kem_public_usage});
 }
 
 Item kem_parameters(KEMAlgorithm kem) {
@@ -830,13 +867,25 @@ Encapsulated encapsulate(Session& s, const std::string& id, KEMAlgorithm kem) {
         answer.unique_identifier.text, Bytes(answer.data.span().begin(), answer.data.span().end())};
 }
 
+/// The secret an encapsulation made: 32 bytes for ML-KEM (FIPS 203); what RSASVE gives, KMIP does
+/// not say how long.
+Bytes shared_secret(Session& s, const std::string& id, KEMAlgorithm kem) {
+    Bytes secret = kit::get_bytes_of(s, id, ObjectType::SecretData);
+    ensure(kem == KEMAlgorithm::MLKEM ? secret.size() == 32 : !secret.empty(), [&] {
+        return std::format("a secret of {} bytes", secret.size());
+    });
+    return secret;
+}
+
 void encapsulate_new(Session& s, const Mechanism& how) {
     since(s, Version::V3_0, "Encapsulate");
     const kit::Pair pair = kem_pair(s, how.algorithm, how.bits);
     const Encapsulated made = encapsulate(s, pair.public_id, how.kem);
     s.note(std::format("{} bytes encapsulated", made.data.size()));
-    ensure(!made.data.empty(), "no encapsulated Data");
-    ensure(!kit::get_bytes(s, made.secret).empty(), "the new secret is empty");
+    ensure(made.data.size() == how.length, [&] {
+        return std::format("{} bytes of Data, expected {}", made.data.size(), how.length);
+    });
+    shared_secret(s, made.secret, how.kem);
 }
 
 void decapsulate_same(Session& s, const Mechanism& how) {
@@ -850,9 +899,10 @@ void decapsulate_same(Session& s, const Mechanism& how) {
                                           .data = Secret(made.data)})
                                      .unique_identifier.text;
     s.track(received);
-    const auto sent = kit::get_bytes(s, made.secret);
+    ensure(made.secret != received, "Decapsulate answers with the object Encapsulate made");
+    const Bytes sent = shared_secret(s, made.secret, how.kem);
     ensure(
-        kit::same(sent, kit::get_bytes(s, received)),
+        kit::same(sent, shared_secret(s, received, how.kem)),
         "Decapsulate recovers another secret than Encapsulate made");
 }
 
@@ -895,15 +945,8 @@ void context_string(Session& s) {
     const auto same = verify("Signature Verify", "kmipkit");
     ensure(
         same == ValidityIndicator::Valid, [&] { return "the signature is " + maybe_enum(same); });
-    std::optional<ValidityIndicator> other;
-    try {
-        other = verify("Signature Verify (another Context String)", "another");
-    } catch (const Fail& f) {
-        // Refusing it is right too.
-        static_cast<void>(f.refusal());
-        return;
-    }
-    ensure(other != ValidityIndicator::Valid, "the signature is Valid with another Context String");
+    const std::string what = "Signature Verify (another Context String)";
+    expect_invalid(s, what, [&] { return verify(what, "another"); });
 }
 
 void encapsulation(Session& s) {
@@ -911,15 +954,15 @@ void encapsulation(Session& s) {
         s.check(
             AREA_OPERATION, "Encapsulate", how.variant,
             std::format(
-                "Create Key Pair ({}); Activate; Encapsulate with the public key; Get the new "
-                "secret",
-                how.variant),
+                "Create Key Pair ({}); Activate; Encapsulate with the public key ({} bytes of "
+                "Data); Get the new Secret Data",
+                how.variant, how.length),
             [&](Session& x) { encapsulate_new(x, how); });
         s.check(
             AREA_OPERATION, "Decapsulate", how.variant,
             std::format(
                 "Create Key Pair ({}); Activate; Encapsulate; Decapsulate with the private key; "
-                "Get both secrets, which must be the same",
+                "Get both Secret Data, which must be two objects with the same secret",
                 how.variant),
             [&](Session& x) { decapsulate_same(x, how); });
     }

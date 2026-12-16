@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Numerics;
 using System.Text;
 using KmipKit;
@@ -51,10 +52,10 @@ public static class Algorithms
     private static string ValidityText(uint indicator) => indicator switch
     {
         0 => "None",
-        ValidityIndicator.Valid => "Some(Known(Valid))",
-        ValidityIndicator.Invalid => "Some(Known(Invalid))",
-        ValidityIndicator.Unknown => "Some(Known(Unknown))",
-        _ => $"Some(Unknown({indicator}))",
+        ValidityIndicator.Valid => "Some(Valid)",
+        ValidityIndicator.Invalid => "Some(Invalid)",
+        ValidityIndicator.Unknown => "Some(Unknown)",
+        _ => $"Some(Unknown(0x{indicator:x8}))",
     };
 
     private static void InvalidOrRefused(Session s, Func<uint> request, string what)
@@ -112,8 +113,8 @@ public static class Algorithms
         s.Track(id);
 
         byte[] key = Kit.GetBytes(s, id);
-        int bytes = wanted.Bits / (wanted.Algorithm == CryptographicAlgorithm.TripleDes ? 7 : 8);
-        Session.Ensure(key.Length == bytes, () => $"the key has {key.Length * 8} bits");
+        Session.Ensure(Kit.KeyBits(wanted.Algorithm, key.Length) == wanted.Bits,
+            () => $"the key has {key.Length * 8} bits");
         IReadOnlyList<Item> found = Kit.GetAttributes(s, id, Tag.CryptographicAlgorithm, Tag.CryptographicLength);
         Item algorithm = Item.Enumeration(Tag.CryptographicAlgorithm, wanted.Algorithm);
         Item length = Item.Integer(Tag.CryptographicLength, wanted.Bits);
@@ -139,10 +140,29 @@ public static class Algorithms
         Rsa,
         Ec,
         Other,
-        Unchecked,
+        Dsa,
+        Dh,
+
+        /// <summary>An algorithm .NET may not have: Expected is the bytes of the key, after <see cref="SpkiStart"/>.</summary>
+        Spki,
     }
 
+    /// <summary>
+    /// How the SubjectPublicKeyInfo of an algorithm of FIPS 203, 204 or 205
+    /// starts, up to the key, with the object identifier NIST gives it.
+    /// </summary>
+    private static byte[] SpkiStart(uint algorithm) => Convert.FromHexString(algorithm switch
+    {
+        CryptographicAlgorithm.MlKem768 => "308204B2300B0609608648016503040402038204A100",
+        CryptographicAlgorithm.MlDsa65 => "308207B2300B0609608648016503040312038207A100",
+        CryptographicAlgorithm.SlhDsaSha2_128s => "3030300B0609608648016503040314032100",
+        _ => throw new InvalidOperationException($"no SubjectPublicKeyInfo of algorithm {algorithm}"),
+    });
+
     private const int EvpPkeyRsa = 6;
+    private const int EvpPkeyDh = 28;
+    private const int EvpPkeyDsa = 116;
+    private const int EvpPkeyDhx = 920;
     private const int EvpPkeyEc = 408;
     private const int EvpPkeyX25519 = 1034;
     private const int EvpPkeyX448 = 1035;
@@ -160,9 +180,9 @@ public static class Algorithms
     {
         "1.2.840.113549.1.1.1" => EvpPkeyRsa,
         "1.2.840.113549.1.1.10" => 912,
-        "1.2.840.10040.4.1" => 116,
-        "1.2.840.113549.1.3.1" => 28,
-        "1.2.840.10046.2.1" => 920,
+        "1.2.840.10040.4.1" => EvpPkeyDsa,
+        "1.2.840.113549.1.3.1" => EvpPkeyDh,
+        "1.2.840.10046.2.1" => EvpPkeyDhx,
         Ec.EcPublicKeyOid => EvpPkeyEc,
         "1.3.101.110" => EvpPkeyX25519,
         "1.3.101.111" => EvpPkeyX448,
@@ -183,18 +203,12 @@ public static class Algorithms
         _ => 0,
     };
 
-    private static int CurveBits(int nid) => nid switch
-    {
-        NidPrime192v1 => 192,
-        NidSecp224r1 => 224,
-        NidSecp384r1 => 384,
-        NidSecp521r1 => 521,
-        0 => 0,
-        _ => 256,
-    };
-
     private readonly record struct Spki(int Type, int Bits, int Curve);
 
+    /// <summary>
+    /// Reads a SubjectPublicKeyInfo, the key inside included, as far as the
+    /// checks look into it.
+    /// </summary>
     private static Spki ReadSpki(byte[] der)
     {
         Der.Node spki = Der.Parse(der);
@@ -207,22 +221,53 @@ public static class Algorithms
         List<Der.Node> algorithm = parts[0].Children();
         string oid = algorithm[0].AsOid();
         int type = KeyType(oid);
-        if (type == EvpPkeyRsa)
+        switch (type)
         {
-            BigInteger modulus = parts[1].Inner().Children()[0].AsInteger();
-            return new Spki(type, (int)modulus.GetBitLength(), 0);
+            case EvpPkeyRsa:
+            {
+                List<Der.Node> numbers = parts[1].Inner().Children();
+                if (numbers.Count != 2)
+                {
+                    throw new ArgumentException("not an RSA public key");
+                }
+                Positive(numbers[1]);
+                return new Spki(type, (int)Positive(numbers[0]).GetBitLength(), 0);
+            }
+            case EvpPkeyDsa or EvpPkeyDh or EvpPkeyDhx:
+            {
+                // The parameters start with p, whatever comes after.
+                BigInteger p = Positive(algorithm[1].Children()[0]);
+                if (Positive(parts[1].Inner()) >= p)
+                {
+                    throw new ArgumentException("the public number is not below p");
+                }
+                return new Spki(type, (int)p.GetBitLength(), 0);
+            }
+            case EvpPkeyEc:
+            {
+                string curve = algorithm[1].AsOid();
+                Ec.Curve known = Ec.Curve.OfOid(curve) ?? throw new ArgumentException($"a key on the curve {curve}");
+                Ec.PublicKeyFromPoint(known, parts[1].Bits());
+                return new Spki(type, (int)known.N.GetBitLength(), CurveNid(curve));
+            }
+            case EvpPkeyX25519 or EvpPkeyX448 or EvpPkeyEd25519 or EvpPkeyEd448:
+            {
+                int length = type == EvpPkeyX448 ? 56 : type == EvpPkeyEd448 ? 57 : 32;
+                if (parts[1].Bits().Length != length)
+                {
+                    throw new ArgumentException($"a key of {parts[1].Bits().Length} bytes");
+                }
+                return new Spki(type, 0, 0);
+            }
+            default:
+                throw new ArgumentException($"a public key of the algorithm {oid}");
         }
-        if (type == EvpPkeyEc)
-        {
-            int nid = algorithm.Count > 1 && algorithm[1].Tag == Der.OidTag ? CurveNid(algorithm[1].AsOid()) : 0;
-            return new Spki(type, CurveBits(nid), nid);
-        }
-        if (type == 0 && !oid.StartsWith("2.16.840.1.101.3.4.3.", StringComparison.Ordinal)
-            && !oid.StartsWith("2.16.840.1.101.3.4.4.", StringComparison.Ordinal))
-        {
-            throw new ArgumentException($"a public key of the algorithm {oid}");
-        }
-        return new Spki(type, 0, 0);
+    }
+
+    private static BigInteger Positive(Der.Node number)
+    {
+        BigInteger value = number.AsInteger();
+        return value.Sign > 0 ? value : throw new ArgumentException("a number that is not positive");
     }
 
     private static string KeyTypeText(int type) => $"Id({type})";
@@ -270,16 +315,16 @@ public static class Algorithms
             false, 256, RecommendedCurve.Curve25519, PairKind.Other, EvpPkeyEd25519),
         new KeyPairCase("Ed448", "Cryptographic Algorithm Ed448", CryptographicAlgorithm.Ed448, false, 456, 0,
             PairKind.Other, EvpPkeyEd448),
-        new KeyPairCase("DSA-2048", "DSA", CryptographicAlgorithm.Dsa, false, 2048, 0, PairKind.Unchecked, 0),
-        new KeyPairCase("DH-2048", "DH", CryptographicAlgorithm.Dh, false, 2048, 0, PairKind.Unchecked, 0),
-        new KeyPairCase("ML-KEM-768", "by name", CryptographicAlgorithm.MlKem768, false, 0, 0, PairKind.Unchecked, 0),
-        new KeyPairCase("ML-KEM-768", ByValue, CryptographicAlgorithm.MlKem768, true, 0, 0, PairKind.Unchecked, 0),
-        new KeyPairCase("ML-DSA-65", "by name", CryptographicAlgorithm.MlDsa65, false, 0, 0, PairKind.Unchecked, 0),
-        new KeyPairCase("ML-DSA-65", ByValue, CryptographicAlgorithm.MlDsa65, true, 0, 0, PairKind.Unchecked, 0),
+        new KeyPairCase("DSA-2048", "DSA", CryptographicAlgorithm.Dsa, false, 2048, 0, PairKind.Dsa, 2048),
+        new KeyPairCase("DH-2048", "DH", CryptographicAlgorithm.Dh, false, 2048, 0, PairKind.Dh, 2048),
+        new KeyPairCase("ML-KEM-768", "by name", CryptographicAlgorithm.MlKem768, false, 0, 0, PairKind.Spki, 1184),
+        new KeyPairCase("ML-KEM-768", ByValue, CryptographicAlgorithm.MlKem768, true, 0, 0, PairKind.Spki, 1184),
+        new KeyPairCase("ML-DSA-65", "by name", CryptographicAlgorithm.MlDsa65, false, 0, 0, PairKind.Spki, 1952),
+        new KeyPairCase("ML-DSA-65", ByValue, CryptographicAlgorithm.MlDsa65, true, 0, 0, PairKind.Spki, 1952),
         new KeyPairCase("SLH-DSA-SHA2-128s", "by name", CryptographicAlgorithm.SlhDsaSha2_128s, false, 0, 0,
-            PairKind.Unchecked, 0),
+            PairKind.Spki, 32),
         new KeyPairCase("SLH-DSA-SHA2-128s", ByValue, CryptographicAlgorithm.SlhDsaSha2_128s, true, 0, 0,
-            PairKind.Unchecked, 0),
+            PairKind.Spki, 32),
     ];
 
     private static void CreateKeyPair(Session s, KeyPairCase pair)
@@ -288,12 +333,29 @@ public static class Algorithms
             && (pair.Expected == EvpPkeyX25519 || pair.Expected == EvpPkeyX448);
         uint privateUsage = agreement ? CryptographicUsageMask.Decrypt : SignUsage;
         uint publicUsage = agreement ? CryptographicUsageMask.Encrypt : VerifyUsage;
+        if (pair.Kind == PairKind.Dh)
+        {
+            privateUsage = CryptographicUsageMask.KeyAgreement;
+            publicUsage = CryptographicUsageMask.KeyAgreement;
+        }
+        else if (pair.Algorithm == CryptographicAlgorithm.MlKem768)
+        {
+            privateUsage = Versions.KemPrivateUsage;
+            publicUsage = Versions.KemPublicUsage;
+        }
         Kit.Pair created = pair.ByValue
             ? Kit.CreateKeyPairByValue(s, pair.Algorithm, pair.Bits, pair.Curve, privateUsage, publicUsage)
             : Kit.CreateKeyPair(s, pair.Algorithm, pair.Bits, pair.Curve, privateUsage, publicUsage);
         Operations.ExpectLink(s, created.PrivateId, LinkType.PublicKeyLink, created.PublicId);
         Operations.ExpectLink(s, created.PublicId, LinkType.PrivateKeyLink, created.PrivateId);
         byte[] der = Kit.BlockBytes(Kit.GetBlock(s, created.PublicId, KeyFormatType.Pkcs8));
+        if (pair.Kind == PairKind.Spki)
+        {
+            byte[] start = SpkiStart(pair.Algorithm);
+            Session.Ensure(der.Length == start.Length + pair.Expected && der.AsSpan().StartsWith(start),
+                () => $"the public key is not a SubjectPublicKeyInfo of {pair.Row}: {Kit.Hex(der)}");
+            return;
+        }
         Spki key;
         try
         {
@@ -301,11 +363,6 @@ public static class Algorithms
         }
         catch (Exception e) when (e is ArgumentException or ArgumentOutOfRangeException or IndexOutOfRangeException)
         {
-            if (pair.Kind == PairKind.Unchecked)
-            {
-                s.Note("the public key is not one this OpenSSL reads");
-                return;
-            }
             throw Fail.Wrong($"OpenSSL cannot read the public key: {e.Message}");
         }
         switch (pair.Kind)
@@ -322,7 +379,13 @@ public static class Algorithms
                 Session.Ensure(key.Type == pair.Expected,
                     () => $"the public key is {KeyTypeText(key.Type)}, expected {KeyTypeText(pair.Expected)}");
                 break;
-            case PairKind.Unchecked:
+            case PairKind.Dsa:
+                Session.Ensure(key.Type == EvpPkeyDsa && key.Bits == pair.Expected,
+                    () => $"the public key is {KeyTypeText(key.Type)} of {key.Bits} bits");
+                break;
+            case PairKind.Dh:
+                Session.Ensure(key.Type is EvpPkeyDh or EvpPkeyDhx && key.Bits == pair.Expected,
+                    () => $"the public key is {KeyTypeText(key.Type)} of {key.Bits} bits");
                 break;
         }
     }
@@ -412,6 +475,15 @@ public static class Algorithms
             true, false),
     ];
 
+    /// <summary>
+    /// What AES-256-GCM-SIV (RFC 8452) gives for the key, the nonce and the
+    /// data of <see cref="SymmetricCipher"/>, computed with OpenSSL 3.5: .NET does
+    /// not have it.
+    /// </summary>
+    private static readonly Local.Sealed GcmSiv = new(
+        Convert.FromHexString("8ae923e8ee2f1245621155701770e4a8ea181d1c9284ff681b79cc159b6e1028f6c692e998898c38950770254e"),
+        Convert.FromHexString("75db0fd5e1619d831e48ed14c7245d44"));
+
     private static void SymmetricCipher(Session s, Symmetric cipher)
     {
         byte[] material = Kit.Bytes(50, cipher.KeyBytes);
@@ -443,8 +515,8 @@ public static class Algorithms
                 "the response has another IV/Counter/Nonce than the request");
         }
 
-        bool compared = true;
-        byte[]? expected = null;
+        // The server's ciphertext is the one computed here.
+        byte[] expected;
         byte[]? expectedTag = null;
         if (cipher.LocalCipher is not null && cipher.Aead)
         {
@@ -473,31 +545,20 @@ public static class Algorithms
         }
         else
         {
-            compared = false;
+            expected = GcmSiv.Ciphertext;
+            expectedTag = GcmSiv.Tag;
         }
-        if (compared)
+        Session.Ensure(Same(ciphertext, expected), () => $"the ciphertext ({Kit.Hex(ciphertext)})"
+            + $" is not the one OpenSSL computes ({Kit.Hex(expected)})");
+        if (expectedTag is not null)
         {
-            byte[] computed = expected!;
-            byte[] answered = ciphertext;
-            Session.Ensure(Same(answered, computed), () => $"the ciphertext ({Kit.Hex(answered)})"
-                + $" is not the one OpenSSL computes ({Kit.Hex(computed)})");
-            if (expectedTag is not null)
-            {
-                Session.Ensure(tag is not null && Same(tag, expectedTag), "the tag is not the one OpenSSL computes");
-            }
-            ciphertext = computed;
-            if (expectedTag is not null)
-            {
-                tag = expectedTag;
-            }
-        }
-        else
-        {
-            s.Note("not compared with OpenSSL: only the round trip through the server is checked");
+            Session.Ensure(tag is not null && Same(tag, expectedTag), "the tag is not the one OpenSSL computes");
+            tag = expectedTag;
         }
 
+        // And the server decrypts it.
         DecryptRequest decrypt = new DecryptRequest().WithUniqueIdentifier(id).WithCryptographicParameters(parameters)
-            .WithData(ciphertext);
+            .WithData(expected);
         if (iv.Length > 0)
         {
             decrypt.WithIvCounterNonce(iv);
@@ -521,7 +582,7 @@ public static class Algorithms
             Symmetric c = cipher;
             var sent = new StringBuilder();
             sent.Append("Register (").Append(Value(Tag.CryptographicAlgorithm, c.KeyAlgorithm))
-                .Append(" key of ").Append(c.KeyBytes * 8).Append(" bits); Activate; Encrypt (");
+                .Append(" key of ").Append(Kit.KeyBits(c.KeyAlgorithm, c.KeyBytes)).Append(" bits); Activate; Encrypt (");
             sent.Append("Cryptographic Algorithm ").Append(Value(Tag.CryptographicAlgorithm, c.Algorithm));
             if (c.Mode != 0)
             {
@@ -713,7 +774,7 @@ public static class Algorithms
         {
             return true;
         }
-        if (key is Ec.Public && signature.Length > 0 && signature.Length % 2 == 0)
+        if (key is Ec.Public ec && signature.Length == 2 * ((ec.Curve.N.GetBitLength() + 7) / 8))
         {
             int half = signature.Length / 2;
             byte[] structure = Der.Sequence(Der.Integer(Slice(signature, 0, half)),
@@ -1163,6 +1224,9 @@ public static class Algorithms
         new HashRow("RIPEMD-160", HashingAlgorithm.Ripemd160),
     ];
 
+    /// <summary>RIPEMD-160 of the data of <see cref="HashOneRequest"/>, which its authors publish: .NET does not have it.</summary>
+    private static readonly byte[] Ripemd160 = Convert.FromHexString("37f332f68db77bd9d7edd4969571ad671cf9dd3b");
+
     private static void HashOneRequest(Session s, HashRow wanted)
     {
         byte[] data = Kit.Text("The quick brown fox jumps over the lazy dog");
@@ -1173,11 +1237,11 @@ public static class Algorithms
         {
             throw Fail.Wrong("no Data");
         }
-        byte[]? expected = Local.Hashed(wanted.Algorithm, data);
+        byte[]? expected = wanted.Algorithm == HashingAlgorithm.Ripemd160 ? Ripemd160
+            : Local.Hashed(wanted.Algorithm, data);
         if (expected is null)
         {
-            s.Note("this OpenSSL does not have the algorithm: the digest is not compared");
-            return;
+            throw Fail.Wrong("this OpenSSL does not have the hash");
         }
         Session.Ensure(Same(hashed, expected),
             () => $"the digest is {Kit.Hex(hashed)}, OpenSSL computes {Kit.Hex(expected)}");
@@ -1311,18 +1375,31 @@ public static class Algorithms
         byte[] one = Agree(s, a.PrivateId, b.PublicId);
         byte[] other = Agree(s, b.PrivateId, a.PublicId);
         Session.Ensure(one.Length == 32 && Same(one, other), "the two sides derive different keys");
+        Kit.Pair c = Kit.KeyPair(s, CryptographicAlgorithm.Ecdh, 256, RecommendedCurve.Curve25519, usage, usage);
+        Session.Ensure(!Same(Agree(s, a.PrivateId, c.PublicId), one), "the key agreed with a third pair is the same");
     }
 
     private sealed record OtherDerivation(string Row, uint Method);
 
     private static void DeriveOther(Session s, OtherDerivation wanted)
     {
-        string baseId = DerivationBase(s, Kit.Bytes(75, 32));
+        byte[] material = Kit.Bytes(75, 32);
+        string baseId = DerivationBase(s, material);
+        byte[] iv = Kit.Bytes(76, 16);
+        byte[] data = Kit.Bytes(77, 16);
         Item cryptographic = new Kit.Parameters().Mode(BlockCipherMode.Cbc).Hash(HashingAlgorithm.Sha256)
             .Algorithm(CryptographicAlgorithm.Aes).ToItem();
-        Item parameters = DerivationParameters(cryptographic, Kit.Bytes(76, 16), Kit.Bytes(77, 16), null, null);
-        byte[] key = Derive(s, baseId, wanted.Method, parameters, 128);
+        byte[] key = Derive(s, baseId, wanted.Method, DerivationParameters(cryptographic, iv, data, null, null), 128);
         Session.Ensure(key.Length == 16, () => $"the derived key has {key.Length} bytes");
+        if (wanted.Method == DerivationMethod.Encrypt)
+        {
+            Session.Ensure(Same(key, Local.Crypt(Local.Ciphers.Aes256Cbc, Local.Mode.Encrypt, material, iv, data, false)),
+                "the derived key is not the Derivation Data encrypted with the base key");
+            return;
+        }
+        byte[] other = Derive(s, baseId, wanted.Method,
+            DerivationParameters(cryptographic, iv, Kit.Bytes(79, 16), null, null), 128);
+        Session.Ensure(!Same(key, other), "other Derivation Data gives the same key");
     }
 
     private static void Derivations(Session s)
@@ -1366,7 +1443,8 @@ public static class Algorithms
         s.Check(Area.Derivation, "Asymmetric Key", "key agreement between two X25519 pairs, from both sides",
             "Create Key Pair twice (ECDH, CURVE25519, Key Agreement | Derive Key); Activate; Derive Key (Asymmetric "
                 + "Key; private key of one, public key of the other; Secret Data of 256 bits) from each side; Derive "
-                + "Key (HKDF, SHA-256; AES-256) from each secret; Get both keys; compare",
+                + "Key (HKDF, SHA-256; AES-256) from each secret; Get both keys; compare; the same from the "
+                + "first side with a third pair, which must give another key",
             DeriveByAgreement);
 
         OtherDerivation[] others = [
@@ -1379,9 +1457,13 @@ public static class Algorithms
         foreach (OtherDerivation wanted in others)
         {
             OtherDerivation w = wanted;
+            // The standard leaves open what the others give (the counter, the
+            // label, how the date, region and service are told apart).
+            string proof = w.Method == DerivationMethod.Encrypt ? "Get; compare with OpenSSL"
+                : "Get; the same with other Derivation Data, which must give another key";
             s.Check(Area.Derivation, w.Row, "from an AES-256 key",
                 "Register (AES-256, Derive Key); Activate; Derive Key (the method, AES CBC / SHA-256 parameters, "
-                    + "Initialization Vector, Derivation Data; AES-128)",
+                    + "Initialization Vector, Derivation Data; AES-128); " + proof,
                 x => DeriveOther(x, w));
         }
     }
@@ -1423,6 +1505,20 @@ public static class Algorithms
                 + "the wrapped bytes");
         }
         return new Wrapped(obj!, value.BytesValue, data);
+    }
+
+    /// <summary>
+    /// Key Wrapping Data must say how the key was encoded before it was
+    /// wrapped: without an Encoding Option, in TTLV (2.1 §3.1, Key Wrapping
+    /// Data).
+    /// </summary>
+    private static void ExpectEncoding(Item data, uint expected)
+    {
+        uint option = Kit.ChildEnumeration(data, Tag.EncodingOption);
+        uint said = option != 0 ? option : EncodingOption.TtlvEncoding;
+        Session.Ensure(said == expected, () => $"Key Wrapping Data says {Kit.EnumName(Tag.EncodingOption, said)}"
+            + (option == 0 ? " (it has no Encoding Option)" : string.Empty) + ", and the key is wrapped with "
+            + Kit.EnumName(Tag.EncodingOption, expected));
     }
 
     private static Wrapped GetWrapped(Session s, string key, Item spec) =>
@@ -1555,6 +1651,7 @@ public static class Algorithms
         uint method = Kit.ChildEnumeration(wrapped.Data, Tag.WrappingMethod);
         Session.Ensure(method == WrappingMethod.Encrypt,
             () => $"the Wrapping Method is {Kit.EnumName(Tag.WrappingMethod, method)}");
+        ExpectEncoding(wrapped.Data, EncodingOption.NoEncoding);
         byte[] unwrapped = SchemeUnwrap(s, scheme, pair.KekMaterial, wrapped.Bytes, wrapped.Data);
         Session.Ensure(Same(unwrapped, pair.KeyMaterial),
             () => $"what OpenSSL unwraps ({unwrapped.Length} bytes) is not the key");
@@ -1567,6 +1664,7 @@ public static class Algorithms
             .WithKeyWrappingSpecification(Specification(s, pair.Kek, SchemeParameters(scheme), EncodingOption.NoEncoding));
         Kit.Exported exported = Kit.Export(s, request);
         Wrapped wrapped = WrappedBytes(exported.Object);
+        ExpectEncoding(wrapped.Data, EncodingOption.NoEncoding);
         byte[] unwrapped = SchemeUnwrap(s, scheme, pair.KekMaterial, wrapped.Bytes, wrapped.Data);
         Session.Ensure(Same(unwrapped, pair.KeyMaterial), "what OpenSSL unwraps is not the key");
     }
@@ -1603,9 +1701,9 @@ public static class Algorithms
         return encoding switch
         {
             0 => "None",
-            EncodingOption.NoEncoding => "Some(Known(NoEncoding))",
-            EncodingOption.TtlvEncoding => "Some(Known(TtlvEncoding))",
-            _ => $"Some(Unknown({encoding}))",
+            EncodingOption.NoEncoding => "Some(NoEncoding)",
+            EncodingOption.TtlvEncoding => "Some(TtlvEncoding)",
+            _ => $"Some(Unknown(0x{encoding:x8}))",
         };
     }
 
@@ -1633,8 +1731,7 @@ public static class Algorithms
             Session.Ensure(Same(material.BytesValue, keyMaterial), "the Key Material is not the key");
             return;
         }
-        IReadOnlyList<Item> inside = material.Children;
-        Item? inner = inside.Count == 0 ? null : inside[0];
+        Item? inner = material.Child(Tag.Key);
         Session.Ensure(inner is not null && inner.Type == ItemType.ByteString && Same(inner.BytesValue, keyMaterial),
             "the Key Material structure does not hold the key");
     }
@@ -1658,23 +1755,20 @@ public static class Algorithms
     private static void TtlvEncodingAsked(Session s)
     {
         Encoded encoded = GetEncoded(s, EncodingOption.TtlvEncoding, false);
+        ExpectEncoding(encoded.Data, EncodingOption.TtlvEncoding);
         ExpectTtlvKeyValue(s, encoded.Unwrapped, encoded.KeyMaterial);
     }
 
     private static void TtlvEncodingByDefault(Session s)
     {
         Encoded encoded = GetEncoded(s, 0, true);
-        bool bare = Same(encoded.Unwrapped, encoded.KeyMaterial);
-        if (bare && Kit.ChildEnumeration(encoded.Data, Tag.EncodingOption) != EncodingOption.NoEncoding)
+        if (Same(encoded.Unwrapped, encoded.KeyMaterial))
         {
-            throw Fail.Wrong("the wrapped data is the bare key, and Key Wrapping Data does not say No Encoding: a "
-                + "client following the standard would read it as a TTLV-encoded Key Value");
-        }
-        if (bare)
-        {
+            ExpectEncoding(encoded.Data, EncodingOption.NoEncoding);
             s.Note("the server chose No Encoding and said so");
             return;
         }
+        ExpectEncoding(encoded.Data, EncodingOption.TtlvEncoding);
         ExpectTtlvKeyValue(s, encoded.Unwrapped, encoded.KeyMaterial);
     }
 
@@ -1700,7 +1794,9 @@ public static class Algorithms
         byte[] keyMaterial = Kit.Bytes(87, 32);
         string key = Kit.RegisterSymmetric(s, CryptographicAlgorithm.Aes, keyMaterial, Kit.CipherUsage);
         Item spec = Specification(s, pair.PublicId, wanted.Parameters, EncodingOption.NoEncoding);
-        byte[] wrapped = GetWrapped(s, key, spec).Bytes;
+        Wrapped answer = GetWrapped(s, key, spec);
+        ExpectEncoding(answer.Data, EncodingOption.NoEncoding);
+        byte[] wrapped = answer.Bytes;
         uint hash = wanted.Hash;
         byte[] unwrapped;
         if (wanted.Padding == PaddingMethod.None)
@@ -1771,6 +1867,7 @@ public static class Algorithms
         string key = Kit.RegisterSymmetric(s, CryptographicAlgorithm.Aes, keyMaterial, Kit.CipherUsage);
         Item spec = Specification(s, pair.PublicId, null, EncodingOption.NoEncoding);
         Wrapped wrapped = GetWrapped(s, key, spec);
+        ExpectEncoding(wrapped.Data, EncodingOption.NoEncoding);
         Session.Ensure(!Same(wrapped.Bytes, keyMaterial), "the key came back unwrapped");
         Item data = wrapped.Data;
         var newData = new List<Item>();
@@ -1794,8 +1891,10 @@ public static class Algorithms
 
     private static void GetWithMac(Session s)
     {
-        string macKey = Kit.RegisterSymmetric(s, CryptographicAlgorithm.HmacSha256, Kit.Bytes(90, 32), Kit.MacUsage);
-        string key = Kit.RegisterSymmetric(s, CryptographicAlgorithm.Aes, Kit.Bytes(91, 32), Kit.CipherUsage);
+        byte[] macMaterial = Kit.Bytes(90, 32);
+        byte[] keyMaterial = Kit.Bytes(91, 32);
+        string macKey = Kit.RegisterSymmetric(s, CryptographicAlgorithm.HmacSha256, macMaterial, Kit.MacUsage);
+        string key = Kit.RegisterSymmetric(s, CryptographicAlgorithm.Aes, keyMaterial, Kit.CipherUsage);
         Item parameters = new Kit.Parameters().Algorithm(CryptographicAlgorithm.HmacSha256).ToItem();
         Item spec = Item.Structure(Tag.KeyWrappingSpecification,
             Item.Enumeration(Tag.WrappingMethod, WrappingMethod.MacSign),
@@ -1812,7 +1911,21 @@ public static class Algorithms
         {
             throw Fail.Wrong("the key block has no Key Wrapping Data");
         }
-        Session.Ensure(data.Child(Tag.MacSignature) is not null, "Key Wrapping Data has no MAC/Signature");
+        uint method = Kit.ChildEnumeration(data, Tag.WrappingMethod);
+        Session.Ensure(method == WrappingMethod.MacSign,
+            () => $"the Wrapping Method is {Kit.EnumName(Tag.WrappingMethod, method)}");
+        Item? information = data.Child(Tag.MacSignatureKeyInformation);
+        Session.Ensure(information is not null && Kit.ChildText(information, Tag.UniqueIdentifier) == macKey,
+            "Key Wrapping Data does not name the MAC key");
+        // Nothing is encrypted: the key is there, as it is.
+        Item? value = block.Child(Tag.KeyValue);
+        byte[]? found = value?.Type == ItemType.ByteString ? value.BytesValue
+            : Kit.BlockBytes(Item.Structure(Tag.KeyBlock,
+                block.Children.Where(child => child.Tag != Tag.KeyWrappingData).ToList()));
+        Session.Ensure(Same(found, keyMaterial), "Get returned other key material");
+        Session.Ensure(Same(Kit.ChildBytes(data, Tag.MacSignature),
+            Local.Hmac(HashingAlgorithm.Sha256, macMaterial, keyMaterial)),
+            "the MAC/Signature is not the HMAC-SHA256 of the key");
     }
 
     private static void Wrapping(Session s)
@@ -1892,7 +2005,7 @@ public static class Algorithms
 
         s.Check(Area.Wrapping, "Wrapping Method: MAC/sign", "Get with a MAC over the key",
             "Register an HMAC-SHA256 key and an AES-256 key; Activate; Get (Key Wrapping Specification: MAC/sign, "
-                + "MAC/Signature Key Information)",
+                + "MAC/Signature Key Information, No Encoding); compare the key and the MAC with OpenSSL",
             GetWithMac);
     }
 }

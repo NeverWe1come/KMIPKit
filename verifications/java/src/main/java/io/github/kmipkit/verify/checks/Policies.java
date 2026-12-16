@@ -283,7 +283,10 @@ public final class Policies {
             try {
                 make(s, guard, recipe.recipe(), s.name());
                 made = true;
-            } catch (Fail refused) {
+            } catch (Fail f) {
+                if (!f.wasRefused()) {
+                    throw f;
+                }
                 made = false;
             }
             Session.ensure(recipe.can() == Capability.UNKNOWN || (recipe.can() == Capability.YES) == made,

@@ -107,12 +107,17 @@ int lc_derive(EVP_PKEY *key, EVP_PKEY *peer, lc_bytes *out);
 int lc_certificate(EVP_PKEY *key, const char *common_name, lc_bytes *out);
 int lc_certificate_request(EVP_PKEY *key, const char *common_name, lc_bytes *out);
 int lc_pkcs12(EVP_PKEY *key, const char *password, lc_bytes *out);
+/* The certificate of the key in a PKCS#12 archive. */
+X509 *lc_pkcs12_certificate(const uint8_t *der, size_t len, const char *password);
 X509 *lc_x509_from_der(const uint8_t *der, size_t len);
 /* The subject as the Rust verifier prints it: [countryName = "ES", ...];
  * for the caller to free(). */
 char *lc_subject(X509 *certificate);
 /* The issuer, written the same way. */
 char *lc_issuer(X509 *certificate);
+/* Whether the subject has the field `field` ("CN") once, with this value. */
+int lc_subject_has(X509 *certificate, const char *field, const char *value);
+int lc_x509_to_der(X509 *certificate, lc_bytes *out);
 /* Whether the public key of the certificate is that of key. */
 int lc_same_public_key(X509 *certificate, EVP_PKEY *key);
 /* Whether `certificate` is signed by `key`. */

@@ -88,7 +88,18 @@ public static class Objects
         Tag.PrimeExponentP, Tag.PrimeExponentQ, Tag.CrtCoefficient,
     ];
 
+    /// <summary>
+    /// The private key a key block holds, read as its format says (PKCS#8,
+    /// PKCS#1, SEC 1, Transparent RSA or EC), whose numbers must fit together.
+    /// </summary>
     public static Local.LocalPrivateKey PrivateOf(Session s, Item block)
+    {
+        Local.LocalPrivateKey key = ReadPrivate(block);
+        Session.Ensure(Local.Works(key), "the private key does not belong to its public key");
+        return key;
+    }
+
+    private static Local.LocalPrivateKey ReadPrivate(Item block)
     {
         uint format = FormatOf(block);
         Item? material = Kit.KeyMaterial(block);
@@ -96,7 +107,7 @@ public static class Objects
         {
             try
             {
-                return Local.PrivateKeyFromDer(material.BytesValue);
+                return Local.PrivateKeyFromDer(material.BytesValue, format);
             }
             catch (Fail f)
             {
@@ -138,7 +149,8 @@ public static class Objects
         {
             try
             {
-                return Local.PublicKeyFromDer(material.BytesValue);
+                return format == KeyFormatType.Pkcs1 ? Local.RsaPublicFromPkcs1(material.BytesValue)
+                    : Local.PublicKeyFromDer(material.BytesValue);
             }
             catch (Fail f)
             {
@@ -363,6 +375,8 @@ public static class Objects
         ExpectObject(again, Tag.PgpKey);
         int copied = ChildInteger(again, Tag.PgpKeyVersion);
         Session.Ensure(copied == version, () => $"the registered copy has PGP Key Version {copied}");
+        Session.Ensure(Equals(Kit.KeyMaterial(again!.Child(Tag.KeyBlock)), Kit.KeyMaterial(key.Child(Tag.KeyBlock))),
+            "the registered copy has other key material");
     }
 
     private static void PgpRegisterMadeHere(Session s)
@@ -543,12 +557,16 @@ public static class Objects
         }
         Session.Ensure(opened is not null && opened.AsSpan().SequenceEqual(plaintext),
             "OpenSSL cannot open the ciphertext with the same additional data");
+        DecryptRequest request = new DecryptRequest().WithUniqueIdentifier(id).WithData(ciphertext!)
+            .WithCryptographicParameters(Kit.Mode(CryptographicAlgorithm.Aes, BlockCipherMode.Gcm, 0))
+            .WithIvCounterNonce(iv).WithAuthenticatedEncryptionTag(tag);
+        byte[]? same = s.Go("Decrypt with the same additional data",
+            request.WithAuthenticatedEncryptionAdditionalData(aad)).Data;
+        Session.Ensure(same is not null && same.AsSpan().SequenceEqual(plaintext), "Decrypt returned other data");
         try
         {
-            s.Go("Decrypt with other additional data", new DecryptRequest().WithUniqueIdentifier(id).WithData(ciphertext!)
-                .WithCryptographicParameters(Kit.Mode(CryptographicAlgorithm.Aes, BlockCipherMode.Gcm, 0))
-                .WithIvCounterNonce(iv).WithAuthenticatedEncryptionTag(tag)
-                .WithAuthenticatedEncryptionAdditionalData(Kit.Text("another header")));
+            s.Go("Decrypt with other additional data",
+                request.WithAuthenticatedEncryptionAdditionalData(Kit.Text("another header")));
         }
         catch (Fail f)
         {
@@ -569,11 +587,11 @@ public static class Objects
             new HashRequest().WithCryptographicParameters(parameters).WithData(Kit.Text("a")).WithInitIndicator(true));
         byte[]? correlation = first.CorrelationValue;
         Session.Ensure(correlation is not null, "no Correlation Value after Init Indicator");
-        s.Go("Hash (middle)",
+        byte[]? middle = s.Go("Hash (middle)",
             new HashRequest().WithCryptographicParameters(parameters).WithData(Kit.Text("b"))
-                .WithCorrelationValue(correlation));
+                .WithCorrelationValue(correlation)).CorrelationValue;
         HashResponse last = s.Go("Hash (Final)", new HashRequest().WithCryptographicParameters(parameters)
-            .WithData(Kit.Text("c")).WithCorrelationValue(correlation).WithFinalIndicator(true));
+            .WithData(Kit.Text("c")).WithCorrelationValue(middle ?? correlation).WithFinalIndicator(true));
         byte[] expected = Local.Hashed(HashingAlgorithm.Sha256, Kit.Text("abc"))!;
         Session.Ensure(last.Data is not null && last.Data.AsSpan().SequenceEqual(expected),
             "the digest of the parts is not SHA-256 of the whole");
@@ -588,10 +606,10 @@ public static class Objects
             .WithCryptographicParameters(parameters).WithInitIndicator(true));
         byte[]? correlation = first.CorrelationValue;
         Session.Ensure(correlation is not null, "no Correlation Value after Init Indicator");
-        s.Go("MAC (middle)", new MacRequest().WithUniqueIdentifier(id).WithData(Kit.Text("two "))
-            .WithCryptographicParameters(parameters).WithCorrelationValue(correlation));
+        byte[]? middle = s.Go("MAC (middle)", new MacRequest().WithUniqueIdentifier(id).WithData(Kit.Text("two "))
+            .WithCryptographicParameters(parameters).WithCorrelationValue(correlation)).CorrelationValue;
         MacResponse last = s.Go("MAC (Final)", new MacRequest().WithUniqueIdentifier(id).WithData(Kit.Text("three"))
-            .WithCryptographicParameters(parameters).WithCorrelationValue(correlation).WithFinalIndicator(true));
+            .WithCryptographicParameters(parameters).WithCorrelationValue(middle ?? correlation).WithFinalIndicator(true));
         byte[] expected = Local.Hmac(HashingAlgorithm.Sha256, material, Kit.Text("one two three"))!;
         Session.Ensure(last.MacData is not null && last.MacData.AsSpan().SequenceEqual(expected),
             "the MAC of the parts is not the MAC of the whole");
@@ -653,8 +671,8 @@ public static class Objects
             NonceFromClient);
 
         s.Check(area, "Authenticated Encryption Additional Data", "AES-GCM with additional data",
-            "Register (AES-256); Encrypt (AES, GCM, Additional Data); open with OpenSSL; Decrypt with other Additional"
-                + " Data (must fail)",
+            "Register (AES-256); Encrypt (AES, GCM, Additional Data); open with OpenSSL; Decrypt with the same"
+                + " Additional Data, then with other (must fail)",
             AdditionalData);
 
         s.Check(area, "Correlation Value", "Hash in three parts",
@@ -694,7 +712,8 @@ public static class Objects
         Item structure = Item.Structure(Tag.KeyMaterial, Item.Bytes(Tag.Key, material));
         string id = RegisterTransparent(s, Tag.SymmetricKey, KeyFormatType.TransparentSymmetricKey, structure,
             CryptographicAlgorithm.Aes, 256, Kit.CipherUsage);
-        Item block = Kit.GetBlock(s, id, 0);
+        Item block = Kit.GetBlock(s, id, KeyFormatType.Raw);
+        ExpectFormat(block, KeyFormatType.Raw);
         Session.Ensure(Kit.BlockBytes(block).AsSpan().SequenceEqual(material), "Get returned other key material");
         Item transparent = Kit.GetBlock(s, id, KeyFormatType.TransparentSymmetricKey);
         ExpectFormat(transparent, KeyFormatType.TransparentSymmetricKey);
@@ -784,7 +803,13 @@ public static class Objects
         + "B3353BBB64E0EC377FD028370DF92B52C7891428CDC67EB6184B523D1DB246C32F63078490F00EF8D647D148D4795451"
         + "5E2327CFEF98C582664B4C0F6CC41659", NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
 
-    private static void TransparentNumbers(Session s, uint tag, uint format, uint algorithm, uint usage, bool compare,
+    /// <summary>
+    /// Registers a key in a transparent structure made of numbers (DSA and
+    /// DH): <paramref name="tags"/> and <paramref name="values"/> are the ones sent. Get must
+    /// answer in the same format, with the same numbers; the Q of a DH key is
+    /// optional, and not compared.
+    /// </summary>
+    private static void TransparentNumbers(Session s, uint tag, uint format, uint algorithm, uint usage,
         uint[] tags, BigInteger[] values)
     {
         var numbers = new List<Item>(tags.Length);
@@ -796,32 +821,33 @@ public static class Objects
         string id = RegisterTransparent(s, tag, format, expected, algorithm, 2048, usage);
         Item got = Kit.GetBlock(s, id, 0);
         ExpectFormat(got, format);
-        if (!compare)
-        {
-            return;
-        }
+        bool dh = algorithm == CryptographicAlgorithm.Dh;
         Item? material = Kit.KeyMaterial(got);
         bool same = material is not null && material.Type == ItemType.Structure;
         for (int i = 0; same && i < tags.Length; i++)
         {
+            if (dh && tags[i] == Tag.Q)
+            {
+                continue;
+            }
             BigInteger? found = NumberOf(material!, tags[i]);
             same = found is not null && found.Value == values[i];
         }
-        Session.Ensure(same, "Get returned another DSA key");
+        Session.Ensure(same, $"Get returned another {(dh ? "DH" : "DSA")} key");
     }
 
     private static void DsaPrivate(Session s)
     {
         var key = (Local.DsaPrivateKey)Local.Dsa().Private;
         TransparentNumbers(s, Tag.PrivateKey, KeyFormatType.TransparentDsaPrivateKey, CryptographicAlgorithm.Dsa,
-            SignUsage, true, [Tag.P, Tag.Q, Tag.G, Tag.X], [key.P, key.Q, key.G, key.X]);
+            SignUsage, [Tag.P, Tag.Q, Tag.G, Tag.X], [key.P, key.Q, key.G, key.X]);
     }
 
     private static void DsaPublic(Session s)
     {
         var key = (Local.DsaPublicKey)Local.Dsa().Public;
         TransparentNumbers(s, Tag.PublicKey, KeyFormatType.TransparentDsaPublicKey, CryptographicAlgorithm.Dsa,
-            VerifyUsage, true, [Tag.P, Tag.Q, Tag.G, Tag.Y], [key.P, key.Q, key.G, key.Y]);
+            VerifyUsage, [Tag.P, Tag.Q, Tag.G, Tag.Y], [key.P, key.Q, key.G, key.Y]);
     }
 
     private static BigInteger DhPrivate()
@@ -834,13 +860,13 @@ public static class Objects
 
     private static void DhPrivateKey(Session s) =>
         TransparentNumbers(s, Tag.PrivateKey, KeyFormatType.TransparentDhPrivateKey, CryptographicAlgorithm.Dh,
-            CryptographicUsageMask.KeyAgreement, false, [Tag.P, Tag.Q, Tag.G, Tag.X], [DhP, DhQ, DhG, DhPrivate()]);
+            CryptographicUsageMask.KeyAgreement, [Tag.P, Tag.Q, Tag.G, Tag.X], [DhP, DhQ, DhG, DhPrivate()]);
 
     private static void DhPublicKey(Session s)
     {
         BigInteger y = BigInteger.ModPow(DhG, DhPrivate(), DhP);
         TransparentNumbers(s, Tag.PublicKey, KeyFormatType.TransparentDhPublicKey, CryptographicAlgorithm.Dh,
-            CryptographicUsageMask.KeyAgreement, false, [Tag.P, Tag.Q, Tag.G, Tag.Y], [DhP, DhQ, DhG, y]);
+            CryptographicUsageMask.KeyAgreement, [Tag.P, Tag.Q, Tag.G, Tag.Y], [DhP, DhQ, DhG, y]);
     }
 
     private static void TransparentKeys(Session s)
@@ -848,7 +874,8 @@ public static class Objects
         const Area area = Area.TransparentKey;
 
         s.Check(area, "Symmetric Key", "Register in this structure, Get in it and in Raw",
-            "Register (Symmetric Key, Transparent Symmetric Key); Get; Get (Key Format Type Transparent Symmetric Key)",
+            "Register (Symmetric Key, Transparent Symmetric Key); Get (Key Format Type Raw); Get (Key Format Type"
+                + " Transparent Symmetric Key)",
             TransparentSymmetric);
         s.Also(Area.KeyFormat, "Symmetric Key: Transparent Symmetric Key");
 
@@ -1035,8 +1062,8 @@ public static class Objects
             Kit.MakeKeyBlock(c.Format, der, algorithm, bits));
         string id = Kit.Register(s, obj, Kit.KeyAttributes(algorithm, bits, c.IsPrivate ? SignUsage : VerifyUsage));
         bool inDefault = !c.IsPrivate && c.Ec && c.Format != KeyFormatType.Pkcs8;
-        GetIsKey(s, id, inDefault ? KeyFormatType.TransparentEcPublicKey : KeyFormatType.Pkcs8, 0,
-            c.IsPrivate, c.Key());
+        uint returned = inDefault ? KeyFormatType.TransparentEcPublicKey : KeyFormatType.Pkcs8;
+        GetIsKey(s, id, returned, returned, c.IsPrivate, c.Key());
     };
 
     private static void FetchChecks(Session s, IReadOnlyList<FormatCase> cases, string registered)
@@ -1111,6 +1138,7 @@ public static class Objects
         }
         Session.Ensure(point is not null && point.Length == length && (point[0] == firstA || point[0] == firstB),
             wrong);
+        SameKey(PublicOf(s, block), Local.EcPair(Curve).Public);
     };
 
     private static void EcFormats(Session s)
@@ -1167,11 +1195,15 @@ public static class Objects
 
     private sealed record Imported(string Asked, string ImportedId);
 
-    private static Imported ImportPkcs12(Session s, byte[] archive, string linked)
+    /// <summary>
+    /// Import: a PKCS#12 archive with the EC key of the run, as a Private Key
+    /// with the PKCS#12 Password Link <paramref name="link"/>.
+    /// </summary>
+    private static Imported ImportPkcs12(Session s, byte[] archive, Item link)
     {
         Item obj = Kit.MakeKey(Tag.PrivateKey,
             Kit.MakeKeyBlock(KeyFormatType.Pkcs12, archive, CryptographicAlgorithm.Ec, 256));
-        KmipAttributes attributes = new KmipAttributes().AddItem(Kit.MakeLink(s, LinkType.Pkcs12PasswordLink, linked));
+        KmipAttributes attributes = new KmipAttributes().AddItem(link);
         string asked = s.Name();
         ImportResponse answer = s.Go("Import", new ImportRequest().WithUniqueIdentifier(asked)
             .WithObjectType(ObjectType.PrivateKey).WithAttributes(attributes).WithObject(obj));
@@ -1187,39 +1219,44 @@ public static class Objects
     {
         byte[] archive = Local.Pkcs12(Local.EcPair(Curve), Pkcs12Password);
         string secret = Operations.RegisterPassword(s, Kit.Text(Pkcs12Password));
-        Imported ids = ImportPkcs12(s, archive, secret);
+        Imported ids = ImportPkcs12(s, archive,
+            Kit.MakeLinkAttribute(s, LinkType.Pkcs12PasswordLink, secret));
         if (s.ServerIs("cosmian"))
         {
             s.Track(ids.Asked + "_pk");
         }
         GetIsKey(s, ids.ImportedId, KeyFormatType.Pkcs8, 0, true, Local.EcPair(Curve).Private);
-        IReadOnlyList<Item> links = Kit.GetAttributes(s, ids.ImportedId, Tag.Link);
+        uint special = Kit.LinkTag(s, LinkType.Pkcs12CertificateLink);
+        uint plain = Kit.LinkTag(s, LinkType.CertificateLink);
+        // In 2.x both are in Link.
+        IReadOnlyList<Item> links = special == plain ? Kit.GetAttributes(s, ids.ImportedId, plain)
+            : Kit.GetAttributes(s, ids.ImportedId, special, plain);
         s.Note("links of the private key: " + Kit.ItemsLine(links));
-        bool toCertificate = false;
-        foreach (Item link in links)
+        string? certificate = null;
+        foreach (Item item in links)
         {
-            string? linked = LinkedObject(link);
-            if (linked is null)
+            if (item.AsLink() is not { } link || link.LinkedObject == secret)
             {
                 continue;
             }
-            if (linked != secret)
+            s.Track(link.LinkedObject);
+            if (link.LinkType is LinkType.Pkcs12CertificateLink or LinkType.CertificateLink)
             {
-                s.Track(linked);
-            }
-            uint type = Kit.ChildEnumeration(link, Tag.LinkType);
-            if (type is LinkType.Pkcs12CertificateLink or LinkType.CertificateLink)
-            {
-                toCertificate = true;
+                certificate = link.LinkedObject;
             }
         }
-        Session.Ensure(toCertificate, () => $"the private key has no link to its certificate: {Kit.ItemsLine(links)}");
+        Session.Ensure(certificate is not null,
+            () => $"the private key has no link to its certificate: {Kit.ItemsLine(links)}");
+        Session.Ensure(Operations.GetCertificate(s, certificate!).Der.AsSpan()
+            .SequenceEqual(Local.Pkcs12Certificate(archive, Pkcs12Password)),
+            "the certificate it links to is not the one of the archive");
     }
 
     private static void Pkcs12ImportCosmian(Session s)
     {
         byte[] archive = Local.Pkcs12(Local.EcPair(Curve), Pkcs12Password);
-        Imported ids = ImportPkcs12(s, archive, Pkcs12Password);
+        Imported ids = ImportPkcs12(s, archive,
+            Kit.MakeLink(s, LinkType.Pkcs12PasswordLink, Pkcs12Password));
         s.Track(ids.Asked + "_pk");
         foreach (Item link in Kit.GetAttributes(s, ids.ImportedId, Tag.Link))
         {
@@ -1248,14 +1285,15 @@ public static class Objects
         }
         byte[] data = Kit.Text("verified with a certificate");
         byte[] signature = Local.Sign(key.Private, HashingAlgorithm.Sha256, Local.RsaScheme.Pkcs1, data);
-        SignatureVerifyResponse verified = s.Go("Signature Verify", new SignatureVerifyRequest().WithUniqueIdentifier(id)
-            .WithData(data).WithSignatureData(signature)
+        SignatureVerifyRequest request = new SignatureVerifyRequest().WithUniqueIdentifier(id).WithSignatureData(signature)
             .WithCryptographicParameters(Kit.Padded(CryptographicAlgorithm.Rsa, PaddingMethod.Pkcs1V1_5,
-                HashingAlgorithm.Sha256)));
-        uint validity = verified.ValidityIndicator;
-        string found = validity == 0 ? "None"
-            : $"Some(Known({Kit.EnumName(Tag.ValidityIndicator, validity)}))";
-        Session.Ensure(validity == ValidityIndicator.Valid, () => $"a valid signature gives {found}");
+                HashingAlgorithm.Sha256));
+        uint validity = s.Go("Signature Verify", request.WithData(data)).ValidityIndicator;
+        Session.Ensure(validity == ValidityIndicator.Valid,
+            () => $"a valid signature gives {Operations.MaybeEnum(Tag.ValidityIndicator, validity)}");
+        const string what = "Signature Verify of altered data";
+        Operations.ExpectInvalid(s, what,
+            () => s.Go(what, request.WithData(Kit.Text("something else"))).ValidityIndicator);
     }
 
     private static void OtherFormats(Session s)
@@ -1264,7 +1302,8 @@ public static class Objects
 
         s.Check(area, "Private Key: PKCS#12", "Import an archive with a key and its certificate",
             "Register (Secret Data: the password); Import (Private Key, PKCS#12 key block, Link PKCS#12 Password Link"
-                + " to the secret); Get; Get Attributes (Link)",
+                + " to the secret); Get; Get Attributes (Link); Get of the certificate it links to, which must be the"
+                + " one of the archive",
             Pkcs12Import);
         if (s.ServerIs("cosmian"))
         {
@@ -1277,7 +1316,7 @@ public static class Objects
         s.Check(area, "Certificate: X.509", "Signature Verify with a registered certificate",
             "Register (Certificate, X.509, RSA, Cryptographic Usage Mask Verify); Activate; Signature Verify (PKCS#1 "
                 + "v1.5, SHA-256) with the"
-                + " certificate's identifier",
+                + " certificate's identifier (valid, then altered data)",
             VerifyWithCertificate);
     }
 }

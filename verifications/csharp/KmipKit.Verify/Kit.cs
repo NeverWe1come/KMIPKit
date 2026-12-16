@@ -214,6 +214,8 @@ public static class Kit
             LinkType.CertificateLink => Tag.CertificateLink,
             LinkType.PrivateKeyLink => Tag.PrivateKeyLink,
             LinkType.PublicKeyLink => Tag.PublicKeyLink,
+            LinkType.Pkcs12CertificateLink => Tag.Pkcs12CertificateLink,
+            LinkType.Pkcs12PasswordLink => Tag.Pkcs12PasswordLink,
             LinkType.ReplacedObjectLink => Tag.ReplacedObjectLink,
             LinkType.ReplacementObjectLink => Tag.ReplacementObjectLink,
             _ => Tag.Link,
@@ -440,10 +442,17 @@ public static class Kit
         return id;
     }
 
+    /// <summary>
+    /// The Cryptographic Length of a key of this many bytes: that of a 3DES key
+    /// does not count the parity bit every byte has.
+    /// </summary>
+    public static int KeyBits(uint algorithm, int bytes) =>
+        bytes * (algorithm == CryptographicAlgorithm.TripleDes ? 7 : 8);
+
     /// <summary>Register and Activate: a symmetric key the check knows the bytes of.</summary>
     public static string RegisterSymmetric(Session s, uint algorithm, byte[] material, uint usage)
     {
-        int bits = material.Length * 8;
+        int bits = KeyBits(algorithm, material.Length);
         string id = Register(s, SymmetricKey(material, algorithm, bits), KeyAttributes(algorithm, bits, usage));
         Activate(s, id);
         return id;
@@ -615,16 +624,29 @@ public static class Kit
         }
     }
 
-    /// <summary>Get: the key material as bytes.</summary>
-    public static byte[] GetBytes(Session s, string id)
+    /// <summary>Get: the bytes of a Symmetric Key.</summary>
+    public static byte[] GetBytes(Session s, string id) => BytesOf(s, id, ObjectType.SymmetricKey);
+
+    /// <summary>Get: the bytes of an object, which must be of this type.</summary>
+    public static byte[] BytesOf(Session s, string id, uint expected)
     {
         Item? obj = Get(s, id);
-        byte[]? bytes = KeyBytes(s, obj);
-        if (bytes is null)
-        {
-            throw Fail.Wrong($"Get returned no key bytes: {Describe(obj)}");
-        }
-        return bytes;
+        Session.Ensure(ObjectTypeOf(obj) == expected,
+            () => $"Get returned a {Describe(obj)}, not a {EnumName(Tag.ObjectType, expected)}");
+        return BlockBytes(KeyBlock(obj) ?? throw Fail.Wrong("Get returned no key block"));
+    }
+
+    /// <summary>
+    /// Re-key, with what <paramref name="request"/> adds to it: the new key,
+    /// which must be another object.
+    /// </summary>
+    public static string ReKey(Session s, string old, ReKeyRequest? request = null)
+    {
+        string id = TextOf(s.Go("Re-key", (request ?? new ReKeyRequest()).WithUniqueIdentifier(old)).UniqueIdentifier)
+            ?? string.Empty;
+        s.Track(id);
+        Session.Ensure(id != old, "Re-key returned the same Unique Identifier");
+        return id;
     }
 
     /// <summary>Get in a format (0: the server's choice): the key block.</summary>
@@ -711,8 +733,19 @@ public static class Kit
     /// it (Client.SendRaw), after tolerating what Cosmian KMS 5.30.0 sends in a
     /// way the library rejects.
     /// </summary>
-    public static Item SendTolerant(Session s, string step, Request request) =>
-        Tolerable(s.GoRaw(step, request, null), s.Version);
+    public static Item SendTolerant(Session s, string step, Request request)
+    {
+        Item payload = Tolerable(s.GoRaw(step, request, null), s.Version);
+        // The items are not read as attributes: State, which the checks look
+        // for, must be what the library would read.
+        Item? state = payload.Child(Tag.Attributes)?.Child(Tag.State);
+        if (state is not null && state.Type != ItemType.Enumeration)
+        {
+            throw new Fail(Outcome.Library(step, "the response cannot be read, even accepting the encodings of "
+                + "`kit::tolerable`: State is not an Enumeration"));
+        }
+        return payload;
+    }
 
     /// <summary>What Export answered, read by <see cref="Export"/>.</summary>
     public sealed record Exported(uint ObjectType, string? UniqueIdentifier, Item Object, IReadOnlyList<Item> Attributes);
