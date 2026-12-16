@@ -5418,7 +5418,7 @@ type QueryResponse struct {
 	AttestationTypes []AttestationType
 
 	// *RNG Parameters*, once for each random number generator.
-	// Items with tag TagRngParameters.
+	// Items with tag TagRNGParameters.
 	RNGParameters []*Item
 
 	// *Profile Information*, once for each profile.

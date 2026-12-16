@@ -112,7 +112,7 @@ static IReadOnlyList<Item>? Ask(Client client, byte[] correlation)
 
 | Field | Type | What it is |
 |---|---|---|
-| `AsynchronousCorrelationValue` | `byte[]?` | *Asynchronous Correlation Value* of the request polled. |
+| `AsynchronousCorrelationValue` | `byte[]?` | **Required.** *Asynchronous Correlation Value* of the request polled. |
 
 ## The response
 

@@ -2108,7 +2108,7 @@ struct QueryResponse {
     /// *Attestation Type*, once for each one supported.
     std::vector<spec::AttestationType> attestation_types{};
     /// *RNG Parameters*, once for each random number generator.
-    /// Items with tag `Tag::RngParameters`.
+    /// Items with tag `Tag::RNGParameters`.
     std::vector<Item> rng_parameters{};
     /// *Profile Information*, once for each profile.
     /// Items with tag `Tag::ProfileInformation`.

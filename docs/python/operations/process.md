@@ -74,7 +74,7 @@ long time: use a client with longer [time limits](../settings.md#timeouts).
 
 | Field | Type | What it is |
 |---|---|---|
-| `asynchronous_correlation_value` | `Bytes \| None` | *Asynchronous Correlation Value* of the request to process. |
+| `asynchronous_correlation_value` | `Bytes \| None` | **Required.** *Asynchronous Correlation Value* of the request to process. |
 
 ## The response
 

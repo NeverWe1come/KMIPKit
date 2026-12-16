@@ -1875,7 +1875,7 @@ typedef struct kmip_delete_attribute_request {
     kmip_id unique_identifier;
     /**
      * *Current Attribute*: the attribute and value to delete.
-     * The item of one attribute.
+     * The item of one attribute; null if absent.
      */
     const kmip_item *current_attribute;
     /**
@@ -4282,7 +4282,7 @@ typedef struct kmip_modify_attribute_request {
     /**
      * *Current Attribute*: the value to replace, needed when the
      * attribute has several.
-     * The item of one attribute.
+     * The item of one attribute; null if absent.
      */
     const kmip_item *current_attribute;
     /**

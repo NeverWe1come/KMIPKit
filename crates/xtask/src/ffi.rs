@@ -428,7 +428,8 @@ fn c_note(rust_type: &str, crossing: &Crossing, tag: Option<&str>) -> Option<Str
             if optional { "; null if absent" } else { "" }
         ),
         "object" => "the item of the object (Symmetric Key, Certificate...)".to_string(),
-        "attribute" | "optional_attribute" => "the item of one attribute".to_string(),
+        "attribute" => "the item of one attribute".to_string(),
+        "optional_attribute" => "the item of one attribute; null if absent".to_string(),
         "optional_masks" => "`items` null if absent".to_string(),
         "optional_bytes" | "optional_secret" => "`data` null if absent".into(),
         "optional_data" => "`kind` KMIP_DATA_BYTES and `data` null if absent".into(),
