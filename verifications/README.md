@@ -74,7 +74,7 @@ in the current directory. The options, which `--help` lists:
 | `--profile FILE` | A server profile, as [`kmipkit-probe`](../docs/probe.md) writes it: the flexible way is then its settings. |
 | `--claims FILE` | What the server's documentation says, to compare with what is measured. |
 | `--name NAME`, `--output DIR` | The name of the report and where it is written. |
-| `--only TEXT` | Only the rows whose name contains the text; no report is written. |
+| `--only TEXT` | Only the checks of the rows whose name contains the text; no report is written. A check that is the evidence for other rows too is counted in them, and one that belongs to another row is not run though it is evidence for this one. |
 | `--verbose` | Print the checks that pass too. |
 
 Every option can be given in the environment instead: `--tls-port` is
