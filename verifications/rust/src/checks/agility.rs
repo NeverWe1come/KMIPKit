@@ -120,8 +120,7 @@ fn re_key(s: &mut Session) {
                 .into_iter()
                 .next()
                 .ok_or_else(|| Fail::wrong("the key has no Name before Re-key"))?;
-            let new = s.go("Re-key", |c| c.re_key(&old))?.unique_identifier;
-            s.track(&new);
+            let new = kit::re_key(s, &old, |_| ())?;
             let (on_new, on_old) = (names(s, &new)?, names(s, &old)?);
             s.note(format!(
                 "Names of the new key: {on_new:?}; of the old key: {on_old:?}"
@@ -144,8 +143,7 @@ fn re_key(s: &mut Session) {
         "Create; Activate; Encrypt; Re-key; Get Attributes (State) of the old key; Decrypt with it",
         |s| {
             let (old, ciphertext) = key_with_ciphertext(s, 256)?;
-            let new = s.go("Re-key", |c| c.re_key(&old))?.unique_identifier;
-            s.track(&new);
+            kit::re_key(s, &old, |_| ())?;
             let state = kit::state(s, &old)?;
             s.note(format!("State of the old key after Re-key: {state}"));
             let opened = decrypt(s, "Decrypt with the old key", &old, &ciphertext)?;
@@ -161,14 +159,9 @@ fn re_key(s: &mut Session) {
         "Create (AES-128); Activate; Re-key (Attributes: Cryptographic Length 256); Get the new key",
         |s| {
             let old = kit::active_aes(s, 128, cipher_usage())?;
-            let new = s
-                .go("Re-key", |c| {
-                    c.re_key(&old).with(|request| {
-                        request.attributes = Some(vec![Attribute::CryptographicLength(256)]);
-                    })
-                })?
-                .unique_identifier;
-            s.track(&new);
+            let new = kit::re_key(s, &old, |request| {
+                request.attributes = Some(vec![Attribute::CryptographicLength(256)]);
+            })?;
             let key = kit::get_bytes(s, &new)?;
             ensure(key.len() == 32, || {
                 format!("the new key has {} bits", key.len() * 8)
@@ -192,8 +185,7 @@ fn finding_the_key_in_use(s: &mut Session) {
                 .unique_identifier;
             s.track(&old);
             kit::activate(s, &old)?;
-            let new = s.go("Re-key", |c| c.re_key(&old))?.unique_identifier;
-            s.track(&new);
+            let new = kit::re_key(s, &old, |_| ())?;
             let found = s.go("Locate", |c| {
                 c.locate()
                     .name(&name)
@@ -227,8 +219,7 @@ fn finding_the_key_in_use(s: &mut Session) {
                 .unique_identifier;
             s.track(&old);
             kit::activate(s, &old)?;
-            let new = s.go("Re-key", |c| c.re_key(&old))?.unique_identifier;
-            s.track(&new);
+            let new = kit::re_key(s, &old, |_| ())?;
             let found = s.go("Locate", |c| {
                 c.locate()
                     .attribute(Attribute::RotateName(RotateName::new(rotate_name.clone())))
@@ -356,7 +347,8 @@ fn replacing(s: &mut Session) {
             s.note(format!(
                 "Rotate Generation of the key: {generation:?}; its replacements: {replacements:?}"
             ));
-            ensure(!replacements.is_empty(), || {
+            // More than the key itself, which it may link to.
+            ensure(seen.len() > 1, || {
                 "the key has no replacement 4 seconds later".into()
             })
         },
@@ -514,8 +506,10 @@ fn enforcing(s: &mut Session) {
         AREA,
         "Set Constraints: a Create outside them is refused",
         "symmetric keys of 256 bits only",
-        "Set Constraints (Object Types: Symmetric Key; Attributes: Cryptographic Length 256); Create (AES-128); Create (AES-256); Set Constraints (none, or else empty)",
+        "Create (AES-128), which must work; Set Constraints (Object Types: Symmetric Key; Attributes: Cryptographic Length 256); Create (AES-128); Create (AES-256); Set Constraints (none, or else empty)",
         |s| {
+            // Without the constraints first: the refusal is then theirs.
+            kit::create_aes(s, 128, cipher_usage())?;
             let constraints = Constraints {
                 constraints: vec![Constraint {
                     object_types: Some(ObjectTypes {
@@ -720,8 +714,7 @@ fn marks(s: &mut Session) {
                 .unique_identifier;
             s.track(&id);
             kit::activate(s, &id)?;
-            let new = s.go("Re-key", |c| c.re_key(&id))?.unique_identifier;
-            s.track(&new);
+            let new = kit::re_key(s, &id, |_| ())?;
             // 3.0 Table 57 (and 2.1 §4.4): set implicitly by Re-key, Re-key
             // Key Pair and Re-certify.
             has_mark(s, &new, "rotated", "the new key")

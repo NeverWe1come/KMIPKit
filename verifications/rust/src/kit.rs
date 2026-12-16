@@ -8,11 +8,12 @@ use kmipkit::protocol::attributes::{
 use kmipkit::protocol::objects::{KeyBlock, KeyMaterial, KeyValue, ManagedObject};
 use kmipkit::protocol::operations::{
     CreateKeyPairRequest, ExportRequest, ExportResponse, GetAttributesRequest, Operation, Payload,
+    ReKeyRequest,
 };
 use kmipkit::protocol::{Enumerated, Identifier};
 use kmipkit::spec::{
     BlockCipherMode, CryptographicAlgorithm, CryptographicUsageMask, Enumeration, HashingAlgorithm,
-    KeyFormatType, PaddingMethod, RecommendedCurve, RevocationReasonCode, State, Tag,
+    KeyFormatType, ObjectType, PaddingMethod, RecommendedCurve, RevocationReasonCode, State, Tag,
 };
 use kmipkit::ttlv::{Ttlv, Value};
 
@@ -69,6 +70,16 @@ pub fn active_aes(
     Ok(id)
 }
 
+/// The *Cryptographic Length* of a key of this many bytes: that of a 3DES
+/// key does not count the parity bit every byte has.
+pub fn key_bits(algorithm: CryptographicAlgorithm, bytes: usize) -> i32 {
+    let per_byte = match algorithm {
+        CryptographicAlgorithm::TripleDes => 7,
+        _ => 8,
+    };
+    (bytes * per_byte) as i32
+}
+
 /// *Register* and *Activate*: a symmetric key the check knows the bytes of.
 pub fn register_symmetric(
     s: &mut Session,
@@ -76,7 +87,7 @@ pub fn register_symmetric(
     material: &[u8],
     usage: CryptographicUsageMask,
 ) -> Checked<Identifier> {
-    let bits = (material.len() * 8) as i32;
+    let bits = key_bits(algorithm, material.len());
     let key = KeyBlock::raw(material, algorithm, bits);
     let id = register(
         s,
@@ -273,13 +284,41 @@ pub fn get(s: &mut Session, id: &Identifier) -> Checked<ManagedObject> {
     Ok(s.go("Get", |c| c.get(id))?.object)
 }
 
-/// *Get*: the key material as bytes.
+/// *Get*: the bytes of a Symmetric Key.
 pub fn get_bytes(s: &mut Session, id: &Identifier) -> Checked<Vec<u8>> {
+    bytes_of(s, id, ObjectType::SymmetricKey)
+}
+
+/// *Get*: the bytes of an object, which must be of this type.
+pub fn bytes_of(s: &mut Session, id: &Identifier, expected: ObjectType) -> Checked<Vec<u8>> {
     let object = get(s, id)?;
-    object
-        .key_bytes()
-        .map(<[u8]>::to_vec)
-        .ok_or_else(|| Fail::wrong(format!("Get returned no key bytes: {}", describe(&object))))
+    ensure(object.object_type() == expected, || {
+        format!(
+            "Get returned a {}, not a {}",
+            describe(&object),
+            Enumerated::Known(expected)
+        )
+    })?;
+    match object.key_block() {
+        Some(block) => block_bytes(block),
+        None => Err(Fail::wrong("Get returned no key block")),
+    }
+}
+
+/// *Re-key*, refined by `refine`: the new key, which must be another object.
+pub fn re_key(
+    s: &mut Session,
+    old: &Identifier,
+    refine: impl FnOnce(&mut ReKeyRequest),
+) -> Checked<Identifier> {
+    let new = s
+        .go("Re-key", |c| c.re_key(old).with(refine))?
+        .unique_identifier;
+    s.track(&new);
+    ensure(new != *old, || {
+        "Re-key returned the same Unique Identifier".into()
+    })?;
+    Ok(new)
 }
 
 /// *Get* in a format: the key block.

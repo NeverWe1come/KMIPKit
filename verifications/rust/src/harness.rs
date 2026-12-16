@@ -5,11 +5,11 @@ use std::fmt;
 
 use kmipkit::client::{Call, CallOptions, Connection};
 use kmipkit::client::{EnumerationNames, ExtensionNames, MaskNames, UnreadableAttributes};
-use kmipkit::protocol::attributes::RevocationReason;
+use kmipkit::protocol::attributes::{Attribute, RevocationReason};
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::operations::Operation;
 use kmipkit::protocol::{self, Identifier};
-use kmipkit::spec::{ResultReason, RevocationReasonCode};
+use kmipkit::spec::{ResultReason, RevocationReasonCode, State, Tag};
 use kmipkit::transport::Encoding;
 use kmipkit::transport::tls::{TlsConfig, TlsVersion};
 use kmipkit::ttlv::Ttlv;
@@ -776,8 +776,13 @@ impl Session {
             let _ = client.revoke(id, reason).send();
             match client.destroy(id).send() {
                 Ok(_) => {}
-                // Destroyed already, with its key pair or by the check.
-                Err(Error::Server { .. }) => {}
+                // Destroyed already, with its key pair or by the check, or
+                // refused and still there.
+                Err(Error::Server { .. }) => {
+                    if exists(client, id) {
+                        self.left_behind.push(id.to_string());
+                    }
+                }
                 Err(_) => {
                     // Nor were the ones before it destroyed.
                     self.left_behind
@@ -796,10 +801,24 @@ impl Session {
     }
 }
 
+/// Whether the server still has an object it did not destroy: it answers
+/// for it with a *State* other than the destroyed ones.
+fn exists(client: &mut Client, id: &Identifier) -> bool {
+    match client.get_attributes(id).attribute(Tag::State).send() {
+        Ok(answer) => !answer.attributes.iter().any(|attribute| {
+            matches!(attribute, Attribute::State(state)
+                if *state == State::Destroyed || *state == State::DestroyedCompromised)
+        }),
+        Err(_) => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kmipkit::spec::{Enumeration, Operation};
     use kmipkit::transport;
+    use kmipkit::ttlv::Value;
 
     fn session() -> Session {
         Session::new(Config {
@@ -836,6 +855,69 @@ mod tests {
         s.track_system(&"a user".into());
         s.clean_up();
         assert_eq!(s.left_behind, ["first", "second", "a user"]);
+    }
+
+    /// A server that destroys nothing, and answers that its objects are in
+    /// this state.
+    struct Keeps(State);
+
+    impl transport::Transport for Keeps {
+        fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, transport::Error> {
+            let request = kmipkit::ttlv::decode(request).unwrap();
+            let operation = request
+                .child(Tag::BatchItem)
+                .and_then(|item| item.child(Tag::Operation))
+                .unwrap()
+                .clone();
+            let reads = operation.value == Value::Enumeration(Operation::GetAttributes.value());
+            let answer = if reads {
+                let state = Ttlv::new(Tag::State, Value::Enumeration(self.0.value()));
+                vec![
+                    Ttlv::new(Tag::ResultStatus, Value::Enumeration(0)),
+                    Ttlv::structure(
+                        Tag::ResponsePayload,
+                        vec![
+                            Ttlv::new(Tag::UniqueIdentifier, Value::TextString("key".into())),
+                            Ttlv::structure(Tag::Attributes, vec![state]),
+                        ],
+                    ),
+                ]
+            } else {
+                let denied = ResultReason::PermissionDenied.value();
+                vec![
+                    Ttlv::new(Tag::ResultStatus, Value::Enumeration(1)),
+                    Ttlv::new(Tag::ResultReason, Value::Enumeration(denied)),
+                ]
+            };
+            let version = vec![
+                Ttlv::new(Tag::ProtocolVersionMajor, Value::Integer(2)),
+                Ttlv::new(Tag::ProtocolVersionMinor, Value::Integer(1)),
+            ];
+            let header = vec![
+                Ttlv::structure(Tag::ProtocolVersion, version),
+                Ttlv::new(Tag::TimeStamp, Value::DateTime(0)),
+                Ttlv::new(Tag::BatchCount, Value::Integer(1)),
+            ];
+            let message = Ttlv::structure(
+                Tag::ResponseMessage,
+                vec![
+                    Ttlv::structure(Tag::ResponseHeader, header),
+                    Ttlv::structure(Tag::BatchItem, [vec![operation], answer].concat()),
+                ],
+            );
+            Ok(kmipkit::ttlv::encode(&message).unwrap())
+        }
+    }
+
+    #[test]
+    fn an_object_the_server_refuses_to_destroy_is_reported() {
+        for (state, left) in [(State::Active, 1), (State::Destroyed, 0)] {
+            let mut s = session();
+            s.client = Some(Client::over(Keeps(state), Version::V2_1));
+            s.track(&"key".into());
+            s.clean_up();
+            assert_eq!(s.left_behind.len(), left, "{state:?}");
+        }
     }
 
     #[test]
