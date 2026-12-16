@@ -218,8 +218,8 @@ const (
 	// ChangeWithdrawn: the source no longer gives it, and it is no longer
 	// applied.
 	ChangeWithdrawn ChangeKind = 6
-	// ChangeKept: the source no longer gives it, and with signatures it
-	// stays in force.
+	// ChangeKept: the source no longer gives it, and it stays in
+	// force: with signatures, or because another needs it.
 	ChangeKept ChangeKind = 7
 )
 

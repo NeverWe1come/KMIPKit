@@ -22,7 +22,10 @@ public record Change(String policy, Kind kind, String message) {
         DEPRECATED,
         /** The source no longer gives it, and it is no longer applied. */
         WITHDRAWN,
-        /** The source no longer gives it, and with signatures it stays in force. */
+        /**
+         * The source no longer gives it, and it stays in force: with signatures, or because
+         * another needs it.
+         */
         KEPT,
         /**
          * A kind of a newer library that this package does not know yet:

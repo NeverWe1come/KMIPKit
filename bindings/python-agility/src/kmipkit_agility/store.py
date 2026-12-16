@@ -138,7 +138,8 @@ class ChangeKind(IntEnum):
     DEPRECATED = 5
     #: The source no longer gives it, and it is no longer applied.
     WITHDRAWN = 6
-    #: The source no longer gives it, and with signatures it stays in force.
+    #: The source no longer gives it, and it stays in force: with signatures,
+    #: or because another needs it.
     KEPT = 7
 
 
