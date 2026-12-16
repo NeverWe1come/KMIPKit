@@ -2,7 +2,6 @@ import io.github.kmipkit.Attributes;
 import io.github.kmipkit.Client;
 import io.github.kmipkit.Id;
 import io.github.kmipkit.Item;
-import io.github.kmipkit.KmipException;
 import io.github.kmipkit.spec.CryptographicUsageMask;
 import io.github.kmipkit.spec.Tag;
 import java.util.List;
@@ -12,10 +11,11 @@ import java.util.List;
  * retire it and destroy it.
  *
  * <p>A key on a KMIP server has a <em>state</em>. It is created Pre-Active
- * (nobody can use it yet), becomes Active, and must be revoked (Deactivated
- * or Compromised) before it can be destroyed: KMIP has the server enforce
- * the order, which not every server does every time. Revoking first works
- * with all of them.
+ * (nobody can use it yet), becomes Active, and must be Deactivated or
+ * Compromised before it can be destroyed: KMIP has the server enforce the
+ * order, which not every server does every time. <em>Revoke</em> does it, and
+ * in KMIP 3.0, where <em>Revoke</em> always says Compromised,
+ * <em>Deactivate</em>: {@code client.retire} sends the right one.
  *
  * <p>Each request is started with a shortcut, the Rust client's call of the
  * same name ({@code client.createAesKey(256)} is Rust's
@@ -69,10 +69,11 @@ public final class KeyLifecycle {
             System.out.println("rotated: " + key + " is replaced by " + rotated);
 
             // 5. Retire both. KMIP does not let an Active key be destroyed:
-            //    it is revoked first, saying why. The old key is Deactivated
-            //    by the Re-key and the new one may not be Active yet, so
-            //    retire reads the state (Get Attributes), revokes the key
-            //    only if it is Active, and then destroys it.
+            //    it is taken out of use first, saying why. The old key is
+            //    Deactivated by the Re-key and the new one may not be Active
+            //    yet, so retire reads the state (Get Attributes), revokes or
+            //    deactivates the key only if it is Active, and then destroys
+            //    it.
             for (String identifier : List.of(key, rotated)) {
                 client.retire(identifier, Common.revocationReason("the example is over")).send();
                 System.out.println("destroyed " + identifier);

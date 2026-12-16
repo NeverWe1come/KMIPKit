@@ -210,7 +210,9 @@ static void createMany(ClientOptions options, CreateRequest request) {
   `AsyncPool.open(options, size, executor)`. So what is chained to a future
   (`thenApply`, `thenCompose`) runs on that executor and cannot hold up the
   other answers. `Runnable::run` as the executor completes futures on the
-  library's own thread: what is chained must then never block.
+  library's own thread: what is chained must then never block. If the
+  executor throws instead of taking a completion (it is full, or shut down),
+  the common pool completes that future.
 - **Cancelling a future does not cancel the request.** `future.cancel(...)`
   only completes the Java future; the request goes on and its answer is
   dropped. There is no timeout on a future other than the options'

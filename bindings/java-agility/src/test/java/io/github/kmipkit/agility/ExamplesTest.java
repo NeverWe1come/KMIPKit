@@ -7,11 +7,11 @@ import java.io.IOException;
 import java.lang.reflect.Method;
 import java.net.URL;
 import java.net.URLClassLoader;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
@@ -68,11 +68,22 @@ class ExamplesTest {
         builder.environment().put("CENTRAL_KEY", server.file("server.key").toString());
         builder.environment().remove("KMIP_PROFILE");
         builder.environment().remove("KMIP_TRACE");
-        Process process = builder.start();
-        String printed = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        String errors = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
-        assertEquals(0, process.waitFor(), name + ":\n" + printed + errors);
-        return printed.lines().toList();
+        // To files: a pipe nobody reads would stop it, and one read to its end, the time limit.
+        Path output = Files.createTempFile("kmipkit-agility-example", ".out");
+        Path errors = Files.createTempFile("kmipkit-agility-example", ".err");
+        try {
+            Process process = builder.redirectOutput(output.toFile()).redirectError(errors.toFile()).start();
+            boolean ended = process.waitFor(120, TimeUnit.SECONDS);
+            process.destroyForcibly().waitFor();
+            String printed = Files.readString(output);
+            String said = name + ":\n" + printed + Files.readString(errors);
+            assertTrue(ended, () -> "it did not end: " + said);
+            assertEquals(0, process.exitValue(), said);
+            return printed.lines().toList();
+        } finally {
+            Files.delete(output);
+            Files.delete(errors);
+        }
     }
 
     @Test
@@ -160,7 +171,8 @@ class ExamplesTest {
         List<String> lines = run("CentralExample", central(folder));
         assertTrue(lines.get(0).startsWith("the central server listens on 127.0.0.1:"), lines.toString());
         assertTrue(lines.get(1).startsWith("made ") && lines.get(1).endsWith(" as the recipe says"));
-        assertEquals("the server pushed 1 new version(s)", lines.get(2));
+        // 0 if the server had already read it on its own.
+        assertTrue(lines.get(2).matches("the server pushed [01] new version\\(s\\)"), lines.get(2));
         assertTrue(lines.get(3).startsWith("refused, as the new version says: ") && lines.get(3).contains("ChaCha20"));
         assertEquals("what the server knows:", lines.get(4));
         assertTrue(String.join("\n", lines).contains("\"payments\""), lines.toString());

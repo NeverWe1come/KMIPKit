@@ -4,7 +4,7 @@ import io.github.kmipkit.DecryptCall;
 import io.github.kmipkit.DecryptResponse;
 import io.github.kmipkit.EncryptResponse;
 import io.github.kmipkit.Item;
-import io.github.kmipkit.KmipException;
+import io.github.kmipkit.KmipServerException;
 import io.github.kmipkit.spec.BlockCipherMode;
 import io.github.kmipkit.spec.CryptographicAlgorithm;
 import io.github.kmipkit.spec.CryptographicUsageMask;
@@ -71,11 +71,12 @@ public final class Encrypt {
         System.out.println("decrypted: " + new String(decrypted.data(), StandardCharsets.UTF_8));
 
         // With another context the server refuses: the data was tampered with.
-        // A shortcut can be changed and sent again.
+        // A shortcut can be changed and sent again. Any other failure (the
+        // connection, say) is not the server's refusal, and is not caught.
         try {
             decrypt.additionalData("customer 43".getBytes(StandardCharsets.UTF_8)).send();
             throw new IllegalStateException("with another context: accepted");
-        } catch (KmipException refusal) {
+        } catch (KmipServerException refusal) {
             System.out.println("with another context: refused (" + refusal.getMessage() + ")");
         }
     }

@@ -83,15 +83,18 @@ public final class Quickstart {
                 .uniqueIdentifier();
             System.out.println("created " + id);
 
-            // Get returns the object. The array is this program's copy of the
-            // key: it erases it when it is done with it.
-            GetResponse got = client.get(id).send();
-            byte[] bytes = client.keyBytes(got.object());
-            System.out.println("read it back: " + bytes.length + " bytes of key");
-            Arrays.fill(bytes, (byte) 0);
-
-            client.destroy(id).send();
-            System.out.println("destroyed " + id);
+            try {
+                // Get returns the object. The array is this program's copy of
+                // the key: it erases it when it is done with it.
+                GetResponse got = client.get(id).send();
+                byte[] bytes = client.keyBytes(got.object());
+                System.out.println("read it back: " + bytes.length + " bytes of key");
+                Arrays.fill(bytes, (byte) 0);
+            } finally {
+                // Also if what is above fails.
+                client.destroy(id).send();
+                System.out.println("destroyed " + id);
+            }
         }
     }
 }

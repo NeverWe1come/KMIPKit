@@ -82,8 +82,8 @@ public final class ProbeExample {
             }
         }
         for (ProbeObject object : result.objects()) {
-            System.out.println("  made " + object.name() + " and destroyed it"
-                + (object.remains() == ProbeRemains.LEFT ? ": IT MAY STILL BE USABLE" : ""));
+            System.out.println("  made " + object.name() + (object.remains() == ProbeRemains.LEFT
+                ? ": IT MAY STILL BE USABLE: " + object.remainsText() : " and destroyed it"));
         }
         result.problems().forEach(problem -> System.err.println("problem: " + problem));
         // The profile and the report are texts: the library writes neither. A
@@ -92,7 +92,9 @@ public final class ProbeExample {
             Files.writeString(Path.of("profile.yaml"), result.profile());
         }
         Files.writeString(Path.of("report.md"), result.report());
-        if (result.exit() != ProbeExit.FAILED) {
+        // A run that only reads writes no ledger: one that is there is of an
+        // earlier run, and says what that one left on the server.
+        if (result.exit() != ProbeExit.FAILED && Common.variable("KMIP_PROBE_READ_ONLY") == null) {
             Files.deleteIfExists(ledger);
         }
         System.exit(result.exit().number());

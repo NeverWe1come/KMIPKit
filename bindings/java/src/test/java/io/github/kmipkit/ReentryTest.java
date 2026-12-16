@@ -120,11 +120,59 @@ class ReentryTest {
         }
     }
 
+    /** A list of a request is the program's code: it may close the batch the request is added to. */
     @Test
-    void aTraceCannotCloseThePoolOfItsClient() {
+    void aBatchClosedByTheRequestAddedIsNotUsed() {
+        try (Client client = loopBack(new Handler())) {
+            Batch batch = client.batch();
+            QueryRequest request = new QueryRequest().queryFunctions(new java.util.AbstractList<>() {
+                @Override
+                public Integer get(int index) {
+                    batch.close();
+                    return QueryFunction.QUERY_OPERATIONS;
+                }
+
+                @Override
+                public int size() {
+                    return 1;
+                }
+            });
+            assertThrows(IllegalStateException.class, () -> batch.add(request));
+        }
+    }
+
+    /** A list that grows each time its size is asked is passed with the length its array has. */
+    @Test
+    void theLengthOfAListIsReadOnce() {
+        int[] asked = {0};
+        List<Object> growing = new java.util.AbstractList<>() {
+            @Override
+            public Object get(int index) {
+                return index;
+            }
+
+            @Override
+            public int size() {
+                return ++asked[0];
+            }
+        };
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        List<Integer> numbers = (List) growing;
+        try (Marshal marshal = new Marshal()) {
+            var list = marshal.allocate(Structs.KMIP_U32_LIST);
+            marshal.integers(list, 0, numbers);
+            assertEquals(1, list.get(java.lang.foreign.ValueLayout.JAVA_LONG, Marshal.LIST_COUNT));
+        }
+    }
+
+    @Test
+    void aTraceCannotCloseThePoolOfItsClientNorWaitForAnother() {
         List<Throwable> thrown = new CopyOnWriteArrayList<>();
         AtomicReference<Pool> self = new AtomicReference<>();
-        ClientOptions options = TestServer.get().options().trace(event -> attempt(thrown, () -> self.get().close()));
+        ClientOptions options = TestServer.get().options().poolWait(Duration.ofSeconds(1)).trace(event -> {
+            attempt(thrown, () -> self.get().close());
+            attempt(thrown, () -> self.get().get());
+        });
         try (Pool pool = Pool.open(options, 1)) {
             self.set(pool);
             try (Client client = pool.get()) {

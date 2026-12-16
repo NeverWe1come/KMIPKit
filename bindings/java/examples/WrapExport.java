@@ -8,6 +8,7 @@ import io.github.kmipkit.spec.EncodingOption;
 import io.github.kmipkit.spec.ItemType;
 import io.github.kmipkit.spec.Tag;
 import io.github.kmipkit.spec.WrappingMethod;
+import java.util.Arrays;
 
 /**
  * Take a key out of the server safely: wrapped (encrypted) with another key,
@@ -71,6 +72,7 @@ public final class WrapExport {
         // The bytes of the key, whatever the format the server sent it in.
         byte[] key = client.keyBytes(plain);
         System.out.println("the key, in the clear: " + key.length + " bytes");
+        Arrays.fill(key, (byte) 0);
     }
 
     static void withKeys(Client client) {

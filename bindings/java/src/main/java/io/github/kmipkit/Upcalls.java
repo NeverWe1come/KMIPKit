@@ -4,6 +4,7 @@ import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
+import java.lang.ref.WeakReference;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -32,12 +33,32 @@ final class Upcalls {
         return MemorySegment.ofAddress(id);
     }
 
+    /**
+     * A trace or a request hook the library may call until it is released.
+     * Only whoever has this keeps it alive, not the table: one that refers to
+     * the client or the pool it was given to would keep it, and itself, for
+     * ever. A cleaner must have {@link #user} alone.
+     *
+     * @param function the function, or null for none
+     * @param user what the library is given
+     */
+    record Given(Object function, MemorySegment user) {
+        Given(Object function) {
+            this(function, function == null ? MemorySegment.NULL : register(new WeakReference<>(function)));
+        }
+
+        void release() {
+            unregister(user);
+        }
+    }
+
     static void unregister(MemorySegment user) {
         TARGETS.remove(user.address());
     }
 
     static Object target(MemorySegment user) {
-        return TARGETS.get(user.address());
+        Object target = TARGETS.get(user.address());
+        return target instanceof WeakReference<?> weak ? weak.get() : target;
     }
 
     /** How many objects are registered now: for the tests. */

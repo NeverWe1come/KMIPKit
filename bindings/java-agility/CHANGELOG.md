@@ -103,3 +103,16 @@ A change to the package adds a line under **Unreleased** in the same commit.
 - A request of a later library whose fields have a type this package does not
   know is an error: it was sent without them. One without *Maximum Items* is
   sent without it, not with 0.
+- **Security**: a list of keys another thread changes while it is read could
+  have the library read past its end, or use a key that was closed. It is read
+  once.
+- A `Guard` or a `Store` nobody closed was never freed if its listener referred
+  to it.
+- The objects of the library no longer have a public `pointer()`, which gave the
+  address of memory that could have been freed.
+- A key made, or the key of an `Encrypted`, that the server names with a *Name*
+  or a *Reference* (KMIP 3.0) is an error: its text was taken for an identifier.
+- A text with half of a surrogate pair is refused: it was passed with another
+  character in its place.
+- The encoded cryptographic parameters and the signatures given to a task are
+  not left in memory in copies of the library's own.

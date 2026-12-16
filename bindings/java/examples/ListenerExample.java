@@ -11,6 +11,7 @@ import io.github.kmipkit.NotifyRequest;
 import io.github.kmipkit.PutRequest;
 import io.github.kmipkit.spec.Tag;
 import java.nio.file.Path;
+import java.util.Arrays;
 
 /**
  * Be the end a KMIP server sends requests to: accept the connections it
@@ -50,10 +51,14 @@ public final class ListenerExample {
         // somewhere inside. The array is this program's copy of the key.
         Item material = put.object().find(Tag.KEY_MATERIAL);
         byte[] bytes = material != null ? material.bytesValue() : null;
+        int length = bytes != null ? bytes.length : 0;
         System.out.println("put: " + put.uniqueIdentifier()
             + " (" + Kmip.valueName(Tag.PUT_FUNCTION, put.putFunction())
             + ", " + Kmip.tagName(put.object().tag())
-            + ", " + (bytes != null ? bytes.length : 0) + " bytes of key)");
+            + ", " + length + " bytes of key)");
+        if (bytes != null) {
+            Arrays.fill(bytes, (byte) 0);
+        }
     }
 
     /** A real program would drop its copy of what changed. */

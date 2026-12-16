@@ -48,7 +48,10 @@ try-with-resources.
 - **What is never closed** is freed when the garbage collector finds it
   unreachable (a `java.lang.ref.Cleaner`). That is a safety net: the
   connection stays open until the collector runs, which may be never. A
-  test of the binding checks that a forgotten client is freed.
+  test of the binding checks that a forgotten client is freed. A trace or a
+  request hook may refer to the client or the pool it was given to. But close
+  what these refer to, or it is never freed: a transport, its own client or
+  pool; a function of a client, a batch of it; one of a pool, a client it lent.
 - **A process that ends** without closing (`System.exit`, a kill) closes its
   sockets as any process does; the server sees the connection end.
 
@@ -77,7 +80,7 @@ Rules for all of them:
 - **They cannot use or close the object the call is for**: the client (and
   its batch and its pool), the connection being served. Doing so throws
   `IllegalStateException` in the function, instead of freeing memory the
-  call still uses or waiting for itself. Other objects (another client, a
+  call still uses or waiting for itself (of a `Pool`, `get` and `close`). Other objects (another client, a
   queue, a logger) they may use. Those of an `AsyncPool` may use the pool
   ([change it](concurrency.md#changing-the-asynchronous-pool), send a
   request) but not close it nor another `AsyncPool`, nor wait for an answer.
@@ -100,7 +103,8 @@ Rules for all of them:
 How it is made: there is one native entry point per kind of function for
 the whole JVM, not one per client. The library passes back a number that
 names the Java object in a table; it never holds an address of the Java
-heap, and the garbage collector is free to move everything.
+heap, and the garbage collector is free to move everything. The table refers
+weakly to a trace and a request hook, which their client or pool keeps alive.
 
 ## When native code fails
 
