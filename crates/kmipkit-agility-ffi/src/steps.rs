@@ -8,6 +8,7 @@
 use std::ffi::{CString, c_char};
 use std::ptr;
 
+use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::{Attribute, CryptographicParameters};
 use kmipkit::spec::{Enumeration, Tag};
 use kmipkit::ttlv::{self, Ttlv};
@@ -298,6 +299,15 @@ fn encoded(item: &Ttlv) -> Result<Vec<u8>, Failure> {
     ttlv::encode(item).map_err(|why| Failure::new(crate::INTERNAL, why.to_string()))
 }
 
+/// An identifier a server gave, for C: one with a zero byte is refused, since
+/// changed or cut it would name another object.
+fn identifier(id: &Identifier) -> Result<CString, Failure> {
+    CString::new(id.to_string()).map_err(|_| {
+        let why = format!("the identifier {id:?} has a zero byte, which C text cannot hold");
+        kmipkit::Error::UnexpectedResponse(why).into()
+    })
+}
+
 fn owned(text_of: Option<String>) -> *mut c_char {
     text_of.map_or(ptr::null_mut(), given)
 }
@@ -344,25 +354,25 @@ pub(crate) struct Found {
 }
 
 impl Found {
-    fn of(error: KeyError) -> Option<Box<Found>> {
-        let texts = |ids: Vec<_>| -> Vec<CString> {
-            let ids = ids.iter().map(kmipkit::protocol::Identifier::to_string);
-            ids.map(text).collect()
-        };
+    fn of(error: KeyError) -> Result<Option<Box<Found>>, Failure> {
+        let texts = |ids: Vec<Identifier>| ids.iter().map(identifier).collect::<Result<_, _>>();
         let found = match error {
             KeyError::Unfinished(unfinished) => Found {
-                named: unfinished.named.map(|id| text(id.to_string())),
-                replaced: texts(unfinished.replaced),
-                waiting: texts(unfinished.waiting),
+                named: unfinished.named.as_ref().map(identifier).transpose()?,
+                replaced: texts(unfinished.replaced)?,
+                waiting: texts(unfinished.waiting)?,
                 checks: None,
             },
             KeyError::NotVerified { checks, .. } => Found {
-                checks: Some(checks?.map(check)),
+                checks: match checks {
+                    Some(checks) => Some(checks.map(check)),
+                    None => return Ok(None),
+                },
                 ..Found::default()
             },
-            _ => return None,
+            _ => return Ok(None),
         };
-        Some(Box::new(found))
+        Ok(Some(Box::new(found)))
     }
 }
 
@@ -398,7 +408,15 @@ impl From<StepsError> for Failure {
         };
         let mut failure = Failure::new(status, error.to_string());
         if let StepsError::Key(error) = error {
-            failure.found = Found::of(error);
+            match Found::of(error) {
+                Ok(found) => failure.found = found,
+                Err(why) => {
+                    return Failure::new(
+                        why.status,
+                        format!("{}; {}", why.message, failure.message),
+                    );
+                }
+            }
         }
         failure
     }
@@ -748,15 +766,16 @@ pub unsafe extern "C" fn kmip_agility_steps_next(
     error: *mut *mut kmip_agility_error,
 ) -> kmip_status {
     call(error, || {
+        // SAFETY: null or a task of this library, which no other thread uses.
+        let steps = unsafe { steps.as_mut() };
+        // Taken first, whatever comes: after a misuse they are all given again.
+        let answers = steps.map(|steps| (std::mem::take(&mut steps.answers), steps));
         // SAFETY: the caller's structure.
         let step = unsafe { sized_mut(out, "out") }?;
         // Emptied first: what a reused structure points to is not the
         // library's to free.
         *step = kmip_agility_step::empty(step.size);
-        // SAFETY: null or a task of this library, which no other thread uses.
-        let steps = unsafe { steps.as_mut() }.ok_or_else(|| Failure::argument("steps is null"))?;
-        // Taken whatever comes: after a misuse they are all given again.
-        let answers = std::mem::take(&mut steps.answers);
+        let (answers, steps) = answers.ok_or_else(|| Failure::argument("steps is null"))?;
         let told: Vec<_> = answers.iter().map(Answer::told).collect();
         let answer = match &told[..] {
             [] => None,
@@ -784,13 +803,17 @@ pub unsafe extern "C" fn kmip_agility_steps_next(
                 }
             }
             Next::Done(done) => {
+                let key = done.key.map(|key| {
+                    let public_key = key.public_key.as_ref().map(identifier).transpose()?;
+                    Ok::<_, Failure>((identifier(&key.unique_identifier)?, public_key))
+                });
+                let key = key.transpose()?;
                 let mut owner = kmip_agility_owner::default();
                 if let Some(encrypted) = done.encrypted {
                     let parameters = encrypted.cryptographic_parameters;
                     owner.encrypted = Some(kmip_agility_encrypted {
                         size: size_of::<kmip_agility_encrypted>(),
-                        unique_identifier: owner
-                            .text(text(encrypted.unique_identifier.to_string())),
+                        unique_identifier: owner.text(identifier(&encrypted.unique_identifier)?),
                         data: owner.bytes(encrypted.data),
                         iv_counter_nonce: owner.some(encrypted.iv_counter_nonce),
                         authenticated_encryption_tag: owner
@@ -804,7 +827,7 @@ pub unsafe extern "C" fn kmip_agility_steps_next(
                     let parameters = signature.cryptographic_parameters;
                     let signature = kmip_agility_signature {
                         size: size_of::<kmip_agility_signature>(),
-                        public_key: owner.text(text(signature.public_key.to_string())),
+                        public_key: owner.text(identifier(&signature.public_key)?),
                         signature: owner.bytes(signature.signature),
                         cryptographic_parameters: owner.parameters(parameters, steps.version)?,
                     };
@@ -819,9 +842,9 @@ pub unsafe extern "C" fn kmip_agility_steps_next(
                 // Nothing fails from here on: what is written is the caller's.
                 step.json = owned(done.json);
                 step.problems = done.problems.iter().fold(0, |all, kind| all | bit(*kind));
-                if let Some(key) = done.key {
-                    step.unique_identifier = given(key.unique_identifier.to_string());
-                    step.public_key = owned(key.public_key.map(|id| id.to_string()));
+                if let Some((unique_identifier, public_key)) = key {
+                    step.unique_identifier = unique_identifier.into_raw();
+                    step.public_key = public_key.map_or(ptr::null_mut(), CString::into_raw);
                 }
                 if owner.texts.is_empty() {
                     return Ok(()); // of a task that gives none of these

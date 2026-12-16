@@ -73,8 +73,8 @@ pub struct kmip_agility_error {
     found: Option<Box<steps::Found>>,
 }
 
-/// `value` for C. A zero byte, which C cannot hold, is U+FFFD: left out, the
-/// identifier a server gave would name another object.
+/// `value` for C. A zero byte, which C cannot hold, is U+FFFD. Not for an
+/// identifier, which would then name another object (`steps::identifier`).
 fn text(value: impl Into<Vec<u8>>) -> CString {
     let value: Vec<u8> = value.into();
     let parts: Vec<&[u8]> = value.split(|byte| *byte == 0).collect();
@@ -622,7 +622,8 @@ impl Drop for kmip_agility_guard {
 /// request of its own through its guard, or refreshes its store, is called
 /// again on the same thread without the lock taken twice (which could wait
 /// forever behind a change waiting); one that changes its own slot is
-/// refused, since the change would wait for itself.
+/// refused, since the change would wait for itself. Two that change each
+/// other's at once wait for ever: the header forbids it.
 pub(crate) struct Slot<F>(Arc<RwLock<Option<(F, User)>>>);
 
 impl<F> Default for Slot<F> {

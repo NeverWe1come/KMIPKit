@@ -301,6 +301,10 @@ static void steps(void)
     kmip_agility_step_free(&step);
     /* Without its answer it still waits. */
     CHECK(kmip_agility_steps_next(rotation, &step, NULL) == KMIP_STATUS_INVALID_ARGUMENT);
+    /* A step without its size drops the answer too: it is given again. */
+    kmip_agility_step unset = {0};
+    kmip_agility_steps_answer(rotation, NULL, 0, "no", true);
+    CHECK(kmip_agility_steps_next(rotation, &unset, NULL) == KMIP_STATUS_INVALID_ARGUMENT);
     kmip_agility_steps_answer(rotation, NULL, 0, "no\xff", true);
     CHECK(kmip_agility_steps_next(rotation, &step, NULL) == KMIP_AGILITY_STATUS_SENDING);
     kmip_agility_steps_answer(rotation, NULL, 0, NULL, true);
@@ -311,6 +315,45 @@ static void steps(void)
     kmip_agility_step_free(NULL);
     kmip_agility_steps_answer(NULL, NULL, 0, "no", true);
     CHECK(kmip_agility_steps_next(NULL, &step, NULL) == KMIP_STATUS_INVALID_ARGUMENT);
+}
+
+/* A new key whose identifier has a zero byte, which C text cannot hold: the
+ * answer of a Re-key that is not sent. It is not given as another text. */
+static void zero_byte(kmip_client *client, const kmip_agility_guard *guard)
+{
+    static const uint8_t answer[] = {
+        0x42, 0x00, 0x7C, 0x01, 0, 0, 0, 16, /* Response Payload */
+        0x42, 0x00, 0x94, 0x07, 0, 0, 0, 3, 'n', 0, 'w', 0, 0, 0, 0, 0,
+    };
+    make(client, guard, "dek", "zero");
+    kmip_agility_task task = KMIP_AGILITY_TASK_INIT;
+    task.kind = KMIP_AGILITY_TASK_ROTATE;
+    task.recipe = "dek";
+    task.name = "zero";
+    kmip_agility_steps *rotation = NULL;
+    CHECK(kmip_agility_guard_start(guard, &task, kmip_client_version(client), &rotation, NULL)
+          == KMIP_STATUS_OK);
+    kmip_agility_step step = KMIP_AGILITY_STEP_INIT;
+    kmip_agility_error *why = NULL;
+    bool answered = false;
+    kmip_status status = kmip_agility_steps_next(rotation, &step, &why);
+    while (status == KMIP_STATUS_OK && step.operation != 0) {
+        if (step.operation == KMIP_OPERATION_RE_KEY) {
+            answered = true;
+            kmip_agility_steps_answer(rotation, answer, sizeof answer, NULL, false);
+        } else {
+            kmip_error *error = NULL;
+            CHECK(kmip_agility_exchange_(client, rotation, &step, &error) == KMIP_STATUS_OK);
+            kmip_error_free(error);
+        }
+        kmip_agility_step_free(&step);
+        status = kmip_agility_steps_next(rotation, &step, &why);
+    }
+    CHECK(answered && status == KMIP_STATUS_INVALID_RESPONSE);
+    CHECK(step.unique_identifier == NULL);
+    CHECK(strstr(kmip_agility_error_message(why), "n\\0w") != NULL);
+    kmip_agility_error_free(why);
+    kmip_agility_steps_free(rotation);
 }
 
 int main(void)
@@ -341,6 +384,7 @@ int main(void)
     stopped(client, guard, "short");
     stopped(client, guard, "signing");
     inventory(client, guard);
+    zero_byte(client, guard);
     kmip_client_free(client);
     kmip_agility_guard_free(guard);
     if (failures != 0) {

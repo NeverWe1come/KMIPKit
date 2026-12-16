@@ -11,7 +11,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kmipkit::protocol::operations::{Payload, QueryResponse};
-use kmipkit::transport::tls::TlsConfig;
+use kmipkit::spec::Tag;
+use kmipkit::transport::tls::{DEFAULT_TIMEOUT, TlsConfig};
 use kmipkit::ttlv::{self, Value};
 use kmipkit::{Client, Version};
 use kmipkit_agility::{
@@ -134,9 +135,12 @@ unsafe fn connector(
             tls = tls.ca_file(ca);
         }
         tls = tls.identity_files(&certificate, &key);
-        if timeout != 0 {
-            tls = tls.timeout(Some(Duration::from_millis(timeout)));
-        }
+        // The whole request, however its reads are spread, and each of them.
+        let limit = match timeout {
+            0 => DEFAULT_TIMEOUT,
+            milliseconds => Duration::from_millis(milliseconds),
+        };
+        tls = tls.timeout(Some(limit)).exchange_timeout(Some(limit));
         let mut builder = Client::builder(host.clone()).tls(tls);
         if port != 0 {
             builder = builder.port(port);
@@ -563,15 +567,17 @@ pub unsafe extern "C" fn kmip_agility_policy_report(
         let (policy, payload) = unsafe { (policy_at(policy)?, bytes_at(payload, len, "payload")?) };
         let version = version_of(version)?;
         let wrong = |why: String| {
-            Failure::argument(format!(
+            Failure::from(kmipkit::Error::UnexpectedResponse(format!(
                 "payload is not the answer of a Query, in TTLV: {why}"
-            ))
+            )))
         };
         let mut limits = ttlv::Limits::default();
         limits.max_message_size = limits.max_message_size.max(len);
         let item = ttlv::decode_with(payload, &limits).map_err(|why| wrong(why.to_string()))?;
-        let Value::Structure(fields) = &item.value else {
-            return Err(wrong("it is not a structure".to_string()));
+        let (Some(Tag::ResponsePayload), Value::Structure(fields)) =
+            (item.tag.known(), &item.value)
+        else {
+            return Err(wrong("it is not a Response Payload".to_string()));
         };
         let answer =
             QueryResponse::decode(fields, version).map_err(kmipkit::Error::InvalidResponse)?;
