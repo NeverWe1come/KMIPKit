@@ -668,28 +668,321 @@ fn an_object_that_is_not_proved_to_be_of_the_probe() {
     }
 }
 
-/// The Create reached the server twice, as a proxy that sends it again
-/// makes it: the probe knows one of the two objects, and the search by name
-/// after the cleanup finds the other, which has the same name.
+/// The server has two objects with the name of the run's: one is of another
+/// run with the same identifier, or of a proxy that sent the Create again.
+/// The one the server answered for is destroyed, and the other is said; if
+/// there was no answer, neither is touched, also when *Locate* gives only one
+/// of them and says that there are two.
 #[test]
 fn another_object_with_the_name_of_the_run() {
-    let (server, mut options, certificates) = started(Deviation::COSMIAN);
-    owned_by_others(&server, &certificates);
+    for how in ["answered", "lost", "lost, one given"] {
+        let (server, options, certificates) = started(Deviation::COSMIAN);
+        server.create(&certificates, &["kmipkit-probe-ab12cd34-1"]);
+        let before = server.state().live();
+        if how != "answered" {
+            server.lose(Operation::Create, Fault::Drop);
+        }
+        if how == "lost, one given" {
+            server.state().longest_page = 1;
+        }
+        let probe = kmipkit_probe::run(&options);
+        assert!(server.untouched(&before), "{how}: {}", probe.report);
+        let left = server.state().live().len() - before.len();
+        assert_eq!(left, usize::from(how != "answered"), "{how}");
+        assert_eq!(probe.objects.len(), 1 - left, "{how}");
+        assert_eq!(probe.exit, Exit::Failed, "{how}");
+        let said = probe.problems.join("\n");
+        assert!(said.contains("kmipkit-probe-ab12cd34-1"), "{how}: {said}");
+        assert!(said.contains("not touched"), "{how}: {said}");
+    }
+}
+
+/// The answer to Create Key Pair gives as the private key an object of
+/// another type that has the very name asked for: refused once for its type,
+/// it is not taken later for its name. The key really made is found.
+#[test]
+fn an_object_refused_once_is_not_found_by_its_name() {
+    let (server, mut options, certificates) = started(&[
+        Deviation::KeyPairNamesAnother,
+        Deviation::ReadableAttributes,
+    ]);
+    server.create(&certificates, &["kmipkit-probe-ab12cd34-2"]);
     let before = server.state().live();
-    let (again, once) = (server.clone(), AtomicBool::new(false));
+    options.vendor = Some("cosmian".into());
+    let probe = kmipkit_probe::run(&options);
+    assert!(server.untouched(&before), "{}", probe.report);
+    assert_eq!(server.state().live(), before, "{}", probe.report);
+}
+
+/// What the server says of an object of a ledger has to prove that it is the
+/// probe's: with no type, or with a name or a type that cannot be read, it is
+/// not touched.
+#[test]
+fn a_ledger_needs_the_whole_proof() {
+    use kmipkit::spec::Tag;
+    for (hides, garbles) in [
+        (vec![], vec![]),
+        (vec![Tag::ObjectType], vec![]),
+        (vec![], vec![Tag::ObjectType]),
+        (vec![Tag::Name], vec![]),
+        (vec![], vec![Tag::Name]),
+    ] {
+        let proved = hides.is_empty() && garbles.is_empty();
+        let what = format!("{hides:?} {garbles:?}");
+        let (server, _, certificates) = started(&[Deviation::ReadableAttributes]);
+        server.create(&certificates, &["kmipkit-probe-ab12cd34-1"]);
+        let before = server.state().live();
+        server.state().hides = hides;
+        server.state().garbles = garbles;
+        let name = "kmipkit-probe-ab12cd34-1";
+        let id = first_of(&before);
+        let lines = format!("name {name}\nobject {name} SymmetricKey \"{id}\"\n");
+        let directory = Directory::new("proof");
+        let ledger = directory.0.join("kmipkit-probe-ab12cd34.ledger");
+        private(&ledger, &ledger_of(&server, &lines));
+        let (code, said) = cleaned(&server, &certificates, &directory.0, &[]);
+        assert_eq!(code, Some(i32::from(!proved)), "{what}: {said}");
+        assert_eq!(server.untouched(&before), !proved, "{what}: {said}");
+        let text = fs::read_to_string(&ledger).unwrap();
+        assert_eq!(text.ends_with("clean\n"), proved, "{what}");
+    }
+}
+
+/// A certificate made over HTTPS is destroyed there, and not over TLS, where
+/// the key pair is; and where HTTPS is another server nothing is certified,
+/// since the key pair is not there.
+#[test]
+fn each_port_may_be_another_server() {
+    let channels = || {
+        use kmipkit_probe::Channel::{JsonHttps, TtlvTls};
+        vec![TtlvTls, JsonHttps]
+    };
+    let (one, mut options, certificates) = started(&[Deviation::ReadableAttributes]);
+    options.channels = channels();
+    options.vendor = Some("cosmian".into());
+    let probe = kmipkit_probe::run(&options);
+    assert_eq!(probe.exit, Exit::Done, "{:?}", probe.problems);
+    assert!(one.state().live().is_empty(), "{}", probe.report);
+    let over_https = |line: &&str| line.contains("JSON/HTTPS") && line.contains("| Destroy (");
+    // One for each version and each form of the items.
+    assert_eq!(probe.report.lines().filter(over_https).count(), 4);
+
+    let other = Deviant::start(&certificates, &[Deviation::ReadableAttributes]);
+    owned_by_others(&other, &certificates);
+    let before = other.state().live();
+    options.https_port = other.https_port;
+    let probe = kmipkit_probe::run(&options);
+    let outcome = outcome(&probe, "extension_names");
+    assert!(
+        matches!(outcome, Outcome::NotProbed(why) if why.contains("is not known to be there")),
+        "{outcome:?}"
+    );
+    assert!(other.untouched(&before) && other.state().live() == before);
+    assert!(!other.operations().contains(&Operation::Certify));
+    assert!(one.state().live().is_empty(), "{}", probe.report);
+}
+
+/// The server refuses Destroy for another reason than the state of the key,
+/// which is not active: it is not revoked, and is said to be left.
+#[test]
+fn a_destroy_refused_is_not_followed_by_a_revoke() {
+    let (server, options, _) = started(&[Deviation::ReadableAttributes]);
+    server.state().refuses = vec![Operation::Destroy];
+    let probe = kmipkit_probe::run(&options);
+    assert!(!server.operations().contains(&Operation::Revoke));
+    assert!(matches!(probe.objects[0].remains, Remains::Left(_)));
+    assert_eq!(probe.exit, Exit::Failed);
+}
+
+/// The answer to Destroy does not come, and the run is told to stop then: the
+/// server is asked what became of the key before anything else is done to it,
+/// and whoever asked for the stop is told.
+#[test]
+fn a_stop_while_it_destroys() {
+    let (server, mut options, _) = started(&[Deviation::ReadableAttributes]);
+    options.tls = options.tls.timeout(Some(Duration::from_secs(1)));
+    let stop = Arc::new(AtomicBool::new(false));
+    options.stop = Some(Arc::clone(&stop));
+    server.lose(Operation::Destroy, Fault::Hold);
+    let waits = server.clone();
+    let waiting = thread::spawn(move || {
+        while !waits.lost() {
+            thread::sleep(Duration::from_millis(10));
+        }
+        stop.store(true, Ordering::SeqCst);
+    });
+    let probe = kmipkit_probe::run(&options);
+    waiting.join().unwrap();
+    assert!(probe.stopped && probe.profile.is_none());
+    assert_eq!(probe.exit, Exit::Failed);
+    assert_eq!(probe.objects[0].remains, Remains::Nothing);
+    let operations = server.operations();
+    let count = |operation| operations.iter().filter(|o| **o == operation).count();
+    assert_eq!(
+        (count(Operation::Destroy), count(Operation::Revoke)),
+        (1, 0),
+        "{}",
+        probe.report
+    );
+}
+
+/// The search by name after the cleanup does not get an answer: it is not
+/// known whether something is left, and the ledger does not say it is clean.
+#[test]
+fn a_search_that_is_not_answered() {
+    let (server, mut options, _) = started(&[Deviation::ReadableAttributes]);
+    let directory = Directory::new("search");
+    let ledger = directory.0.join("a.ledger");
+    options.ledger = Some(ledger.clone());
+    let stop = Arc::new(AtomicBool::new(false));
+    options.stop = Some(Arc::clone(&stop));
+    let loses = server.clone();
     ends_early(
         move || {
-            if !once.swap(true, Ordering::SeqCst) {
-                again.create(&certificates, &["kmipkit-probe-ab12cd34-1"]);
-            }
+            stop.store(true, Ordering::SeqCst);
+            loses.lose(Operation::Locate, Fault::Drop);
         },
         &mut options,
     );
     let probe = kmipkit_probe::run(&options);
-    assert_eq!(server.state().live(), before, "{}", probe.report);
-    assert_eq!(probe.objects.len(), 2, "{}", probe.report);
-    assert_eq!(server.state().records().len(), 2);
-    assert_eq!(probe.exit, Exit::Done, "{:?}", probe.problems);
+    assert!(server.lost());
+    assert_eq!(probe.lost.len(), 1, "{}", probe.report);
+    let text = fs::read_to_string(&ledger).unwrap();
+    assert!(!text.contains("clean"), "{text}");
+}
+
+/// Options that say to change nothing, or to play a transcript back, clean up
+/// nothing: the server is asked nothing, and the ledger is as it was. A run
+/// played back writes none.
+#[test]
+fn a_cleanup_that_may_not_destroy() {
+    let directory = Directory::new("may-not");
+    let replay = || Some(kmipkit_probe::Transcript::default());
+    for read_only in [true, false] {
+        let (server, mut options, certificates) = started(&[Deviation::ReadableAttributes]);
+        server.create(&certificates, &["kmipkit-probe-ab12cd34-1"]);
+        let asked = server.operations().len();
+        let ledger = directory.0.join("a.ledger");
+        let text = ledger_of(&server, "name kmipkit-probe-ab12cd34-1\n");
+        private(&ledger, &text);
+        options.ledger = Some(ledger.clone());
+        options.run_id = None;
+        options.read_only = read_only;
+        options.replay = if read_only { None } else { replay() };
+        let done = kmipkit_probe::cleanup_run(&options).unwrap();
+        assert_eq!(done.exit, Exit::Failed);
+        assert_eq!(server.operations().len(), asked);
+        assert_eq!(fs::read_to_string(&ledger).unwrap(), text);
+    }
+    let (_server, mut options, _) = started(&[]);
+    let ledger = directory.0.join("played.ledger");
+    options.ledger = Some(ledger.clone());
+    options.replay = replay();
+    let probe = kmipkit_probe::run(&options);
+    assert!(probe.replay_mismatch.is_some() && !ledger.exists());
+    assert!(probe.exit == Exit::Failed && probe.profile.is_none());
+}
+
+/// A key has the identifier the probe asks for as one nobody has: nothing but
+/// its State is asked of it, and nothing is measured.
+#[test]
+fn an_identifier_that_somebody_has() {
+    for read_only in [true, false] {
+        let (server, mut options, certificates) = started(&[Deviation::ReadableAttributes]);
+        server.create(&certificates, &["backups"]);
+        let id = first_of(&server.state().live());
+        server.state().renumber(&id, "kmipkit-probe-ab12cd34-0");
+        options.read_only = read_only;
+        let probe = kmipkit_probe::run(&options);
+        assert_eq!(probe.exit, Exit::Failed);
+        let said = probe.problems.join("\n");
+        assert!(said.contains("give another --run"), "{said}");
+        for operation in [Operation::Get, Operation::Encrypt, Operation::ObtainLease] {
+            assert!(!server.operations().contains(&operation), "{operation:?}");
+        }
+    }
+}
+
+/// XML needs two settings that JSON takes one by one and not together: no
+/// profile has them both without a person.
+#[test]
+fn settings_that_do_not_work_together() {
+    let deviations = [
+        Deviation::HexadecimalNotTogether,
+        Deviation::ReadableAttributes,
+    ];
+    let (_server, options, _) = started(&deviations);
+    let probe = kmipkit_probe::run(&options);
+    for setting in ["tag_names", "enumeration_names"] {
+        let outcome = outcome(&probe, setting);
+        assert!(
+            matches!(outcome, Outcome::Conflict(_)),
+            "{setting}: {}",
+            probe.report
+        );
+    }
+    assert_eq!(probe.exit, Exit::NeedsPerson);
+}
+
+/// JSON is read only in an older version than TTLV, and in another form: it
+/// is found. And without TTLV, the forms without which it answers nothing are
+/// in the profile.
+#[test]
+fn a_channel_that_is_hard_to_open() {
+    use kmipkit_probe::Channel;
+    let deviations = [
+        Deviation::OldText,
+        Deviation::StructureTypes,
+        Deviation::ReadableAttributes,
+    ];
+    for channels in [
+        vec![Channel::TtlvTls, Channel::JsonHttps],
+        vec![Channel::JsonHttps],
+    ] {
+        let (_server, mut options, _) = started(&deviations);
+        options.channels = channels.clone();
+        let probe = kmipkit_probe::run(&options);
+        assert_eq!(
+            needs(&probe),
+            [("structure_types", "written")],
+            "{channels:?}: {}",
+            probe.report
+        );
+        let profile = probe.profile.expect("a profile");
+        assert!(profile.contains("JSON/HTTPS (KMIP 2.0)"), "{profile}");
+    }
+}
+
+/// The first of two requests in one message fails: the answer to the second
+/// does not stand for both.
+#[test]
+fn the_first_of_two_that_fails() {
+    let (server, mut options, _) = started(&[Deviation::ReadableAttributes]);
+    server.state().refuses = vec![Operation::Locate];
+    options.read_only = true;
+    let probe = kmipkit_probe::run(&options);
+    let lines = probe.report.lines();
+    let mut pairs = lines.filter(|line| line.contains("| Locate (a Name) and Get Attributes"));
+    let line = pairs.next().expect("it was asked");
+    assert!(line.contains("Permission Denied"), "{line}");
+}
+
+/// Two tables of one product, each of its versions: the report compares with
+/// that of the version measured.
+#[test]
+fn the_profile_of_the_version_is_compared() {
+    for version in ["1.0.0", "2.0.0"] {
+        kmipkit::profiles::load_str(&format!(
+            "format: 1\nproduct: Twice KMS\nversions: [{version}]\nsource: a test\nsettings: []\n"
+        ))
+        .unwrap();
+    }
+    let (server, mut options, _) = started(&[Deviation::ReadableAttributes]);
+    server.state().identity("acme", "Twice KMS", "2.0.0");
+    options.read_only = true;
+    let probe = kmipkit_probe::run(&options);
+    let compared = "The library has a profile for this server (Twice KMS 2.0.0, loaded)";
+    assert!(probe.report.contains(compared), "{}", probe.report);
 }
 
 /// A ledger is for the server of its run: at another, the same identifier

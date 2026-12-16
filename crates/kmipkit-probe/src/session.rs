@@ -15,6 +15,7 @@ use kmipkit::transport;
 use kmipkit::vendors::Vendor;
 use kmipkit::{Client, Error, Version};
 
+use crate::output::cut;
 use crate::wire::{Channel, Link, without_quotes};
 
 /// What the server made of one request, as far as the probe cares.
@@ -89,7 +90,7 @@ impl Answer {
         .any(|reason| self.reason_is(reason))
     }
 
-    fn reason_is(&self, wanted: ResultReason) -> bool {
+    pub fn reason_is(&self, wanted: ResultReason) -> bool {
         matches!(self, Answer::Refused { reason, .. } if *reason == reason_name(wanted))
     }
 }
@@ -99,29 +100,34 @@ pub(crate) fn reason_name(reason: ResultReason) -> String {
     kmipkit::protocol::Enumerated::Known(reason).to_string()
 }
 
+/// The most characters kept of what a server or an error says, which a run
+/// keeps of every request until its end: more than the report shows.
+const MAX_SAID: usize = 1000;
+
 /// What the client's error says of the answer.
 pub(crate) fn answer_of(error: &Error) -> Answer {
+    let short = |said: &str| cut(said, MAX_SAID);
     match error {
         Error::Server {
             reason, message, ..
         } => Answer::Refused {
             reason: reason.map_or_else(|| "no reason".to_string(), |reason| reason.to_string()),
-            message: message.clone().unwrap_or_default(),
+            message: short(message.as_deref().unwrap_or_default()),
         },
-        Error::Transport(transport::Error::Http(what)) => Answer::Http(what.clone()),
+        Error::Transport(transport::Error::Http(what)) => Answer::Http(short(what)),
         Error::Transport(
             other @ (transport::Error::Configuration(_) | transport::Error::Encoding(_)),
-        ) => Answer::NotSent(other.to_string()),
+        ) => Answer::NotSent(short(&other.to_string())),
         // Without the detail, which is the system's or OpenSSL's word for the
         // same thing: a report says the same on every system.
         Error::Transport(transport::Error::Io(error)) if is_closed(error.kind()) => {
             Answer::Failed("the other end closed the connection".to_string())
         }
-        Error::Transport(other) => Answer::Failed(other.to_string()),
+        Error::Transport(other) => Answer::Failed(short(&other.to_string())),
         Error::InvalidRequest(_) | Error::Encode(_) | Error::NotInProduct { .. } => {
-            Answer::NotSent(error.to_string())
+            Answer::NotSent(short(&error.to_string()))
         }
-        other => Answer::Unreadable(with_detail(other)),
+        other => Answer::Unreadable(short(&with_detail(other))),
     }
 }
 
@@ -301,7 +307,8 @@ impl Session {
     }
 
     /// Sends `first` and `second` in one message, as [`send`](Session::send)
-    /// sends one request: the answer to the second.
+    /// sends one request: the answer to the second, or why the first was not
+    /// done.
     #[allow(clippy::too_many_arguments)]
     pub fn send_pair<A: Operation<Response: 'static>, B: Operation>(
         &mut self,
@@ -330,9 +337,7 @@ impl Session {
                 Ok((results.get(&one), results.get(&other)))
             });
             sent.and_then(|(one, other)| {
-                if let Ok(response) = &one {
-                    self.see(response);
-                }
+                self.see(&one?);
                 other
             })
         };

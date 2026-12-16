@@ -103,6 +103,28 @@ pub(crate) fn open_private(path: &Path) -> Result<File, String> {
     }
 }
 
+/// Locks `file` for this process until it is closed: whether it could, or
+/// another has it. Where the file system has no locks it is as if it could:
+/// what is read is compared again before it is written.
+#[cfg(unix)]
+pub(crate) fn lock(file: &File) -> io::Result<bool> {
+    match file.try_lock() {
+        Err(fs::TryLockError::WouldBlock) => Ok(false),
+        Err(fs::TryLockError::Error(error)) if error.kind() != io::ErrorKind::Unsupported => {
+            Err(error)
+        }
+        _ => Ok(true),
+    }
+}
+
+/// shortcut: no lock, since one of Windows also keeps everybody from reading
+/// the file; when a ledger that changes under a cleanup is seen there.
+#[cfg(not(unix))]
+#[allow(clippy::unnecessary_wraps)]
+pub(crate) fn lock(_: &File) -> io::Result<bool> {
+    Ok(true)
+}
+
 /// Why a file with this description may have been written by somebody else.
 #[cfg(unix)]
 pub(crate) fn not_private(found: &fs::Metadata) -> Option<&'static str> {

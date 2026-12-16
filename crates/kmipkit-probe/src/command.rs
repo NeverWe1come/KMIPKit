@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::files;
+use crate::ledger::Held;
 use crate::options::{self, Cli, Command};
 use crate::output::for_terminal;
 use crate::{Exit, LedgerFile, Progress, Remains, Transcript};
@@ -46,7 +47,9 @@ macro_rules! complain {
 /// report is written. The cleanup itself does not end: with `--cleanup`, the
 /// run under way is finished and the next ones are left for another time.
 pub fn run(arguments: impl IntoIterator<Item = String>, stop: &Arc<AtomicBool>) -> i32 {
-    let command = match options::parse(arguments, |name| std::env::var(name).ok()) {
+    let command = options::check_variables(std::env::vars_os())
+        .and_then(|()| options::parse(arguments, |name| std::env::var(name).ok()));
+    let command = match command {
         Ok(command) => command,
         Err(error) => {
             complain!("{error}");
@@ -172,10 +175,6 @@ fn probe(mut cli: Cli, stop: &Arc<AtomicBool>) -> Result<Exit, String> {
     for problem in &probe.problems {
         complain!("{problem}");
     }
-    if let Some(mismatch) = &probe.replay_mismatch {
-        complain!("the run differs from the transcript: {mismatch}");
-        exit = Exit::Failed;
-    }
     Ok(exit)
 }
 
@@ -206,8 +205,8 @@ fn cleanup(cli: Cli, stop: &AtomicBool) -> Result<Exit, String> {
         fs::create_dir_all(&cli.out).map_err(|error| at(&cli.out, &error))?;
         let path = cli.out.join(crate::ledger_file(run));
         let path = path.symlink_metadata().is_ok().then_some(path);
-        let ledger = LedgerFile::to_clean(path.as_deref(), Some(run))?;
-        ledgers.push((path, ledger));
+        let (held, ledger) = LedgerFile::to_clean_held(path.as_deref(), Some(run))?;
+        ledgers.push((path, held, ledger));
     } else {
         let paths = ledgers_in(&cli.out)?;
         if paths.is_empty() {
@@ -219,10 +218,10 @@ fn cleanup(cli: Cli, stop: &AtomicBool) -> Result<Exit, String> {
             ));
         }
         for path in paths {
-            let ledger = LedgerFile::read(&path).and_then(|ledger| {
+            let ledger = Held::open(&path).and_then(|(held, ledger)| {
                 let name = crate::ledger_file(&ledger.run);
                 if path.file_name().and_then(|name| name.to_str()) == Some(&name) {
-                    Ok(ledger)
+                    Ok((held, ledger))
                 } else {
                     Err(format!(
                         "{}: it is the ledger of the run {}, whose name is {name}",
@@ -233,8 +232,8 @@ fn cleanup(cli: Cli, stop: &AtomicBool) -> Result<Exit, String> {
             });
             match ledger {
                 // A run whose own cleanup ended with nothing left needs none.
-                Ok(ledger) if ledger.clean => {}
-                Ok(ledger) => ledgers.push((Some(path), ledger)),
+                Ok((_, ledger)) if ledger.clean => {}
+                Ok((held, ledger)) => ledgers.push((Some(path), Some(held), ledger)),
                 Err(why) => {
                     complain!("{why}");
                     exit = Exit::Failed;
@@ -248,7 +247,7 @@ fn cleanup(cli: Cli, stop: &AtomicBool) -> Result<Exit, String> {
             );
         }
     }
-    for (path, ledger) in ledgers {
+    for (path, held, ledger) in ledgers {
         if stop.load(Ordering::SeqCst) {
             complain!(
                 "told to stop: the run {} was not cleaned up; `--cleanup` does it",
@@ -265,7 +264,7 @@ fn cleanup(cli: Cli, stop: &AtomicBool) -> Result<Exit, String> {
                 |path| path.display().to_string()
             )
         );
-        let cleanup = crate::finish(&cli.options, &ledger, path.as_deref());
+        let cleanup = crate::finish(&cli.options, &ledger, held);
         for checked in &cleanup.objects {
             say!(
                 "  object {} ({}): {}",

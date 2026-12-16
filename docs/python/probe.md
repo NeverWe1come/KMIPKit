@@ -101,7 +101,7 @@ A frozen dataclass, as those inside it: copies, with nothing to close.
 | Field | What it is |
 |---|---|
 | `exit` | `ProbeExit.DONE` (0), `ProbeExit.FAILED` (1) or `ProbeExit.NEEDS_PERSON` (2): [the exit codes of the command](../probe.md#running-it). |
-| `stopped` | Whether it was stopped before it had measured everything ([below](#stopping-it)). |
+| `stopped` | Whether it was stopped while it measured or cleaned up ([below](#stopping-it)). |
 | `run` | The identifier of the run. |
 | `problems` | Why it did not end with `DONE`. |
 | `vendor_identification`, `server_name`, `product_name`, `server_version` | What the server said of itself, or `None`. |
@@ -163,7 +163,7 @@ raises. It can be asked at any moment and as many times as wanted:
 
 **Ctrl-C.** The measuring is done by a thread of its own, so the one that
 called `run` can be interrupted as anywhere in Python. What is under way is
-waited for (at most `timeout_ms`), the cleanup runs, and then `run` raises
+waited for (at most `exchange_timeout_ms`), the cleanup runs, and then `run` raises
 `ProbeInterrupted`, a `KeyboardInterrupt` whose `result` says what was found
 and what remains:
 
