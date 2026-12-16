@@ -47,7 +47,8 @@ public:
     /// Waits until every request given has been answered, then closes the connections and
     /// stops the library's thread. A request sent meanwhile fails. Closing twice does
     /// nothing; the second waits for the first. Throws `LibraryError` if called from a
-    /// function the library calls (its trace), where it would wait for itself.
+    /// function that an asynchronous pool calls, this or another (its trace, its request hook,
+    /// its transport), or from a logger, where it could wait for itself.
     void close();
 
     [[nodiscard]] bool is_open() const noexcept;

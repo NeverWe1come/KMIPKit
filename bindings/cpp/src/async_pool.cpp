@@ -146,6 +146,7 @@ namespace {
 extern "C" void async_exchange_trampoline(
     void* user, const std::uint8_t* data, std::size_t len, kmip_async_reply* c_reply) {
     const detail::Inside inside(&detail::kCallback);
+    const detail::Inside pool(&detail::kPoolCallback);
     std::shared_ptr<detail::AsyncReplyState> reply;
     try {
         reply = std::make_shared<detail::AsyncReplyState>(c_reply);
@@ -162,8 +163,20 @@ extern "C" void async_exchange_trampoline(
     }
 }
 
+extern "C" void async_trace_trampoline(void* user, const kmip_event* event) {
+    const detail::Inside pool(&detail::kPoolCallback);
+    detail::kmipkit_cpp_trace(user, event);
+}
+
+extern "C" void async_hook_trampoline(
+    void* user, const std::uint8_t* message, std::size_t len, kmip_verdict* verdict) {
+    const detail::Inside pool(&detail::kPoolCallback);
+    detail::kmipkit_cpp_request_hook(user, message, len, verdict);
+}
+
 extern "C" void async_close_trampoline(void* user) {
     const detail::Inside inside(&detail::kCallback);
+    const detail::Inside pool(&detail::kPoolCallback);
     static_cast<AsyncTransport*>(user)->close();
 }
 
@@ -189,6 +202,7 @@ extern "C" void completion_trampoline(
     void* user, kmip_status status, const void* response, const kmip_error* err) {
     // Letting go of a trace or a hook may destroy anything of the program, this pool included.
     const detail::Inside inside(&detail::kCallback);
+    const detail::Inside pool(&detail::kPoolCallback);
     const std::unique_ptr<Completion> completion(static_cast<Completion*>(user));
     completion->functions = {};
     if (status == KMIP_STATUS_OK) {
@@ -318,7 +332,7 @@ void AsyncPool::close() {
     if (!state) {
         return;
     }
-    if (detail::Inside::of(&detail::kCallback)) {
+    if (detail::Inside::of(&detail::kPoolCallback)) {
         detail::throw_inside("AsyncPool");
     }
     // Destroyed without the locks: what they let go of may be anything of the program.
@@ -348,6 +362,12 @@ AsyncPool AsyncPool::open(const ClientOptions& options, std::size_t size) {
     detail::Arena arena;
     kmip_options c_opts = arena.build_options(
         options, state->functions.trace->function, state->functions.hook->function);
+    if (c_opts.trace != nullptr) {
+        c_opts.trace = &async_trace_trampoline;
+    }
+    if (c_opts.request_hook != nullptr) {
+        c_opts.request_hook = &async_hook_trampoline;
+    }
     kmip_error* err = nullptr;
     const kmip_status st = kmip_async_pool_new(&c_opts, size, &state->handle, &err);
     if (st != KMIP_STATUS_OK) {
@@ -433,7 +453,7 @@ void AsyncPool::set_trace(TraceCallback callback) {
         state_,
         &detail::PoolFunctions::trace,
         std::move(callback),
-        &detail::kmipkit_cpp_trace,
+        &async_trace_trampoline,
         &kmip_async_pool_set_trace);
 }
 
@@ -442,7 +462,7 @@ void AsyncPool::set_request_hook(RequestHook hook) {
         state_,
         &detail::PoolFunctions::hook,
         std::move(hook),
-        &detail::kmipkit_cpp_request_hook,
+        &async_hook_trampoline,
         &kmip_async_pool_set_request_hook);
 }
 

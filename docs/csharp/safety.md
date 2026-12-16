@@ -79,8 +79,10 @@ Safety guarantees on every upcall:
   `Connection` from inside its own callback throws `InvalidOperationException`
   instead of deadlocking or corrupting memory, and so does calling
   `Pool.Dispose()` from a callback of a client it lent. Similarly, calling
-  `AsyncPool.Dispose()` from any callback of the library throws
-  `InvalidOperationException`. What an `AsyncPool` calls on its own thread may
+  `AsyncPool.Dispose()` from a function that an `AsyncPool` calls, this or
+  another (its trace, its request hook, its transport), or from a `LogSink`,
+  throws `InvalidOperationException`; any other function, such as a trace of a
+  `Client`, may close it. What an `AsyncPool` calls on its own thread may
   [change the pool](concurrency.md#changing-the-asynchronous-pool) or send a
   request, but not wait for an answer.
 - **No managed exception crosses into C:** every `[UnmanagedCallersOnly]`

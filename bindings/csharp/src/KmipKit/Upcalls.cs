@@ -20,12 +20,16 @@ internal static unsafe class Upcalls
 {
     private static readonly ConcurrentDictionary<nint, object> Targets = new();
     private static long _nextId;
-    private static readonly ThreadLocal<int> InsideDepth = new();
+    private static readonly ThreadLocal<int> PoolDepth = new();
 
     /// <summary>Whether the library may still call <paramref name="target"/>: for the tests.</summary>
     internal static bool IsRegistered(object target) => Targets.Values.Contains(target);
 
-    internal static bool IsInside => InsideDepth.Value > 0;
+    /// <summary>
+    /// Whether this thread is in a function that an asynchronous pool calls, on its own thread or, its request hook,
+    /// on that of a <see cref="AsyncPool.ValidateRequest"/>; or in a log sink, which does not know its thread.
+    /// </summary>
+    internal static bool MayBeOnAPoolThread => PoolDepth.Value > 0;
 
     /// <summary>The number <paramref name="target"/> is found by; 0, which is nobody's, for null.</summary>
     internal static nint Register(object? target)
@@ -50,9 +54,11 @@ internal static unsafe class Upcalls
     internal static object? Get(nint user) =>
         user != 0 && Targets.TryGetValue(user, out var obj) ? obj : null;
 
-    internal static void Guarded(Action action)
+    /// <summary>Runs <paramref name="action"/>; <paramref name="pool"/>: see <see cref="MayBeOnAPoolThread"/>.</summary>
+    internal static void Guarded(Action action, bool pool = false)
     {
-        InsideDepth.Value++;
+        int more = pool ? 1 : 0;
+        PoolDepth.Value += more;
         try
         {
             action();
@@ -63,7 +69,7 @@ internal static unsafe class Upcalls
         }
         finally
         {
-            InsideDepth.Value--;
+            PoolDepth.Value -= more;
         }
     }
 
@@ -72,8 +78,17 @@ internal static unsafe class Upcalls
     internal static nint TracePtr =>
         (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&OnTrace;
 
+    /// <summary><see cref="TracePtr"/> for an <see cref="AsyncPool"/>.</summary>
+    internal static nint PoolTracePtr =>
+        (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&OnPoolTrace;
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnTrace(nint user, nint eventPtr)
+    private static void OnTrace(nint user, nint eventPtr) => Trace(user, eventPtr, pool: false);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnPoolTrace(nint user, nint eventPtr) => Trace(user, eventPtr, pool: true);
+
+    private static void Trace(nint user, nint eventPtr, bool pool)
     {
         Guarded(() =>
         {
@@ -94,7 +109,7 @@ internal static unsafe class Upcalls
                 NativeRead.Text(e.Error),
                 CNames.Translate(NativeRead.Text(e.Hint)));
             callback(ev);
-        });
+        }, pool);
     }
 
     // ---- Request hook ------------------------------------------------------
@@ -102,8 +117,19 @@ internal static unsafe class Upcalls
     internal static nint RequestHookPtr =>
         (nint)(delegate* unmanaged[Cdecl]<nint, nint, nuint, nint, void>)&OnRequestHook;
 
+    /// <summary><see cref="RequestHookPtr"/> for an <see cref="AsyncPool"/>.</summary>
+    internal static nint PoolRequestHookPtr =>
+        (nint)(delegate* unmanaged[Cdecl]<nint, nint, nuint, nint, void>)&OnPoolRequestHook;
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnRequestHook(nint user, nint messagePtr, nuint len, nint verdict)
+    private static void OnRequestHook(nint user, nint messagePtr, nuint len, nint verdict) =>
+        AskHook(user, messagePtr, len, verdict, pool: false);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnPoolRequestHook(nint user, nint messagePtr, nuint len, nint verdict) =>
+        AskHook(user, messagePtr, len, verdict, pool: true);
+
+    private static void AskHook(nint user, nint messagePtr, nuint len, nint verdict, bool pool)
     {
         Guarded(() =>
         {
@@ -127,7 +153,7 @@ internal static unsafe class Upcalls
                     Native.kmip_verdict_refuse(verdict, 0, 0);
                 }
             }
-        });
+        }, pool);
     }
 
     private static void Judge(nint user, nint messagePtr, nuint len, nint verdict)
@@ -285,7 +311,7 @@ internal static unsafe class Upcalls
             {
                 answer.Fail(failure);
             }
-        });
+        }, pool: true);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -305,7 +331,7 @@ internal static unsafe class Upcalls
                     carrier.Answer?.Fail("the transport is closed");
                 }
             }
-        });
+        }, pool: true);
     }
 
     /// <summary>An <see cref="IAsyncTransport"/> of the program, and the exchange it is in.</summary>
@@ -405,7 +431,7 @@ internal static unsafe class Upcalls
             {
                 handler(status, response, error);
             }
-        });
+        }, pool: true);
     }
 
     // ---- Server-to-client handler callbacks --------------------------------
@@ -581,7 +607,7 @@ internal static unsafe class Upcalls
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnLog(nint context, uint level, nint target, nint text)
     {
-        Guarded(() => Logs.Deliver(level, NativeRead.Text(target), NativeRead.Text(text)));
+        Guarded(() => Logs.Deliver(level, NativeRead.Text(target), NativeRead.Text(text)), pool: true);
     }
 }
 

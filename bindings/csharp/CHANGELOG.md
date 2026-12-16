@@ -71,6 +71,9 @@ the binary interface it was generated for (`Abi.AbiVersion`).
 
 ### Fixed
 
+- `AsyncPool.Dispose()` and `DisposeAsync()` were refused in any function the
+  library calls, such as a trace of a `Client`. Now only in those an `AsyncPool`
+  calls and in a `LogSink`, where they could wait for themselves.
 - `Pool.Dispose()` waited for ever if several threads waited in `Get()` for a
   client the pool had lent. Now each `Get()` throws `ObjectDisposedException`.
 - An `AsyncPool` disposed while `SetTrace` or `SetRequestHook` ran in another

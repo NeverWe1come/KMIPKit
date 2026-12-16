@@ -144,9 +144,11 @@ static async Task<string> CreateAndDestroyAsync(AsyncPool pool, CreateRequest re
   worker thread. Use `await using` (`DisposeAsync()`) in async methods so
   shutdown does not block the caller's thread.
 - **Avoiding deadlocks on the pool thread.** `AsyncPool.Dispose()` and
-  `DisposeAsync()` throw `InvalidOperationException` if called from inside a
-  callback of the library (for instance, the trace callback of the `AsyncPool`,
-  which runs on the pool's native thread), preventing a self-deadlock.
+  `DisposeAsync()` throw `InvalidOperationException` if called from a function
+  that an `AsyncPool` calls, this or another: its trace, its request hook (also
+  when `ValidateRequest` or `PreviewRequest` asks it) or its transport; or from a
+  `LogSink`, which may run on the pool's native thread. It could wait for itself.
+  Any other function, such as a trace of a `Client`, may close it.
 
 ### Changing the asynchronous pool
 

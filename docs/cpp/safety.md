@@ -19,7 +19,9 @@ close the client or connection it runs under: that would wait for itself, so it
 throws `LibraryError`. Destroying an object from there is allowed. The functions of
 an `AsyncPool` (trace, request hook, `AsyncTransport`) may use the pool
 ([change it](concurrency.md#changing-the-asynchronous-pool), send a request), but not
-close it, nor wait for an answer. A trace or a request hook replaced on one is
+close it nor another `AsyncPool`, nor wait for an answer; nor may a logger close one,
+since it may run on the pool's thread. Any other function, such as a trace of a
+`Client`, may close it. A trace or a request hook replaced on one is
 destroyed once no request can call it, perhaps on the library's thread.
 
 Response structs, `Item` trees, `Attributes`, `BatchResults`, and `Error`

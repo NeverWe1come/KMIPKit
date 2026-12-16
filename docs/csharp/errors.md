@@ -205,7 +205,7 @@ to its specification name.
 | Exception | When |
 |---|---|
 | `ObjectDisposedException` | Using a disposed `Client`, `Pool`, `AsyncPool`, `Batch`, `Listener`, or `Connection` (except `Listener.Accept()`, which throws `KmipLibraryException` with `ErrorKind.ListenerClosed`). |
-| `InvalidOperationException` | Re-entering or disposing an object from inside its own callback; calling `AsyncPool.Dispose()` on the pool's native thread; calling `Batch.Send()` on an `AsyncPool` batch or `SendAsync()` on a `Client` batch; ABI mismatch when loading `kmipkit_c`; calling `Kmip.LoadLibrary(path)` after already loaded. |
+| `InvalidOperationException` | Re-entering or disposing an object from inside its own callback; calling `AsyncPool.Dispose()` in a function an `AsyncPool` calls or in a `LogSink`; calling `Batch.Send()` on an `AsyncPool` batch or `SendAsync()` on a `Client` batch; ABI mismatch when loading `kmipkit_c`; calling `Kmip.LoadLibrary(path)` after already loaded. |
 | `ArgumentNullException` | Passing `null` for a required argument. |
 | `ArgumentOutOfRangeException` | `TimeSpan.Zero` for timeouts, negative `KeepUnreadAnswer`, port outside `0..65535`, negative pool size, or zero `KmipRefusal` reason. |
 | `ArgumentException` | Passing a non-text `Id` to `Retire`, or passing a `Receipt` from another batch to `BatchResults.Get` or `Batch.Ephemeral`. |
