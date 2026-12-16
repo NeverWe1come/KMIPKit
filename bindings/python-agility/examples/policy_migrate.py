@@ -66,8 +66,17 @@ def data(client: Client, guard: Guard, name: str, mine: list[str]) -> None:
     gcm = CryptographicParameters(
         block_cipher_mode=BlockCipherMode.GCM, cryptographic_algorithm=CryptographicAlgorithm.AES
     ).to_item()
+    # To encrypt, the server makes the IV, and returns it.
+    gcm_random_iv = CryptographicParameters(
+        block_cipher_mode=BlockCipherMode.GCM,
+        cryptographic_algorithm=CryptographicAlgorithm.AES,
+        random_iv=True,
+    ).to_item()
     answer = client.encrypt(
-        old, letter, cryptographic_parameters=gcm, authenticated_encryption_additional_data=shelf
+        old,
+        letter,
+        cryptographic_parameters=gcm_random_iv,
+        authenticated_encryption_additional_data=shelf,
     )
     # What the program keeps: all that Decrypt needs.
     kept = Encrypted.of(
@@ -94,7 +103,9 @@ def data(client: Client, guard: Guard, name: str, mine: list[str]) -> None:
     # First without the plaintext leaving the server; if it cannot, this
     # program accepts that it comes and goes back.
     try:
-        moved = guard.reencrypt(client, "archive-dek", name, kept, cryptographic_parameters=gcm)
+        moved = guard.reencrypt(
+            client, "archive-dek", name, kept, cryptographic_parameters=gcm_random_iv
+        )
     except AgilityError as why:
         if why.status != PLAINTEXT_NEEDED:
             raise
@@ -104,7 +115,7 @@ def data(client: Client, guard: Guard, name: str, mine: list[str]) -> None:
             "archive-dek",
             name,
             kept,
-            cryptographic_parameters=gcm,
+            cryptographic_parameters=gcm_random_iv,
             through_the_client=True,
         )
     if moved is not None:
@@ -112,7 +123,7 @@ def data(client: Client, guard: Guard, name: str, mine: list[str]) -> None:
         read = client.decrypt(
             moved.unique_identifier,
             moved.data,
-            cryptographic_parameters=moved.cryptographic_parameters,
+            cryptographic_parameters=gcm,
             iv_counter_nonce=moved.iv_counter_nonce,
             authenticated_encryption_tag=moved.authenticated_encryption_tag,
             authenticated_encryption_additional_data=moved.authenticated_encryption_additional_data,

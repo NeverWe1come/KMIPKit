@@ -18,7 +18,8 @@ A key is created *Pre-Active* (nobody can use it yet), becomes *Active*, and is
 revoked (*Deactivated* or *Compromised*) when it is retired. KMIP destroys an
 object only in the *Pre-Active* or *Deactivated* state (KMIP 2.1 §6.1.15), and a
 *Compromised* one becomes *Destroyed Compromised* (the state model, §4.57), so
-an Active key is revoked first: that works with every server and records why.
+an Active key is taken out of use first (*Revoke*, or *Deactivate* in KMIP 3.0):
+that works with every server.
 The library does not check the state; the server does. A server may enforce the
 rule strictly (Cosmian KMS 5.30.0 refuses with *Wrong Key Lifecycle State*, and
 also refuses to revoke a Pre-Active key). `client.Retire(id, reason)` does the

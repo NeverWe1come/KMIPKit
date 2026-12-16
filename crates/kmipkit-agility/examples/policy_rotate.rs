@@ -71,12 +71,20 @@ fn example(
     // key with the data, not the name: the name will lead to another key.
     let key = guard.key(client, name)?;
     let order = b"order 1: 3 pens";
-    let gcm = || CryptographicParameters {
+    let gcm = CryptographicParameters {
         cryptographic_algorithm: Some(CryptographicAlgorithm::Aes.into()),
         block_cipher_mode: Some(BlockCipherMode::Gcm.into()),
         ..CryptographicParameters::default()
     };
-    let encrypted = client.encrypt(&key, &order[..]).parameters(gcm()).send()?;
+    // To encrypt, the server makes the IV, and returns it.
+    let random_iv = CryptographicParameters {
+        random_iv: Some(true),
+        ..gcm.clone()
+    };
+    let encrypted = client
+        .encrypt(&key, &order[..])
+        .parameters(random_iv)
+        .send()?;
 
     // Just made, it is not due: nothing happens.
     let options = RotateOptions::default();
@@ -106,7 +114,7 @@ fn example(
 
     // With the identifier kept, what the old key encrypted is still read.
     let data = encrypted.data.unwrap_or_default().to_vec();
-    let mut decrypt = client.decrypt(&key, data).parameters(gcm());
+    let mut decrypt = client.decrypt(&key, data).parameters(gcm);
     if let (Some(iv), Some(tag)) = (
         encrypted.iv_counter_nonce,
         encrypted.authenticated_encryption_tag,

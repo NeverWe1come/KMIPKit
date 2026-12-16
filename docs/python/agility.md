@@ -180,7 +180,13 @@ order = b"order 1: 3 pens"
 gcm = CryptographicParameters(
     block_cipher_mode=BlockCipherMode.GCM, cryptographic_algorithm=CryptographicAlgorithm.AES
 ).to_item()
-encrypted = client.encrypt(key, order, cryptographic_parameters=gcm)
+# To encrypt, the server makes the IV, and returns it.
+gcm_random_iv = CryptographicParameters(
+    block_cipher_mode=BlockCipherMode.GCM,
+    cryptographic_algorithm=CryptographicAlgorithm.AES,
+    random_iv=True,
+).to_item()
+encrypted = client.encrypt(key, order, cryptographic_parameters=gcm_random_iv)
 
 # Just made, it is not due: nothing happens.
 due = guard.rotate_if_due(client, "orders-dek", name)
@@ -329,7 +335,9 @@ What the old key encrypted, `kept`, under the new one:
 # First without the plaintext leaving the server; if it cannot, this
 # program accepts that it comes and goes back.
 try:
-    moved = guard.reencrypt(client, "archive-dek", name, kept, cryptographic_parameters=gcm)
+    moved = guard.reencrypt(
+        client, "archive-dek", name, kept, cryptographic_parameters=gcm_random_iv
+    )
 except AgilityError as why:
     if why.status != PLAINTEXT_NEEDED:
         raise
@@ -339,7 +347,7 @@ except AgilityError as why:
         "archive-dek",
         name,
         kept,
-        cryptographic_parameters=gcm,
+        cryptographic_parameters=gcm_random_iv,
         through_the_client=True,
     )
 if moved is not None:
@@ -347,7 +355,7 @@ if moved is not None:
     read = client.decrypt(
         moved.unique_identifier,
         moved.data,
-        cryptographic_parameters=moved.cryptographic_parameters,
+        cryptographic_parameters=gcm,
         iv_counter_nonce=moved.iv_counter_nonce,
         authenticated_encryption_tag=moved.authenticated_encryption_tag,
         authenticated_encryption_additional_data=moved.authenticated_encryption_additional_data,
@@ -421,7 +429,7 @@ it must be quick, must not block, and must be safe to call from several
 threads. What it raises is ignored. `on_finding(None)` stops it: once that
 returns, or once the guard is closed, it is called no more. It may use its
 guard (a request of its own is decided, and its findings told, on the same
-thread), but not change its own listener nor close its guard
+thread), but not change any listener nor close its guard
 (`AgilityError` of status `INVALID_ARGUMENT`).
 
 ## Policies kept outside the program: the store
@@ -469,7 +477,7 @@ def told(change: Change) -> None:
 The listener of `on_change` is called on the thread that read the policy:
 the store's, the program's (`refresh`, the first `guard`), or the
 connection to a central server, maybe two at once. It may use its store
-(a refresh tells its changes on the same thread), but not change its own
+(a refresh tells its changes on the same thread), but not change any
 listener nor close the store (`INVALID_ARGUMENT`). Closing the store stops
 its thread; its guards keep the policies they have.
 

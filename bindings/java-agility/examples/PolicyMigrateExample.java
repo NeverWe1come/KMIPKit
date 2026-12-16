@@ -81,9 +81,15 @@ public final class PolicyMigrateExample {
             .blockCipherMode(BlockCipherMode.GCM)
             .cryptographicAlgorithm(CryptographicAlgorithm.AES)
             .item();
+        // To encrypt, the server makes the IV, and returns it.
+        Item gcmRandomIv = new CryptographicParameters()
+            .blockCipherMode(BlockCipherMode.GCM)
+            .cryptographicAlgorithm(CryptographicAlgorithm.AES)
+            .randomIv(true)
+            .item();
         // What the program keeps: all that Decrypt needs.
         Encrypted kept = Encrypted.of(client.send(new EncryptRequest().uniqueIdentifier(old).data(letter)
-            .cryptographicParameters(gcm).authenticatedEncryptionAdditionalData(shelf)), shelf, gcm);
+            .cryptographicParameters(gcmRandomIv).authenticatedEncryptionAdditionalData(shelf)), shelf, gcm);
 
         // The policy asks for 256 bits from now on.
         try (Policy after = Policy.fromYaml(ARCHIVE.replace("Length: 128", "Length: 256"))) {
@@ -107,7 +113,7 @@ public final class PolicyMigrateExample {
         // [reencrypt]
         // First without the plaintext leaving the server; if it cannot, this
         // program accepts that it comes and goes back.
-        ReencryptOptions options = new ReencryptOptions().cryptographicParameters(gcm);
+        ReencryptOptions options = new ReencryptOptions().cryptographicParameters(gcmRandomIv);
         Encrypted moved;
         try {
             moved = guard.reencrypt(client, "archive-dek", name, kept, options);
@@ -123,7 +129,7 @@ public final class PolicyMigrateExample {
             byte[] read = client.send(new DecryptRequest()
                 .uniqueIdentifier(moved.uniqueIdentifier())
                 .data(moved.data())
-                .cryptographicParameters(moved.cryptographicParameters())
+                .cryptographicParameters(gcm)
                 .ivCounterNonce(moved.ivCounterNonce())
                 .authenticatedEncryptionTag(moved.authenticatedEncryptionTag())
                 .authenticatedEncryptionAdditionalData(moved.authenticatedEncryptionAdditionalData())).data();

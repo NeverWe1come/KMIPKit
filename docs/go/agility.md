@@ -212,7 +212,7 @@ if err != nil {
 	return err
 }
 order := []byte("order 1: 3 pens")
-encrypted, err := client.Encrypt(ctx, kmipkit.NewEncryptRequest(kmipkit.TextID(key), order, gcm))
+encrypted, err := client.Encrypt(ctx, kmipkit.NewEncryptRequest(kmipkit.TextID(key), order, gcmRandomIV))
 if err != nil {
 	return err
 }
@@ -378,7 +378,7 @@ What the old key encrypted, `kept`, under the new one:
 ```go
 // First without the plaintext leaving the server; if it cannot, this
 // program accepts that it comes and goes back.
-options := &agility.ReencryptOptions{CryptographicParameters: gcm}
+options := &agility.ReencryptOptions{CryptographicParameters: gcmRandomIV}
 moved, err := guard.Reencrypt(ctx, client, "archive-dek", name, kept, options)
 var why *agility.Error
 if errors.As(err, &why) && why.Kind == agility.StatusPlaintextNeeded {
@@ -392,7 +392,7 @@ if err != nil {
 if moved != nil {
 	// Here a program stores all of moved, and only then drops kept.
 	decrypt := kmipkit.NewDecryptRequest(kmipkit.TextID(moved.UniqueIdentifier), moved.Data,
-		kmipkit.WithParameters(moved.CryptographicParameters),
+		kmipkit.WithParameters(gcm),
 		kmipkit.WithIV(moved.IVCounterNonce), kmipkit.WithTag(moved.AuthenticatedEncryptionTag))
 	decrypt.AuthenticatedEncryptionAdditionalData = moved.AuthenticatedEncryptionAdditionalData
 	read, err := client.Decrypt(ctx, decrypt)
@@ -481,7 +481,7 @@ once: it must be quick, must not block, and must be safe to call from
 several goroutines. A panic of it is ignored. `OnFinding(nil)` stops it:
 once that returns, or once the guard is closed, it is called no more. It
 may use its guard (a request of its own is decided, and its findings
-told, on the same goroutine), but not change its own listener nor close
+told, on the same goroutine), but not change any listener nor close
 its guard (an `*Error` of `StatusInvalidArgument`).
 
 ## Policies kept outside the program: the store
@@ -551,8 +551,8 @@ func told(change agility.Change) {
 The listener of `OnChange` is called on the goroutine that read the
 policy: the store's, the program's (`Refresh`, the first `Guard`), or the
 connection to a central server, maybe two at once. It may use its store
-(a refresh tells its changes on the same goroutine), but not change its
-own listener nor close the store (an `*Error` of
+(a refresh tells its changes on the same goroutine), but not change any
+listener nor close the store (an `*Error` of
 `StatusInvalidArgument`). Closing the store stops its goroutine; its guards keep the policies
 they have.
 

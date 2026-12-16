@@ -188,7 +188,12 @@ byte[] order = "order 1: 3 pens"u8.ToArray();
 CryptographicParameters gcm = new CryptographicParameters()
     .WithBlockCipherMode(BlockCipherMode.Gcm)
     .WithCryptographicAlgorithm(CryptographicAlgorithm.Aes);
-EncryptResponse encrypted = client.Encrypt(key, order).WithParameters(gcm).Send();
+// To encrypt, the server makes the IV, and returns it.
+CryptographicParameters gcmRandomIv = new CryptographicParameters()
+    .WithBlockCipherMode(BlockCipherMode.Gcm)
+    .WithCryptographicAlgorithm(CryptographicAlgorithm.Aes)
+    .WithRandomIv(true);
+EncryptResponse encrypted = client.Encrypt(key, order).WithParameters(gcmRandomIv).Send();
 
 // Just made, it is not due: nothing happens.
 Rotated? due = guard.RotateIfDue(client, "orders-dek", name);
@@ -328,7 +333,7 @@ What the old key encrypted, `kept`, under the new one:
 ```csharp
 // First without the plaintext leaving the server; if it cannot, this
 // program accepts that it comes and goes back.
-var options = new ReencryptOptions { CryptographicParameters = gcm };
+var options = new ReencryptOptions { CryptographicParameters = gcmRandomIv };
 Encrypted? moved;
 try
 {
@@ -346,7 +351,7 @@ if (moved is not null)
     {
         UniqueIdentifier = moved.UniqueIdentifier,
         Data = moved.Data,
-        CryptographicParameters = moved.CryptographicParameters,
+        CryptographicParameters = gcm,
         IvCounterNonce = moved.IvCounterNonce,
         AuthenticatedEncryptionTag = moved.AuthenticatedEncryptionTag,
         AuthenticatedEncryptionAdditionalData = moved.AuthenticatedEncryptionAdditionalData,
@@ -417,7 +422,7 @@ it must be quick, must not block, and must be safe to call from several
 threads. What it throws is ignored. `OnFinding(null)` stops it: once that
 returns, or once the guard is freed, it is called no more. It may use its
 guard (a request of its own is decided, and its findings told, on the same
-thread), but not change its own listener (`AgilityException` of status
+thread), but not change any listener (`AgilityException` of status
 `InvalidArgument`) nor dispose its guard (`InvalidOperationException`).
 
 ## Policies kept outside the program: the store
@@ -477,7 +482,7 @@ private static void Told(Change change) => Console.WriteLine(change.Kind == Chan
 The listener of `OnChange` is called on the thread that read the policy:
 the store's, the program's (`Refresh`, the first `Guard`), or the
 connection to a central server, maybe two at once. It may use its store
-(a refresh tells its changes on the same thread), but not change its own
+(a refresh tells its changes on the same thread), but not change any
 listener (`InvalidArgument`) nor dispose the store
 (`InvalidOperationException`). Disposing the store stops its thread; its
 guards keep the policies they have.

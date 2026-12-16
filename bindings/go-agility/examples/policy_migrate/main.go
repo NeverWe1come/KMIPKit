@@ -70,7 +70,14 @@ func data(ctx context.Context, client *kmipkit.Client, guard *agility.Guard, nam
 		BlockCipherMode:        kmipkit.BlockCipherModeGCM,
 		CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
 	}.Item()
-	request := kmipkit.NewEncryptRequest(kmipkit.TextID(old), letter, kmipkit.WithParameters(gcm))
+	// To encrypt, the server makes the IV, and returns it.
+	random := true
+	gcmRandomIV := kmipkit.CryptographicParameters{
+		BlockCipherMode:        kmipkit.BlockCipherModeGCM,
+		CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+		RandomIV:               &random,
+	}.Item()
+	request := kmipkit.NewEncryptRequest(kmipkit.TextID(old), letter, kmipkit.WithParameters(gcmRandomIV))
 	request.AuthenticatedEncryptionAdditionalData = []byte("shelf 7")
 	answer, err := client.Encrypt(ctx, request)
 	if err != nil {
@@ -118,7 +125,7 @@ func data(ctx context.Context, client *kmipkit.Client, guard *agility.Guard, nam
 	// [reencrypt]
 	// First without the plaintext leaving the server; if it cannot, this
 	// program accepts that it comes and goes back.
-	options := &agility.ReencryptOptions{CryptographicParameters: gcm}
+	options := &agility.ReencryptOptions{CryptographicParameters: gcmRandomIV}
 	moved, err := guard.Reencrypt(ctx, client, "archive-dek", name, kept, options)
 	var why *agility.Error
 	if errors.As(err, &why) && why.Kind == agility.StatusPlaintextNeeded {
@@ -132,7 +139,7 @@ func data(ctx context.Context, client *kmipkit.Client, guard *agility.Guard, nam
 	if moved != nil {
 		// Here a program stores all of moved, and only then drops kept.
 		decrypt := kmipkit.NewDecryptRequest(kmipkit.TextID(moved.UniqueIdentifier), moved.Data,
-			kmipkit.WithParameters(moved.CryptographicParameters),
+			kmipkit.WithParameters(gcm),
 			kmipkit.WithIV(moved.IVCounterNonce), kmipkit.WithTag(moved.AuthenticatedEncryptionTag))
 		decrypt.AuthenticatedEncryptionAdditionalData = moved.AuthenticatedEncryptionAdditionalData
 		read, err := client.Decrypt(ctx, decrypt)

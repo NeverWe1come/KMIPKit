@@ -62,12 +62,18 @@ internal static class PolicyMigrateExample
             .WithBlockCipherMode(BlockCipherMode.Gcm)
             .WithCryptographicAlgorithm(CryptographicAlgorithm.Aes)
             .ToItem();
+        // To encrypt, the server makes the IV, and returns it.
+        Item gcmRandomIv = new CryptographicParameters()
+            .WithBlockCipherMode(BlockCipherMode.Gcm)
+            .WithCryptographicAlgorithm(CryptographicAlgorithm.Aes)
+            .WithRandomIv(true)
+            .ToItem();
         // What the program keeps: all that Decrypt needs.
         Encrypted kept = Encrypted.Of(client.Send(new EncryptRequest
         {
             UniqueIdentifier = old,
             Data = letter,
-            CryptographicParameters = gcm,
+            CryptographicParameters = gcmRandomIv,
             AuthenticatedEncryptionAdditionalData = shelf,
         }), shelf, gcm);
 
@@ -96,7 +102,7 @@ internal static class PolicyMigrateExample
         // [reencrypt]
         // First without the plaintext leaving the server; if it cannot, this
         // program accepts that it comes and goes back.
-        var options = new ReencryptOptions { CryptographicParameters = gcm };
+        var options = new ReencryptOptions { CryptographicParameters = gcmRandomIv };
         Encrypted? moved;
         try
         {
@@ -114,7 +120,7 @@ internal static class PolicyMigrateExample
             {
                 UniqueIdentifier = moved.UniqueIdentifier,
                 Data = moved.Data,
-                CryptographicParameters = moved.CryptographicParameters,
+                CryptographicParameters = gcm,
                 IvCounterNonce = moved.IvCounterNonce,
                 AuthenticatedEncryptionTag = moved.AuthenticatedEncryptionTag,
                 AuthenticatedEncryptionAdditionalData = moved.AuthenticatedEncryptionAdditionalData,

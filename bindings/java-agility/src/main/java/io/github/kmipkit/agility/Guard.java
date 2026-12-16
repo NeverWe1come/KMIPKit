@@ -197,8 +197,8 @@ public final class Guard extends Owned {
      * that returns, or once the guard is freed, the old listener is called
      * no more. It must be quick and must not block; what it throws is
      * ignored. It may use its guard (a request of its own is decided, and
-     * its findings told, on the same thread), but not change its own
-     * listener ({@link AgilityException#INVALID_ARGUMENT}) nor close it.
+     * its findings told, on the same thread), but not change any
+     * listener, its own or another's ({@link AgilityException#INVALID_ARGUMENT}) nor close it.
      *
      * @param listener the listener, or null
      */

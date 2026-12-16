@@ -41,6 +41,14 @@ var gcm = kmipkit.WithParameters(kmipkit.CryptographicParameters{
 	CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
 }.Item())
 
+// To encrypt, the server makes the IV, and returns it.
+var randomIV = true
+var gcmRandomIV = kmipkit.WithParameters(kmipkit.CryptographicParameters{
+	BlockCipherMode:        kmipkit.BlockCipherModeGCM,
+	CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+	RandomIV:               &randomIV,
+}.Item())
+
 func shown(state *kmipkit.State) string {
 	if state == nil {
 		return "not known"
@@ -69,7 +77,7 @@ func rotate(ctx context.Context, client *kmipkit.Client, guard *agility.Guard, n
 		return err
 	}
 	order := []byte("order 1: 3 pens")
-	encrypted, err := client.Encrypt(ctx, kmipkit.NewEncryptRequest(kmipkit.TextID(key), order, gcm))
+	encrypted, err := client.Encrypt(ctx, kmipkit.NewEncryptRequest(kmipkit.TextID(key), order, gcmRandomIV))
 	if err != nil {
 		return err
 	}

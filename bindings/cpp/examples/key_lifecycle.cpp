@@ -23,11 +23,12 @@ int main() {
     const std::string replacement_id = rekeyed.unique_identifier.text;
     std::cout << "Re-keyed to: " << replacement_id << '\n';
 
-    client.revoke(
-        id, Structures::revocation_reason(spec::RevocationReasonCode::Superseded, "rotated"))
-        .send();
-    client.destroy(id).send();
-    client.retire(replacement_id);
+    // KMIP does not let an Active key be destroyed. retire reads the state, revokes the key (in
+    // KMIP 3.0, deactivates it) only if it is Active, and then destroys it.
+    const Item reason =
+        Structures::revocation_reason(spec::RevocationReasonCode::Superseded, "rotated");
+    client.retire(id, reason);
+    client.retire(replacement_id, reason);
     std::cout << "Cleaned up both keys\n";
     return 0;
 }

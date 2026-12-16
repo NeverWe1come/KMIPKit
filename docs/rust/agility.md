@@ -528,12 +528,20 @@ fn example(
     // key with the data, not the name: the name will lead to another key.
     let key = guard.key(client, name)?;
     let order = b"order 1: 3 pens";
-    let gcm = || CryptographicParameters {
+    let gcm = CryptographicParameters {
         cryptographic_algorithm: Some(CryptographicAlgorithm::Aes.into()),
         block_cipher_mode: Some(BlockCipherMode::Gcm.into()),
         ..CryptographicParameters::default()
     };
-    let encrypted = client.encrypt(&key, &order[..]).parameters(gcm()).send()?;
+    // To encrypt, the server makes the IV, and returns it.
+    let random_iv = CryptographicParameters {
+        random_iv: Some(true),
+        ..gcm.clone()
+    };
+    let encrypted = client
+        .encrypt(&key, &order[..])
+        .parameters(random_iv)
+        .send()?;
 
     // Just made, it is not due: nothing happens.
     let options = RotateOptions::default();
@@ -563,7 +571,7 @@ fn example(
 
     // With the identifier kept, what the old key encrypted is still read.
     let data = encrypted.data.unwrap_or_default().to_vec();
-    let mut decrypt = client.decrypt(&key, data).parameters(gcm());
+    let mut decrypt = client.decrypt(&key, data).parameters(gcm);
     if let (Some(iv), Some(tag)) = (
         encrypted.iv_counter_nonce,
         encrypted.authenticated_encryption_tag,
@@ -774,9 +782,14 @@ fn data(
         block_cipher_mode: Some(BlockCipherMode::Gcm.into()),
         ..CryptographicParameters::default()
     };
+    // To encrypt, the server makes the IV, and returns it.
+    let random_iv = CryptographicParameters {
+        random_iv: Some(true),
+        ..gcm.clone()
+    };
     let answer = client
         .encrypt(&old.unique_identifier, &letter[..])
-        .parameters(gcm.clone())
+        .parameters(random_iv.clone())
         .additional_data(&b"shelf 7"[..])
         .send()?;
     // What the program keeps: all that Decrypt needs.
@@ -806,7 +819,7 @@ fn data(
 
     // First without the plaintext leaving the server; if it cannot, this
     // program accepts that it comes and goes back.
-    let options = ReencryptOptions::default().parameters(gcm);
+    let options = ReencryptOptions::default().parameters(random_iv);
     let moved = match guard.reencrypt(client, "archive-dek", &name, &kept, &options) {
         Err(KeyError::PlaintextNeeded(_)) => {
             println!("the server needs the plaintext to come to the program");
@@ -819,7 +832,7 @@ fn data(
         // Here a program stores `moved` whole, and only then drops `kept`.
         let mut decrypt = client
             .decrypt(&moved.unique_identifier, moved.data)
-            .parameters(moved.cryptographic_parameters.unwrap_or_default())
+            .parameters(gcm)
             .additional_data(&b"shelf 7"[..]);
         if let (Some(iv), Some(tag)) = (moved.iv_counter_nonce, moved.authenticated_encryption_tag)
         {

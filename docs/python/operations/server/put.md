@@ -24,7 +24,8 @@ A handler that stores the object that the server sends. Returning from
 `on_put` accepts it: the library writes the answer.
 
 ```python
-from kmipkit import Handler, Id, Item
+from kmipkit import Handler, Id, Item, Refusal
+from kmipkit.constants import ResultReason
 from kmipkit.operations import PutRequest
 
 
@@ -33,9 +34,11 @@ class Keys(Handler):
         self.received: dict[str | Id, Item] = {}
 
     def on_put(self, request: PutRequest) -> None:
-        if request.object is not None:
-            self.received[request.unique_identifier] = request.object
-            print("received", request.unique_identifier)
+        identifier = request.unique_identifier
+        if identifier is None or request.object is None:
+            raise Refusal(ResultReason.INVALID_MESSAGE, "no identifier or no object")
+        self.received[identifier] = request.object
+        print("received", identifier)
 
 
 client.serve(Keys())

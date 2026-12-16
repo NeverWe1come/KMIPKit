@@ -1259,7 +1259,7 @@ mod docs_rust_keys_1 {
 
         // Retire. Revoking says why. KMIP destroys only a Pre-Active, Deactivated
         // or Compromised key (KMIP 2.1 §6.1.15, state model §4.57), so an active one
-        // is revoked first.
+        // is revoked first (in KMIP 3.0, `client.deactivate`).
         let reason = RevocationReason::new(RevocationReasonCode::CessationOfOperation).message("replaced");
         client.revoke(&key, reason).send()?;
         client.destroy(&key).send()?;

@@ -228,7 +228,7 @@ public sealed unsafe class Guard : NativeObject
     /// Calls <paramref name="listener"/> with every finding from now on, on the thread that sends the request, before it
     /// is sent; null stops it, and once that returns, or once the guard is freed, the old listener is called no more. It
     /// must be quick and must not block; what it throws is ignored. It may use its guard (a request of its own is
-    /// decided, and its findings told, on the same thread), but not change its own listener
+    /// decided, and its findings told, on the same thread), but not change any listener, its own or another's
     /// (<see cref="AgilityStatus.InvalidArgument"/>) nor dispose it.
     /// </summary>
     public void OnFinding(Action<Finding>? listener)

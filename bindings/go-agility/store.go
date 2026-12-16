@@ -374,7 +374,7 @@ func (s *Store) Refresh() ([]Change, error) {
 // first Guard, or the connection to a central server); nil stops it, and
 // once that returns it is called no more. A panic of it is ignored. It may
 // use its store (a refresh tells its changes on the same goroutine), but
-// not change its own listener nor close the store: that is an *Error of
+// not change any listener, its own or another's, nor close the store: that is an *Error of
 // StatusInvalidArgument.
 func (s *Store) OnChange(listener func(Change)) error {
 	pointer, err := s.get()
