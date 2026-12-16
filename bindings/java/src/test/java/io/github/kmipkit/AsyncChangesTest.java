@@ -396,7 +396,7 @@ class AsyncChangesTest {
     }
 
     @Test
-    void aFailedExchangeClosesTheTransport() {
+    void aFailedExchangeClosesTheTransport() throws InterruptedException {
         record Broken(String says, AsyncTransport answers) {}
 
         for (Broken broken : List.of(
