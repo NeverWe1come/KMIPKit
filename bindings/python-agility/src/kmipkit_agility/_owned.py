@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import threading
 import weakref
@@ -9,79 +10,151 @@ from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from ctypes import Array, addressof, c_uint8, c_void_p, memset, sizeof, string_at
 from enum import IntEnum
-from typing import Any
+from itertools import count
+from typing import Any, NoReturn
+
+from kmipkit import Id, Item
 
 from ._ffi import lib
 from .errors import INVALID_ARGUMENT, AgilityError
 
 
-class Inside(threading.local):
-    """Whether this thread is in the listener of a guard or a store. The
-    library refuses a listener that changes itself, but a thread that waits
-    in the library for it to end may have the lock the change needs."""
+class Listening:
+    """The listener of a guard or a store. The library has only a number, which
+    `tell` finds it by while this keeps it: a function of Python that it calls
+    cannot be freed under it, and one that refers to its guard or store does not
+    keep it for ever."""
 
-    depth = 0
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        # Whether this thread is in the listener. The library refuses one that
+        # changes itself, but a thread that waits in the library for it to end
+        # may have the lock the change needs.
+        self._inside = threading.local()
+        # The last is the one in use; before it, one the library may still have
+        # because an exception came while it was replaced.
+        self._kept: list[_Listener] = []
 
-    def __enter__(self) -> None:
-        self.depth += 1
-
-    def __exit__(self, *raised: object) -> None:
-        self.depth -= 1
-
-    def refuse(self) -> None:
-        if self.depth:
+    def refuse_inside(self) -> None:
+        if getattr(self._inside, "depth", 0):
             raise AgilityError(
                 INVALID_ARGUMENT,
                 "kmipkit-agility: a listener cannot change itself, nor close what holds it",
             )
 
+    def set(self, listener: Callable[[Any], object] | None, give: Callable[[int], None]) -> None:
+        """Puts `listener` in place of the one there is: `give` gives its number
+        to the library, and returns once the old one is called no more."""
+        self.refuse_inside()
+        with self._lock:
+            given = _Listener(listener, self._inside)
+            self._kept.append(given)
+            give(given.number)
+            del self._kept[:-1]
+
+    def forget(self) -> None:
+        """The library calls it no more."""
+        self._kept.clear()
+
+
+class _Listener:
+    def __init__(self, call: Callable[[Any], object] | None, inside: threading.local) -> None:
+        self.call = call
+        self.inside = inside
+        self.number = next(_numbers)
+        _listeners[self.number] = self
+
+
+_numbers = count(1)
+_listeners: weakref.WeakValueDictionary[int, _Listener] = weakref.WeakValueDictionary()
+
+
+def tell(number: int | None, read: Callable[[], object]) -> None:
+    """Calls the listener of `number`, if it is still there, with what `read`
+    gives; what it raises is ignored: nothing may cross into the library."""
+    listener = _listeners.get(number or 0)
+    if listener is None or listener.call is None:
+        return
+    inside = listener.inside
+    with contextlib.suppress(Exception):
+        told = read()
+        inside.depth = getattr(inside, "depth", 0) + 1
+        try:
+            listener.call(told)
+        finally:
+            inside.depth -= 1
+
 
 class _Held:
-    """A pointer of the library and how many calls use it. It refers to
+    """A pointer of the library and the threads that use it. It refers to
     nothing of its object, so that the finalizer can hold it."""
 
     def __init__(self, pointer: int | None, free: str) -> None:
         self._pointer = pointer
         self._free = free
-        self._calls = 0
+        # The thread of each call in progress: a listener uses its own guard.
+        self._users: list[int] = []
+        # The thread that is taking the pointer, or freeing it.
+        self._taker: int | None = None
         self._changed = threading.Condition(threading.Lock())
 
     @contextmanager
     def use(self, what: str) -> Iterator[int]:
+        me = threading.get_ident()
         with self._changed:
-            if self._pointer is None:
+            if self._pointer is None or self._taker is not None:
                 raise ValueError(f"the {what} is closed")
             pointer = self._pointer
-            self._calls += 1
+            self._users.append(me)
         try:
             yield pointer
         finally:
             with self._changed:
-                self._calls -= 1
+                self._users.remove(me)
                 self._changed.notify_all()
 
-    def take(self) -> int | None:
-        """The pointer, now the caller's, once no call uses it; None if it
-        was taken. From here on, a call that starts finds it closed."""
+    @contextmanager
+    def take(self, what: str) -> Iterator[int | None]:
+        """The pointer, now the caller's, once no call uses it; None if it was
+        taken. From here on, a call that starts finds it closed, and another
+        `take` waits for what is done inside the `with`."""
+        me = threading.get_ident()
         with self._changed:
-            pointer, self._pointer = self._pointer, None
-            try:
-                self._changed.wait_for(lambda: pointer is None or not self._calls)
-            except BaseException:  # Ctrl+C: it is still open.
-                self._pointer = pointer
-                raise
-        return pointer
+            if me in self._users:
+                raise AgilityError(
+                    INVALID_ARGUMENT,
+                    f"kmipkit-agility: the {what} is in use on this thread: "
+                    "close it after the call returns",
+                )
+            while self._taker is not None:
+                self._changed.wait()
+            self._taker = me
+        try:
+            with self._changed:
+                # Ctrl+C here: it is still open.
+                while self._pointer is not None and self._users:
+                    self._changed.wait()
+                pointer, self._pointer = self._pointer, None
+            yield pointer
+        finally:
+            with self._changed:
+                self._taker = None
+                self._changed.notify_all()
 
-    def free(self) -> None:
-        pointer = self.take()
-        if pointer:
-            getattr(lib(), self._free)(pointer)
+    def free(self, what: str) -> bool:
+        """Frees it, once; False if this thread is doing it already."""
+        if self._taker == threading.get_ident():
+            return False
+        with self.take(what) as pointer:
+            if pointer:
+                getattr(lib(), self._free)(pointer)
+        return True
 
     def finalize(self) -> None:
         """Frees it, unless a thread is in a call, as a daemon one may be at
         the exit of the interpreter: then it is left to the end of the process."""
-        if not self._calls:
-            self.free()
+        if not self._users and self._taker is None:
+            self.free("object")
 
 
 class Owned:
@@ -92,28 +165,72 @@ class Owned:
         self._held = _Held(handle, free)
         self._finalizer = weakref.finalize(self, self._held.finalize)
 
+    def __reduce_ex__(self, protocol: object) -> NoReturn:
+        raise TypeError(f"a {type(self).__name__} cannot be copied nor pickled")
+
     def _use(self) -> AbstractContextManager[int]:
         """The pointer, for the calls made inside the `with`: `close()` waits
-        for its end. No function of the program but a listener is called in it."""
+        for its end. No function of the program but a listener is called in it:
+        what it gives (a path) is converted before."""
         return self._held.use(type(self).__name__)
 
     def _give_away(self) -> int:
         """The pointer, which the caller now owns: closing this no longer frees it."""
-        handle = self._held.take()
-        if handle is None:
-            raise ValueError(f"the {type(self).__name__} is closed")
-        return handle
+        with self._held.take(type(self).__name__) as handle:
+            if handle is None:
+                raise ValueError(f"the {type(self).__name__} is closed")
+            return handle
 
     def close(self) -> None:
         """Frees it, once the calls in progress on it end. Closing it again
         does nothing."""
-        self._held.free()
+        self._held.free(type(self).__name__)
 
     def __enter__(self) -> Any:
         return self
 
     def __exit__(self, *exception: object) -> None:
         self.close()
+
+
+def expect(kind: type[Owned], value: object, what: str) -> None:
+    """Refuses a `value` of another class: the library would read its pointer
+    as that of a `kind`."""
+    if not isinstance(value, kind):
+        raise TypeError(f"{what} is a {kind.__name__}, not {type(value).__name__}")
+
+
+def whole(value: object, what: str, bits: int = 32) -> int:
+    """`value` as an unsigned number of C, which would cut a larger one."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"{what} is a whole number, not {type(value).__name__}")
+    if value < 0:
+        raise ValueError(f"{what} is negative: {value}")
+    if value >> bits:
+        raise ValueError(f"{what} is too large: {value}")
+    return int(value)
+
+
+def flag(value: object, what: str) -> bool:
+    """`value`, which is True or False: any text would be true."""
+    if not isinstance(value, bool):
+        raise TypeError(f"{what} is True or False, not {type(value).__name__}")
+    return value
+
+
+def identifier_text(identifier: str | Id | None) -> str | None:
+    """The identifier a server gave an object, or None: a reference, a name, a
+    placeholder or an index is not one, nor is an empty text."""
+    return identifier if isinstance(identifier, str) and identifier else None
+
+
+def read_item(address: int, length: int) -> Item:
+    """The item encoded at `address`, whose copy is wiped: it may hold a key."""
+    copy = bytearray((c_uint8 * length).from_address(address))
+    try:
+        return Item.decode(copy)
+    finally:
+        copy[:] = bytes(length)
 
 
 def c_text(text: str | os.PathLike[str] | None) -> bytes | None:

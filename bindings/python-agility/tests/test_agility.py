@@ -7,10 +7,12 @@ import contextlib
 import dataclasses
 import gc
 import os
+import pickle
 import queue
 import subprocess
 import threading
 import time
+import weakref
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
@@ -39,7 +41,6 @@ from kmipkit_agility import (
     Unavailable,
     _ffi,
 )
-from kmipkit_agility.store import _CALLED
 
 from .conftest import Server
 
@@ -509,7 +510,7 @@ def test_what_a_newer_library_says_is_not_lost() -> None:
     from kmipkit_agility._owned import known
     from kmipkit_agility.guard import _id_text, _is_key, _verdict, fits
 
-    def no_message() -> bytes:
+    def no_message() -> Item:
         raise AssertionError("no message to read")
 
     # A verdict this package does not know refuses.
@@ -533,9 +534,8 @@ def test_what_a_newer_library_says_is_not_lost() -> None:
     # An identifier is its text.
     from kmipkit import Id
 
-    assert _id_text(Id.reference("k1")) == "k1"
     assert _id_text("k2") == "k2"
-    for none in (Id.placeholder(), Id.index(1), None):
+    for none in (Id.reference("k1"), Id.placeholder(), Id.index(1), "", None):
         with pytest.raises(AgilityError, match="no identifier") as unnamed:
             _id_text(none)
         assert unnamed.value.status == agility.INTERNAL
@@ -680,12 +680,15 @@ def test_a_store_let_go_by_its_own_listener_calls_nothing_freed(tmp_path: Path) 
     put(1)
     held = [Store(Source.folder(tmp_path / "now"), every=timedelta(milliseconds=20))]
     held[0].guard().close()
-    before = len(_CALLED)
+    gone = weakref.ref(changed)
     held[0].on_change(changed)
+    del changed
     put(2)
     deadline = time.monotonic() + 10
-    while len(_CALLED) == before and time.monotonic() < deadline:
+    while gone() is not None and time.monotonic() < deadline:
+        gc.collect()
         time.sleep(0.01)
+    assert gone() is None, "kept for ever"
     time.sleep(0.1)  # The changes left of that refresh.
     assert (len(told), wrong) == (1, [])
 
@@ -707,3 +710,111 @@ def test_closing_waits_for_the_calls_in_progress() -> None:
     closing.join(10)
     assert not closing.is_alive()
     policy.close()
+
+
+def test_two_that_close_free_it_once_and_both_wait() -> None:
+    policy = Policy.from_yaml(POLICY)
+    taken: list[bool] = []
+
+    def close() -> None:
+        policy.close()
+        taken.append(policy._held._pointer is None)
+
+    closers = [threading.Thread(target=close, daemon=True) for _ in range(2)]
+    with policy._use():
+        for closer in closers:
+            closer.start()
+        time.sleep(0.1)
+        assert taken == []
+        # One that uses it would wait for itself.
+        with pytest.raises(AgilityError, match="in use on this thread") as refused:
+            policy.close()
+        assert refused.value.status == agility.INVALID_ARGUMENT
+    for closer in closers:
+        closer.join(10)
+    assert taken == [True, True]
+
+
+def test_an_interrupted_change_of_listener_keeps_the_one_given(
+    server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kmipkit_agility import guard as module
+
+    real = module.lib()  # type: ignore[attr-defined]
+
+    class Interrupted:
+        def __getattr__(self, name: str) -> Any:
+            return getattr(real, name)
+
+        def kmip_agility_guard_on_finding(self, *arguments: Any) -> int:
+            real.kmip_agility_guard_on_finding(*arguments)
+            raise KeyboardInterrupt
+
+    told: list[str] = []
+    with (
+        Policy.from_yaml(POLICY) as policy,
+        Guard(policy, Mode.WARN) as guard,
+        Client(options(server, request_hook=guard.hook)) as client,
+    ):
+        monkeypatch.setattr(module, "lib", Interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            guard.on_finding(lambda finding: told.append(finding.rule))
+        monkeypatch.setattr(module, "lib", lambda: real)
+        gc.collect()
+        client.send(aes(128))
+        assert told == ["no-short-aes"]
+
+
+def test_what_is_not_of_its_class_is_refused(tmp_path: Path, server: Server) -> None:
+    """Before the library reads a pointer as that of something else, or a
+    number cut short as another."""
+    wrong: Any
+    with Policy.from_yaml(POLICY) as policy, Guard(policy) as guard:
+        with Source.folder(tmp_path) as source:
+            for wrong in (
+                lambda: Guard(source),
+                lambda: guard.set_policy(source),
+                lambda: Store(policy),
+                lambda: agility.validate(tmp_path, keys=[policy]),
+                lambda: agility.deprecate(tmp_path, "payments", policy),
+                lambda: Policy(POLICY),  # type: ignore[call-arg]
+                lambda: Source(str(tmp_path)),  # type: ignore[call-arg]
+                lambda: pickle.dumps(guard),
+            ):
+                with pytest.raises(TypeError):
+                    wrong()
+        with pytest.raises(TypeError, match="floor is a Policy"):
+            Store(source := Source.folder(tmp_path), floor=source)  # type: ignore[arg-type]
+        for wrong, error in ((1 << 32, ValueError), (-1, ValueError), (True, TypeError)):
+            with pytest.raises(error):
+                guard.mode = wrong
+            with pytest.raises(error):
+                Guard(policy, wrong)
+        assert guard.mode is Mode.ENFORCE
+        with pytest.raises(ValueError, match="when_unavailable"):
+            Store(Source.folder(tmp_path), when_unavailable=1 << 32)  # type: ignore[arg-type]
+        data = agility.KeySignature("k", b"s")
+        for flag in ("one_is_enough", "accept_denied", "without_private_key"):
+            with Client(options(server)) as client, pytest.raises(TypeError, match=flag):
+                guard.verify_dual(client, b"", (data, data), **{flag: "false"})
+
+
+def test_the_keys_are_read_once(tmp_path: Path) -> None:
+    """Nor does a path that uses what the call uses wait for itself."""
+    private, public = keys(tmp_path, "one")
+    del private
+    folder = tmp_path / "policies"
+    folder.mkdir()
+    write(folder, version(1, "DES"))
+    (folder / "clients.yaml").write_text("format: 1\nclients: []\n")
+    with TrustedKey(public) as key:
+        given = [key]
+
+        class Growing:
+            def __fspath__(self) -> str:
+                given.append(given[0])
+                return str(folder)
+
+        # The policy is not signed, and only that is wrong.
+        assert len(agility.validate(Growing(), keys=given)) == 1
+        assert len(given) == 2

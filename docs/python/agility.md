@@ -26,6 +26,9 @@ export KMIPKIT_LIBRARY=$PWD/target/debug/libkmipkit_c.so
 export KMIPKIT_AGILITY_LIBRARY=$PWD/target/debug/libkmipkit_agility_c.so
 ```
 
+Install both packages from the same checkout: this one uses what no release
+of `kmipkit` has yet (0.4.0 does not have it).
+
 `KMIPKIT_AGILITY_LIBRARY` names the file of `kmipkit_agility_c`, as
 `KMIPKIT_LIBRARY` names the core's ([installation](install.md));
 `kmipkit_agility.load_library(path)`, called first, does the same. Without
@@ -53,8 +56,8 @@ looks.
 Each object that holds something of the library (`Policy`, `Guard`,
 `Store`...) is a context manager: close it when done (`close()` or the end
 of a `with`), or it is freed once it is no longer reachable. `close()` may
-be called from any thread, and waits for the calls in progress on the same
-object; from inside its own listener it is an `AgilityError` of status
+be called from any thread, also by several at once, and waits for the calls
+in progress on the same object; from inside its own listener it is an `AgilityError` of status
 `INVALID_ARGUMENT`, and closes nothing. A closed guard refuses every
 request. A guard of a store keeps the store alive, so that it keeps
 following it; a store whose listener refers to it, not closed, lasts until
@@ -63,7 +66,9 @@ Python's garbage collector finds them.
 What C cannot be given is refused before anything is called, with a
 `ValueError`: a text with a zero byte (C would cut it short there), a port
 out of 0-65535, a negative cap of `CentralServer`, a negative wait, a `Connection` without
-`certificate_file` and `key_file`. A verdict, or a kind of key request, of
+`certificate_file` and `key_file`, a mode or a tag that is not a number of 32
+bits. An object of another class (a `Source` for a `Policy`) is a
+`TypeError`, and so is an option that is not a boolean. A verdict, or a kind of key request, of
 a later library that this package does not know is a refusal
 (`AgilityError` of status `INTERNAL` for the key request), never a request
 sent as written.

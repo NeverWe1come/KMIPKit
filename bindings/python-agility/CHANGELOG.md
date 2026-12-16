@@ -93,3 +93,23 @@ A change to the package adds a line under **Unreleased** in the same commit.
 - A request of a later library whose fields have a type this package does not
   know is an error: it was sent without them. One without *Maximum Items* is
   sent without it, not with 0.
+- **Security**: a closed guard or store is freed once, whoever closes it at the same
+  time, and the listener it had is let go only then. A listener replaced while
+  it ran, and interrupted by Ctrl+C, could be called after it was freed.
+- **Security**: an object of another class (a `Source` for a `Policy`, a `Policy` for a
+  key) is a `TypeError`: the library read it as what it was not. `Policy(...)` and
+  `Source(...)` are not called directly, and nothing of the library can be copied
+  nor pickled.
+- **Security**: `through_the_client`, `one_is_enough`, `accept_denied` and
+  `without_private_key` are `True` or `False`: the text `"false"` turned them on.
+- **Security**: a mode, a tag, a version, an offset or a cap out of range is a
+  `ValueError`: `guard.mode = 2**32` turned the guard off.
+- **Security**: the keys of `signed_by` and `keys`, and the names of `Source.kmip`, are read
+  once: a list that changed meanwhile could leave out the signatures.
+- A path whose `__fspath__` closes the object it is given to does not wait for ever.
+- A store let go by its own listener does not keep that listener for ever, and a
+  closed guard does not keep its store.
+- The *Cryptographic Parameters* of a re-encryption and of two signatures are
+  erased from the copies made for the library.
+- `Encrypted.of` refuses an answer whose identifier is not a text, or is empty.
+- A failure whose text cannot be had does not hide the key a rotation had made.
