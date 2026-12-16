@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Only the hint of a failure is in the names of Go: what comes before its
@@ -42,8 +43,9 @@ func (c calls) Handle(_ context.Context, record slog.Record) error { c(record); 
 // logger that stay are of the same call, and the handles of the others go.
 func TestTheLevelAndTheLoggerOfTheLogsStayTogether(t *testing.T) {
 	defer DisableLogging()
-	fail := func() { _, _ = Connect(&Options{Host: "localhost", Port: 1}) }
-	for range 100 {
+	fail := func() { _, _ = Connect(&Options{Host: "127.0.0.1", Port: 1, ConnectTimeout: 100 * time.Millisecond}) }
+	// Few times: on Windows a refused connection takes its whole timeout.
+	for range 20 {
 		var mu sync.Mutex
 		var got []slog.Level // Of the logger at LevelTrace.
 		all := slog.New(calls(func(record slog.Record) {
