@@ -624,4 +624,57 @@ public sealed class AgilityTest
         Profiles.LoadText(File.ReadAllText(file));
         Fails(AgilityStatus.InvalidArgument, () => Profiles.LoadText("format: 1\nnothing: here\n"));
     }
+
+    /// <summary>A store that is lost is freed though its listener refers to it, or runs: no finalizer waits for it.</summary>
+    [Fact]
+    public void ALostStoreIsFreedAndHoldsNoFinalizer()
+    {
+        using var folder = new Folder();
+        File.WriteAllText(folder.At("payments.yaml"), Yaml);
+        WeakReference lost = Lose(folder);
+        for (int i = 0; i < 100 && lost.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        Assert.False(lost.IsAlive, "its own listener keeps it");
+
+        using var inside = new ManualResetEventSlim();
+        using var goOn = new ManualResetEventSlim();
+        LoseRunning(folder, inside, goOn);
+        Assert.True(inside.Wait(10_000));
+        var collecting = new Thread(() =>
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        });
+        collecting.Start();
+        bool ended = collecting.Join(10_000);
+        goOn.Set();
+        Assert.True(ended, "the finalizers wait for the listener");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference Lose(Folder folder)
+    {
+        var store = new Store(Source.Folder(folder.Path));
+        store.OnChange(_ => store.Policies());
+        store.Guard(Mode.Enforce).Dispose();
+        return new WeakReference(store);
+    }
+
+    /// <summary>Its thread reads the policy, and its listener does not end until <paramref name="goOn"/>.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void LoseRunning(Folder folder, ManualResetEventSlim inside, ManualResetEventSlim goOn)
+    {
+        var store = new Store(Source.Folder(folder.Path), new StoreOptions { Every = TimeSpan.FromMilliseconds(20) });
+        store.Guard(Mode.Enforce).Dispose();
+        store.OnChange(_ =>
+        {
+            inside.Set();
+            goOn.Wait(30_000);
+        });
+        Write(folder.Path, Version(8, "DES"));
+        inside.Wait(10_000);
+    }
 }

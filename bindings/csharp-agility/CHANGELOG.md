@@ -48,3 +48,9 @@ A change to the package adds a line under **Unreleased** in the same commit.
 - A request of a later library whose fields have a type this package does not
   know is an error: it was sent without them. One without *Maximum Items* is
   sent without it, not with 0.
+- **Security**: a list of keys another thread changes while it is read could be
+  read past its end, or give a store no key to ask signatures of. Its length is
+  read once.
+- A `Guard` or a `Store` nobody disposed was never freed if its listener referred
+  to it. What is lost is freed on the thread pool: the finalizers waited for a
+  listener that was running.

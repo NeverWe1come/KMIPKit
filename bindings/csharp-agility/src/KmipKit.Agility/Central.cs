@@ -94,8 +94,7 @@ public sealed unsafe class CentralServer : NativeObject
         made.Address = arena.WriteText(options.Address, nameof(options.Address));
         made.EveryMs = Given.Millis(options.Every);
         made.PingMs = Given.Millis(options.PingEvery);
-        made.SignedBy = holds.Pointers(arena, options.SignedBy);
-        made.SignedByCount = (nuint)(options.SignedBy?.Count ?? 0);
+        (made.SignedBy, made.SignedByCount) = holds.Pointers(arena, options.SignedBy);
         made.ClientsFile = arena.WriteText(options.Clients, nameof(options.Clients));
         made.StateFolder = arena.WriteText(options.State, nameof(options.State));
         made.Handshakes = Count(options.Handshakes);
@@ -174,12 +173,13 @@ public static class Admin
     {
         using var arena = new MarshalArena();
         using var holds = new Holds();
+        (nint signers, nuint count) = holds.Pointers(arena, keys);
         AgilityException.Check(
             AgilityNative.kmip_agility_validate(
                 arena.Required(folder),
                 arena.WriteText(clients, nameof(clients)),
-                holds.Pointers(arena, keys),
-                (nuint)(keys?.Count ?? 0),
+                signers,
+                count,
                 arena.WriteText(state, nameof(state)),
                 out nint mistakes,
                 out nint error),

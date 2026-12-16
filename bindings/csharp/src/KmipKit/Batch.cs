@@ -87,14 +87,7 @@ public sealed class Batch : IDisposable
         _lock = new HandleLock(handle, Native.kmip_batch_free, "batch", oneAtATime: true);
     }
 
-    ~Batch()
-    {
-        nint h = _lock.TryTakeForFinalizer(this);
-        if (h != 0)
-        {
-            Native.kmip_batch_free(h);
-        }
-    }
+    ~Batch() => _lock.FreeFromFinalizer(this);
 
     /// <summary>Sets how the server proceeds after a failing item (<see cref="Spec.BatchErrorContinuationOption"/>).</summary>
     public Batch WithOnError(uint option)

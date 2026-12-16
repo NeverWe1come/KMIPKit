@@ -11,6 +11,7 @@ namespace KmipKit;
 /// - Tracks active calls and the clients a pool has lent.
 /// - Prevents freeing while any call is running or any client is lent.
 /// - Detects and rejects re-entrant calls or Dispose() from inside a callback on the same thread.
+/// - Frees once, whoever closes it at the same time or from a function that freeing it calls.
 /// </summary>
 internal sealed class HandleLock
 {
@@ -18,19 +19,23 @@ internal sealed class HandleLock
     private readonly Action<nint> _free;
     private readonly string _what;
     private readonly bool _oneAtATime;
+    private readonly bool _nests;
     private readonly HashSet<int> _threads = new();
     private nint _handle;
     private int _calls;
     private int _held;
     private bool _closing;
-    private bool _freeing;
+    /// <summary>The thread that is freeing the handle; 0 for none.</summary>
+    private int _freer;
 
-    internal HandleLock(nint handle, Action<nint> free, string what, bool oneAtATime = false)
+    /// <summary><paramref name="nests"/>: a callback may use the handle of the call it is in.</summary>
+    internal HandleLock(nint handle, Action<nint> free, string what, bool oneAtATime = false, bool nests = false)
     {
         _handle = handle;
         _free = free;
         _what = what;
         _oneAtATime = oneAtATime;
+        _nests = nests;
     }
 
     internal bool IsClosed
@@ -44,14 +49,15 @@ internal sealed class HandleLock
         }
     }
 
-    /// <summary>Whether this thread is in a call with the handle: it is then in a callback of that call.</summary>
+    /// <summary>Whether this thread is in a call with the handle, or frees it: it is then in a callback of that.</summary>
     internal bool IsInCallHere
     {
         get
         {
             lock (_sync)
             {
-                return _threads.Contains(Environment.CurrentManagedThreadId);
+                int me = Environment.CurrentManagedThreadId;
+                return _threads.Contains(me) || _freer == me;
             }
         }
     }
@@ -60,9 +66,10 @@ internal sealed class HandleLock
     {
         int me = Environment.CurrentManagedThreadId;
         nint handle;
+        bool outer;
         lock (_sync)
         {
-            if (_threads.Contains(me))
+            if (!_nests && _threads.Contains(me))
             {
                 throw new InvalidOperationException(
                     $"the {_what} is already in a call on this thread: a callback cannot re-enter it");
@@ -76,7 +83,7 @@ internal sealed class HandleLock
                 throw new ObjectDisposedException(_what, $"the {_what} is closed");
             }
             _calls++;
-            _threads.Add(me);
+            outer = _threads.Add(me);
             handle = _handle;
         }
         try
@@ -88,7 +95,10 @@ internal sealed class HandleLock
             lock (_sync)
             {
                 _calls--;
-                _threads.Remove(me);
+                if (outer)
+                {
+                    _threads.Remove(me);
+                }
                 Monitor.PulseAll(_sync);
             }
         }
@@ -122,7 +132,8 @@ internal sealed class HandleLock
 
     /// <summary>
     /// Refuses new calls, waits for those under way and frees the handle. <paramref name="closeLent"/>
-    /// closes what the handle has lent, which is waited for too.
+    /// closes what the handle has lent, which is waited for too. From a function that freeing it calls (the
+    /// Dispose of a transport), it does nothing: it is being closed.
     /// </summary>
     internal bool Close(Action? closeLent = null)
     {
@@ -134,6 +145,10 @@ internal sealed class HandleLock
             {
                 throw new InvalidOperationException(
                     $"the {_what} cannot be closed from inside a callback it invoked");
+            }
+            if (_freer == me)
+            {
+                return false;
             }
             _closing = true;
             Monitor.PulseAll(_sync);
@@ -153,15 +168,8 @@ internal sealed class HandleLock
         }
         lock (_sync)
         {
-            while (_freeing)
-            {
-                Monitor.Wait(_sync);
-            }
-            if (_handle == 0)
-            {
-                return false;
-            }
-            while (_calls > 0 || _held > 0)
+            // All in one wait: while it waits for a call, another thread may begin to free it.
+            while (_freer != 0 || _calls > 0 || _held > 0)
             {
                 Monitor.Wait(_sync);
             }
@@ -170,7 +178,7 @@ internal sealed class HandleLock
                 return false;
             }
             handle = _handle;
-            _freeing = true;
+            _freer = me;
         }
         try
         {
@@ -181,7 +189,7 @@ internal sealed class HandleLock
             lock (_sync)
             {
                 _handle = 0;
-                _freeing = false;
+                _freer = 0;
                 Monitor.PulseAll(_sync);
             }
         }
@@ -189,10 +197,23 @@ internal sealed class HandleLock
     }
 
     /// <summary>
-    /// Called from the finalizer of <paramref name="owner"/>: takes ownership only if idle and
-    /// uncontended. If not, the finalizer runs again at a later collection.
+    /// Called from the finalizer of <paramref name="owner"/>: frees the handle on the thread pool, since freeing it may
+    /// wait, or call the program, and every finalizer of the process waits for this one.
     /// </summary>
-    internal nint TryTakeForFinalizer(object owner)
+    internal void FreeFromFinalizer(object owner)
+    {
+        nint handle = TryTakeForFinalizer(owner);
+        if (handle != 0)
+        {
+            ThreadPool.UnsafeQueueUserWorkItem(_ => _free(handle), null);
+        }
+    }
+
+    /// <summary>
+    /// Takes ownership only if idle and uncontended. If not, the finalizer of <paramref name="owner"/> runs again at a
+    /// later collection.
+    /// </summary>
+    private nint TryTakeForFinalizer(object owner)
     {
         if (!Monitor.TryEnter(_sync, 0))
         {
@@ -205,7 +226,7 @@ internal sealed class HandleLock
             {
                 return 0;
             }
-            if (_freeing || _calls > 0 || _held > 0)
+            if (_freer != 0 || _calls > 0 || _held > 0)
             {
                 GC.ReRegisterForFinalize(owner);
                 return 0;

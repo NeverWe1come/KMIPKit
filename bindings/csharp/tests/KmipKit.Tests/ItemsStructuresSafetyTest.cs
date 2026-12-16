@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using KmipKit.Spec;
@@ -190,5 +191,27 @@ public sealed class ItemsStructuresSafetyTest
         closed.Dispose(); // idempotent
         Assert.True(closed.IsClosed);
         Assert.Throws<ObjectDisposedException>(() => closed.DiscoverVersions(new DiscoverVersionsRequest()));
+    }
+
+    /// <summary>A list another thread adds to: it has one more each time its length is asked.</summary>
+    private sealed class Growing : IReadOnlyList<uint>
+    {
+        private int _count;
+
+        public int Count => ++_count;
+
+        public uint this[int index] => 7;
+
+        public IEnumerator<uint> GetEnumerator() => throw new NotSupportedException();
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Fact]
+    public unsafe void AListThatGrowsIsWrittenInItsRoom()
+    {
+        using var arena = new MarshalArena();
+        KmipU32List written = arena.WriteUIntList(new Growing());
+        Assert.Equal((nuint)1, written.Count);
     }
 }

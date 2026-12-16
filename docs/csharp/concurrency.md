@@ -147,7 +147,9 @@ static async Task<string> CreateAndDestroyAsync(AsyncPool pool, CreateRequest re
   `DisposeAsync()` throw `InvalidOperationException` if called from a function
   that an `AsyncPool` calls, this or another: its trace, its request hook (also
   when `ValidateRequest` or `PreviewRequest` asks it) or its transport; or from a
-  `LogSink`, which may run on the pool's native thread. It could wait for itself.
+  `LogSink`, which may run on the pool's native thread. So they do in what the
+  transport of the pool does after an `await`, or in a task it started, while its
+  exchange is not answered. It could wait for itself.
   Any other function, such as a trace of a `Client`, may close it.
 
 ### Changing the asynchronous pool
@@ -168,7 +170,9 @@ static void RenewTicket(AsyncPool pool, Item old, Item renewed)
 ```
 
 - They send nothing and do not wait, whatever is in flight. Any thread may call
-  them, the library's own (a trace, for one) included.
+  them, the library's own (a trace, for one) included, and so may the request
+  hook when `ValidateRequest` or `PreviewRequest` asks it. The hook cannot call
+  those two itself: it throws `InvalidOperationException`.
 - A change holds for the requests that take a connection after it, whoever sends
   them. A request already on a connection keeps what it had.
 - The old trace may still be called by the requests sent before `SetTrace`
@@ -220,7 +224,7 @@ await using var pool = AsyncPool.Over(
 | `ClientOptions.Trace` / `AsyncPool.SetTrace` on an `AsyncPool` | The native pool worker thread: must be fast, must not block, and must not dispose the pool. |
 | A request hook (`ClientOptions.RequestHook`, `Client.SetRequestHook`) of a `Client` or `Pool` | The thread calling the client, before the request is sent. |
 | A request hook of an `AsyncPool` | The native pool worker thread, with the same rules as its trace. In `ValidateRequest` and `PreviewRequest`, the thread that calls them. |
-| `ITransport.Exchange` / `Dispose` | The thread calling the client. |
+| `ITransport.Exchange` / `Dispose` | The thread calling the client; `Dispose`, of a `Client` nobody disposed, the .NET thread pool. |
 | `IAsyncTransport.ExchangeAsync` / `Dispose` | The native pool worker thread; `Dispose` also on the thread that closes the pool. Neither may block. |
 | `Handler` callbacks (`OnPut`, `OnNotify`, `OnQuery`, `OnMessage`) | The thread calling `Serve` or `Kmip.Respond`. |
 | `await` continuations on `AsyncPool` tasks | The .NET thread pool (`RunContinuationsAsynchronously`). |

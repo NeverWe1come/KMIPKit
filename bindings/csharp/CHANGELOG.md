@@ -91,3 +91,20 @@ the binary interface it was generated for (`Abi.AbiVersion`).
 - **Security**: `Item.ToString()` hides what the library hides: everything inside a
   *Credential Value* but who it is for, and the texts and numbers that stand
   where a secret goes.
+- **Security**: a `Client`, a pool or another handle disposed by two threads at
+  once while a call ran could be freed twice.
+- **Security**: a list of a request another thread adds to while it is sent could
+  be written past its room in memory. Its length is read once.
+- A transport whose `Dispose()` disposes its own `Client` waited for itself for
+  ever, and so did `Pool.Dispose()` in a callback of a lent client that another
+  thread was disposing.
+- A `Client` or a pool nobody disposed was never freed if its trace, its request
+  hook or its transport referred to it. The `Dispose()` of the transport of a lost
+  `Client` ran on the thread of the finalizers; now, as all that frees what is
+  lost, on the thread pool.
+- The request hook of an `AsyncPool` can change the pool when `ValidateRequest` or
+  `PreviewRequest` asks it, as when a request does.
+- An `IAsyncTransport` that disposed its pool after an `await`, in an exchange,
+  waited for itself: it throws `InvalidOperationException`, as before the `await`.
+- Logs turned on by a log sink while another thread turned them off could stay on
+  with nobody told.

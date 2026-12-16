@@ -19,11 +19,18 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
     private Registered _trace;
     private Registered _hook;
 
-    private AsyncPool(nint handle, Registered trace, Registered hook)
+    /// <summary>The transport of the program, which the library closes; null for TLS.</summary>
+    private readonly Upcalls.Carrier? _carrier;
+    private readonly Registration? _transport;
+
+    private AsyncPool(
+        nint handle, Registered trace, Registered hook, Upcalls.Carrier? carrier = null, Registration? transport = null)
     {
+        _carrier = carrier;
+        _transport = transport;
         _trace = trace;
         _hook = hook;
-        _lock = new HandleLock(handle, Free, "asynchronous pool");
+        _lock = new HandleLock(handle, Free, "asynchronous pool", nests: true);
     }
 
     /// <summary>
@@ -32,13 +39,12 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
     /// called. So each holds the one that replaced it, and a request the first: a function that was replaced goes
     /// with the last request that could call it, and no list of them grows.
     /// </summary>
-    private sealed class Registered
+    private sealed class Registered(object? function)
     {
+        private readonly Registration _function = new(function);
         private int _holders = 1;
 
-        internal Registered(object? function) => User = Upcalls.Register(function);
-
-        internal nint User { get; }
+        internal nint User => _function.User;
 
         private Registered? Next { get; set; }
 
@@ -55,26 +61,19 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
         {
             for (Registered? one = this; one is not null && Interlocked.Decrement(ref one._holders) == 0; one = one.Next)
             {
-                Upcalls.Unregister(one.User);
+                one._function.Release();
             }
         }
     }
 
-    ~AsyncPool()
-    {
-        nint h = _lock.TryTakeForFinalizer(this);
-        if (h != 0)
-        {
-            // Free on a background thread pool worker so the finalizer thread never blocks waiting for I/O.
-            ThreadPool.UnsafeQueueUserWorkItem(_ => Free(h), null);
-        }
-    }
+    ~AsyncPool() => _lock.FreeFromFinalizer(this);
 
     private void Free(nint handle)
     {
         Native.kmip_async_pool_free(handle);
         _trace.Release();
         _hook.Release();
+        _transport?.Release();
     }
 
     /// <summary>
@@ -134,13 +133,14 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
     {
         ArgumentNullException.ThrowIfNull(transport);
         Library.RequireAsync();
-        nint user = Upcalls.Register(new Upcalls.Carrier(transport));
+        var carrier = new Upcalls.Carrier(transport);
+        var given = new Registration(carrier);
         try
         {
             using var arena = new MarshalArena();
             var cTransport = (KmipAsyncTransport*)arena.Alloc((nuint)sizeof(KmipAsyncTransport));
             cTransport->Size = (nuint)sizeof(KmipAsyncTransport);
-            cTransport->User = user;
+            cTransport->User = given.User;
             cTransport->Exchange = Upcalls.AsyncTransportExchangePtr;
             cTransport->Close = Upcalls.AsyncTransportClosePtr;
             nint outPtr = arena.AllocPointer();
@@ -148,11 +148,11 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
             KmipException.Check(
                 Native.kmip_async_pool_over((nint)cTransport, version.HasValue ? (uint)version.Value : 0u, outPtr, errPtr),
                 errPtr);
-            return new AsyncPool(*(nint*)outPtr, new Registered(null), new Registered(null));
+            return new AsyncPool(*(nint*)outPtr, new Registered(null), new Registered(null), carrier, given);
         }
         catch
         {
-            Upcalls.Unregister(user);
+            given.Release();
             throw;
         }
     }
@@ -456,6 +456,11 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
     /// <summary><see cref="HandleLock.Use{T}"/> for a call that asks the request hook itself, which is kept until it ends.</summary>
     private T Judged<T>(Func<nint, T> action)
     {
+        if (_lock.IsInCallHere)
+        {
+            throw new InvalidOperationException(
+                "the request hook of an asynchronous pool cannot ask it to judge a request: it would ask itself");
+        }
         Registered hook;
         lock (_functions)
         {
@@ -528,7 +533,8 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
     /// <summary>Waits for all in-flight operations to finish, closes all connections, and stops the worker thread.</summary>
     /// <exception cref="InvalidOperationException">
     /// In a function an asynchronous pool calls, this or another (its trace, its request hook, its transport), or in a
-    /// log sink: it could wait for itself.
+    /// log sink; or in what its own transport does, after an <c>await</c> too, for an exchange not answered yet: it
+    /// could wait for itself.
     /// </exception>
     public void Dispose()
     {
@@ -538,9 +544,9 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
     }
 
     /// <summary>Closing a pool waits for its thread, and for the calls that ask its hook.</summary>
-    private static void RefuseOnAPoolThread()
+    private void RefuseOnAPoolThread()
     {
-        if (Upcalls.MayBeOnAPoolThread)
+        if (Upcalls.MayBeOnAPoolThread || _carrier?.IsExchangingHere == true)
         {
             throw new InvalidOperationException(
                 "an asynchronous pool cannot be closed by a function an asynchronous pool calls, nor by a log sink");

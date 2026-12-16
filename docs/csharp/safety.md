@@ -48,11 +48,15 @@ How `HandleLock` guards every handle:
   sending it once they are closed throws `ObjectDisposedException`. A
   `Connection` does not need its `Listener`.
 - **Finalizer safety net:** all six types define finalizers calling
-  `HandleLock.TryTakeForFinalizer()` so leaked handles are still freed by GC,
-  a `Pool` after the clients it lent
-  (`AsyncPool`'s finalizer queues native teardown onto the `ThreadPool` so it
-  never blocks the GC finalizer thread). Always dispose explicitly rather than
+  `HandleLock.FreeFromFinalizer()` so leaked handles are still freed by GC,
+  a `Pool` after the clients it lent. They are freed on the `ThreadPool`, where
+  the `Dispose()` of a transport is then called: that never blocks the GC
+  finalizer thread. A trace, a request hook or a transport that refers to its own
+  `Client` or pool does not keep it alive. Always dispose explicitly rather than
   relying on finalizers.
+- **Disposing at once from several threads** frees the handle once; each returns
+  when it is freed. A transport whose `Dispose()` disposes its own `Client` does
+  nothing more: it is being closed.
 
 Requests, responses, `Item`, `Attributes`, `Profile`, `DetectedProfile`, and
 `ProbeResult` hold **no** native handles and do not need disposal.
@@ -81,7 +85,9 @@ Safety guarantees on every upcall:
   `Pool.Dispose()` from a callback of a client it lent. Similarly, calling
   `AsyncPool.Dispose()` from a function that an `AsyncPool` calls, this or
   another (its trace, its request hook, its transport), or from a `LogSink`,
-  throws `InvalidOperationException`; any other function, such as a trace of a
+  throws `InvalidOperationException`, and so does calling it from what its own
+  transport does after an `await`, or in a task it started, while the exchange is
+  not answered; any other function, such as a trace of a
   `Client`, may close it. What an `AsyncPool` calls on its own thread may
   [change the pool](concurrency.md#changing-the-asynchronous-pool) or send a
   request, but not wait for an answer.
@@ -96,7 +102,8 @@ Safety guarantees on every upcall:
   and write them to `System.Diagnostics.Trace`.
 - **No GC pointers passed to C:** `Upcalls` maps a monotonic integer ID to the
   managed target in a `ConcurrentDictionary<nint, object>`. Native code never
-  holds raw pointers into the .NET GC heap.
+  holds raw pointers into the .NET GC heap. The table refers weakly to what a
+  client or a pool was given, which that object keeps alive.
 
 ## NativeAOT safety
 

@@ -79,9 +79,10 @@ public sealed class Policy : NativeObject
         ArgumentNullException.ThrowIfNull(keys);
         using var arena = new MarshalArena();
         using var holds = new Holds();
+        (nint signers, nuint count) = holds.Pointers(arena, keys);
         AgilityException.Check(
             AgilityNative.kmip_agility_policy_from_signed_yaml(
-                arena.Required(text), holds.Pointers(arena, keys), (nuint)keys.Count, out nint made, out nint error),
+                arena.Required(text), signers, count, out nint made, out nint error),
             error);
         return new Policy(made);
     }

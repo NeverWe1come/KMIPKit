@@ -262,14 +262,7 @@ public sealed class Listener : IDisposable
         _lock = new HandleLock(handle, Native.kmip_listener_free, "listener");
     }
 
-    ~Listener()
-    {
-        nint h = _lock.TryTakeForFinalizer(this);
-        if (h != 0)
-        {
-            Native.kmip_listener_free(h);
-        }
-    }
+    ~Listener() => _lock.FreeFromFinalizer(this);
 
     /// <summary>Binds a TLS listener with <paramref name="options"/>.</summary>
     public static unsafe Listener Bind(ListenerOptions options)
@@ -370,14 +363,7 @@ public sealed class Connection : IDisposable
         _lock = new HandleLock(handle, Native.kmip_connection_free, "connection", oneAtATime: true);
     }
 
-    ~Connection()
-    {
-        nint h = _lock.TryTakeForFinalizer(this);
-        if (h != 0)
-        {
-            Native.kmip_connection_free(h);
-        }
-    }
+    ~Connection() => _lock.FreeFromFinalizer(this);
 
     /// <summary>Whether the connection is closed.</summary>
     public bool IsClosed => _lock.IsClosed;
