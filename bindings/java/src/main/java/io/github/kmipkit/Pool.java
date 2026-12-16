@@ -3,6 +3,7 @@ package io.github.kmipkit;
 import static java.lang.foreign.ValueLayout.ADDRESS;
 
 import java.lang.foreign.MemorySegment;
+import java.lang.ref.Reference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -34,6 +35,8 @@ public final class Pool implements AutoCloseable {
     private final Handle handle;
     /** Taking a client shares the pool; closing it does not. */
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
+    /** Set when the pool starts closing: no client is lent from then on. */
+    private volatile boolean closing;
     /** The clients lent and not given back: weakly, so that a lost one is collected. */
     private final Set<Client> lent = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
@@ -55,6 +58,7 @@ public final class Pool implements AutoCloseable {
      * @param size the most connections at once
      * @return the pool
      * @throws KmipException if the options cannot work
+     * @throws IllegalArgumentException if {@code size} is negative
      */
     public static Pool open(ClientOptions options, int size) {
         Consumer<Event> trace = options.trace();
@@ -64,7 +68,8 @@ public final class Pool implements AutoCloseable {
         try (Marshal marshal = new Marshal()) {
             MemorySegment out = marshal.pointer();
             MemorySegment error = marshal.pointer();
-            KmipException.check(Native.kmip_pool_new(options.write(marshal, user, hookUser), size, out, error), error);
+            KmipException.check(Native.kmip_pool_new(options.write(marshal, user, hookUser),
+                Marshal.size(size, "size"), out, error), error);
             return new Pool(out.get(ADDRESS, 0), user, hookUser);
         } catch (Throwable failure) {
             for (MemorySegment registered : new MemorySegment[] {user, hookUser}) {
@@ -79,9 +84,12 @@ public final class Pool implements AutoCloseable {
     private <T> T shared(Function<MemorySegment, T> body) {
         lock.readLock().lock();
         try {
+            refuseClosing();
             return body.apply(handle.get("pool"));
         } finally {
             lock.readLock().unlock();
+            // Until here the cleaner must not free what the call uses.
+            Reference.reachabilityFence(this);
         }
     }
 
@@ -122,9 +130,21 @@ public final class Pool implements AutoCloseable {
         });
     }
 
+    private void refuseClosing() {
+        if (closing) {
+            throw new IllegalStateException("the pool is closed");
+        }
+    }
+
     private Client lend(MemorySegment pointer) {
         Client client = Client.lent(pointer, this);
         lent.add(client);
+        // Had by a call that waited when the pool began to close: given back,
+        // for the next that waits.
+        if (closing) {
+            client.close();
+            refuseClosing();
+        }
         return client;
     }
 
@@ -152,7 +172,8 @@ public final class Pool implements AutoCloseable {
 
     /**
      * Closes the clients it lent (waiting for a call one of them is making),
-     * then the pool. Closing twice does nothing.
+     * then the pool. A {@link #get} that waits in another thread throws
+     * {@link IllegalStateException}. Closing twice does nothing.
      *
      * @throws IllegalStateException if called from a function the library
      *     calls (the pool's trace) while this thread takes a connection of the
@@ -172,16 +193,17 @@ public final class Pool implements AutoCloseable {
                 }
             }
         }
+        closing = true;
+        List<Client> outstanding;
+        synchronized (lent) {
+            outstanding = new ArrayList<>(lent);
+        }
+        // Before the lock: a call that waits for one of them holds it.
+        for (Client client : outstanding) {
+            client.close();
+        }
         lock.writeLock().lock();
         try {
-            // No client can be taken while the others are closed.
-            List<Client> outstanding;
-            synchronized (lent) {
-                outstanding = new ArrayList<>(lent);
-            }
-            for (Client client : outstanding) {
-                client.close();
-            }
             handle.close();
         } finally {
             lock.writeLock().unlock();
@@ -190,7 +212,7 @@ public final class Pool implements AutoCloseable {
 
     @Override
     public String toString() {
-        if (handle.isClosed()) {
+        if (closing) {
             return "Pool[closed]";
         }
         return "Pool[size=" + size() + ", idle=" + idle() + "]";

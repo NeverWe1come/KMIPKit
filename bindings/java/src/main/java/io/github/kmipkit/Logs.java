@@ -8,6 +8,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -42,7 +43,10 @@ final class Logs {
     private static final ReentrantLock SETTING = new ReentrantLock();
 
     /** Whether the JVM's end turns the logs off. */
-    private static volatile boolean hooked;
+    private static final AtomicBoolean HOOKED = new AtomicBoolean();
+
+    /** Whether this thread is in {@link #line}. */
+    private static final ThreadLocal<Boolean> IN_LINE = ThreadLocal.withInitial(() -> false);
 
     /** Whether the JVM is ending: the library is not to call Java any more. */
     private static volatile boolean ended;
@@ -70,10 +74,16 @@ final class Logs {
     /** Called by the library, from any thread, for each line. */
     static void line(MemorySegment context, int level, MemorySegment target, MemorySegment text) {
         Upcalls.guarded(() -> {
-            System.Logger logger = System.getLogger(loggerName(Read.cText(target)));
-            System.Logger.Level of = level(level);
-            if (logger.isLoggable(of)) {
-                logger.log(of, inJava(level, Read.cText(text)));
+            // The library drops the lines a logger causes: never one in another.
+            IN_LINE.set(true);
+            try {
+                System.Logger logger = System.getLogger(loggerName(Read.cText(target)));
+                System.Logger.Level of = level(level);
+                if (logger.isLoggable(of)) {
+                    logger.log(of, inJava(level, Read.cText(text)));
+                }
+            } finally {
+                IN_LINE.set(false);
             }
         });
     }
@@ -141,10 +151,9 @@ final class Logs {
             return;
         }
         setting(() -> {
-            if (!hooked && !ended) {
+            if (!ended && HOOKED.compareAndSet(false, true)) {
                 try {
                     Runtime.getRuntime().addShutdownHook(new Thread(Logs::quiet, "kmipkit-logs-off"));
-                    hooked = true;
                 } catch (IllegalStateException ending) {
                     ended = true;
                 }
@@ -167,7 +176,7 @@ final class Logs {
 
     /** One at a time, but for a logger in the middle of a line. */
     private static void setting(Runnable change) {
-        if (Upcalls.inside()) {
+        if (IN_LINE.get()) {
             change.run();
             return;
         }

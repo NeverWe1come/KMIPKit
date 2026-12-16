@@ -343,7 +343,7 @@ public final class Attributes implements Iterable<Item> {
                 }
             }
             return list;
-        } catch (RuntimeException failure) {
+        } catch (Throwable failure) {
             Native.kmip_attributes_free(list);
             throw failure;
         }

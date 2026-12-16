@@ -1,6 +1,7 @@
 package io.github.kmipkit;
 
 import java.lang.foreign.MemorySegment;
+import java.lang.ref.Reference;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -27,6 +28,8 @@ public final class Connection implements AutoCloseable {
             return body.apply(handle.get("connection"));
         } finally {
             lock.unlock();
+            // Until here the cleaner must not free what the call uses.
+            Reference.reachabilityFence(this);
         }
     }
 

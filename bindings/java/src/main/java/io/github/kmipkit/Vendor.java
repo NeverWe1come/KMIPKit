@@ -26,9 +26,19 @@ public record Vendor(String product, boolean versioned, int major, int minor, in
     private static final long MINOR = Layouts.offset(Structs.KMIP_VENDOR, "minor");
     private static final long PATCH = Layouts.offset(Structs.KMIP_VENDOR, "patch");
 
-    /** Checks the product is named. */
+    /**
+     * Checks the product is named, and the version.
+     *
+     * @throws IllegalArgumentException if a number of the version is not from
+     *     0 to 65535, what the C ABI takes
+     */
     public Vendor {
         Objects.requireNonNull(product, "product");
+        for (int number : new int[] {major, minor, patch}) {
+            if (number < 0 || number > 65535) {
+                throw new IllegalArgumentException("not a number of a version, from 0 to 65535: " + number);
+            }
+        }
     }
 
     /**

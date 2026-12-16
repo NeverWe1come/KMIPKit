@@ -229,4 +229,37 @@ class ReentryTest {
         assertInstanceOf(IllegalStateException.class, after);
         assertEquals("AsyncPool[closed]", pool.toString());
     }
+
+    /** Each get that waits for the only connection ends, though what the first was given is never closed. */
+    @Test
+    void closingAPoolEndsTheGetsThatWait() throws Exception {
+        Pool pool = Pool.open(TestServer.get().options(), 1);
+        Client lent = pool.get();
+        List<CompletableFuture<Client>> waiting = new java.util.ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            CompletableFuture<Client> got = new CompletableFuture<>();
+            waiting.add(got);
+            Thread.ofPlatform().daemon().start(() -> {
+                try {
+                    got.complete(pool.get());
+                } catch (RuntimeException failure) {
+                    got.completeExceptionally(failure);
+                }
+            });
+        }
+        Thread.sleep(300);
+        Thread closer = Thread.ofPlatform().daemon().start(pool::close);
+        closer.join(10_000);
+        assertFalse(closer.isAlive(), "close() did not return");
+        assertTrue(lent.isClosed());
+        for (CompletableFuture<Client> got : waiting) {
+            Throwable refused = assertThrows(java.util.concurrent.ExecutionException.class,
+                () -> got.get(10, java.util.concurrent.TimeUnit.SECONDS)).getCause();
+            assertInstanceOf(IllegalStateException.class, refused);
+            assertEquals("the pool is closed", refused.getMessage());
+        }
+        assertThrows(IllegalStateException.class, pool::get);
+        assertEquals("Pool[closed]", pool.toString());
+        pool.close();
+    }
 }

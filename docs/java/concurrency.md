@@ -92,7 +92,8 @@ static List<Item> fetchAll(ClientOptions options, List<String> keys) throws Exce
   are open and not in use.
 - Closing the pool closes the clients it lent first, waiting for a request
   one of them is making. Using one afterwards throws
-  `IllegalStateException`.
+  `IllegalStateException`, and so does a `pool.get()` that waits in another
+  thread when the pool is closed.
 
 How many connections: as many as requests should be in flight at once. More
 threads than connections is fine with platform threads; the others wait in

@@ -252,8 +252,8 @@ public final class ProbeOptions {
     }
 
     /**
-     * What is told each request before it is sent. The thread that called
-     * {@link Probe#run} calls it, and what it throws is dropped. It must not
+     * What is told each request before it is sent. The thread of the probe,
+     * {@code kmipkit-probe}, calls it, and what it throws is dropped. It must not
      * end the JVM: {@link System#exit} waits for the run, and the run for
      * this function.
      *
