@@ -108,6 +108,7 @@ import io.github.kmipkit.verify.Ec;
 import io.github.kmipkit.verify.Fail;
 import io.github.kmipkit.verify.Kit;
 import io.github.kmipkit.verify.Local;
+import io.github.kmipkit.verify.Reach;
 import io.github.kmipkit.verify.Session;
 import java.io.ByteArrayInputStream;
 import java.security.GeneralSecurityException;
@@ -424,6 +425,8 @@ public final class Operations {
 
     private static void destroyPreActive(Session s) throws Fail {
         String id = Kit.createAes(s, 256, Kit.CIPHER_USAGE);
+        // Without this, a server that refuses every Get would pass.
+        Kit.getBytes(s, id);
         destroy(s, id);
         boolean got;
         try {
@@ -474,6 +477,15 @@ public final class Operations {
         return locate(s, attributes, null, null, null);
     }
 
+    /** Whether the two lists have the same identifiers, in any order. */
+    private static boolean sameIds(List<Id> found, List<String> expected) {
+        List<String> texts = new ArrayList<>();
+        for (Id id : found) {
+            texts.add(id.text());
+        }
+        return texts.size() == expected.size() && texts.containsAll(expected);
+    }
+
     /** A list of attributes that starts with this Name. */
     private static Attributes named(String name) {
         return new Attributes().addName(name);
@@ -494,8 +506,13 @@ public final class Operations {
             .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 192);
         List<Id> found = locate(s, all);
         Session.ensure(onlyId(found, id), () -> "Locate found " + idsLine(found) + ", expected [" + id + "]");
-        List<Id> none = locate(s, named(name).addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 256));
-        Session.ensure(none.isEmpty(), () -> "Locate with another Cryptographic Length still found " + idsLine(none));
+        for (Item other : List.of(Item.enumeration(Tag.OBJECT_TYPE, ObjectType.SECRET_DATA),
+                Item.enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm._3DES),
+                Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256))) {
+            List<Id> none = locate(s, named(name).addItem(other));
+            Session.ensure(none.isEmpty(),
+                () -> "Locate with " + Kit.itemLine(other) + " still found " + idsLine(none));
+        }
     }
 
     /** The Application Specific Information that marks the keys of {@link #locatePages}. */
@@ -509,24 +526,24 @@ public final class Operations {
         // every version has. An Object Group, which this used, is on some
         // servers a group somebody has to create first.
         String namespace = s.name();
+        List<String> ids = new ArrayList<>();
         for (int i = 0; i < 3; i++) {
-            createAes(s, 128, null, pagingMark(namespace));
+            ids.add(createAes(s, 128, null, pagingMark(namespace)));
         }
         Attributes byGroup = new Attributes().addItem(pagingMark(namespace));
         List<Id> all = locate(s, byGroup);
-        Session.ensure(all.size() == 3, () -> "Locate (the attribute) found " + all.size() + " of 3");
+        Session.ensure(sameIds(all, ids),
+            () -> "Locate (the attribute) found " + idsLine(all) + ", expected " + quoted(ids));
         Integer[] located = new Integer[1];
         List<Id> first = locate(s, byGroup, 2, null, located);
         Session.ensure(first.size() == 2, () -> "Maximum Items 2 returned " + first.size());
         s.note(located[0] != null ? "Located Items: Some(" + located[0] + ")" : "Located Items: None");
         List<Id> rest = locate(s, byGroup, 2, 2, null);
         Session.ensure(rest.size() == 1, () -> "Offset Items 2 returned " + rest.size());
-        boolean repeated = false;
-        for (Id one : first) {
-            String last = rest.get(0).text();
-            repeated = repeated || (one.text() != null && last != null && one.text().equals(last));
-        }
-        Session.ensure(!repeated, "Offset Items returned an identifier of the first page");
+        List<Id> pages = new ArrayList<>(first);
+        pages.addAll(rest);
+        Session.ensure(sameIds(pages, ids),
+            () -> "the two pages are " + idsLine(pages) + ", expected " + quoted(ids));
     }
 
     private static void locateServerLimit(Session s) throws Fail {
@@ -537,7 +554,8 @@ public final class Operations {
             s.note(returned + " identifiers, without Located Items: a limit of the server cannot be seen");
             return;
         }
-        int located = Math.max(locatedItems[0], 0);
+        int located = locatedItems[0];
+        Session.ensure(located >= 0, () -> "Located Items is " + located);
         Session.ensure(located >= returned,
             () -> "Located Items is " + located + ", and " + returned + " identifiers came back");
         if (located == returned) {
@@ -576,8 +594,9 @@ public final class Operations {
             new CheckRequest().uniqueIdentifier(id).cryptographicUsageMask(CryptographicUsageMask.ENCRYPT));
         String answered = Kit.text(allowed.uniqueIdentifier());
         Session.ensure(id.equals(answered), () -> "Check answered for " + (answered != null ? answered : ""));
-        // KMIP: if the check fails, the response carries the value that
-        // would pass (2.1 §6.1.8).
+        // KMIP 2.1 §6.1.8: if the client may not use the object so, the
+        // server does not return the Unique Identifier, and returns the
+        // attribute that caused the denial.
         CheckResponse answer;
         try {
             answer = s.go("Check",
@@ -594,7 +613,8 @@ public final class Operations {
         } else {
             s.note("Check (Sign) on an Encrypt|Decrypt key succeeded, returning mask None");
         }
-        Session.ensure(mask != null, "Check (Sign) passed on a key that cannot sign, returning no mask");
+        Session.ensure(answer.uniqueIdentifier() == null && mask != null,
+            "Check allows Sign on a key that cannot sign");
     }
 
     private static void lifeCycle(Session s) {
@@ -616,14 +636,15 @@ public final class Operations {
             "Create; Activate; Revoke (Key Compromise, Compromise Occurrence Date); Get Attributes (State)",
             Operations::revokeCompromiseDate);
 
-        s.check(OP, "Destroy", "a Pre-Active key", "Create; Destroy; Get (must fail); Get Attributes (State)",
+        s.check(OP, "Destroy", "a Pre-Active key", "Create; Get; Destroy; Get (must fail); Get Attributes (State)",
             Operations::destroyPreActive);
         s.check(OP, "Destroy", "an Active key is refused", "Create; Activate; Destroy (must fail)",
             Operations::destroyActive);
 
         s.check(OP, "Locate", "by Name", "Create with a Name; Locate (Name)", Operations::locateByName);
         s.check(OP, "Locate", "by several attributes",
-            "Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length)",
+            "Create; Locate (Name, Object Type, Cryptographic Algorithm, Cryptographic Length); Locate (Name and "
+                + "another value of each of the other three in turn, which must find nothing)",
             Operations::locateBySeveral);
         s.check(OP, "Locate", "Maximum Items and Offset Items",
             "Create three keys with one Application Specific Information; Locate (the attribute) with Maximum "
@@ -637,7 +658,8 @@ public final class Operations {
             Operations::locateByState);
 
         s.check(OP, "Check", "Cryptographic Usage Mask",
-            "Create (Encrypt|Decrypt); Activate; Check (Encrypt); Check (Sign, must fail or return the allowed mask)",
+            "Create (Encrypt|Decrypt); Activate; Check (Encrypt); Check (Sign, must fail, or return a mask "
+                + "and no Unique Identifier)",
             Operations::checkUsageMask);
     }
 
@@ -862,16 +884,22 @@ public final class Operations {
         Session.ensure(comment.equals(found), () -> "Get Attributes returned " + maybeLine(found));
     }
 
-    private static void addMultiValued(Session s) throws Fail {
-        String first = s.name();
-        String id = createAes(s, 256, first, null);
-        String second = s.name();
-        addAttribute(s, id, Kit.makeName(second));
+    /** A key and its two Names. */
+    private record TwoNames(String id, Item first, Item second) {}
+
+    /** Create with a Name and Add Attribute of a second one, read back. */
+    private static TwoNames withTwoNames(Session s) throws Fail {
+        String name = s.name();
+        String id = createAes(s, 256, name, null);
+        Item first = Kit.makeName(name);
+        Item second = Kit.makeName(s.name());
+        addAttribute(s, id, second);
         List<Item> names = Kit.attributes(s, id, Tag.NAME);
-        for (String name : List.of(first, second)) {
-            Session.ensure(Kit.itemsContain(names, Kit.makeName(name)),
-                () -> "the Name " + name + " is not among " + Kit.itemsLine(names));
+        for (Item each : List.of(first, second)) {
+            Session.ensure(Kit.itemsContain(names, each),
+                () -> Kit.itemLine(each) + " is not among " + Kit.itemsLine(names));
         }
+        return new TwoNames(id, first, second);
     }
 
     private static void setAttributeTwice(Session s) throws Fail {
@@ -893,30 +921,32 @@ public final class Operations {
     }
 
     private static void modifyMultiValued(Session s) throws Fail {
-        String first = s.name();
-        String id = createAes(s, 256, first, null);
-        Item second = Kit.makeName(s.name());
-        modifyAttribute(s, id, Kit.makeName(first), second);
-        List<Item> found = Kit.attributes(s, id, Tag.NAME);
-        Session.ensure(onlyItem(found, second), () -> "Get Attributes returned " + Kit.itemsLine(found));
+        TwoNames key = withTwoNames(s);
+        Item third = Kit.makeName(s.name());
+        modifyAttribute(s, key.id(), key.first(), third);
+        List<Item> found = Kit.attributes(s, key.id(), Tag.NAME);
+        Session.ensure(found.size() == 2 && Kit.itemsContain(found, key.second()) && Kit.itemsContain(found, third),
+            () -> "Get Attributes returned " + Kit.itemsLine(found) + ", expected " + Kit.itemLine(key.second())
+                + " and " + Kit.itemLine(third));
     }
 
     private static void deleteByReference(Session s) throws Fail {
         String id = Kit.createAes(s, 256, Kit.CIPHER_USAGE);
-        addAttribute(s, id, Item.text(Tag.COMMENT, "to delete"));
+        Item comment = Item.text(Tag.COMMENT, "to delete");
+        addAttribute(s, id, comment);
+        Item added = Kit.attribute(s, id, Tag.COMMENT);
+        Session.ensure(comment.equals(added),
+            () -> "after Add Attribute, Get Attributes returned " + maybeLine(added));
         deleteAttribute(s, id, null, Kit.makeReference(Tag.COMMENT));
         Item found = Kit.attribute(s, id, Tag.COMMENT);
         Session.ensure(found == null, () -> "the Comment is still there: " + maybeLine(found));
     }
 
     private static void deleteByCurrent(Session s) throws Fail {
-        String first = s.name();
-        String id = createAes(s, 256, first, null);
-        Item second = Kit.makeName(s.name());
-        addAttribute(s, id, second);
-        deleteAttribute(s, id, second, null);
-        List<Item> found = Kit.attributes(s, id, Tag.NAME);
-        Session.ensure(onlyItem(found, Kit.makeName(first)), () -> "Get Attributes returned " + Kit.itemsLine(found));
+        TwoNames key = withTwoNames(s);
+        deleteAttribute(s, key.id(), key.second(), null);
+        List<Item> found = Kit.attributes(s, key.id(), Tag.NAME);
+        Session.ensure(onlyItem(found, key.first()), () -> "Get Attributes returned " + Kit.itemsLine(found));
     }
 
     private static void adjustInterval(Session s) throws Fail {
@@ -944,7 +974,7 @@ public final class Operations {
         s.check(OP, "Add Attribute", "a single-valued attribute not yet set",
             "Create; Add Attribute (Comment); Get Attributes (Comment)", Operations::addSingleValued);
         s.check(OP, "Add Attribute", "another instance of a multi-valued attribute",
-            "Create with a Name; Add Attribute (a second Name); Get Attributes (Name)", Operations::addMultiValued);
+            "Create with a Name; Add Attribute (a second Name); Get Attributes (Name)", Operations::withTwoNames);
 
         s.check(OP, "Set Attribute", "replace the value of an attribute",
             "Create; Set Attribute (Description) twice; Get Attributes (Description)", Operations::setAttributeTwice);
@@ -953,15 +983,17 @@ public final class Operations {
             "Create; Add Attribute (Comment); Modify Attribute (New Attribute: Comment); Get Attributes",
             Operations::modifySingleValued);
         s.check(OP, "Modify Attribute", "one instance of a multi-valued attribute",
-            "Create with a Name; Modify Attribute (Current Attribute: the Name, New Attribute: another Name); Get "
-                + "Attributes",
+            "Create with a Name; Add Attribute (a second Name); Get Attributes; Modify Attribute (Current Attribute: "
+                + "the first Name, New Attribute: a third Name); Get Attributes",
             Operations::modifyMultiValued);
 
         s.check(OP, "Delete Attribute", "by Attribute Reference",
-            "Create; Add Attribute (Comment); Delete Attribute (Attribute Reference: Comment); Get Attributes",
+            "Create; Add Attribute (Comment); Get Attributes; Delete Attribute (Attribute Reference: Comment); Get "
+                + "Attributes",
             Operations::deleteByReference);
         s.check(OP, "Delete Attribute", "by Current Attribute",
-            "Create with two Names; Delete Attribute (Current Attribute: one Name); Get Attributes",
+            "Create with a Name; Add Attribute (a second Name); Get Attributes; Delete Attribute (Current Attribute: "
+                + "the second Name); Get Attributes",
             Operations::deleteByCurrent);
 
         s.check(OP, "Adjust Attribute", "increment an Interval",
@@ -1040,11 +1072,11 @@ public final class Operations {
      * Invalid or refuse. {@code verify} is the request; its Validity
      * Indicator (0: none) is checked if it is answered.
      */
-    private interface Verification {
+    interface Verification {
         int indicator() throws Fail;
     }
 
-    private static void expectInvalid(Session s, String what, Verification verify) throws Fail {
+    static void expectInvalid(Session s, String what, Verification verify) throws Fail {
         int indicator;
         try {
             indicator = verify.indicator();
@@ -1205,36 +1237,23 @@ public final class Operations {
             "the derived key is not PBKDF2-HMAC-SHA256 of the password");
     }
 
-    /** Re-key, with an Offset or without (null). */
-    private static String reKey(Session s, String old, Integer offset) throws Fail {
-        Id id = s.go("Re-key", new ReKeyRequest().uniqueIdentifier(old).offset(offset)).uniqueIdentifier();
-        s.track(id);
-        return Kit.text(id);
-    }
-
     private static void reKeyActive(Session s) throws Fail {
         String old = Kit.activeAes(s, 256, Kit.CIPHER_USAGE);
-        String newId = reKey(s, old, null);
-        Session.ensure(!newId.equals(old), "Re-key returned the same Unique Identifier");
-        GetResponse got = s.go("Get the new key", new GetRequest().uniqueIdentifier(newId));
-        byte[] newKey = Kit.keyBytes(s, got.object());
-        // Cosmian KMS deactivates the old key, and does not let Get
-        // read a Deactivated key: see "Get / a Deactivated key".
-        Kit.Exported out = Kit.export(s, new ExportRequest().uniqueIdentifier(old));
-        byte[] oldKey = Kit.keyBytes(s, out.object());
+        // Before Re-key: after it a server may have deactivated the old key,
+        // and not let Get read it.
+        byte[] oldKey = Kit.getBytes(s, old);
+        String newId = Kit.reKey(s, old);
+        byte[] newKey = Kit.getBytes(s, newId);
         int state = Kit.state(s, old);
         s.note("State of the old key: " + Kit.enumName(Tag.STATE, state));
-        boolean different = length(newKey) != length(oldKey)
-            || (length(newKey) > 0 && !Arrays.equals(newKey, oldKey));
-        Session.ensure(length(newKey) == 32 && different, "the new key is not a different 256-bit key");
+        Session.ensure(newKey.length == 32 && !Arrays.equals(newKey, oldKey), "the new key is not a different 256-bit key");
         expectLink(s, newId, LinkType.REPLACED_OBJECT_LINK, old);
         expectLink(s, old, LinkType.REPLACEMENT_OBJECT_LINK, newId);
     }
 
     private static void reKeyWithOffset(Session s) throws Fail {
         String old = Kit.activeAes(s, 256, Kit.CIPHER_USAGE);
-        String newId = reKey(s, old, 3600);
-        Session.ensure(!newId.equals(old), "Re-key returned the same Unique Identifier");
+        String newId = Kit.reKey(s, old, new ReKeyRequest().offset(3600));
         int state = Kit.state(s, newId);
         String stateName = Kit.enumName(Tag.STATE, state);
         s.note("State of the new key: " + stateName);
@@ -1242,6 +1261,22 @@ public final class Operations {
         // active yet (2.1 §6.1.40).
         Session.ensure(state == State.PRE_ACTIVE,
             () -> "the new key is " + stateName + "; with an Offset in the future it must be Pre-Active");
+        List<Item> dates = Kit.attributes(s, newId, Tag.INITIAL_DATE, Tag.ACTIVATION_DATE);
+        Long initial = dateOf(dates, Tag.INITIAL_DATE);
+        Long activation = dateOf(dates, Tag.ACTIVATION_DATE);
+        // A few seconds: the server may read its clock twice.
+        Session.ensure(initial != null && activation != null && Math.abs(activation - initial - 3600) <= 5,
+            () -> "Initial Date " + maybe(initial) + " and Activation Date " + maybe(activation)
+                + " are not 3600 seconds apart");
+    }
+
+    private static Long dateOf(List<Item> attributes, int tag) {
+        Item date = Kit.itemsGet(attributes, tag);
+        return date != null ? date.dateTimeValue() : null;
+    }
+
+    private static String maybe(Long value) {
+        return value == null ? "None" : "Some(" + value + ")";
     }
 
     private static void reKeyKeyPairRsa(Session s) throws Fail {
@@ -1254,6 +1289,7 @@ public final class Operations {
         s.track(newPublic);
         s.track(newPrivate);
         Session.ensure(!pair.privateId().equals(newPrivate), "Re-key Key Pair returned the same private key");
+        Session.ensure(!pair.publicId().equals(newPublic), "Re-key Key Pair returned the same public key");
         expectLink(s, newPrivate, LinkType.PUBLIC_KEY_LINK, newPublic);
         expectLink(s, newPrivate, LinkType.REPLACED_OBJECT_LINK, pair.privateId());
         expectLink(s, pair.privateId(), LinkType.REPLACEMENT_OBJECT_LINK, newPrivate);
@@ -1269,10 +1305,10 @@ public final class Operations {
             Operations::deriveKeyPbkdf2);
 
         s.check(OP, "Re-key", "an Active AES key",
-            "Create; Activate; Re-key; Get the new key; Export the old key; Get Attributes (Link) of both",
+            "Create; Activate; Get; Re-key; Get the new key; Get Attributes (Link) of both",
             Operations::reKeyActive);
         s.check(OP, "Re-key", "with an Offset",
-            "Create; Activate; Re-key (Offset 3600); Get Attributes (State, Activation Date)",
+            "Create; Activate; Re-key (Offset 3600); Get Attributes (State, Initial Date, Activation Date)",
             Operations::reKeyWithOffset);
 
         s.check(OP, "Re-key Key Pair", "an Active RSA-2048 pair",
@@ -1442,29 +1478,46 @@ public final class Operations {
         return certify(s, "Certify a certificate request", null, CertificateRequestType.PKCS_10, request, null);
     }
 
-    /** Get: the certificate {@code id}, parsed; null (and the object in {@code object}) if it is not one. */
-    private static Local.X509 getCertificate(Session s, String id, Item[] object) throws Fail {
-        object[0] = Kit.get(s, id);
-        if (object[0] == null || object[0].tag() != Tag.CERTIFICATE) {
-            return null;
+    /** Get of a certificate, parsed. */
+    static Local.X509 getCertificate(Session s, String id) throws Fail {
+        Item object = Kit.get(s, id);
+        if (object == null || object.tag() != Tag.CERTIFICATE) {
+            throw Fail.wrong("Get returned a " + Kit.describe(object));
         }
-        byte[] der = Kit.childBytes(object[0], Tag.CERTIFICATE_VALUE);
+        byte[] der = Kit.childBytes(object, Tag.CERTIFICATE_VALUE);
         if (der == null) {
             throw Fail.wrong("the local computation failed: no Certificate Value");
         }
         return Local.x509FromDer(der);
     }
 
-    private static void expectCertificate(Session s, String id, String commonName) throws Fail {
-        Item[] object = new Item[1];
-        Local.X509 parsed = getCertificate(s, id, object);
-        if (parsed == null) {
-            throw Fail.wrong("Get returned a " + Kit.describe(object[0]));
-        }
-        String subject = Local.subject(parsed);
+    /**
+     * Get of a certificate, which must have the subject the checks ask for
+     * with this common name, and this public key.
+     */
+    private static Local.X509 expectCertificate(Session s, String id, String commonName, PublicKey key) throws Fail {
+        Local.X509 certificate = getCertificate(s, id);
+        String subject = Local.subject(certificate);
         s.note("subject: " + subject);
-        Session.ensure(subject.contains(commonName),
-            () -> "the subject " + subject + " does not have the common name " + commonName);
+        String[][] expected = {{"commonName", "CN", commonName},
+            {"organizationName", "O", "KMIPKit interoperability"}, {"countryName", "C", "ES"}};
+        for (String[] field : expected) {
+            List<String> found = new ArrayList<>();
+            for (String[] entry : certificate.subject()) {
+                if (entry[0].equals(field[0])) {
+                    found.add(entry[1]);
+                }
+            }
+            Session.ensure(found.equals(List.of(field[2])),
+                () -> "the " + field[1] + " of the subject " + subject + " is not " + field[2]);
+        }
+        Session.ensure(Local.publicEquals(certificate.publicKey(), key), "the certificate has another public key");
+        return certificate;
+    }
+
+    /** The same, with the key of a public key of the server. */
+    private static void expectCertificateOf(Session s, String id, String commonName, String publicId) throws Fail {
+        expectCertificate(s, id, commonName, Objects.publicOf(s, Kit.getBlock(s, publicId, 0)));
     }
 
     private static void certifyKmipSubject(Session s) throws Fail {
@@ -1473,7 +1526,7 @@ public final class Operations {
         Attributes attributes = new Attributes().addEnumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509);
         addSubjectAttributes(attributes, commonName);
         String certificate = certify(s, "Certify", pair.publicId(), 0, null, attributes);
-        expectCertificate(s, certificate, commonName);
+        expectCertificateOf(s, certificate, commonName, pair.publicId());
         expectLink(s, certificate, LinkType.PUBLIC_KEY_LINK, pair.publicId());
         expectLink(s, pair.publicId(), LinkType.CERTIFICATE_LINK, certificate);
     }
@@ -1481,7 +1534,7 @@ public final class Operations {
     private static void certifyCosmianSubject(Session s) throws Fail {
         String commonName = s.name();
         Certified made = selfSigned(s, commonName);
-        expectCertificate(s, made.certificate(), commonName);
+        expectCertificateOf(s, made.certificate(), commonName, made.publicId());
         expectLink(s, made.certificate(), LinkType.PUBLIC_KEY_LINK, made.publicId());
         expectLink(s, made.publicId(), LinkType.CERTIFICATE_LINK, made.certificate());
     }
@@ -1510,35 +1563,26 @@ public final class Operations {
         Attributes attributes = new Attributes().addItem(Kit.makeLinkAttribute(s, LinkType.PRIVATE_KEY_LINK, issuer.privateId()));
         String certificate = certify(s, "Certify a certificate request", null, CertificateRequestType.PKCS_10, request,
             attributes);
-        expectCertificate(s, certificate, commonName);
-        Item[] issuedObject = new Item[1];
-        Item[] issuerObject = new Item[1];
-        Local.X509 issued = getCertificate(s, certificate, issuedObject);
-        Local.X509 issuerCertificate = getCertificate(s, issuer.certificate(), issuerObject);
-        if (issued == null || issuerCertificate == null) {
-            throw Fail.wrong("Get did not return certificates");
-        }
+        Local.X509 issued = expectCertificate(s, certificate, commonName, Local.rsa().getPublic());
+        Local.X509 issuerCertificate = getCertificate(s, issuer.certificate());
         Session.ensure(signedBy(issued, issuerCertificate), "the certificate is not signed by the issuer");
     }
 
     private static void certifyRequestAlone(Session s) throws Fail {
         String commonName = s.name();
         String certificate = certifyRequest(s, commonName);
-        expectCertificate(s, certificate, commonName);
-        Local.X509 issued = getCertificate(s, certificate, new Item[1]);
-        if (issued == null) {
-            throw Fail.wrong("Get did not return a certificate");
-        }
+        Local.X509 issued = expectCertificate(s, certificate, commonName, Local.rsa().getPublic());
         s.note("issuer: " + Local.issuer(issued));
-        boolean same = Arrays.equals(Local.publicKeyToDer(issued.publicKey()),
-            Local.publicKeyToDer(Local.rsa().getPublic()));
-        Session.ensure(same, "the certificate does not have the public key of the request");
     }
 
-    /** Re-certify, and if the server refuses it, again with the PKCS#10 request of the certificate. */
-    private static Id reCertify(Session s, String certificate, String commonName) throws Fail {
+    /** A certificate renewed, and the public key it must have. */
+    private record Renewed(Id id, PublicKey key) {}
+
+    /** Re-certify, and if the server refuses it, again with a PKCS#10 request, whose key the new one has. */
+    private static Renewed reCertify(Session s, String certificate, PublicKey key, String commonName) throws Fail {
         try {
-            return s.go("Re-certify", new ReCertifyRequest().uniqueIdentifier(certificate)).uniqueIdentifier();
+            return new Renewed(s.go("Re-certify", new ReCertifyRequest().uniqueIdentifier(certificate))
+                .uniqueIdentifier(), key);
         } catch (Fail refusal) {
             if (!refusal.wasRefused()) {
                 throw refusal;
@@ -1556,50 +1600,85 @@ public final class Operations {
                 throw refusal;
             }
             s.note("the server renews the certificate with its request sent again");
-            return renewed;
+            return new Renewed(renewed, Local.rsa().getPublic());
         }
     }
 
     private static void reCertifyIssued(Session s) throws Fail {
         String commonName = s.name();
         String certificate = issued(s, commonName);
+        Local.X509 original = getCertificate(s, certificate);
         // Whether the server activates certificates or not does not matter.
         try {
             Kit.activate(s, certificate);
         } catch (Fail f) {
             // Forgiven.
         }
-        Id id = certifying(s, () -> reCertify(s, certificate, commonName));
-        s.track(id);
-        String renewed = Kit.text(id);
+        Renewed answer = certifying(s, () -> reCertify(s, certificate, original.publicKey(), commonName));
+        s.track(answer.id());
+        String renewed = Kit.text(answer.id());
         Session.ensure(!certificate.equals(renewed), "Re-certify returned the same Unique Identifier");
-        expectCertificate(s, renewed, commonName);
+        Local.X509 made = expectCertificate(s, renewed, commonName, answer.key());
+        Session.ensure(!Arrays.equals(made.der(), original.der()), "Re-certify returned the same certificate");
         expectLink(s, renewed, LinkType.REPLACED_OBJECT_LINK, certificate);
         expectLink(s, certificate, LinkType.REPLACEMENT_OBJECT_LINK, renewed);
     }
 
-    /** Validate, and what the server must say of a valid certificate, which {@code what} names in the failure. */
-    private static void validate(Session s, ValidateRequest request, String what) throws Fail {
-        ValidateResponse answer = s.go("Validate", request);
-        String indicator = Kit.enumName(Tag.VALIDITY_INDICATOR, answer.validityIndicator());
-        s.note("Validity Indicator: " + indicator);
-        Session.ensure(answer.validityIndicator() == ValidityIndicator.VALID,
-            () -> what + " is " + indicator);
+    /** Validate: what the server says. */
+    private static int validate(Session s, String step, ValidateRequest request) throws Fail {
+        int indicator = s.go(step, request).validityIndicator();
+        s.note("Validity Indicator: " + Kit.enumName(Tag.VALIDITY_INDICATOR, indicator));
+        return indicator;
+    }
+
+    /** Validate of one certificate of the server: what the server says of it. */
+    private static int validateStored(Session s, String id) throws Fail {
+        return validate(s, "Validate", new ValidateRequest().uniqueIdentifiers(List.of(Id.of(id))));
+    }
+
+    /** A Certificate object with this X.509 certificate. */
+    private static Item x509Object(byte[] der) {
+        return Item.structure(Tag.CERTIFICATE, Item.enumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509),
+            Item.bytes(Tag.CERTIFICATE_VALUE, der));
+    }
+
+    /** A certificate with the last byte of its signature changed. */
+    private static byte[] altered(byte[] der) {
+        byte[] out = der.clone();
+        out[out.length - 1] ^= 1;
+        return out;
+    }
+
+    /**
+     * Runs a validation that must not say Valid: the server may say anything
+     * else, or refuse the certificate.
+     */
+    private static void expectNotValid(Session s, Verification validation) throws Fail {
+        try {
+            int indicator = validation.indicator();
+            Session.ensure(indicator != ValidityIndicator.VALID, "a certificate with its signature altered is Valid");
+        } catch (Fail f) {
+            if (!f.wasRefused()) {
+                throw f;
+            }
+            s.note("the altered certificate: " + f.outcome().step() + " refused with " + f.refusalReason());
+        } finally {
+            // INTEROP 2026-12-16, Cosmian KMS 5.30.0: over HTTPS it closes the
+            // connection after it answers Invalid, without saying so. HTTP
+            // allows it; what comes next is not what this looks at.
+            s.reconnect();
+        }
     }
 
     /** Validate of one X.509 certificate sent in the request: what the server says of it. */
     private static int validateValue(Session s, String step, byte[] der) throws Fail {
-        Item certificate = Item.structure(Tag.CERTIFICATE,
-            Item.enumeration(Tag.CERTIFICATE_TYPE, CertificateType.X_509),
-            Item.bytes(Tag.CERTIFICATE_VALUE, der));
-        ValidateResponse answer = s.go(step, new ValidateRequest().certificates(List.of(certificate)));
-        s.note("Validity Indicator: " + Kit.enumName(Tag.VALIDITY_INDICATOR, answer.validityIndicator()));
-        return answer.validityIndicator();
+        return validate(s, step, new ValidateRequest().certificates(List.of(x509Object(der))));
     }
 
     private static void validateInRequest(Session s) throws Fail {
         byte[] der = Local.certificate(Local.ec(Ec.Curve.P256), "kmipkit-interop-validate");
         if (validateValue(s, "Validate", der) == ValidityIndicator.VALID) {
+            expectNotValid(s, () -> validateValue(s, "Validate of an altered certificate", altered(der)));
             return;
         }
         // Whom a server trusts is its policy (6.1.57 of KMIP 2.1), and
@@ -1609,39 +1688,39 @@ public final class Operations {
             + "which KMIP leaves to its policy: the certificate sent is one the server "
             + "issued, read with Get");
         String certificate = issued(s, s.name());
-        Item read = Kit.get(s, certificate);
-        byte[] value = read != null && read.tag() == Tag.CERTIFICATE
-            ? Kit.childBytes(read, Tag.CERTIFICATE_VALUE) : null;
-        if (value == null) {
-            throw Fail.wrong("Get does not return a Certificate");
-        }
+        byte[] value = getCertificate(s, certificate).der();
         int indicator = validateValue(s, "Validate a certificate the server issued", value);
         Session.ensure(indicator == ValidityIndicator.VALID,
             () -> "a certificate the server issued, sent in the request, is "
                 + Kit.enumName(Tag.VALIDITY_INDICATOR, indicator));
+        expectNotValid(s, () -> validateValue(s, "Validate of an altered certificate", altered(value)));
     }
 
     private static void validateOnServer(Session s) throws Fail {
         String certificate = issued(s, s.name());
-        validate(s, new ValidateRequest().uniqueIdentifiers(List.of(Id.of(certificate))),
-            "a certificate the server issued");
+        int indicator = validateStored(s, certificate);
+        Session.ensure(indicator == ValidityIndicator.VALID,
+            () -> "a certificate the server issued is " + Kit.enumName(Tag.VALIDITY_INDICATOR, indicator));
+        byte[] der = altered(getCertificate(s, certificate).der());
+        expectNotValid(s, () -> validateStored(s, Kit.register(s, x509Object(der), null)));
     }
 
     private static void certificates(Session s) {
         s.check(OP, "Certify", "a public key, subject as KMIP attributes",
             "Create Key Pair (RSA 2048); Certify (public key; Certificate Type X.509; Certificate Subject CN, O, C); "
-                + "Get; parse the certificate",
+                + "Get of the certificate and of the public key; compare the subject and the key",
             Operations::certifyKmipSubject);
         // What Cosmian KMS adds to KMIP: only against it (`--vendor cosmian`).
         if (s.serverIs("cosmian")) {
             s.check(OP, "Certify", "a public key, subject in Cosmian's Certificate Attributes structure",
                 "Create Key Pair (RSA 2048); Certify (public key; subject inside a structure with Cosmian's extension "
-                    + "tag); Get; parse the certificate",
+                    + "tag); Get of the certificate and of the public key; compare the subject and the key",
                 Operations::certifyCosmianSubject);
         }
         s.check(OP, "Certify", "a PKCS#10 certificate request, signed by an issuer on the server",
             "Certify a self-signed issuer; Certify (Certificate Request Type PKCS#10, Certificate Request Value; Link "
-                + "to the issuer's private key); Get; verify the signature with the issuer's certificate",
+                + "to the issuer's private key); Get; the subject and the public key are those of the request; verify "
+                + "the signature with the issuer's certificate",
             Operations::certifyPkcs10);
 
         s.check(OP, "Certify", "a PKCS#10 certificate request, signed by an authority of the server",
@@ -1650,13 +1729,17 @@ public final class Operations {
             Operations::certifyRequestAlone);
 
         s.check(OP, "Re-certify", "a certificate the server issued",
-            "Certify; Activate; Re-certify, with a PKCS#10 request if the server refuses without one; Get; Get "
-                + "Attributes (Link)",
+            "Certify; Get; Activate; Re-certify, with a PKCS#10 request if the server refuses without one; Get "
+                + "(another certificate with the same subject and public key, or the request's); Get Attributes (Link)",
             Operations::reCertifyIssued);
 
-        s.check(OP, "Validate", "a certificate in the request", "Validate (Certificate: self-signed, made here)",
+        s.check(OP, "Validate", "a certificate in the request",
+            "Validate (Certificate: self-signed, made here, or else one the server issued); Validate of the same with "
+                + "its signature altered (must not be Valid)",
             Operations::validateInRequest);
-        s.check(OP, "Validate", "a certificate on the server", "Certify; Validate (Unique Identifier)",
+        s.check(OP, "Validate", "a certificate on the server",
+            "Certify; Validate (Unique Identifier); Get; Register the certificate with its signature altered; Validate "
+                + "(its Unique Identifier; must not be Valid)",
             Operations::validateOnServer);
     }
 
@@ -1687,6 +1770,8 @@ public final class Operations {
         for (Id id : ids) {
             s.track(id);
         }
+        Session.ensure(ids.size() == how.parts() && ids.stream().map(Id::text).distinct().count() == ids.size(),
+            () -> "the server returned " + idsLine(ids) + " for " + how.parts() + " parts");
         return ids;
     }
 
@@ -1694,8 +1779,6 @@ public final class Operations {
     private static void createSplitKeyNew(Session s, SplitMethod how, boolean existing) throws Fail {
         String of = existing ? Kit.createAes(s, 256, Kit.CIPHER_USAGE) : null;
         List<Id> ids = createSplitKey(s, how, of);
-        Session.ensure(ids.size() == how.parts(),
-            () -> "the server returned " + ids.size() + " identifiers for " + how.parts() + " parts");
         Item splitKey = Item.enumeration(Tag.OBJECT_TYPE, ObjectType.SPLIT_KEY);
         for (int i = 0; i < ids.size(); i++) {
             Item found = Kit.attribute(s, ids.get(i).text(), Tag.OBJECT_TYPE);
@@ -1707,6 +1790,7 @@ public final class Operations {
     private static void getSplitKeyParts(Session s, SplitMethod how) throws Fail {
         String original = Kit.createAes(s, 256, Kit.CIPHER_USAGE);
         List<Id> ids = createSplitKey(s, how, original);
+        List<Integer> numbers = new ArrayList<>();
         for (int i = 0; i < ids.size(); i++) {
             Item object = Kit.get(s, ids.get(i).text());
             int part = i + 1;
@@ -1715,9 +1799,14 @@ public final class Operations {
             }
             int parts = integerOf(object, Tag.SPLIT_KEY_PARTS);
             int threshold = integerOf(object, Tag.SPLIT_KEY_THRESHOLD);
-            Session.ensure(parts == how.parts() && threshold == how.threshold(),
-                () -> "part " + part + " says " + parts + " parts, threshold " + threshold);
+            int method = Kit.childEnumeration(object, Tag.SPLIT_KEY_METHOD);
+            Session.ensure(parts == how.parts() && threshold == how.threshold() && method == how.method(),
+                () -> "part " + part + " says " + parts + " parts, threshold " + threshold + ", "
+                    + Kit.enumName(Tag.SPLIT_KEY_METHOD, method));
+            numbers.add(integerOf(object, Tag.KEY_PART_IDENTIFIER));
         }
+        java.util.Collections.sort(numbers);
+        Session.ensure(numbers.equals(List.of(1, 2, 3)), () -> "the Key Part Identifiers are " + numbers);
     }
 
     private static void joinSplitKey(Session s, SplitMethod how) throws Fail {
@@ -1768,9 +1857,20 @@ public final class Operations {
             Item.structure(Tag.CREDENTIAL_VALUE, ticket));
     }
 
-    /** Query (Query Server Information), under the step name the Rust verifier gives it once the ticket is the credential. */
-    private static void queryWithTicket(Session s) throws Fail {
-        query(s, "Query with the ticket", QueryFunction.QUERY_SERVER_INFORMATION);
+    /**
+     * Create on a new connection whose requests carry {@code ticket} (null:
+     * none) and not the credential of the run, if it has one.
+     */
+    private static void createWithTicket(Session s, Item ticket) throws Fail {
+        s.reach(new Reach(null, null, null, true, null));
+        try {
+            if (ticket != null) {
+                s.withCredential(ticketCredential(ticket));
+            }
+            Kit.createAes(s, 256, Kit.CIPHER_USAGE);
+        } finally {
+            s.reach(Reach.RUN);
+        }
     }
 
     private static void logout(Session s, Item ticket) throws Fail {
@@ -1778,50 +1878,42 @@ public final class Operations {
     }
 
     private static void loginTicket(Session s) throws Fail {
+        boolean without;
+        try {
+            createWithTicket(s, null);
+            without = true;
+        } catch (Fail f) {
+            without = false;
+        }
+        if (without) {
+            s.note("the server also does it without a Credential (it knows the client by its TLS certificate, or "
+                + "asks for none): that it reads the ticket is not proved");
+        }
         Item ticket = s.go("Login", new LoginRequest().leaseTime(Item.interval(Tag.LEASE_TIME, 60)).requestCount(5))
             .ticket();
         s.note("ticket of " + length(Kit.childBytes(ticket, Tag.TICKET_VALUE)) + " bytes");
-        s.withCredential(ticketCredential(ticket));
-        Fail queried = null;
         try {
-            queryWithTicket(s);
-        } catch (Fail f) {
-            queried = f;
-        }
-        s.reconnect();
-        // Whether Logout works is another check's business.
-        try {
-            logout(s, ticket);
-        } catch (Fail f) {
-            if (queried == null) {
-                // Forgiven: the ticket worked.
-                return;
+            createWithTicket(s, ticket);
+        } finally {
+            try {
+                logout(s, ticket);
+            } catch (Fail f) {
+                // Whether Logout works is another check's business.
             }
-        }
-        if (queried != null) {
-            throw queried;
         }
     }
 
     private static void logoutTicket(Session s) throws Fail {
         Item ticket = s.go("Login", new LoginRequest()).ticket();
+        createWithTicket(s, ticket);
         logout(s, ticket);
-        s.withCredential(ticketCredential(ticket));
-        boolean worked;
-        String reason = null;
         try {
-            queryWithTicket(s);
-            worked = true;
+            createWithTicket(s, ticket);
         } catch (Fail f) {
-            worked = false;
-            s.reconnect();
-            reason = refusal(f);
+            s.note("after Logout the ticket is refused with " + refusal(f));
+            return;
         }
-        s.reconnect();
-        if (worked) {
-            throw Fail.wrong("the ticket still works after Logout");
-        }
-        s.note("after Logout the ticket is refused with " + reason);
+        throw Fail.wrong("the ticket still works after Logout");
     }
 
     private static void delegatedLogin(Session s) throws Fail {
@@ -1910,20 +2002,19 @@ public final class Operations {
             Item.enumeration(Tag.OBJECT_TYPE, ObjectType.SYMMETRIC_KEY),
             Item.structure(Tag.ATTRIBUTES, Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256))));
         s.go("Set Defaults", new SetDefaultsRequest().defaultsInformation(defaults));
-        // Back to the server's own; if it cannot, the check still passed.
-        try {
-            s.go("Set Defaults (none)", new SetDefaultsRequest());
-        } catch (Fail f) {
-            // Forgiven.
-        }
+        // Back to the server's own.
+        s.go("Set Defaults (none)", new SetDefaultsRequest());
     }
 
     private static void sessions(Session s) {
         s.check(OP, "Login", "a ticket that authenticates later requests",
-            "Login (Lease Time 60 s, Request Count 5); Query with the Ticket as a Credential", Operations::loginTicket);
+            "Create without a Credential, to see if the server needs one; Login (Lease Time 60 s, Request Count 5); "
+                + "Create with the Ticket as the only Credential",
+            Operations::loginTicket);
         s.also(Area.BASE_OBJECT, "Credential");
         s.check(OP, "Logout", "the ticket stops working",
-            "Login; Logout (Ticket); Query with the Ticket as a Credential (must fail)", Operations::logoutTicket);
+            "Login; Create with the Ticket as the only Credential; Logout (Ticket); the same Create (must fail)",
+            Operations::logoutTicket);
         s.check(OP, "Delegated Login", "rights over one operation", "Delegated Login (Rights: Operations [Get])",
             Operations::delegatedLogin);
 

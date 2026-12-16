@@ -27,7 +27,6 @@ import io.github.kmipkit.ProcessRequest;
 import io.github.kmipkit.QueryAsynchronousRequestsRequest;
 import io.github.kmipkit.QueryAsynchronousRequestsResponse;
 import io.github.kmipkit.QueryResponse;
-import io.github.kmipkit.ReKeyRequest;
 import io.github.kmipkit.SetDefaultsRequest;
 import io.github.kmipkit.SignRequest;
 import io.github.kmipkit.SignatureVerifyRequest;
@@ -258,16 +257,19 @@ public final class Versions {
 
     /**
      * Waits for a pending Create with Poll and tracks its key, found by its
-     * name, whatever Poll says. Returns how many times Poll said it was still
-     * pending.
+     * name, whatever Poll says. The last answer must be that of the Create
+     * (KMIP 2.1 §6.1.38), with the same key. Returns how many times Poll said
+     * it was still pending.
      */
     static int finish(Session s, Pending create) throws Fail {
         int pending = 0;
         boolean unfinished = false;
         Fail failure = null;
+        List<Item> created = List.of();
         while (true) {
             try {
-                s.client().send(new PollRequest().asynchronousCorrelationValue(create.correlation()), null);
+                created = s.client().send(
+                    new PollRequest().asynchronousCorrelationValue(create.correlation()), null).fields();
                 break;
             } catch (KmipException e) {
                 if (e.kind() != ErrorKind.PENDING || pending >= 20) {
@@ -285,6 +287,13 @@ public final class Versions {
             } catch (InterruptedException e) {
                 throw new IllegalStateException("interrupted while waiting for a pending request", e);
             }
+        }
+        Item type = Kit.itemsGet(Operations.listOf(created), Tag.OBJECT_TYPE);
+        Item key = Kit.itemsGet(Operations.listOf(created), Tag.UNIQUE_IDENTIFIER);
+        if (failure == null && (type == null || type.enumerationValue() == null
+                || key == null || key.textValue() == null)) {
+            failure = new Fail(Outcome.library("Poll",
+                "the response is not that of the Create: it lacks the Object Type or the Unique Identifier"));
         }
         List<Id> located = List.of();
         try {
@@ -309,6 +318,10 @@ public final class Versions {
         }
         Session.ensure(found.size() == 1,
             () -> "Poll ended, and Locate finds " + found.size() + " keys with the Name");
+        Session.ensure(type.enumerationValue() == ObjectType.SYMMETRIC_KEY
+                && key.textValue().equals(found.get(0).text()),
+            () -> "Poll answers with the " + Kit.enumName(Tag.OBJECT_TYPE, type.enumerationValue()) + " "
+                + key.textValue() + ", and the key created is " + found.get(0).text());
         return pending;
     }
 
@@ -358,13 +371,19 @@ public final class Versions {
         Session.ensure(pending == 0, "Poll answers Operation Pending after Process");
     }
 
-    /** Whether the Defaults Information has the Cryptographic Length 256 among its attributes. */
+    /** Whether the Defaults Information has the Cryptographic Length 256 among the attributes of Symmetric Keys. */
     private static boolean hasDefaultLength(Item information) {
         if (information == null) {
             return false;
         }
         Item length = Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, 256);
+        Item symmetric = Item.enumeration(Tag.OBJECT_TYPE, ObjectType.SYMMETRIC_KEY);
         for (Item defaults : information.childrenWith(Tag.OBJECT_DEFAULTS)) {
+            Item types = defaults.child(Tag.OBJECT_TYPES);
+            if (!Kit.itemsContain(defaults.children(), symmetric)
+                    && (types == null || !Kit.itemsContain(types.children(), symmetric))) {
+                continue;
+            }
             for (Item attributes : defaults.childrenWith(Tag.ATTRIBUTES)) {
                 if (Kit.itemsContain(attributes.children(), length)) {
                     return true;
@@ -402,14 +421,13 @@ public final class Versions {
     private static void rotateLatestOfTheReplaced(Session s) throws Fail {
         since(s, KmipVersion.V2_1, "Rotate Latest");
         String id = Kit.activeAes(s, 256, Kit.CIPHER_USAGE);
-        Id replacement = s.go("Re-key", new ReKeyRequest().uniqueIdentifier(id)).uniqueIdentifier();
-        s.track(replacement);
+        String replacement = Kit.reKey(s, id);
         Item found = Kit.attribute(s, id, Tag.ROTATE_LATEST);
         s.note(found != null ? "the replaced key has the attribute" : "the replaced key has no Rotate Latest");
         Session.ensure(found == null || !Boolean.TRUE.equals(found.booleanValue()),
             "Rotate Latest is true on a key that has a replacement");
         // A server without the attribute does not say which is the latest.
-        Item latest = Kit.attribute(s, Kit.text(replacement), Tag.ROTATE_LATEST);
+        Item latest = Kit.attribute(s, replacement, Tag.ROTATE_LATEST);
         Session.ensure(latest != null && Boolean.TRUE.equals(latest.booleanValue()),
             "Rotate Latest is not true on the replacement either");
     }
@@ -417,10 +435,11 @@ public final class Versions {
     private static void since21(Session s) {
         s.check(Area.OPERATION, "Query Asynchronous Requests", "a pending Create is listed",
             "Create (Asynchronous Indicator Mandatory); Query Asynchronous Requests (its Asynchronous Correlation "
-                + "Value); Poll",
+                + "Value); Poll, whose answer must be that of the Create",
             Versions::pendingCreateIsListed);
         s.check(Area.OPERATION, "Process", "a pending Create",
-            "Create (Asynchronous Indicator Mandatory); Process; Poll, which must not answer Operation Pending",
+            "Create (Asynchronous Indicator Mandatory); Process; Poll, whose answer must be that of the Create, "
+                + "and not Operation Pending",
             Versions::processPendingCreate);
         s.check(Area.OPERATION, "Set Defaults", "Query Defaults Information returns them",
             "Set Defaults (Object Defaults: Symmetric Key, Cryptographic Length 256); Query (Query Defaults "
@@ -680,11 +699,12 @@ public final class Versions {
     private static void encryptCounter(Session s) throws Fail {
         since(s, KmipVersion.V3_0, "Encrypt Counter");
         String id = Kit.activeAes(s, 256, Kit.CIPHER_USAGE);
-        for (int nonce : new int[] {46, 47}) {
+        expectCount(s, id, Tag.ENCRYPT_COUNTER, 0);
+        for (int i = 0; i < 2; i++) {
             s.go("Encrypt", new EncryptRequest().uniqueIdentifier(id).data(Kit.bytes(43, 16))
-                .cryptographicParameters(Operations.gcm()).ivCounterNonce(Kit.bytes(nonce, 12)));
+                .cryptographicParameters(Operations.gcm()).ivCounterNonce(Kit.bytes(46 + i, 12)));
+            expectCount(s, id, Tag.ENCRYPT_COUNTER, i + 1);
         }
-        expectCount(s, id, Tag.ENCRYPT_COUNTER, 2);
     }
 
     private static void decryptCounter(Session s) throws Fail {
@@ -695,6 +715,7 @@ public final class Versions {
     private static void signCounter(Session s) throws Fail {
         since(s, KmipVersion.V3_0, "Sign Counter");
         String privateId = rsaPair(s).privateId();
+        expectCount(s, privateId, Tag.SIGN_COUNTER, 0);
         s.go("Sign", new SignRequest().uniqueIdentifier(privateId).data(Kit.bytes(44, 32))
             .cryptographicParameters(pkcs1()));
         expectCount(s, privateId, Tag.SIGN_COUNTER, 1);
@@ -705,8 +726,11 @@ public final class Versions {
         Kit.Pair pair = rsaPair(s);
         byte[] data = Kit.bytes(44, 32);
         byte[] signature = sign(s, pair.privateId(), data, pkcs1());
-        s.go("Signature Verify", new SignatureVerifyRequest().uniqueIdentifier(pair.publicId()).data(data)
-            .signatureData(signature).cryptographicParameters(pkcs1()));
+        expectCount(s, pair.publicId(), Tag.SIGNATURE_VERIFY_COUNTER, 0);
+        int validity = s.go("Signature Verify", new SignatureVerifyRequest().uniqueIdentifier(pair.publicId())
+            .data(data).signatureData(signature).cryptographicParameters(pkcs1())).validityIndicator();
+        Session.ensure(validity == ValidityIndicator.VALID,
+            () -> "the signature is " + Operations.maybeEnum(Tag.VALIDITY_INDICATOR, validity));
         expectCount(s, pair.publicId(), Tag.SIGNATURE_VERIFY_COUNTER, 1);
     }
 
@@ -730,15 +754,16 @@ public final class Versions {
             "Create (AES-256); Get Attributes (Object Class)", Versions::objectClass);
         s.check(Area.ATTRIBUTE, "Encrypt Counter", "goes up with each Encrypt",
             "Create (AES-256); Activate; Encrypt (AES, GCM, IV/Counter/Nonce: 12 bytes) twice; Get Attributes "
-                + "(Encrypt Counter)",
+                + "(Encrypt Counter) before and after each: 0, 1, 2",
             Versions::encryptCounter);
         s.check(Area.ATTRIBUTE, "Decrypt Counter", "0 for a key never used",
             "Create (AES-256); Get Attributes (Decrypt Counter)", Versions::decryptCounter);
         s.check(Area.ATTRIBUTE, "Sign Counter", "goes up with each Sign",
-            "Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter)", Versions::signCounter);
+            "Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter) before and after: 0, 1",
+            Versions::signCounter);
         s.check(Area.ATTRIBUTE, "Signature Verify Counter", "goes up with each Signature Verify",
-            "Create Key Pair (RSA-2048); Activate; Sign; Signature Verify once; Get Attributes (Signature Verify "
-                + "Counter)",
+            "Create Key Pair (RSA-2048); Activate; Sign; Signature Verify once (Valid); Get Attributes (Signature "
+                + "Verify Counter) before and after: 0, 1",
             Versions::signatureVerifyCounter);
         s.check(Area.ATTRIBUTE, "Certify Counter", "0 for a key never used",
             "Create Key Pair (RSA-2048); Get Attributes (Certify Counter) of the public key",
@@ -750,21 +775,38 @@ public final class Versions {
 
     // ---- KMIP 3.0: key encapsulation and post-quantum keys
 
-    /** A way of encapsulating a key: {@code bits} 0 leaves Cryptographic Length out. */
-    private record Mechanism(String variant, int algorithm, int bits, int kem) {}
+    /**
+     * A way of encapsulating a key: {@code bits} 0 leaves Cryptographic Length
+     * out; {@code length} is the bytes sent to the peer, which each mechanism
+     * fixes: FIPS 203, table 3, and the RSA modulus (SP 800-56B, 7.2.1.2).
+     */
+    private record Mechanism(String variant, int algorithm, int bits, int kem, int length) {}
 
     private static final List<Mechanism> MECHANISMS = List.of(
-        new Mechanism("ML-KEM-768", CryptographicAlgorithm.ML_KEM_768, 0, KemAlgorithm.MLKEM),
-        new Mechanism("RSA-2048, RSASVE", CryptographicAlgorithm.RSA, 2048, KemAlgorithm.RSASVE));
+        new Mechanism("ML-KEM-768", CryptographicAlgorithm.ML_KEM_768, 0, KemAlgorithm.MLKEM, 1088),
+        new Mechanism("RSA-2048, RSASVE", CryptographicAlgorithm.RSA, 2048, KemAlgorithm.RSASVE, 256));
 
     /**
-     * Create Key Pair and Activate, for key encapsulation. KMIP has no usage
-     * of its own for it; these are those of agreeing on a key.
+     * What the private and the public key of an encapsulation are for. KMIP
+     * has no usage of its own for it; these are those of agreeing on a key.
      */
+    static final int KEM_PRIVATE_USAGE = CryptographicUsageMask.UNWRAP_KEY | CryptographicUsageMask.DECRYPT;
+    static final int KEM_PUBLIC_USAGE = CryptographicUsageMask.WRAP_KEY | CryptographicUsageMask.ENCRYPT;
+
+    /** Create Key Pair and Activate, for key encapsulation. */
     private static Kit.Pair kemPair(Session s, int algorithm, int bits) throws Fail {
-        return Kit.keyPair(s, algorithm, bits, 0,
-            CryptographicUsageMask.UNWRAP_KEY | CryptographicUsageMask.DECRYPT,
-            CryptographicUsageMask.WRAP_KEY | CryptographicUsageMask.ENCRYPT);
+        return Kit.keyPair(s, algorithm, bits, 0, KEM_PRIVATE_USAGE, KEM_PUBLIC_USAGE);
+    }
+
+    /**
+     * The secret an encapsulation made: 32 bytes for ML-KEM (FIPS 203); what
+     * RSASVE gives, KMIP does not say how long.
+     */
+    private static byte[] sharedSecret(Session s, String id, int kem) throws Fail {
+        byte[] secret = Kit.bytesOf(s, id, ObjectType.SECRET_DATA);
+        Session.ensure(kem == KemAlgorithm.MLKEM ? secret.length == 32 : secret.length > 0,
+            () -> "a secret of " + secret.length + " bytes");
+        return secret;
     }
 
     private static Item kemParameters(int kem) {
@@ -788,8 +830,9 @@ public final class Versions {
         Kit.Pair pair = kemPair(s, how.algorithm(), how.bits());
         Encapsulated made = encapsulate(s, pair.publicId(), how.kem());
         s.note(made.data().length + " bytes encapsulated");
-        Session.ensure(made.data().length > 0, "no encapsulated Data");
-        Session.ensure(Kit.getBytes(s, made.secret()).length > 0, "the new secret is empty");
+        Session.ensure(made.data().length == how.length(),
+            () -> made.data().length + " bytes of Data, expected " + how.length());
+        sharedSecret(s, made.secret(), how.kem());
     }
 
     private static void decapsulateSame(Session s, Mechanism how) throws Fail {
@@ -799,8 +842,9 @@ public final class Versions {
         String received = Kit.text(s.go("Decapsulate", new DecapsulateRequest().uniqueIdentifier(pair.privateId())
             .data(made.data()).cryptographicParameters(kemParameters(how.kem()))).uniqueIdentifier());
         s.track(received);
-        byte[] sent = Kit.getBytes(s, made.secret());
-        Session.ensure(Arrays.equals(sent, Kit.getBytes(s, received)),
+        Session.ensure(!made.secret().equals(received), "Decapsulate answers with the object Encapsulate made");
+        byte[] sent = sharedSecret(s, made.secret(), how.kem());
+        Session.ensure(Arrays.equals(sent, sharedSecret(s, received, how.kem())),
             "Decapsulate recovers another secret than Encapsulate made");
     }
 
@@ -829,27 +873,20 @@ public final class Versions {
             .validityIndicator();
         Session.ensure(same == ValidityIndicator.VALID,
             () -> "the signature is " + Operations.maybeEnum(Tag.VALIDITY_INDICATOR, same));
-        int other;
-        try {
-            other = s.go("Signature Verify (another Context String)",
-                verify.get().cryptographicParameters(withContext("another"))).validityIndicator();
-        } catch (Fail f) {
-            // To refuse it is right too.
-            Operations.refusal(f);
-            return;
-        }
-        Session.ensure(other != ValidityIndicator.VALID, "the signature is Valid with another Context String");
+        String what = "Signature Verify (another Context String)";
+        Operations.expectInvalid(s, what,
+            () -> s.go(what, verify.get().cryptographicParameters(withContext("another"))).validityIndicator());
     }
 
     private static void encapsulation(Session s) {
         for (Mechanism how : MECHANISMS) {
             s.check(Area.OPERATION, "Encapsulate", how.variant(),
-                "Create Key Pair (" + how.variant() + "); Activate; Encapsulate with the public key; Get the new "
-                    + "secret",
+                "Create Key Pair (" + how.variant() + "); Activate; Encapsulate with the public key ("
+                    + how.length() + " bytes of Data); Get the new Secret Data",
                 x -> encapsulateNew(x, how));
             s.check(Area.OPERATION, "Decapsulate", how.variant(),
                 "Create Key Pair (" + how.variant() + "); Activate; Encapsulate; Decapsulate with the private key; "
-                    + "Get both secrets, which must be the same",
+                    + "Get both Secret Data, which must be two objects with the same secret",
                 x -> decapsulateSame(x, how));
         }
         s.check(Area.KEY_FORMAT, "ML-KEM Private Key: Seed Private Key", "generated by the server",
