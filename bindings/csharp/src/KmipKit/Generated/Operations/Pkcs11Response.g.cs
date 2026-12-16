@@ -111,19 +111,19 @@ public sealed class Pkcs11Response : Response, IEquatable<Pkcs11Response>
     }
 
     /// <summary>Returns a copy of this response with <see cref="Interface"/> replaced.</summary>
-    public Pkcs11Response WithInterface(string? value) => new(value, Function, CorrelationValue, OutputParameters, ReturnCode, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public Pkcs11Response WithInterface(string? value) => new(value, Function, CorrelationValue, OutputParameters, ReturnCode, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="Function"/> replaced.</summary>
-    public Pkcs11Response WithFunction(uint value) => new(Interface, value, CorrelationValue, OutputParameters, ReturnCode, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public Pkcs11Response WithFunction(uint value) => new(Interface, value, CorrelationValue, OutputParameters, ReturnCode, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="CorrelationValue"/> replaced.</summary>
-    public Pkcs11Response WithCorrelationValue(byte[]? value) => new(Interface, Function, value, OutputParameters, ReturnCode, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public Pkcs11Response WithCorrelationValue(byte[]? value) => new(Interface, Function, value, OutputParameters, ReturnCode, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="OutputParameters"/> replaced.</summary>
-    public Pkcs11Response WithOutputParameters(byte[]? value) => new(Interface, Function, CorrelationValue, value, ReturnCode, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public Pkcs11Response WithOutputParameters(byte[]? value) => new(Interface, Function, CorrelationValue, value, ReturnCode, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="ReturnCode"/> replaced.</summary>
-    public Pkcs11Response WithReturnCode(uint value) => new(Interface, Function, CorrelationValue, OutputParameters, value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public Pkcs11Response WithReturnCode(uint value) => new(Interface, Function, CorrelationValue, OutputParameters, value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(Pkcs11Response? other) => other is not null
@@ -132,9 +132,9 @@ public sealed class Pkcs11Response : Response, IEquatable<Pkcs11Response>
         && Show.Same(CorrelationValue, other.CorrelationValue)
         && Show.Same(OutputParameters, other.OutputParameters)
         && ReturnCode == other.ReturnCode
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -142,7 +142,7 @@ public sealed class Pkcs11Response : Response, IEquatable<Pkcs11Response>
     public override bool Equals(object? obj) => obj is Pkcs11Response other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(Interface, Function, CorrelationValue, OutputParameters, ReturnCode, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(Interface, Function, CorrelationValue, OutputParameters, ReturnCode, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("Pkcs11Response", "Interface", Interface, "Function", Function, "CorrelationValue", CorrelationValue, "OutputParameters", OutputParameters, "ReturnCode", ReturnCode);

@@ -130,8 +130,9 @@ Those of [every hook](../request-hook.md#the-rules-of-a-hook), and:
 
 - **It runs in the thread that makes the call**, inside it: every client of a
   `Pool`, perhaps several at once, so it must be safe for threads.
-- **With an `AsyncPool` it runs on the library's thread**: it must not block,
-  nor wait for a task of the pool. It is not an `async` function: a
+- **With an `AsyncPool` it runs on the library's thread** (in `ValidateRequest`
+  and `PreviewRequest`, on the one that calls them): it must not block, nor wait
+  for a task of the pool. It is not an `async` function: a
   `Func<Item, Verdict>` answers before it returns.
 - **It cannot use the client it runs under**: that throws
   `InvalidOperationException`, which refuses the request.
@@ -141,7 +142,8 @@ Those of [every hook](../request-hook.md#the-rules-of-a-hook), and:
 
 ## A whole program
 
-A rule for every key the program makes: only AES, and every new key in a group.
+A rule for every key the program asks for with *Create*: only AES, and each in a
+group.
 It runs against any server
 ([`RequestHookExample.cs`](../../bindings/csharp/examples/RequestHookExample.cs)),
 and against the [test server](../csharp.md) it prints:

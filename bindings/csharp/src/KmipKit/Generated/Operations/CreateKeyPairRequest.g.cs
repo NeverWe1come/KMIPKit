@@ -178,7 +178,7 @@ public sealed class CreateKeyPairRequest : Request<CreateKeyPairResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(CreateKeyPairResponse.NativeStruct);
 
-    internal override CreateKeyPairResponse ReadResponse(nint pointer) => CreateKeyPairResponse.Read(pointer);
+    internal override Func<nint, CreateKeyPairResponse> ReadResponse => CreateKeyPairResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("CreateKeyPairRequest", "CommonAttributes", CommonAttributes, "PrivateKeyAttributes", PrivateKeyAttributes, "PublicKeyAttributes", PublicKeyAttributes, "CommonProtectionStorageMasks", CommonProtectionStorageMasks, "PrivateProtectionStorageMasks", PrivateProtectionStorageMasks, "PublicProtectionStorageMasks", PublicProtectionStorageMasks, "Seed", Seed);

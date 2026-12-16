@@ -48,11 +48,15 @@ How `HandleLock` guards every handle:
   sending it once they are closed throws `ObjectDisposedException`. A
   `Connection` does not need its `Listener`.
 - **Finalizer safety net:** all six types define finalizers calling
-  `HandleLock.TryTakeForFinalizer()` so leaked handles are still freed by GC,
-  a `Pool` after the clients it lent
-  (`AsyncPool`'s finalizer queues native teardown onto the `ThreadPool` so it
-  never blocks the GC finalizer thread). Always dispose explicitly rather than
+  `HandleLock.FreeFromFinalizer()` so leaked handles are still freed by GC,
+  a `Pool` after the clients it lent. They are freed on the `ThreadPool`, where
+  the `Dispose()` of a transport is then called: that never blocks the GC
+  finalizer thread. A trace, a request hook or a transport that refers to its own
+  `Client` or pool does not keep it alive. Always dispose explicitly rather than
   relying on finalizers.
+- **Disposing at once from several threads** frees the handle once; each returns
+  when it is freed. A transport whose `Dispose()` disposes its own `Client` does
+  nothing more: it is being closed.
 
 Requests, responses, `Item`, `Attributes`, `Profile`, `DetectedProfile`, and
 `ProbeResult` hold **no** native handles and do not need disposal.
@@ -81,7 +85,9 @@ Safety guarantees on every upcall:
   `Pool.Dispose()` from a callback of a client it lent. Similarly, calling
   `AsyncPool.Dispose()` from a function that an `AsyncPool` calls, this or
   another (its trace, its request hook, its transport), or from a `LogSink`,
-  throws `InvalidOperationException`; any other function, such as a trace of a
+  throws `InvalidOperationException`, and so does calling it from what its own
+  transport does after an `await`, or in a task it started, while the exchange is
+  not answered; any other function, such as a trace of a
   `Client`, may close it. What an `AsyncPool` calls on its own thread may
   [change the pool](concurrency.md#changing-the-asynchronous-pool) or send a
   request, but not wait for an answer.
@@ -96,7 +102,8 @@ Safety guarantees on every upcall:
   and write them to `System.Diagnostics.Trace`.
 - **No GC pointers passed to C:** `Upcalls` maps a monotonic integer ID to the
   managed target in a `ConcurrentDictionary<nint, object>`. Native code never
-  holds raw pointers into the .NET GC heap.
+  holds raw pointers into the .NET GC heap. The table refers weakly to what a
+  client or a pool was given, which that object keeps alive.
 
 ## NativeAOT safety
 
@@ -136,7 +143,8 @@ is what happens on the .NET side:
 | Request `byte[]` passed to `ITransport.Exchange` | Wiped with `CryptographicOperations.ZeroMemory` in a `finally` block as soon as `Exchange` returns or throws. |
 | Request `byte[]` passed to `IAsyncTransport.ExchangeAsync` | The same, when its task ends, when it throws, or when the transport is closed. |
 | `UnreadAnswer` | Internal `_bytes` and `_textBytes` arrays are wiped with `CryptographicOperations.ZeroMemory` when you call `error.UnreadAnswer.Erase()`. |
-| Managed `byte[]` returned by `Client.KeyBytes`, `DecryptResponse.Data`, `Response.RawTtlv` | Lives on the .NET GC heap. Wipe arrays you hold with `CryptographicOperations.ZeroMemory(bytes)` when done; note that `Response` and `Item` keep their own copies until garbage collected. |
+| Managed `byte[]` returned by `Client.KeyBytes`, `DecryptResponse.Data`, `Response.RawTtlv` | Lives on the .NET GC heap. Wipe arrays you hold with `CryptographicOperations.ZeroMemory(bytes)` when done. `DecryptResponse.Data`, as every array of a response but the `Raw*` ones, is the response's own: wiping it wipes the response's. The `Raw*` ones are copies, and the response and an `Item` keep theirs until garbage collected. |
+| `KeyPem` and `Pkcs12` of `ClientOptions` and `ListenerOptions` | The options keep a copy, erased when you set another or null; the getter gives a copy, which is yours to wipe. |
 | Managed `string` values (`Password`, `KeyPassphrase`, `Pkcs12Password`, `UnreadAnswer.Text()`) | Immutable in .NET and cannot be erased until collected. |
 
 To avoid keeping key bytes on the managed heap at all, perform cryptographic

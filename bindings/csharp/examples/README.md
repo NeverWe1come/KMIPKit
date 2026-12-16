@@ -20,7 +20,7 @@ examples. The full guide is [`docs/csharp.md`](../../../docs/csharp.md).
 | [`Profiles.cs`](Profiles.cs) | Standard KMIP vs a server profile (`Cosmian KMS 5.30.0`), profile detection, and per-call overrides. |
 | [`Diagnostics.cs`](Diagnostics.cs) | Tracing, `ValidateRequest`, `PreviewRequest`, server vs library exceptions, hints, details, and native logs. |
 | [`ProbeExample.cs`](ProbeExample.cs) | Measure a server with `Probe.Run` and clean up automatically on cancellation or exit. |
-| [`RequestHookExample.cs`](RequestHookExample.cs) | One rule for every key the program makes: a function that sees each request before it leaves refuses keys that are not AES and puts every new key in a group (`ClientOptions.RequestHook`, [the guide](../../../docs/csharp/request-hook.md)). |
+| [`RequestHookExample.cs`](RequestHookExample.cs) | One rule for every key the program makes: a function that sees each request before it leaves refuses to *Create* a key of another algorithm than AES and puts every new one in a group (`ClientOptions.RequestHook`, [the guide](../../../docs/csharp/request-hook.md)). |
 | [`ListenerExample.cs`](ListenerExample.cs) | Listen for inbound server-to-client connections (*Put*, *Notify*, *Query*). |
 
 ## Running them
@@ -29,6 +29,7 @@ Build the native library and run any example by name:
 
 ```bash
 cargo build -p kmipkit-ffi
+export KMIPKIT_LIBRARY=$PWD/target/debug/libkmipkit_c.so
 export KMIP_HOST=localhost KMIP_PORT=5696 KMIP_CA=ca.pem KMIP_CERT=client.pem KMIP_KEY=client.key
 dotnet run --project bindings/csharp/examples -- Quickstart
 ```

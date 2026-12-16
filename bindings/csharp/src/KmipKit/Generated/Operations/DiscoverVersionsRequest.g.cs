@@ -27,7 +27,7 @@ public sealed class DiscoverVersionsRequest : Request<DiscoverVersionsResponse>
     /// preferred one first. If empty, the receiver answers with all of
     /// its own.
     /// Items with tag <c>ProtocolVersion</c>.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<Item>? ProtocolVersions { get; set; }
 
@@ -36,7 +36,7 @@ public sealed class DiscoverVersionsRequest : Request<DiscoverVersionsResponse>
     /// preferred one first. If empty, the receiver answers with all of
     /// its own.
     /// Items with tag <c>ProtocolVersion</c>.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public DiscoverVersionsRequest WithProtocolVersions(IReadOnlyList<Item>? value)
     {
@@ -66,7 +66,7 @@ public sealed class DiscoverVersionsRequest : Request<DiscoverVersionsResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(DiscoverVersionsResponse.NativeStruct);
 
-    internal override DiscoverVersionsResponse ReadResponse(nint pointer) => DiscoverVersionsResponse.Read(pointer);
+    internal override Func<nint, DiscoverVersionsResponse> ReadResponse => DiscoverVersionsResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("DiscoverVersionsRequest", "ProtocolVersions", ProtocolVersions);

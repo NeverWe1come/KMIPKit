@@ -81,7 +81,7 @@ returned inside `ProbeResult` (`Exit` and `Problems`).
 | `ReadOnly` / `WithReadOnly(bool)` | Send only read-only operations. | `false` |
 | `Record` / `WithRecord(bool)` | Capture a redacted transcript in `ProbeResult.Transcript`. | `false` |
 | `Replay` / `WithReplay(string?)` | Replay a previously recorded transcript instead of contacting a server. | `null` |
-| `Progress` / `WithProgress(Action<ulong, string>?)` | Callback invoked before each probe request with `(number, description)`. Exceptions thrown by the callback are dropped. | `null` |
+| `Progress` / `WithProgress(Action<ulong, string>?)` | Callback invoked before each probe request with `(number, description)`. Exceptions thrown by the callback are dropped. It must not call `Environment.Exit`, which would wait for the run, and the run for it: cancel the token. | `null` |
 
 ### `ProbeResult`
 

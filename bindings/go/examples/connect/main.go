@@ -53,8 +53,17 @@ func example(ctx context.Context) error {
 	//                                                 do not ask, speak this version
 	//   options.Username, options.Password            a user name and password too
 	//   options.Groups = "X25519MLKEM768:x25519"      a post-quantum key exchange first
-	if port, err := strconv.ParseUint(os.Getenv("KMIP_PORT"), 10, 16); err == nil {
-		options.Port = uint16(port)
+	if port := os.Getenv("KMIP_PORT"); port != "" {
+		number, err := strconv.ParseUint(port, 10, 16)
+		if err != nil {
+			return fmt.Errorf("KMIP_PORT is not a port: %w", err)
+		}
+		options.Port = uint16(number)
+	}
+	// What the server needs beyond KMIP, and every message as text.
+	options.Profile = common.Profile()
+	if os.Getenv("KMIP_TRACE") != "" {
+		options.Trace = func(event kmipkit.Event) { fmt.Fprintln(os.Stderr, event.Text) }
 	}
 
 	// Connecting agrees on a KMIP version both ends speak.

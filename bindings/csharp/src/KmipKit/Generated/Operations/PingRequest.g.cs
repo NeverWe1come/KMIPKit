@@ -41,7 +41,7 @@ public sealed class PingRequest : Request<PingResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(PingResponse.NativeStruct);
 
-    internal override PingResponse ReadResponse(nint pointer) => PingResponse.Read(pointer);
+    internal override Func<nint, PingResponse> ReadResponse => PingResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("PingRequest");

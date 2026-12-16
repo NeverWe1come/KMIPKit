@@ -834,7 +834,7 @@ without sending anything: make a new client over a new transport then. A
 response that comes back keeps the transport, even one that cannot be
 read (the call fails with `StatusInvalidResponse`). If the transport is also an
 `io.Closer`, its `Close` is called once: then, or when the client is
-closed.
+closed. It may use the client, which no longer has the transport.
 
 `Exchange` runs on the goroutine that called the client, inside the call:
 [what such a function may do](safety.md#functions-the-library-calls).

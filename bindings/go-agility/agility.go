@@ -5,10 +5,11 @@
 // It is a module of its own, next to the core's
 // (github.com/garaguv/KMIPKit/bindings/go), on the C library
 // kmipkit_agility_c, as the core runs on kmipkit_c: the two libraries pass
-// each other only messages, in TTLV, and what the policies say of them. Everything here may be used from any goroutine, but a value's Close
-// must not run while another call on the same value does: a Guard, a Store,
-// a CentralServer or a key closed under a call in progress is freed under
-// it.
+// each other only messages, in TTLV, and what the policies say of them.
+// Everything here may be used from any goroutine: a value's Close waits for
+// the calls in progress on it, and a call that starts after fails with
+// ErrClosed. A Guard or a Store whose listener uses it has to be closed: the
+// garbage collector does not free it.
 package agility
 
 // #include <stdlib.h>
@@ -218,25 +219,39 @@ func milliseconds(d time.Duration) C.uint64_t {
 // close to wait for them. Not a sync.RWMutex: a listener uses its guard or
 // store inside one of those calls, where a second RLock would wait for a
 // Lock that waits for the first.
+//
+// self is itself: a copy of the holder, which go vet reports, uses the
+// pointer, the lock and the count of the original, which frees it once.
 type owned[P any] struct {
+	self    *owned[P]
 	mu      sync.Mutex
 	pointer P
 	held    bool
 	calls   int
 	// Closed by the last call, for the close that waits for it.
-	idle    chan struct{}
+	idle chan struct{}
+	// Closed by the close that frees it, for another at the same time.
+	freed   chan struct{}
 	cleanup runtime.Cleanup
 	free    func(P)
 }
 
 // own makes holder the owner of pointer, through its field o.
 func own[H, P any](holder *H, o *owned[P], pointer P, free func(P)) {
-	o.pointer, o.held, o.free = pointer, true, free
+	o.self, o.pointer, o.held, o.free = o, pointer, true, free
 	o.cleanup = runtime.AddCleanup(holder, free, pointer)
+}
+
+func (o *owned[P]) original() *owned[P] {
+	if o.self != nil {
+		return o.self
+	}
+	return o
 }
 
 // get is the pointer, not freed until done is called: once, if there is no error.
 func (o *owned[P]) get() (P, error) {
+	o = o.original()
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if !o.held {
@@ -249,6 +264,7 @@ func (o *owned[P]) get() (P, error) {
 
 // done ends the use of what get gave. Deferred, it also keeps the holder reachable.
 func (o *owned[P]) done() {
+	o = o.original()
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.calls--
@@ -257,8 +273,9 @@ func (o *owned[P]) done() {
 	}
 }
 
-// take is the pointer, which the caller now owns, once no call uses it.
-func (o *owned[P]) take() (P, error) {
+// take is the pointer, which the caller now owns, once no call uses it;
+// freed, if not nil, is closed when the caller has freed it.
+func (o *owned[P]) take(freed chan struct{}) (P, error) {
 	o.mu.Lock()
 	var none P
 	if !o.held {
@@ -266,7 +283,7 @@ func (o *owned[P]) take() (P, error) {
 		return none, ErrClosed
 	}
 	pointer := o.pointer
-	o.pointer, o.held = none, false
+	o.pointer, o.held, o.freed = none, false, freed
 	o.cleanup.Stop()
 	if o.calls > 0 {
 		o.idle = make(chan struct{})
@@ -279,9 +296,20 @@ func (o *owned[P]) take() (P, error) {
 	return pointer, nil
 }
 
+// close frees it, once no call uses it; a second close waits for the first.
 func (o *owned[P]) close() {
-	if pointer, err := o.take(); err == nil {
+	o = o.original()
+	freed := make(chan struct{})
+	if pointer, err := o.take(freed); err == nil {
 		o.free(pointer)
+		close(freed)
+		return
+	}
+	o.mu.Lock()
+	freed = o.freed
+	o.mu.Unlock()
+	if freed != nil {
+		<-freed
 	}
 }
 
@@ -289,7 +317,12 @@ func (o *owned[P]) close() {
 // listener, which runs in a call of o, it is refused, as the library refuses
 // unset there: it would wait for itself.
 func (o *owned[P]) closeListened(unset error) error {
-	if unset != nil && !errors.Is(unset, ErrClosed) {
+	if errors.Is(unset, ErrClosed) {
+		// Not waiting for the close in progress: it may be waiting for the
+		// listener this is called from.
+		return nil
+	}
+	if unset != nil {
 		return unset
 	}
 	o.close()

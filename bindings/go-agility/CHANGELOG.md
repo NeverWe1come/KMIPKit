@@ -56,6 +56,16 @@ A change to the module adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- A copy of a `Policy`, a `Guard`, a `Store`, a key... (which `go vet`
+  reports) used, or freed again, what the original had freed. It is now the
+  same object as the original.
+- A second `Close` at the same time waits for the first, so that a port is
+  free when `CentralServer.Close` returns.
+- The hook of `Guard.Hook` wipes the message it is given, and the
+  cryptographic parameters of a migration are wiped once they are passed.
+- `EncryptedOf` copies the data: wiping the answer of *Encrypt* erased it.
+- `Guard.CreateKey` and `EncryptedOf` refuse an identifier that is empty, a
+  reference or a name, as they do a placeholder.
 - `Policy.Check` of a closed policy sent the *Query* before it failed, and the
   policy closed meanwhile made it fail: nothing is sent, and it ends.
 - `Guard.CreateKey` is an `*Error` (`StatusInternal`) if the server answers with a

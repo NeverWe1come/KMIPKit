@@ -130,7 +130,7 @@ public sealed class CheckRequest : Request<CheckResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(CheckResponse.NativeStruct);
 
-    internal override CheckResponse ReadResponse(nint pointer) => CheckResponse.Read(pointer);
+    internal override Func<nint, CheckResponse> ReadResponse => CheckResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("CheckRequest", "UniqueIdentifier", UniqueIdentifier, "UsageLimitsCount", UsageLimitsCount, "CryptographicUsageMask", CryptographicUsageMask, "LeaseTime", LeaseTime);

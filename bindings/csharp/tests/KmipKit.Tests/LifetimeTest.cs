@@ -223,4 +223,219 @@ public sealed class LifetimeTest
         Assert.IsType<InvalidOperationException>(later);
         await InTime(pool.Dispose);
     }
+
+    [Fact]
+    public async Task AHandleClosedByTwoAtOnceIsFreedOnce()
+    {
+        using var inCall = new ManualResetEventSlim();
+        using var endCall = new ManualResetEventSlim();
+        using var freeing = new ManualResetEventSlim();
+        using var endFree = new ManualResetEventSlim();
+        int freed = 0;
+        var handle = new HandleLock(
+            1,
+            _ =>
+            {
+                Interlocked.Increment(ref freed);
+                freeing.Set();
+                endFree.Wait(Limit);
+            },
+            "handle");
+        Task call = InTime(() => handle.Use(_ =>
+        {
+            inCall.Set();
+            endCall.Wait(Limit);
+        }));
+        Assert.True(inCall.Wait(Limit));
+        Task[] closing = [InTime(() => handle.Close()), InTime(() => handle.Close())];
+        await Task.Delay(200); // Both wait for the call.
+        endCall.Set();
+        Assert.True(freeing.Wait(Limit));
+        await Task.Delay(200); // The other goes on, if it is going to.
+        endFree.Set();
+        await Task.WhenAll([call, .. closing]);
+        Assert.Equal(1, freed);
+    }
+
+    /// <summary>A transport that refers to its client, or to its pool, and may close it.</summary>
+    private sealed class Owning : ITransport, IAsyncTransport
+    {
+        internal IDisposable? Owner { get; set; }
+
+        internal bool Closes { get; init; }
+
+        internal required TaskCompletionSource<bool> Closed { get; init; }
+
+        public byte[] Exchange(byte[] request) => throw new InvalidOperationException("no request is sent");
+
+        public Task<byte[]> ExchangeAsync(byte[] request) => throw new InvalidOperationException("no request is sent");
+
+        public void Dispose()
+        {
+            if (Closes)
+            {
+                Owner!.Dispose();
+            }
+            Closed.TrySetResult(Thread.CurrentThread.IsThreadPoolThread);
+        }
+    }
+
+    [Fact]
+    public async Task ATransportMayCloseItsClientWhenItIsClosed()
+    {
+        TestServer.EnsureLibraryLoaded();
+        var closed = new TaskCompletionSource<bool>();
+        var transport = new Owning { Closes = true, Closed = closed };
+        Client client = Client.Over(transport, KmipVersion.V2_1);
+        transport.Owner = client;
+        await InTime(client.Dispose);
+        await closed.Task.WaitAsync(Limit);
+        Assert.True(client.IsClosed);
+    }
+
+    [Fact]
+    public async Task ACallbackOfAClientBeingClosedCannotCloseItsPool()
+    {
+        using var inside = new ManualResetEventSlim();
+        using var goOn = new ManualResetEventSlim();
+        Exception? refused = null;
+        var pool = Pool.Open(TestServer.Get().Options(), 2);
+        Client closing = pool.Get();
+        closing.SetTrace(_ =>
+        {
+            if (!inside.IsSet)
+            {
+                inside.Set();
+                goOn.Wait(Limit);
+                refused = Record.Exception(pool.Dispose);
+            }
+        });
+        Task call = InTime(() => closing.DiscoverVersions(new DiscoverVersionsRequest()));
+        Assert.True(inside.Wait(Limit));
+        Task close = InTime(closing.Dispose);
+        while (!closing.IsClosed)
+        {
+            await Task.Delay(5);
+        }
+        using (pool.Get())
+        {
+            goOn.Set();
+            await Task.WhenAll(call, close);
+        }
+        Assert.IsType<InvalidOperationException>(refused);
+        await InTime(pool.Dispose);
+    }
+
+    /// <summary>Collects until <paramref name="done"/>.</summary>
+    private static async Task Collected(Task done)
+    {
+        for (int i = 0; i < 500 && !done.IsCompleted; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            await Task.Delay(20);
+        }
+        Assert.True(done.IsCompleted, "what is lost was not freed");
+    }
+
+    /// <summary>
+    /// What is lost is freed though its own functions refer to it, and its transport is closed out of the thread of the
+    /// finalizers.
+    /// </summary>
+    [Fact]
+    public async Task WhatItsOwnFunctionsReferToIsFreed()
+    {
+        using var pool = Pool.Open(TestServer.Get().Options().WithPoolWait(Limit), 1);
+        LoseALentClient(pool);
+        await Collected(Task.Factory.StartNew(
+            () => pool.Get().Dispose(), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default));
+
+        var closed = new TaskCompletionSource<bool>();
+        LoseAClient(closed);
+        await Collected(closed.Task);
+        Assert.True(await closed.Task, "closed on the thread of the finalizers");
+
+        closed = new TaskCompletionSource<bool>();
+        LoseAnAsyncPool(closed);
+        await Collected(closed.Task);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void LoseALentClient(Pool pool)
+    {
+        Client client = pool.Get();
+        client.SetTrace(_ => Assert.False(client.IsClosed));
+        client.SetRequestHook(_ => client.IsClosed ? Verdict.Refuse("closed") : Verdict.Send());
+        client.DiscoverVersions(new DiscoverVersionsRequest());
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void LoseAClient(TaskCompletionSource<bool> closed)
+    {
+        var transport = new Owning { Closed = closed };
+        transport.Owner = Client.Over(transport, KmipVersion.V2_1);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void LoseAnAsyncPool(TaskCompletionSource<bool> closed)
+    {
+        var transport = new Owning { Closed = closed };
+        AsyncPool pool = AsyncPool.Over(transport, KmipVersion.V2_1);
+        transport.Owner = pool;
+        pool.SetTrace(_ => Assert.False(pool.IsClosed));
+        pool.SetRequestHook(_ => pool.IsClosed ? Verdict.Refuse("closed") : Verdict.Send());
+    }
+
+    /// <summary>A transport that closes its pool once it has waited, in an exchange the pool waits for.</summary>
+    private sealed class Closing : IAsyncTransport
+    {
+        internal AsyncPool? Pool { get; set; }
+
+        internal Exception? Refused { get; private set; }
+
+        public async Task<byte[]> ExchangeAsync(byte[] request)
+        {
+            await Task.Delay(20);
+            Refused = await Record.ExceptionAsync(() => Pool!.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+            throw new InvalidOperationException("no answer");
+        }
+    }
+
+    [Fact]
+    public async Task ATransportThatWaitedCannotCloseItsPoolEither()
+    {
+        TestServer.EnsureLibraryLoaded();
+        var transport = new Closing();
+        var pool = AsyncPool.Over(transport, KmipVersion.V2_1);
+        transport.Pool = pool;
+        await Assert.ThrowsAsync<KmipLibraryException>(() => pool.PingAsync(new PingRequest()).WaitAsync(Limit));
+        Assert.IsType<InvalidOperationException>(transport.Refused);
+        Assert.False(pool.IsClosed);
+        await InTime(pool.Dispose);
+    }
+
+    /// <summary>The results of a batch are kept for long: not so what its requests had.</summary>
+    [Fact]
+    public void TheResultsOfABatchDoNotKeepItsRequests()
+    {
+        using Client client = Client.Connect(TestServer.Get().Options());
+        (BatchResults results, Receipt receipt, WeakReference request, WeakReference batch) = SendABatch(client);
+        for (int i = 0; i < 100 && (request.IsAlive || batch.IsAlive); i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        Assert.False(request.IsAlive);
+        Assert.False(batch.IsAlive);
+        Assert.True(results.Succeeded(receipt));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (BatchResults, Receipt, WeakReference, WeakReference) SendABatch(Client client)
+    {
+        using Batch batch = client.Batch();
+        var request = new QueryRequest();
+        Receipt receipt = batch.Add(request);
+        return (batch.Send(), receipt, new WeakReference(request), new WeakReference(batch));
+    }
 }

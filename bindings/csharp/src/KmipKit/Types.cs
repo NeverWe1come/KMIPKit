@@ -111,6 +111,9 @@ public sealed class OperationData : IEquatable<OperationData>
     /// <summary>The underlying bytes (a copy).</summary>
     public byte[]? Bytes => _bytes is null ? null : (byte[])_bytes.Clone();
 
+    /// <summary>The bytes themselves, not to be changed.</summary>
+    internal byte[]? Own => _bytes;
+
     /// <summary>The batch index when <see cref="Kind"/> is <see cref="DataKind.Index"/>.</summary>
     public int Number { get; }
 
@@ -120,6 +123,9 @@ public sealed class OperationData : IEquatable<OperationData>
         ArgumentNullException.ThrowIfNull(bytes);
         return new OperationData(DataKind.Bytes, (byte[])bytes.Clone(), 0);
     }
+
+    /// <summary>Raw bytes, not copied: nobody else has <paramref name="bytes"/>.</summary>
+    internal static OperationData Owning(byte[] bytes) => new(DataKind.Bytes, bytes, 0);
 
     /// <summary>The output of an earlier operation in the batch (<see cref="Spec.Data"/>).</summary>
     public static OperationData OutputOf(uint enumeration) =>
@@ -538,15 +544,16 @@ public abstract class Request
 public abstract class Request<TResponse> : Request where TResponse : Response
 {
     internal abstract nuint ResponseSize { get; }
-    internal abstract TResponse ReadResponse(nint pointer);
+    /// <summary>What reads the response. It does not refer to this request, which may have secrets.</summary>
+    internal abstract Func<nint, TResponse> ReadResponse { get; }
 }
 
 /// <summary>Base type of all KMIP operation responses.</summary>
 public abstract class Response
 {
-    private readonly byte[]? _rawTtlv;
-    private readonly byte[]? _rawJson;
-    private readonly byte[]? _rawXml;
+    private protected readonly byte[]? _rawTtlv;
+    private protected readonly byte[]? _rawJson;
+    private protected readonly byte[]? _rawXml;
 
     protected Response(
         byte[]? rawTtlv,

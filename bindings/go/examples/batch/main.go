@@ -35,6 +35,8 @@ func example(ctx context.Context, client *kmipkit.Client) error {
 	if err != nil {
 		return err
 	}
+	// The whole message, the key in it; and below, the object read from it.
+	defer results.Wipe()
 	if err := results.Err(create); err != nil {
 		return err
 	}
@@ -68,7 +70,11 @@ func example(ctx context.Context, client *kmipkit.Client) error {
 	fmt.Println("destroy:", outcome(results.Err(destroy)))
 	fmt.Println("get after destroy:", outcome(results.Err(getAgain)))
 	// The key must be gone whatever the second request said.
-	return results.Err(destroy)
+	if err := results.Err(destroy); err != nil {
+		common.Retire(ctx, client, key.Text)
+		return err
+	}
+	return nil
 }
 
 // outcome is what became of one request of a batch.

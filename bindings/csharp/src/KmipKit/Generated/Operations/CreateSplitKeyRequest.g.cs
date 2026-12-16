@@ -204,7 +204,7 @@ public sealed class CreateSplitKeyRequest : Request<CreateSplitKeyResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(CreateSplitKeyResponse.NativeStruct);
 
-    internal override CreateSplitKeyResponse ReadResponse(nint pointer) => CreateSplitKeyResponse.Read(pointer);
+    internal override Func<nint, CreateSplitKeyResponse> ReadResponse => CreateSplitKeyResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("CreateSplitKeyRequest", "ObjectType", ObjectType, "UniqueIdentifier", UniqueIdentifier, "SplitKeyParts", SplitKeyParts, "SplitKeyThreshold", SplitKeyThreshold, "SplitKeyMethod", SplitKeyMethod, "PrimeFieldSize", PrimeFieldSize, "Attributes", Attributes, "ProtectionStorageMasks", ProtectionStorageMasks);

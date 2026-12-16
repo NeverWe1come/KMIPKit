@@ -121,20 +121,21 @@ internal static class CNames
         {
             return text;
         }
-        text = Identifier.Replace(Phrases(text), found => NameOf(found, found.Result("$'")) ?? found.Value);
+        string whole = Phrases(text);
+        text = Identifier.Replace(whole, found => NameOf(found, whole.AsSpan(found.Index + found.Length)) ?? found.Value);
         // The fields named alone, only where the text writes code.
         text = Code.Replace(text, code => Field.Replace(code.Value, field => Of(field.Value) ?? field.Value));
         return Redundant.Replace(text, "$1");
     }
 
-    private static string? NameOf(Match found, string after)
+    private static string? NameOf(Match found, ReadOnlySpan<char> after)
     {
         string whole = found.Value;
         if (Of(whole) is { } name)
         {
             return name;
         }
-        if (whole.EndsWith('_') && after.StartsWith('*'))
+        if (whole.EndsWith('_') && after is ['*', ..])
         {
             // Any constant of the group: Encoding.* (the * stays).
             return Groups.TryGetValue(whole, out string? owner) ? owner + "." : null;

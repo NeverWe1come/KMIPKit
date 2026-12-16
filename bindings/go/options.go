@@ -9,6 +9,7 @@ import "C"
 import (
 	"runtime/cgo"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -627,17 +628,24 @@ func (a *arena) retry(name string, retry *Retry) *C.kmip_retry {
 
 // getEvent copies an event the library lends.
 func getEvent(event *C.kmip_event) Event {
+	// Only the hint, which ends the text, is the library's words alone: the
+	// rest may be the server's, and is left as it is.
+	text, hint := goText(event.text), goText(event.hint)
+	hintInGo := inGo(hint)
+	if before, ok := strings.CutSuffix(text, hint); ok {
+		text = before + hintInGo
+	}
 	return Event{
 		Kind:     EventKind(event.kind),
-		Text:     inGo(goText(event.text)),
+		Text:     text,
 		Message:  goText(event.message),
 		Elapsed:  time.Duration(event.elapsed_us) * time.Microsecond,
 		Host:     goText(event.host),
 		Port:     uint16(event.port),
 		Attempt:  uint32(event.attempt),
 		Attempts: uint32(event.attempts),
-		Error:    inGo(goText(event.error)),
-		Hint:     inGo(goText(event.hint)),
+		Error:    goText(event.error),
+		Hint:     hintInGo,
 	}
 }
 

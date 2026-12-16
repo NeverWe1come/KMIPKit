@@ -62,10 +62,16 @@ func TestAKeyMadeHasAnIdentifier(t *testing.T) {
 	if text, err := made(kmipkit.TextID("k1")); text != "k1" || err != nil {
 		t.Fatalf("a text: %q, %v", text, err)
 	}
-	for _, id := range []kmipkit.ID{kmipkit.PlaceholderID(kmipkit.UniqueIdentifierIDPlaceholder), kmipkit.IndexID(1)} {
+	for _, id := range []kmipkit.ID{
+		kmipkit.PlaceholderID(kmipkit.UniqueIdentifierIDPlaceholder), kmipkit.IndexID(1), kmipkit.TextID(""),
+		{Kind: kmipkit.IDReference, Text: "r"}, {Kind: kmipkit.IDName, Text: "n"},
+	} {
 		var failed *Error
 		if _, err := made(id); !errors.As(err, &failed) || failed.Kind != StatusInternal {
 			t.Fatalf("%v: %v", id, err)
+		}
+		if _, err := EncryptedOf(&kmipkit.EncryptResponse{UniqueIdentifier: id, Data: []byte("data")}); !errors.As(err, &failed) || failed.Kind != StatusInvalidArgument {
+			t.Fatalf("encrypted by %v: %v", id, err)
 		}
 	}
 }
@@ -219,4 +225,40 @@ func TestCloseWaitsForTheCallsInProgress(t *testing.T) {
 		t.Fatal("not freed")
 	}
 	holder.close()
+}
+
+// Two closes at once: neither returns before it is freed. A copy is the
+// original, and frees nothing again.
+func TestEveryCloseWaitsForTheFree(t *testing.T) {
+	var holder struct{ owned[*int] }
+	var freed atomic.Int64
+	freeing := make(chan struct{})
+	own(&holder, &holder.owned, new(int), func(*int) {
+		close(freeing)
+		time.Sleep(50 * time.Millisecond)
+		freed.Add(1)
+	})
+	other := func(o *owned[*int]) *owned[*int] {
+		return &owned[*int]{self: o.self, pointer: o.pointer, held: o.held, free: o.free}
+	}(&holder.owned)
+	go holder.close()
+	<-freeing
+	holder.close()
+	if freed.Load() != 1 {
+		t.Fatal("the second close did not wait")
+	}
+	other.close()
+	if _, err := other.get(); err != ErrClosed || freed.Load() != 1 {
+		t.Fatalf("a copy: %v, freed %d times", err, freed.Load())
+	}
+}
+
+// The message the hook of a guard is given may carry a key.
+func TestTheHookWipesItsMessage(t *testing.T) {
+	message := kmipkit.Structure(kmipkit.TagRequestMessage, kmipkit.Bytes(kmipkit.TagKeyMaterial, []byte("a key")))
+	key := message.Items[0].Bytes
+	new(Guard).Hook()(message)
+	if !bytes.Equal(key, make([]byte, len(key))) {
+		t.Fatal("not wiped")
+	}
 }

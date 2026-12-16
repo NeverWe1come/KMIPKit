@@ -60,18 +60,18 @@ public sealed class ClientOptions
         set => _certificatePem = value is null ? null : (byte[])value.Clone();
     }
 
-    /// <summary>Client private key in PEM format, in memory.</summary>
+    /// <summary>Client private key in PEM format, in memory. The copy kept is erased when another, or null, is set.</summary>
     public byte[]? KeyPem
     {
         get => _keyPem is null ? null : (byte[])_keyPem.Clone();
-        set => _keyPem = value is null ? null : (byte[])value.Clone();
+        set => Show.Keep(ref _keyPem, value);
     }
 
-    /// <summary>Client certificate and key as a PKCS #12 archive.</summary>
+    /// <summary>Client certificate and key as a PKCS #12 archive. The copy kept is erased when another, or null, is set.</summary>
     public byte[]? Pkcs12
     {
         get => _pkcs12 is null ? null : (byte[])_pkcs12.Clone();
-        set => _pkcs12 = value is null ? null : (byte[])value.Clone();
+        set => Show.Keep(ref _pkcs12, value);
     }
 
     /// <summary>Password for <see cref="Pkcs12"/>.</summary>
