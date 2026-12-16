@@ -201,7 +201,8 @@ pub(crate) fn owned_text(text: &str) -> *mut c_char {
 /// `text` as C text. A zero byte, which C cannot hold, is U+FFFD: cut there,
 /// the identifier a server gave would name another object.
 pub(crate) fn c_string(text: &str) -> CString {
-    CString::new(text.replace('\0', &char::REPLACEMENT_CHARACTER.to_string())).expect("no zero byte is left")
+    CString::new(text.replace('\0', &char::REPLACEMENT_CHARACTER.to_string()))
+        .expect("no zero byte is left")
 }
 
 /// C text that lives as long as the program, for names the library knows.
