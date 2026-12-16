@@ -429,8 +429,8 @@ A version is one number, `KMIP_VERSION_2_0`, `KMIP_VERSION_2_1` or
 library, which the program must not free.
 `kmip_async_pool_version` is the same for an asynchronous pool.
 
-By default the client accepts the three and speaks the newest the server
-also has. `versions` narrows that:
+By default the client accepts the three and speaks the one the server
+prefers. `versions` narrows that:
 
 <!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#versions -->
 ```c

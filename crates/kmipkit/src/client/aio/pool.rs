@@ -150,8 +150,8 @@ impl Pool {
         Pool::of(Client::over(transport, version))
     }
 
-    /// [`Pool::over`], speaking the newest KMIP version the server and this
-    /// library share: what [`aio::Client::negotiate`](Client::negotiate)
+    /// [`Pool::over`], speaking the KMIP version the server lists first of
+    /// those this library has: what [`aio::Client::negotiate`](Client::negotiate)
     /// does.
     pub async fn negotiate(transport: impl AsyncTransport + 'static) -> Result<Pool, Error> {
         Ok(Pool::of(Client::negotiate(transport).await?))
@@ -230,8 +230,11 @@ impl Pool {
                 };
                 // If this fails the permit is dropped, and whoever waits
                 // may open the connection this one could not.
-                let client = builder.connect_async().await?;
-                self.shared.state().version.get_or_insert(client.version());
+                let mut client = builder.connect_async().await?;
+                // The first of several opened at once decides for them all.
+                let first = client.version();
+                let version = *self.shared.state().version.get_or_insert(first);
+                client.speak(version);
                 client
             }
         };
@@ -246,6 +249,7 @@ impl Pool {
         // Made first: if the logger panics, dropping it gives the
         // connection back.
         let lent = PooledClient {
+            conn: client.core.calls.conn(),
             client: Some(client),
             shared: Arc::clone(&self.shared),
             _permit: permit,
@@ -426,6 +430,9 @@ impl fmt::Debug for Pool {
 /// half done.
 pub struct PooledClient {
     client: Option<Client>,
+    /// The number of the client lent: another put in its place
+    /// (`std::mem::swap`) may be of another server, and is not taken back.
+    conn: u64,
     shared: Arc<Shared>,
     /// Given back after the client is: fields drop in this order.
     _permit: OwnedSemaphorePermit,
@@ -447,7 +454,9 @@ impl DerefMut for PooledClient {
 
 impl Drop for PooledClient {
     fn drop(&mut self) {
-        if let Some(mut client) = self.client.take() {
+        if let Some(mut client) = self.client.take()
+            && client.core.calls.conn() == self.conn
+        {
             // The next one gets it as the pool says then (`Pool::get`). What
             // this one sent and told is not kept until then.
             client.core.tracer = None;

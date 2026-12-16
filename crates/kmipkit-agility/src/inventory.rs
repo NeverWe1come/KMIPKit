@@ -221,7 +221,8 @@ async fn locate(
                 .await?;
             total = total.max(page.located_items);
             let all = |known: usize| {
-                total.map(|total| usize::try_from(total).map_or(true, |total| known >= total))
+                // A number below 0 says nothing: not that it is all.
+                total.map(|total| usize::try_from(total).is_ok_and(|total| known >= total))
             };
             // A page may be short because of a limit of the server's: only
             // an empty one is past the end.

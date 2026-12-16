@@ -177,8 +177,9 @@ extern "C" {
 /** Something could not be read, so it is not known to be right. */
 #define KMIP_AGILITY_PROBLEM_UNREAD 32u
 /**
- * Of a migration: the server made a key that is not what the recipe says.
- * The name was not moved to it.
+ * The server made a key that is not what the recipe says, or answered with
+ * the one to replace. A rotation neither activates nor marks it; a migration
+ * does not move the name to it.
  */
 #define KMIP_AGILITY_PROBLEM_NOT_AS_RECIPE 64u
 /**
@@ -2155,8 +2156,10 @@ kmip_status kmip_agility_validate(
  * Deprecates the policy `name` of `folder`: a new version of its file,
  * with `deprecated: true` and its serial raised by one; its rules and
  * recipes stay. A signed file is signed again with `signing`, then
- * required (null otherwise). `written`, if not null, receives the path of
- * the file, for the caller to free with kmip_agility_string_free.
+ * required (null otherwise), and the key that signed it: with `signing`, a
+ * file not signed by it, or changed since, is refused. `written`, if not
+ * null, receives the path of the file, for the caller to free with
+ * kmip_agility_string_free.
  */
 kmip_status kmip_agility_deprecate(
     const char *folder,

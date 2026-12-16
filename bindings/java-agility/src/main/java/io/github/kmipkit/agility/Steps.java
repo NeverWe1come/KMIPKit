@@ -38,6 +38,7 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.StructLayout;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -99,23 +100,19 @@ final class Steps {
     private static Done steps(Guard guard, int version, Function<Request<?>, Item> send, Supplier<Batch> batch,
             int kind, String recipe, String name, BiConsumer<Arena, MemorySegment> fill) {
         MemorySegment steps;
-        try (Arena arena = Arena.ofConfined()) {
+        // What is signed and the parameters may be secret.
+        try (Arena arena = Native.wiped(Arena.ofConfined())) {
             MemorySegment task = arena.allocate(Native.TASK);
             task.set(JAVA_LONG, 0, Native.TASK.byteSize());
             task.set(JAVA_INT, Native.offset(Native.TASK, "kind"), kind);
             task.set(ADDRESS, Native.offset(Native.TASK, "recipe"), Native.c(arena, recipe));
             task.set(ADDRESS, Native.offset(Native.TASK, "name"), Native.c(arena, name));
             MemorySegment out = arena.allocate(ADDRESS);
-            try {
-                if (fill != null) {
-                    fill.accept(arena, task);
-                }
-                Native.check(arena, error -> (int) Native.GUARD_START.invokeExact(
-                    guard.pointer(), task, version, out, error));
-            } finally {
-                // What is signed may be secret.
-                wipe(task.asSlice(Native.offset(Native.TASK, "data"), Native.BYTES));
+            if (fill != null) {
+                fill.accept(arena, task);
             }
+            Native.check(arena, error -> (int) Native.GUARD_START.invokeExact(
+                guard.pointer(), task, version, out, error));
             steps = out.get(ADDRESS, 0);
         }
         try {
@@ -269,7 +266,9 @@ final class Steps {
         MemorySegment told = MemorySegment.NULL;
         if (failure != null) {
             String why = failure.getMessage() != null ? failure.getMessage() : failure.toString();
-            told = Native.c(arena, why.replace("\0", ""));
+            // Only to be read: what C or UTF-8 cannot hold is replaced.
+            told = Native.c(arena, new String(
+                why.replace("\0", "").getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8));
         }
         boolean lost = failure instanceof KmipException kmip && kmip.isConnectionFailure();
         try {
@@ -284,11 +283,6 @@ final class Steps {
         if (bytes != null) {
             Arrays.fill(bytes, (byte) 0);
         }
-    }
-
-    /** Wipes what a {@code kmip_bytes} points to. */
-    private static void wipe(MemorySegment bytes) {
-        Native.at(bytes.get(ADDRESS, 0), bytes.get(JAVA_LONG, Native.offset(Native.BYTES, "len"))).fill((byte) 0);
     }
 
     // ---- what a task is given
@@ -308,7 +302,12 @@ final class Steps {
 
     /** The same for an item, in TTLV. */
     static void put(Arena arena, MemorySegment structure, StructLayout layout, String name, Item value) {
-        put(arena, structure, layout, name, value == null ? null : value.encode(Encoding.TTLV));
+        byte[] encoded = value == null ? null : value.encode(Encoding.TTLV);
+        try {
+            put(arena, structure, layout, name, encoded);
+        } finally {
+            wipe(encoded);
+        }
     }
 
     /** A structure of {@code layout}, with its size and the text {@code first}. */
@@ -400,7 +399,11 @@ final class Steps {
 
     private static Item parameters(MemorySegment structure, StructLayout layout) {
         byte[] encoded = bytes(structure, layout, "cryptographic_parameters");
-        return encoded == null ? null : Item.decode(Encoding.TTLV, encoded);
+        try {
+            return encoded == null ? null : Item.decode(Encoding.TTLV, encoded);
+        } finally {
+            wipe(encoded);
+        }
     }
 
     /** The {@code kmip_bytes} {@code name} of a structure; null if absent. */

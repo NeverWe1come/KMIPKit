@@ -3,8 +3,8 @@ every request a client sends, and keys made as their recipes say
 (docs/agility.md; the guide: docs/python/agility.md).
 
 A package of its own, next to `kmipkit`, on the C library
-`kmipkit_agility_c`. Everything here may be used from any thread, but an
-object's `close()` must not run while another call on it does.
+`kmipkit_agility_c`. Everything here may be used from any thread; an
+object's `close()` waits for the calls in progress on it.
 """
 
 from ._ffi import load_library

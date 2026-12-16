@@ -28,6 +28,12 @@ rules:
       - SLH-DSA-SHA2-192s
       - SLH-DSA-SHA2-256s
 
+  # One that names none would leave it to the server.
+  - rule: say-the-algorithm
+    operations: [Create Key Pair]
+    field: Cryptographic Algorithm
+    require: true
+
   # A signature request that names a classical algorithm still goes out,
   # and is reported, while keys are being moved. One that names none is not
   # seen: the rule looks at the request, not at the key it uses.

@@ -1,7 +1,8 @@
-"""One rule for every key the program makes, in one place: a function that
-sees each request before it leaves (`Options.request_hook`). This one
-refuses to make a key of any algorithm but AES, and puts every new key in a
-group when the program did not name one.
+"""One rule for every key the program has the server create, in one place: a
+function that sees each request before it leaves (`Options.request_hook`).
+This one refuses a *Create* of any algorithm but AES, or of none, and every
+*Create Key Pair*, and puts every new key in a group when the program did not
+name one.
 
     python request_hook.py
 """
@@ -37,12 +38,17 @@ def policy(message: Item) -> Verdict:
     nothing, only what is returned counts."""
     filled = Item.structure(message.tag)
     for item in message:
-        operation = item.child(Tag.OPERATION)
-        if operation is None or operation.get_enumeration() != Operation.CREATE:
+        child = item.child(Tag.OPERATION)
+        operation = None if child is None else child.get_enumeration()
+        if operation == Operation.CREATE_KEY_PAIR:
+            return Refuse("key pairs are not allowed, only AES keys")
+        if operation != Operation.CREATE:
             filled.add(item)
             continue
         algorithm = item.find(Tag.CRYPTOGRAPHIC_ALGORITHM)
-        if algorithm is not None and algorithm.get_enumeration() != CryptographicAlgorithm.AES:
+        if algorithm is None:
+            return Refuse("the request does not say the algorithm: only AES is allowed")
+        if algorithm.get_enumeration() != CryptographicAlgorithm.AES:
             # Refused, not changed: the program asked for this algorithm.
             named = name_of(Tag.CRYPTOGRAPHIC_ALGORITHM, algorithm.get_enumeration() or 0)
             return Refuse(f"{named} keys are not allowed, only AES")
@@ -70,7 +76,6 @@ def example(client: Client) -> None:
             print("the rule let a Triple DES key through", file=sys.stderr)
             retire(client, str(refused.unique_identifier))
         except Refused as error:
-            assert error.nothing_was_sent
             print(f"refused: {error.message}")
 
         # 3. Without the rule, requests go as the program wrote them.

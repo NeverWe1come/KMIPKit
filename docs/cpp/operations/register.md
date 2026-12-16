@@ -66,7 +66,7 @@ auto res = client.register_object(req);
 | `object_type` | `spec::ObjectType` | **Required.** *Object Type* of the object. Values of `ObjectType`. |
 | `attributes` | `Attributes` | *Attributes* to give the object. |
 | `object` | `Item` | **Required.** The object. The item of the object (Symmetric Key, Certificate...). |
-| `protection_storage_masks` | `std::vector<spec::ProtectionStorageMask>` | *Protection Storage Masks*: the acceptable ways of protecting the object in storage, any of which the server may use. |
+| `protection_storage_masks` | `std::optional<std::vector<spec::ProtectionStorageMask>>` | *Protection Storage Masks*: the acceptable ways of protecting the object in storage, any of which the server may use. |
 
 ## The response
 

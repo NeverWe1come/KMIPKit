@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.21)
 
 function(add_kmipkit_cpp_test name source)
     add_executable(${name} ${source})
@@ -13,6 +13,7 @@ function(add_kmipkit_cpp_test name source)
     add_test(NAME ${name} COMMAND ${name})
     set_tests_properties(${name} PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../.."
+        TIMEOUT 300
     )
 endfunction()
 
@@ -29,6 +30,7 @@ add_kmipkit_cpp_test(test_hints test_hints.cpp)
 target_include_directories(test_hints PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../src" "${KMIPKIT_C_INCLUDE_DIR}")
 add_kmipkit_cpp_test(test_windows_macros test_windows_macros.cpp)
+add_kmipkit_cpp_test(test_types_header test_types_header.cpp)
 
 # The blocks of C++ of the guide compile. The test builds them, so that one that does not is a test
 # that fails, not a build that does.

@@ -44,7 +44,7 @@
 //! `accept` after it.
 
 use std::fmt;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -53,6 +53,7 @@ use std::time::{Duration, Instant};
 use openssl::ssl::{SslAcceptor, SslMethod, SslStream, SslVerifyMode};
 use zeroize::Zeroizing;
 
+use super::encoding::Ahead;
 use super::https::{DEFAULT_PATH, Rest, read_line};
 use super::tls::{
     HANDSHAKE_IN_TIME, Identity, Pem, handshake_failure, handshake_timed_out, trust_store,
@@ -569,6 +570,7 @@ impl Incoming {
         );
         Ok(Connection {
             stream,
+            ahead: Ahead::default(),
             framing: self.framing,
             limits: self.limits,
             names: self.names,
@@ -589,6 +591,8 @@ impl fmt::Debug for Incoming {
 /// A connection a server opened.
 pub struct Connection {
     stream: SslStream<super::tls::Socket>,
+    /// What was read of the stream beyond the last request.
+    ahead: Ahead,
     framing: Framing,
     limits: Limits,
     names: Naming,
@@ -620,9 +624,7 @@ impl Connection {
     /// others with an HTTP status.
     fn receive_http(&mut self, path: &str) -> Result<Option<Vec<u8>>, Error> {
         while self.open {
-            // Nothing follows a request until it is answered, so the
-            // reader's buffer never holds bytes of the next one.
-            let mut reader = BufReader::new(&mut self.stream);
+            let mut reader = self.ahead.over(&mut self.stream);
             match reader.fill_buf() {
                 Ok([]) => break,
                 Ok(_) => {}
@@ -696,7 +698,8 @@ impl Responder for Connection {
     fn receive(&mut self) -> Result<Option<Vec<u8>>, Error> {
         match self.framing.clone() {
             Framing::Tls(encoding) => {
-                let request = encoding.read_from_or_end(&mut self.stream, &self.limits)?;
+                let request = encoding
+                    .read_from_or_end(&mut self.ahead.over(&mut self.stream), &self.limits)?;
                 request
                     .map(|request| encoding.read(request, &self.limits, &self.names))
                     .transpose()

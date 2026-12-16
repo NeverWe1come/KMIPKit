@@ -120,10 +120,10 @@ Error::Fields build_error_fields(kmip_status status, const kmip_error* err) {
         if (unread.data != nullptr || orig_len > 0) {
             const char* unread_txt = kmip_error_unread_answer_text(err);
             fields.unread_answer.emplace(
-                get_bytes(unread),
+                std::span(unread.data, unread.data != nullptr ? unread.len : 0),
                 orig_len,
                 static_cast<Encoding>(kmip_error_unread_answer_encoding(err)),
-                unread_txt != nullptr ? std::string(unread_txt) : std::string{});
+                unread_txt != nullptr ? std::string_view(unread_txt) : std::string_view{});
         }
     }
 
@@ -160,11 +160,8 @@ Error::Fields build_error_fields(kmip_status status, const kmip_error* err) {
 } // namespace
 
 [[noreturn]] void throw_error(kmip_status status, kmip_error* err) {
-    Error::Fields fields = build_error_fields(status, err);
-    if (err != nullptr) {
-        kmip_error_free(err);
-    }
-    throw_fields(std::move(fields));
+    const Owned<kmip_error, kmip_error_free> owned(err);
+    throw_fields(build_error_fields(status, err));
 }
 
 std::exception_ptr make_error_ptr(kmip_status status, const kmip_error* err) {
@@ -182,6 +179,17 @@ void throw_argument(const std::string& message) {
 std::exception_ptr binding_error(ErrorKind kind, const std::string& message, std::string hint) {
     try {
         throw_fields(make_library_fields(kind, message, std::move(hint)));
+    } catch (...) {
+        return std::current_exception();
+    }
+}
+
+std::exception_ptr cancelled_error() {
+    try {
+        auto fields = make_library_fields(
+            ErrorKind::Timeout, "the request was cancelled before it was sent", {});
+        fields.nothing_was_sent = true;
+        throw_fields(std::move(fields));
     } catch (...) {
         return std::current_exception();
     }

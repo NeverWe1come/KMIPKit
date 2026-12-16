@@ -3,6 +3,8 @@ and the same in C."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from ctypes import addressof, pointer, sizeof, string_at
 from dataclasses import dataclass, field
 from typing import Any
@@ -11,7 +13,7 @@ from kmipkit import Item
 from kmipkit.operations import EncryptResponse
 
 from . import _ffi
-from ._owned import c_bytes, c_text
+from ._owned import c_bytes, c_text, identifier_text, read_item, wipe
 
 THROUGH_THE_CLIENT, ONE_IS_ENOUGH, ACCEPT_DENIED, WITHOUT_PRIVATE_KEY = 1, 2, 4, 8
 
@@ -40,10 +42,11 @@ class Encrypted:
     ) -> Encrypted:
         """What *Encrypt* answered, with what an answer does not have.
         `ValueError` if it has no data or does not name the key."""
-        if answer.data is None or answer.unique_identifier is None:
+        key = identifier_text(answer.unique_identifier)
+        if answer.data is None or key is None:
             raise ValueError("the answer of Encrypt has no data, or does not name the key")
         return cls(
-            str(answer.unique_identifier),
+            key,
             answer.data,
             answer.iv_counter_nonce,
             answer.authenticated_encryption_tag,
@@ -73,6 +76,18 @@ class KeySignature:
     public_key: str
     signature: bytes
     cryptographic_parameters: Item | None = None
+
+
+@contextmanager
+def keeping() -> Iterator[list[Any]]:
+    """Where the copies for a call are kept, and wiped after it: the parameters
+    may hold key material."""
+    keep: list[Any] = []
+    try:
+        yield keep
+    finally:
+        for array in keep:
+            wipe(array)
 
 
 def lent(value: bytes | None, keep: list[Any]) -> _ffi.Bytes:
@@ -126,8 +141,7 @@ def _bytes(value: _ffi.Bytes) -> bytes | None:
 
 
 def _item(value: _ffi.Bytes) -> Item | None:
-    encoded = _bytes(value)
-    return None if encoded is None else Item.decode(encoded)
+    return read_item(value.data, value.len) if value.data else None
 
 
 def encrypted_of(pointer_to: Any) -> Encrypted | None:

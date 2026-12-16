@@ -288,6 +288,7 @@ import io.github.kmipkit.UnreadableAttributes;
 import io.github.kmipkit.spec.CryptographicUsageMask;
 import io.github.kmipkit.spec.KeyFormatType;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -376,8 +377,9 @@ public final class Profiles {
                 .keyFormat(KeyFormatType.RAW)
                 .call(new Call().unreadableAttributes(UnreadableAttributes.KEEP))
                 .send();
-            int length = got.object() != null ? client.keyBytes(got.object()).length : 0;
-            System.out.println("  created a key of " + 8 * length + " bits and read it back");
+            byte[] bytes = got.object() != null ? client.keyBytes(got.object()) : new byte[0];
+            System.out.println("  created a key of " + 8 * bytes.length + " bits and read it back");
+            Arrays.fill(bytes, (byte) 0);
         } finally {
             Common.retire(client, key);
         }
@@ -565,11 +567,11 @@ shows a *Password*.
 ## The KMIP version
 
 By default `Client.connect` asks the server which versions it speaks
-(*Discover Versions*) and uses the newest one both have. The program can
+(*Discover Versions*) and uses the first of its list that the client has too. The program can
 narrow that:
 
 ```java
-// One of these two only, the newest the server has.
+// One of these two only, the one the server lists first.
 ClientOptions narrowed = new ClientOptions().host("kms.example.com")
     .versions(KmipVersion.V2_0, KmipVersion.V2_1);
 // This one, without asking.

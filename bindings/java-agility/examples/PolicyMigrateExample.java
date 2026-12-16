@@ -63,9 +63,11 @@ public final class PolicyMigrateExample {
     private static String make(Client client, Guard guard, String recipe, String name, List<String> mine) {
         Created made = guard.createKey(client, recipe, name);
         mine.add(made.uniqueIdentifier());
-        client.activate(made.uniqueIdentifier()).send();
         if (made.publicKey() != null) {
             mine.add(made.publicKey());
+        }
+        client.activate(made.uniqueIdentifier()).send();
+        if (made.publicKey() != null) {
             client.activate(made.publicKey()).send();
         }
         return made.uniqueIdentifier();

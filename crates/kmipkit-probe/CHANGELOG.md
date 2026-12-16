@@ -12,6 +12,8 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- **Security**: the error of a malformed answer, which the transcript keeps, no
+  longer quotes a value that may be secret.
 - A date or a product's version that a profile cannot have (`2026-13-45`,
   `1.0.100000`), and `--timeout 0`, are refused before measuring.
 - Two runs that end at once in one directory do not mix their files.

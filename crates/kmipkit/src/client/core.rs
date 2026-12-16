@@ -26,6 +26,7 @@ use crate::protocol::message::{
 use crate::protocol::operations::{
     DiscoverVersionsRequest, DiscoverVersionsResponse, Operation, ProtocolVersion, Raw, RawMessages,
 };
+use crate::s2c;
 use crate::spec::Tag;
 use crate::transport::{self, Encoding, Received, UnreadAnswer};
 use crate::ttlv::{self, Limits, Ttlv};
@@ -310,6 +311,11 @@ impl Core {
             elapsed: started.elapsed(),
         });
         let response = ResponseMessage::decode(&tree).map_err(Error::InvalidResponse)?;
+        // "The receiver SHALL reject the entire message" (KMIP 2.1 §9.13).
+        for item in &response.batch_items {
+            s2c::default_message_extensions(&item.message_extensions)
+                .map_err(|refusal| Error::UnexpectedResponse(refusal.message))?;
+        }
         log_line_of!(
             debug,
             logging::CLIENT,

@@ -53,8 +53,9 @@ def make(client: Client, guard: Guard, recipe: str, name: str, mine: list[str]) 
     """An Active key, or a pair, by recipe. `mine` receives each key made, for
     `main` to destroy."""
     made = guard.create_key(client, recipe, name)
-    for key in filter(None, (made.unique_identifier, made.public_key)):
-        mine.append(key)
+    keys = [key for key in (made.unique_identifier, made.public_key) if key]
+    mine.extend(keys)
+    for key in keys:
         client.activate(key)
     return made.unique_identifier
 

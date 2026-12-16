@@ -22,6 +22,9 @@ export KMIPKIT_LIBRARY=$PWD/target/debug/libkmipkit_c.so
 export KMIPKIT_AGILITY_LIBRARY=$PWD/target/debug/libkmipkit_agility_c.so
 ```
 
+Both packages from the same checkout: this one uses what no release of
+`kmipkit` has yet.
+
 The guide:
 [Crypto-agility in Python](https://github.com/garaguv/KMIPKit/blob/main/docs/python/agility.md).
 The examples, in [`examples/`](https://github.com/garaguv/KMIPKit/tree/main/bindings/python-agility/examples):

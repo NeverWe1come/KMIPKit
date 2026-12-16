@@ -31,14 +31,17 @@ public record Encrypted(String uniqueIdentifier, byte[] data, byte[] ivCounterNo
     /**
      * What <em>Encrypt</em> answered, with what an answer does not have.
      *
-     * @param answer the answer, which has to name the key
+     * @param answer the answer, which has to name the key with the identifier
+     *     the server assigned: a <em>Name</em> or a <em>Reference</em> of KMIP
+     *     3.0 is as none
      * @param additionalData the <em>Authenticated Encryption Additional
      *     Data</em> of the request, or null
      * @param cryptographicParameters those of the request, or null
      * @return the data, to keep
      */
     public static Encrypted of(EncryptResponse answer, byte[] additionalData, Item cryptographicParameters) {
-        return new Encrypted(Objects.requireNonNull(answer.uniqueIdentifier(), "uniqueIdentifier").text(),
+        return new Encrypted(
+            Objects.requireNonNull(Guard.assigned(answer.uniqueIdentifier()), "the answer does not name the key"),
             answer.data(), answer.ivCounterNonce(), answer.authenticatedEncryptionTag(), additionalData,
             cryptographicParameters);
     }

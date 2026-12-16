@@ -174,6 +174,17 @@ pub fn show(tag: Tag, value: &Value) -> String {
     }
 }
 
+/// [`show`], for what people read and for logs: a value the library hides
+/// there (a password, any bytes) is not said.
+pub fn told(tag: Tag, value: &Value) -> String {
+    // The copy is erased when it is dropped, as every value is.
+    let described = kmipkit::codec::describe(&Ttlv::new(tag, value.clone()));
+    if described.trim_end().ends_with("hidden)") {
+        return "(hidden)".to_string();
+    }
+    show(tag, value)
+}
+
 /// The number of a value that is one: an Integer, Long Integer, Interval or
 /// Date-Time.
 pub fn number(value: &Value) -> Option<i64> {

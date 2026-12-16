@@ -22,7 +22,7 @@ One library written in Rust, and the same library from **C**, **Java**, **C#**,
 
 | | |
 |---|---|
-| KMIP versions | 2.0, 2.1 and 3.0 (3.0 is still a draft at OASIS). The client agrees with the server on the newest both speak. KMIP 1.x is not supported. |
+| KMIP versions | 2.0, 2.1 and 3.0 (3.0 is still a draft at OASIS). The client speaks the first version in the server's list, its order of preference, that it also has. KMIP 1.x is not supported. |
 | Operations | Every one in the specification: the 64 a client sends (*Create*, *Get*, *Locate*, *Encrypt*, *Sign*, *Re-key*, *Certify*...), and answering the 5 a server can send (*Notify*, *Put*, *Query*, *Discover Versions*, *Set Endpoint Role*). |
 | Encodings | TTLV (binary), JSON and XML. |
 | Transports | TLS on port 5696, and HTTPS. TLS is OpenSSL's: TLS 1.2 and 1.3, mutual TLS, PEM and PKCS#12. |
@@ -42,7 +42,7 @@ and TLS is OpenSSL's. [Scope, and when not to use it](docs/evaluating/adoption.m
 | C | A C11 compiler | A prebuilt archive of the [release `c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0) | [docs/c-abi.md](docs/c-abi.md) |
 | Java | Java 22 or later (no JNI) | `io.github.kmipkit:kmipkit:0.4.0` (Maven Central), and the C library | [docs/java.md](docs/java.md) |
 | C# (.NET) | .NET 8 (LTS) or later (NativeAOT compatible) | Not released yet: [built from this repository](docs/csharp/install.md#building-from-source), and the C library | [docs/csharp.md](docs/csharp.md) |
-| C++ | A C++20 compiler, CMake 3.20+ | Not released yet: [built from this repository](docs/cpp/install.md#from-a-repository-clone), and the C library | [docs/cpp.md](docs/cpp.md) |
+| C++ | A C++20 compiler, CMake 3.21+ | Not released yet: [built from this repository](docs/cpp/install.md#from-a-repository-clone), and the C library | [docs/cpp.md](docs/cpp.md) |
 | Python | Python 3.10 or later | `pip install kmipkit` ([PyPI](https://pypi.org/project/kmipkit/)) | [docs/python.md](docs/python.md) |
 | Go | Go 1.24 or later, with cgo | `go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.4.0`, and the C library | [docs/go.md](docs/go.md) |
 

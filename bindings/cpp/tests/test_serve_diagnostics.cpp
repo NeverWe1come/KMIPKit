@@ -315,10 +315,13 @@ int main() {
                 KMIP_CHECK(told == std::vector{Version::V2_1});
                 KMIP_CHECK(!answer.operations.empty());
                 answer.vendor_identification = "mine";
+                answer.info.extensions = {Item::text(static_cast<Tag>(0x540001), "ours")};
             };
             auto client = Client::over(std::make_unique<LoopBack>(handler));
             auto answer = client.query(query_operations());
             KMIP_CHECK(answer.vendor_identification == std::optional<std::string>("mine"));
+            KMIP_CHECK_EQ(answer.info.extensions.size(), 1u);
+            KMIP_CHECK(answer.info.extensions[0].as_text() == "ours");
             KMIP_CHECK(!answer.operations.empty());
 
             // A field of KMIP 3.0.
@@ -379,6 +382,25 @@ int main() {
             // Without a function they go to the standard error, as in C.
             set_logger(LogLevel::Error);
             KMIP_CHECK_EQ(log_level(), LogLevel::Error);
+        }},
+        {"a_logger_that_goes_may_change_the_logs", [&] {
+            struct Off {
+                ~Off() { set_logger(LogLevel::Off); }
+            };
+            set_logger(LogLevel::Error, [kept = std::make_shared<Off>()](const LogRecord&) {});
+            set_logger(LogLevel::Error, [](const LogRecord&) {});
+            KMIP_CHECK_EQ(log_level(), LogLevel::Off);
+        }},
+        {"a_logger_is_not_called_for_what_it_does", [&] {
+            Handler failing{};
+            failing.on_message = [](Version) { throw 1; };
+            int lines = 0;
+            const ScopedLogger logger(LogLevel::Error, [&](const LogRecord&) {
+                ++lines;
+                (void)Client::over(std::make_unique<LoopBack>(failing)).query(query_operations());
+            });
+            (void)Client::over(std::make_unique<LoopBack>(failing)).query(query_operations());
+            KMIP_CHECK_EQ(lines, 1);
         }},
         {"a_logger_that_is_refused_changes_nothing", [&] {
             int lines = 0;
@@ -451,6 +473,10 @@ int main() {
                 throw Refusal(spec::ResultReason::PermissionDenied, "kmip_connect KMIP_TLS_1_2");
             };
             auto client = Client::over(std::make_unique<LoopBack>(handler));
+            std::string traced;
+            client.set_trace([&](const TraceEvent& event) {
+                traced += event.error;
+            });
             PutRequest put{};
             put.unique_identifier = Id::of("k");
             put.put_function = spec::PutFunction::New;
@@ -462,6 +488,7 @@ int main() {
             const auto error =
                 error_of<ServerError>([&] { (void)client.put(put); }, ErrorKind::Server);
             KMIP_CHECK(error.message().find("kmip_connect KMIP_TLS_1_2") != std::string::npos);
+            KMIP_CHECK(traced.find("kmip_connect KMIP_TLS_1_2") != std::string::npos);
         }},
         {"handler_answers_server_requests_and_redacts_unexpected_exceptions", [&] {
             // Build a KMIP 2.1 Notify request TTLV message
@@ -552,6 +579,15 @@ int main() {
             KMIP_CHECK_EQ(
                 std::string(ref_msg->as_text().value_or(std::string_view{})),
                 std::string("explicit refusal"));
+            // Without a reason it is a refusal all the same.
+            refuse_handler.on_notify = [](const NotifyRequest&) {
+                throw Refusal(spec::ResultReason{}, "no reason");
+            };
+            const auto unsaid = Item::decode(
+                Encoding::Ttlv, respond(refuse_handler, raw_req).response);
+            KMIP_CHECK(
+                unsaid.find(Tag::ResultReason)->as_enumeration() ==
+                spec::to_raw(spec::ResultReason::GeneralFailure));
         }},
     });
 }

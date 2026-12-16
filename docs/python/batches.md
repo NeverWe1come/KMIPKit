@@ -24,7 +24,7 @@ from __future__ import annotations
 import sys
 from typing import Any
 
-from _common import run, unique_name
+from _common import retire, run, unique_name
 
 from kmipkit import Batch, BatchResults, Client, Id, Receipt
 from kmipkit.constants import BatchErrorContinuationOption, CryptographicUsageMask
@@ -51,10 +51,18 @@ def example(client: Client) -> None:
     results = client.send_batch(batch)
 
     # A receipt remembers the operation, so each answer has its own type.
-    key = results.get(created).unique_identifier
-    material = results.get(fetched).object.key_bytes(client.version)
-    print(f"one message created {key} and returned its {len(material)} bytes")
+    key = str(results.get(created).unique_identifier)
+    try:
+        material = results.get(fetched).object.key_bytes(client.version)
+        print(f"one message created {key} and returned its {len(material)} bytes")
+        destroy(client, key)
+    except BaseException:
+        # The key was made, whatever came after.
+        retire(client, key)
+        raise
 
+
+def destroy(client: Client, key: str) -> None:
     # 2. Each request has its own outcome. `send_batch` fails only if the
     #    message could not be exchanged; a request the server refuses is an
     #    error of that request alone. By default the server stops at the
@@ -120,14 +128,14 @@ fake-31 fake-31
 
 | | |
 |---|---|
-| `Batch(error_continuation=0, asynchronous=0)` | What the server does after a failure (`BatchErrorContinuationOption`: `STOP`, `CONTINUE`, `UNDO`; 0, the server's default, which KMIP says is `STOP`), and whether it may answer later (`AsynchronousIndicator`). Both are attributes of the batch too, checked when it is sent: a number that is not of 32 bits is a `ValueError`, `True` a `TypeError`. `batch.requests` is the list. |
+| `Batch(error_continuation=0, asynchronous=0)` | What the server does after a failure (`BatchErrorContinuationOption`: `STOP`, `CONTINUE`, `UNDO`; 0, the server's default, which KMIP says is `STOP`), and whether it may answer later (`AsynchronousIndicator`). Both are attributes of the batch too, checked when it is sent: a number that is not of 32 bits is a `ValueError`, `True` a `TypeError`. `batch.requests` is a tuple of them, in their order: only `add` changes it. |
 | `Batch(mask_names=MaskNames.NUMBER, ...)` | The settings of the message of the batch, before those of the connection and its profile: the twelve of a [`Call`](settings.md#call) (`tag_names`, `enumeration_names`, `mask_names`, `extension_names`, `json_numbers`, `json_date_times`, `structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes`, `keep_unread_answer`, `identifier_check`), keyword arguments and attributes, 0 to leave it to the connection ([profiles.md](../profiles.md)). A batch has no `extensions`, and neither has a request in it: they are of a `Call`, for a request sent alone. |
 | `batch.add(request)` and the methods of the operations | Add one request; give its `Receipt`, which knows its index and its type. |
 | `batch.ephemeral(receipt)` | Ask the server to keep the *Data* output of that request instead of returning it ([below](#keeping-an-output-on-the-server-ephemeral)). |
 | `len(batch)` | How many requests it has. |
 | `client.send_batch(batch)`, `await async_pool.send_batch(batch)` | Send it; a request the library cannot write is an error of `send_batch`, before anything is sent. The batch can be sent again. |
 | `results.get(receipt)` | That request's response, typed (`Receipt[CreateResponse]` gives a `CreateResponse`), or raises the error it had. |
-| `results.error(receipt)` | That request's error (a `KmipError`), or `None` if it worked. |
+| `results.error(receipt)` | That request's error (a `KmipError`), or `None` if it worked. A receipt of another batch is a `ValueError`, for `get` too. |
 | `len(results)`, `results.raw_ttlv`, `raw_json`, `raw_xml` | How many results; the response message as it arrived. |
 
 ## Each request has its own outcome
@@ -225,7 +233,7 @@ kept with its own: without them neither opens.
   Boolean true, KMIP 3.0 as the *Ephemeral* enumeration *Data*; both mean
   "the Data output of the operation is not returned". The response of that
   request has `data` None. `batch.ephemeral_requests` is the set of the
-  indexes marked.
+  indexes marked, to read.
 - **Whether a server does it** is its own matter: one that ignores
   *Ephemeral* returns the plaintext anyway, one that does not keep outputs
   may refuse the *Encrypt*, and one may encrypt something else, as Cosmian

@@ -48,6 +48,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use zeroize::Zeroizing;
 
 use crate::Version;
+use crate::codec::quoted_name;
 use crate::protocol::Enumerated;
 use crate::protocol::message::{
     MessageExtension, RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseHeader,
@@ -284,8 +285,10 @@ pub fn respond_with(handler: &mut dyn Handler, request: &[u8], now: i64, limits:
     };
     let version = response.header.version;
     let message = encode(&response).unwrap_or_else(|why| {
-        // Nothing this module builds should fail to encode; if something
-        // does, the server still gets an answer.
+        // A request the version of its message does not have is echoed in
+        // its answer, which then cannot be written. The server still gets an
+        // answer, which gives it no role.
+        role = EndpointRole::Server;
         let refusal = Refusal::new(ResultReason::GeneralFailure, why);
         let response = ResponseMessage {
             header: ResponseHeader::new(version, now),
@@ -429,8 +432,8 @@ pub fn default_message_extensions(
         Some(critical) => Err(Refusal::new(
             ResultReason::UnknownMessageExtension,
             format!(
-                "a critical Message Extension of the vendor {:?} is not understood",
-                critical.vendor_identification
+                "a critical Message Extension of the vendor {} is not understood",
+                quoted_name(&critical.vendor_identification)
             ),
         )),
     }

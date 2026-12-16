@@ -45,7 +45,7 @@ maintainer.
 
 | | |
 |---|---|
-| KMIP | 2.0, 2.1 and 3.0 (3.0 is a draft at OASIS). Not 1.x. The client agrees with the server on the newest both speak. |
+| KMIP | 2.0, 2.1 and 3.0 (3.0 is a draft at OASIS). Not 1.x. The client speaks the first version of the server's list, its order of preference, that it also has. |
 | Operations | A call for every operation a client sends in those versions; answering the five a server can send (*Put*, *Notify*, *Query*, *Discover Versions*, *Set Endpoint Role*). |
 | On the wire | TTLV, JSON or XML, straight over TLS (port 5696) or as HTTPS requests. |
 | TLS | OpenSSL's: TLS 1.2 and 1.3, mutual TLS, PEM and PKCS#12. |

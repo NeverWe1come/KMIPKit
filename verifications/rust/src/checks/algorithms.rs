@@ -2052,7 +2052,7 @@ fn wrapped_bytes(object: &ManagedObject) -> Checked<(Vec<u8>, KeyWrappingData)> 
         Fail::wrong("the key block has no Key Wrapping Data: the key came unwrapped")
     })?;
     match &block.key_value {
-        Some(KeyValue::Wrapped(bytes)) => Ok((bytes.clone(), data)),
+        Some(KeyValue::Wrapped(bytes)) => Ok((bytes.to_vec(), data)),
         _ => Err(Fail::wrong(
             "the key block has Key Wrapping Data, and a Key Value that is a structure instead of the wrapped bytes",
         )),
@@ -2511,7 +2511,7 @@ fn wrapped_block(
     KeyBlock {
         key_format_type: KeyFormatType::Raw.into(),
         key_compression_type: None,
-        key_value: Some(KeyValue::Wrapped(wrapped.to_vec())),
+        key_value: Some(KeyValue::Wrapped(wrapped.into())),
         cryptographic_algorithm: Some(CryptographicAlgorithm::Aes.into()),
         cryptographic_length: Some(256),
         key_wrapping_data: Some(KeyWrappingData {

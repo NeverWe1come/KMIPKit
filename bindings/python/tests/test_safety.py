@@ -9,9 +9,11 @@ A scenario that would crash the interpreter runs in a new one
 from __future__ import annotations
 
 import asyncio
+import copy
 import dataclasses
 import gc
 import os
+import pickle
 import subprocess
 import sys
 import textwrap
@@ -1230,3 +1232,314 @@ def test_a_batch_whose_second_request_cannot_be_converted(servers: Servers) -> N
         # Nothing was sent, and the client goes on.
         assert servers.stored() == before
         assert client.discover_versions().protocol_versions
+
+
+# ---------------------------------------------------------------------------
+# 14. Who owns a handle, and frees it once
+# ---------------------------------------------------------------------------
+
+
+class _Interrupted:
+    """The library, where Ctrl+C comes as `function` returns."""
+
+    def __init__(self, function: str) -> None:
+        self.function = function
+        self.real = kmipkit._library.lib()
+        self.freed: list[str] = []
+
+    def __getattr__(self, name: str) -> Any:
+        real = getattr(self.real, name)
+
+        def interrupted(*arguments: Any) -> Any:
+            real(*arguments)
+            raise KeyboardInterrupt
+
+        def freeing(*arguments: Any) -> Any:
+            self.freed.append(name)
+            return real(*arguments)
+
+        if name == self.function:
+            return interrupted
+        return freeing if name.endswith("_free") else real
+
+
+def test_a_life_is_freed_once_by_two_that_close_it() -> None:
+    freed: list[int] = []
+    again: list[bool] = []
+
+    def free(handle: int) -> None:
+        time.sleep(0.05)
+        freed.append(handle)
+        # As the `close` of a transport that closes its client.
+        again.append(life.close())
+
+    life = Life(7, free, "thing")
+    results: list[tuple[bool, list[int]]] = []
+
+    def close() -> None:
+        results.append((life.close(), list(freed)))
+
+    closers = [threading.Thread(target=close, daemon=True) for _ in range(2)]
+    with life.call():
+        for closer in closers:
+            closer.start()
+        time.sleep(0.1)
+    for closer in closers:
+        closer.join(10)
+    # Both return once it is freed, and one of them freed it.
+    assert sorted(results) == [(False, [7]), (True, [7])]
+    assert (freed, again) == ([7], [False])
+
+
+def test_what_holds_a_handle_cannot_be_copied(servers: Servers) -> None:
+    stop = kmipkit.probe.ProbeStop()
+    with Pool(options(servers), 1) as pool, pool.get() as client:
+        for each in (stop, pool, client):
+            for way in (copy.copy, copy.deepcopy, pickle.dumps):
+                with pytest.raises(TypeError, match="cannot be copied nor pickled"):
+                    way(each)
+    with pytest.raises(TypeError, match=r"Listener\.accept"):
+        kmipkit.serve.Connection()
+    with pytest.raises(TypeError, match="ProbeStop"):
+        kmipkit.probe.command([], stop=Item.integer(Tag.BATCH_COUNT, 1))  # type: ignore[arg-type]
+
+
+def test_the_operation_of_a_request_does_not_change() -> None:
+    request = operations.ActivateRequest(unique_identifier="k")
+    with pytest.raises(AttributeError, match="OPERATION"):
+        request.OPERATION = Operation.GET  # type: ignore[misc]
+
+
+def test_an_item_is_read_while_another_thread_adds_to_it() -> None:
+    output = clean(
+        isolated(
+            """
+            item = Item.structure(Tag.ATTRIBUTES)
+            attributes = Attributes()
+            def add():
+                for n in range(20000):
+                    item.add(Item.integer(Tag.CRYPTOGRAPHIC_LENGTH, n))
+                    attributes.add_integer(Tag.CRYPTOGRAPHIC_LENGTH, n)
+            adding = threading.Thread(target=add)
+            adding.start()
+            while adding.is_alive():
+                for each in (item, attributes):
+                    if len(each):
+                        each[-1]
+                        each[0]
+            adding.join()
+            print(len(item), len(attributes))
+            """,
+            timeout=60,
+        )
+    )
+    assert output.split() == ["20000", "20000"]
+
+
+def test_an_item_is_not_freed_at_the_exit() -> None:
+    """A daemon thread or an exit handler may still use it."""
+    for each in (Item.integer(Tag.BATCH_COUNT, 1), Attributes()):
+        finalizer: Any = each._finalizer
+        assert not finalizer.atexit
+
+
+@pytest.mark.parametrize("function", ["kmip_connect", "kmip_pool_get", "kmip_send_raw"])
+def test_an_interruption_does_not_lose_what_c_gave(
+    servers: Servers, monkeypatch: pytest.MonkeyPatch, function: str
+) -> None:
+    library = _Interrupted(function)
+    with Pool(options(servers), 2) as pool, pool.get() as client:
+        monkeypatch.setattr(kmipkit.client, "_lib", lambda: library)
+        with pytest.raises(KeyboardInterrupt):
+            if function == "kmip_connect":
+                Client(options(servers))
+            elif function == "kmip_pool_get":
+                pool.get()
+            else:
+                client.send_raw(operations.DiscoverVersionsRequest())
+        monkeypatch.undo()
+    item = function == "kmip_send_raw"
+    assert library.freed == ["kmip_item_free" if item else "kmip_client_free"]
+
+
+def test_an_interrupted_change_keeps_the_function_c_has(
+    servers: Servers, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    told: list[str] = []
+
+    def trace(name: str) -> Any:
+        return lambda event: told.append(name)
+
+    with Client(options(servers, trace=trace("first"))) as client:
+        told.clear()
+        monkeypatch.setattr(kmipkit.client, "_lib", lambda: _Interrupted("kmip_client_set_trace"))
+        with pytest.raises(KeyboardInterrupt):
+            client.set_trace(trace("second"))
+        monkeypatch.undo()
+        gc.collect()
+        client.discover_versions()
+        assert set(told) == {"second"}
+        assert len(client._traces) == 2
+        client.set_trace(None)
+        assert len(client._traces) == 1
+
+
+def test_a_closed_client_or_pool_keeps_no_function(servers: Servers) -> None:
+    class Kept:
+        def trace(self, event: kmipkit.Event) -> None: ...
+
+    for make in (Client, lambda given: Pool(given, 1), lambda given: AsyncPool(given, 1)):
+        kept = Kept()
+        gone = weakref.ref(kept)
+        made = make(options(servers, trace=kept.trace))
+        del kept
+        assert gone() is not None
+        made.close()
+        gc.collect()
+        assert gone() is None, type(made).__name__
+
+
+def test_a_pool_is_not_closed_by_a_function_of_its_clients(servers: Servers) -> None:
+    refused: list[str] = []
+
+    def closes(event: kmipkit.Event) -> None:
+        try:
+            pool.close()
+        except RuntimeError as error:
+            refused.append(str(error))
+
+    with Pool(options(servers), 1) as pool:
+        with pool.get() as client:
+            client.set_trace(closes)
+            client.discover_versions()
+            client.set_trace(None)
+        assert refused and "one of its clients" in refused[0]
+        # It is still open.
+        with pool.get() as client:
+            client.discover_versions()
+
+
+def test_a_pool_waits_for_a_client_that_is_being_closed(servers: Servers) -> None:
+    """Also when the one that closes it was interrupted."""
+    pool = Pool(options(servers), 1)
+    client = pool.get()
+    client._life.stop()
+    closing = threading.Thread(target=pool.close, daemon=True)
+    closing.start()
+    closing.join(10)
+    assert not closing.is_alive() and client._life.freed
+
+
+def test_an_interrupted_submission_keeps_its_functions(
+    servers: Servers, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        async with AsyncPool(options(servers), 1) as pool:
+            with monkeypatch.context() as patched, pytest.raises(KeyboardInterrupt):
+                patched.setattr(aio, "_lib", lambda: _Interrupted("kmip_async_send_with"))
+                # Not awaited in a task: asyncio would end with it.
+                pool.send(operations.DiscoverVersionsRequest()).send(None)
+            assert (await pool.discover_versions()).protocol_versions
+            # Its entry goes when it is answered, and not before.
+            assert answered == [True]
+
+    answered: list[bool] = []
+
+    class Watched(dict):  # type: ignore[type-arg]
+        def pop(self, *key: Any) -> Any:
+            found = super().pop(*key)
+            if found is not None and not answered:
+                answered.append(threading.current_thread() is not threading.main_thread())
+            return found
+
+    monkeypatch.setattr(aio, "_pending", Watched(aio._pending))
+    asyncio.run(main())
+
+
+# ---------------------------------------------------------------------------
+# 15. Batches, handlers and the pool's own thread
+# ---------------------------------------------------------------------------
+
+
+def test_a_receipt_is_of_its_batch(servers: Servers) -> None:
+    request = operations.DiscoverVersionsRequest()
+    one, other = Batch(), Batch()
+    mine, theirs = one.add(request), other.add(request)
+    assert isinstance(one.requests, tuple) and one.ephemeral_requests == set()
+    with Client(options(servers)) as client:
+        results = client.send_batch(one)
+        # One copy of the message, however many answers it holds.
+        assert results.get(mine).raw_ttlv is results.raw_ttlv is not None
+        for wrong in (results.get, results.error, one.ephemeral):
+            with pytest.raises(ValueError, match="not of a request of this batch"):
+                wrong(theirs)
+        # A setting that is not one is refused also when it is empty.
+        one.exchange_timeout_ms = ""  # type: ignore[assignment]
+        with pytest.raises((TypeError, ValueError)):
+            client.send_batch(one)
+
+
+def test_a_handler_is_not_a_coroutine() -> None:
+    class Later(Handler):
+        async def on_put(self, put: Any) -> None:  # type: ignore[override]
+            raise AssertionError
+
+    with pytest.raises(TypeError, match="on_put"):
+        kmipkit.respond(Later(), b"")
+
+    async def later() -> None:
+        raise AssertionError
+
+    class Hidden(Handler):
+        def on_notify(self, notify: Any) -> None:
+            return later()  # type: ignore[return-value]
+
+    _status, reason, _message = _notify_reply(Hidden())
+    assert reason == ResultReason.GENERAL_FAILURE
+
+
+def test_the_async_pool_is_not_closed_by_what_its_own_thread_runs(
+    servers: Servers, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`aclose` too, nor by what reports that the trace failed."""
+    refused: list[str] = []
+
+    def refuse(close: Any) -> None:
+        try:
+            close()
+        except RuntimeError as error:
+            refused.append(str(error))
+
+    def trace(event: kmipkit.Event) -> None:
+        refuse(lambda: pool.aclose().send(None))
+        raise LookupError("the trace failed")
+
+    failed: list[Any] = []
+
+    def hook(unraisable: Any) -> None:
+        failed.append(unraisable.exc_type)
+        refuse(pool.close)
+
+    monkeypatch.setattr(sys, "unraisablehook", hook)
+
+    async def main() -> None:
+        assert (await pool.discover_versions()).protocol_versions
+
+    pool = AsyncPool(options(servers), 1)
+    pool.set_trace(trace)
+    asyncio.run(main())
+    pool.close()
+    assert set(failed) == {LookupError}
+    assert len(refused) == 2 * len(failed) and all("own thread" in text for text in refused)
+
+
+def test_an_order_to_stop_in_the_hook_of_an_async_pool_refuses(servers: Servers) -> None:
+    def stops(message: Item) -> kmipkit.Verdict:
+        raise KeyboardInterrupt
+
+    async def main() -> None:
+        async with AsyncPool(options(servers, request_hook=stops), 1) as pool:
+            with pytest.raises(kmipkit.Refused):
+                await pool.create_aes_key(256)
+
+    asyncio.run(main())

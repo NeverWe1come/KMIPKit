@@ -26,12 +26,14 @@ Item::Item(Item&& other) noexcept
 }
 
 Item& Item::operator=(Item&& other) noexcept {
-    // What this item had is wiped with `taken`, which also makes it safe to take a child.
+    // First, as it may be a child of this item.
     Item taken(std::move(other));
-    std::swap(empty_, taken.empty_);
-    std::swap(tag_, taken.tag_);
-    std::swap(type_, taken.type_);
-    std::swap(value_, taken.value_);
+    // A short text is in the item itself, and would stay under a value of another type.
+    wipe_own();
+    empty_ = taken.empty_;
+    tag_ = taken.tag_;
+    type_ = taken.type_;
+    value_ = std::move(taken.value_);
     return *this;
 }
 

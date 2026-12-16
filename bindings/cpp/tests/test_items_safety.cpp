@@ -22,7 +22,13 @@ constexpr std::string_view kSecret = "correct horse battery staple";
 static std::atomic<int> freed_with_the_secret{0};
 constexpr std::size_t kHeader = alignof(std::max_align_t);
 
+// After how many allocations of this thread one fails; none if negative.
+static thread_local int fail_after = -1;
+
 void* operator new(std::size_t size) {
+    if (fail_after >= 0 && fail_after-- == 0) {
+        throw std::bad_alloc();
+    }
     auto* block = static_cast<unsigned char*>(std::malloc(size + kHeader));
     if (block == nullptr) {
         throw std::bad_alloc();
@@ -151,7 +157,48 @@ int main() {
             const Item empty = Item::bytes(Tag::Data, std::vector<std::uint8_t>{});
             KMIP_CHECK(Item::decode(Encoding::Ttlv, empty.encode(Encoding::Ttlv)) == empty);
         }},
+        {"nothing_is_half_done_without_memory", [&] {
+            Attributes list;
+            for (int i = 0; i < 200; ++i) {
+                // Each allocation of the two lists fails in turn.
+                for (int after = 0; after < 2; ++after) {
+                    Item item = Item::integer(Tag::CryptographicLength, i);
+                    fail_after = after;
+                    try {
+                        list.add_raw(std::move(item));
+                    } catch (const std::bad_alloc&) {
+                    }
+                    fail_after = -1;
+                }
+                list.add_integer(Tag::CryptographicLength, i);
+            }
+            for (std::size_t i = 0; i < list.size(); ++i) {
+                const bool last_of_its_round =
+                    i + 1 == list.size() || list.at(i + 1).as_integer() != list.at(i).as_integer();
+                KMIP_CHECK_EQ(list.is_raw(i), !last_of_its_round);
+            }
+
+            // An operation without its receipt is not in the batch.
+            auto client = Client::over(std::make_unique<LoopBack>());
+            auto batch = client.batch();
+            std::size_t added = 0;
+            for (int after = 0; after < 40; ++after) {
+                fail_after = after;
+                try {
+                    (void)batch.add(query_operations());
+                    ++added;
+                } catch (const std::bad_alloc&) {
+                }
+                fail_after = -1;
+            }
+            KMIP_CHECK(added > 0 && added < 40);
+            KMIP_CHECK_EQ(batch.send().count(), added);
+        }},
         {"the_identifiers_of_kmip_3_are_read_and_written", [&] {
+            auto newest = Client::over(std::make_unique<LoopBack>(), Version::V3_0);
+            LocateRequest by_id{};
+            by_id.attributes.unique_identifier("k", newest.version());
+            newest.validate_request(by_id);
             const std::vector<std::uint8_t> wire = {
                 0x42, 0x00, 0x94, 0x0C, 0, 0, 0, 2, 'i', 'd', 0, 0, 0, 0, 0, 0};
             const Item id = Item::decode(Encoding::Ttlv, wire);
@@ -236,6 +283,17 @@ int main() {
                 info.raw_ttlv = Secret(bytes);
             }
             KMIP_CHECK_EQ(freed_with_the_secret.load(), 0);
+            {
+                // A short one is in the item itself.
+                Item item = Item::text(Tag::Password, "hunter2");
+                item = Item::integer(Tag::BatchCount, 1);
+                unsigned char left[sizeof(Item)];
+                std::memcpy(left, static_cast<const void*>(&item), sizeof(left));
+                const std::string_view tail = "unter2";
+                KMIP_CHECK(
+                    std::search(std::begin(left), std::end(left), tail.begin(), tail.end()) ==
+                    std::end(left));
+            }
             {
                 auto client = Client::over(std::make_unique<Nonsense>());
                 (void)error_of<Error>([&] { (void)client.query({}); }, ErrorKind::InvalidResponse);

@@ -29,9 +29,10 @@ use zeroize::Zeroizing;
 
 use super::encoding::document_ends;
 use super::https::{
-    Body, DEFAULT_PATH, Head, MAX_LINE, Response, chunk_end, chunk_size, grow, has_body,
-    interim_seen, is_interim, request_head, status, text_line, too_large,
+    Body, DEFAULT_PATH, Head, MAX_LINE, Response, chunk_end, chunk_size, grow, interim_seen,
+    is_interim, request_head, status, text_line, too_large,
 };
+use super::lines::without_query;
 use super::tls::{TlsConfig, TlsDetails, with_verification};
 use super::{Encoding, Error, Received, lines};
 use crate::codec::Naming;
@@ -283,7 +284,9 @@ async fn read_message(
     let mut chunk = Zeroizing::new([0; 8192]);
     loop {
         let read = timed(timeout, stream.read(&mut chunk[..])).await?;
-        if document_ends(&mut document, &chunk[..read], end.as_mut(), limits)? {
+        // Nothing follows a response but, at most, a line break: this client
+        // does not exchange roles with the server.
+        if document_ends(&mut document, &chunk[..read], end.as_mut(), limits)?.is_some() {
             return Ok(document);
         }
     }
@@ -563,7 +566,7 @@ impl fmt::Debug for AsyncHttpsTransport {
         f.debug_struct("AsyncHttpsTransport")
             .field("host", &self.host)
             .field("port", &self.port)
-            .field("path", &self.path)
+            .field("path", &without_query(&self.path))
             .field("encoding", &self.encoding)
             .field("connected", &self.stream.is_some())
             .finish()
@@ -609,7 +612,7 @@ async fn read_response(
             head.header(&line)?;
         }
     };
-    if !has_body(status) {
+    if status != 200 {
         return Ok(Response::without_body(status, reason));
     }
     let mut head = Head::new(&version);

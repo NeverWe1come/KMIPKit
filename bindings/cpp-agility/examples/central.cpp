@@ -41,13 +41,13 @@ static int example(const std::string& folder) {
     // [/server]
 
     const auto key = guard.create_key(client, "payments-dek", examples::unique_name("dek"));
-    std::cout << "made " << key.unique_identifier << " as the recipe says\n";
+    std::cout << "made " << examples::escaped(key.unique_identifier) << " as the recipe says\n";
     examples::retire(client, key.unique_identifier);
 
     // [push]
     // 3. Whoever administers the policies writes a new version, which also refuses ChaCha20, in
     //    the server's folder. The server reads it within a second and pushes it; here it is asked
-    //    to now.
+    //    to now, which counts none if it was first.
     std::string next = examples::read_file(folder + "/payments.yaml");
     next = examples::replaced(next, "serial: 1", "serial: 2");
     next = examples::replaced(next, "[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
@@ -64,7 +64,7 @@ static int example(const std::string& folder) {
         examples::retire(client, made.unique_identifier.text);
         return 1;
     } catch (const RefusedError& refused) {
-        std::cout << "refused, as the new version says: " << refused.what() << '\n';
+        std::cout << "refused, as the new version says: " << examples::escaped(refused.what()) << '\n';
     }
 
     // 4. What the server knows: each program, and the state of each policy there (status.json in

@@ -71,9 +71,10 @@ public final class PoolExample {
 
                 long started = System.nanoTime();
                 // The pool is the one thing of the library threads may share.
-                // The first failure of a thread is thrown here.
-                ExecutorService threads = Executors.newFixedThreadPool(THREADS);
-                try {
+                // The first failure of a thread is thrown here, once the rest
+                // have ended: leaving the try waits for them, and the key is
+                // removed below.
+                try (ExecutorService threads = Executors.newFixedThreadPool(THREADS)) {
                     List<Future<?>> done = new ArrayList<>();
                     for (int i = 0; i < THREADS; i++) {
                         int number = i;
@@ -88,8 +89,6 @@ public final class PoolExample {
                         throw error;
                     }
                     throw new IllegalStateException(failure.getCause());
-                } finally {
-                    threads.shutdown();
                 }
                 System.out.printf("%d messages encrypted by %d threads over %d connections in %.3f ms%n",
                     THREADS * MESSAGES, THREADS, pool.idle(), (System.nanoTime() - started) / 1e6);

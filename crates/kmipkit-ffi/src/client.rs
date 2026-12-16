@@ -205,7 +205,7 @@ pub struct kmip_options {
     /// `KMIP_ENCODING_*`. 0: TTLV.
     pub encoding: u32,
     /// The versions of KMIP to accept (`KMIP_VERSION_*`). One: that one,
-    /// without asking the server. None: the newest both have.
+    /// without asking the server. None: the one the server prefers.
     pub versions: kmip_list<u32>,
     /// How long to wait for each read and each write, in milliseconds: the
     /// TLS handshake, writing a request, each part of reading its response,

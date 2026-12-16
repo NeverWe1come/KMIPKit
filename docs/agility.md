@@ -182,6 +182,7 @@ Each problem has a kind and a text:
 | A new key does not have the name | Another program rotated the key first, or the server does not move names. Ask for the key by name, and use that one; nothing uses the new key. |
 | A new key is not *Active* | Activate it, by the identifier in the answer. |
 | The dates | The new key cannot protect data, or stops before its next rotation. Make a new key. |
+| A new key is not as the recipe says | The server made another key than the one it replaces, or answered with that one. The library neither activated nor marked it. Do not use it, and look at the server: the name may lead to it. |
 | A replaced key is not *Active*, with an *Offset* | Nothing protects data until the offset passes. |
 | The mark was not written | The key is in use; the inventory says it was made under other policies. |
 | Something could not be read | It may be right or not. Look at the key. |
@@ -277,16 +278,17 @@ recipe changes, a migration replaces the key:
 3. It takes the name from the old key and gives it to the new one.
 
 If the key is what the recipe says already, nothing is done. Of a pair, both
-keys are looked at, and both are replaced. An object of another type, or a key whose mark names
+keys are looked at, and both are replaced: each has to lead to the other by
+its link. An object of another type, or a key whose mark names
 another recipe in force, is refused.
 
 **Look at the problems of the answer**, as after a rotation. Once there is a
 new key, the migration does not fail: it says here what went wrong. The kinds
-are the same, and three more:
+are the same, and two more, the last ones:
 
 | The problem | What the program does |
 |---|---|
-| A new key does not have the name | The migration stopped: the text says why, and which key has the name. Migrate again: it goes on with the same key. |
+| A new key does not have the name | The migration stopped: the text says why, and which key has the name. Migrate again: it goes on with the same key, if the policies still let that name have such a key. |
 | A new key is not as the recipe says | The server made another key than it was asked for. Nothing uses it. |
 | The keys are not linked | The server did not keep the link, or another program rotated or migrated the key. Ask for the key by name. |
 | The replaced key has other names | They still lead to the old key. Move them if a program asks by them. |
@@ -450,7 +452,8 @@ gives the program, all applied at once
   out of the set: its rules no longer apply and its recipes are gone. The
   store keeps its name and serial, so an older version cannot bring it
   back if it is signed. A later version without the mark restores it. A
-  deprecated policy given to a guard by hand is not applied either.
+  deprecated policy given to a guard by hand is not applied either; put
+  under a floor first (`Policy::under` in Rust), it leaves the floor in force.
 - **Taken away**: a policy a central server no longer gives the program is
   no longer applied. With signatures, only a signed deprecation takes one
   away: the store keeps it and reports it, and, if it remembers its
@@ -487,7 +490,8 @@ policy, or a KMS's every *Opaque Object* would be read.
   one is reported once, and the previous one stays. It is tried again when
   another policy of the set changes, since it may have been refused for that
   one: a recipe can move from one policy to another, whichever of the two
-  versions comes first. Versions that only go together go in together.
+  versions comes first. Versions that only go together go in together. A
+  request never sees half of a refresh: the guards get all it changed at once.
 - **A local floor**, a policy of the program's own, is put under every
   policy of the store: its rules come first and always apply, so no policy
   from outside can lower it, and a policy whose recipes break it is
@@ -500,7 +504,8 @@ policy, or a KMS's every *Opaque Object* would be read.
   policy's last line ([its format](agility/policy-format.md#signed-policies)).
   Trusting two keys at once lets the signing key be changed.
 - **When the policies cannot be had** (the folder or the server cannot be
-  read, the folder holds none, or two objects have one name; from a
+  read, the folder holds none, two objects have one name, or the server says
+  it found more objects than it gave; from a
   folder, also a policy whose file is gone or cannot be read, or that two
   files say), the store keeps the last valid ones in force, by default, or
   refuses every request until they are back. Either way it is reported, when it starts and when it ends: never "no

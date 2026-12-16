@@ -69,7 +69,7 @@ public final class Quickstart {
             options.profile(Profile.find(profile.substring(0, Math.max(space, 0)), profile.substring(space + 1)));
         }
 
-        // Connecting agrees on the newest KMIP version both ends speak. The
+        // Connecting agrees on a KMIP version both ends speak. The
         // connection is closed when the try block ends.
         try (Client client = Client.connect(options)) {
             System.out.println("connected, speaking KMIP " + client.version());
@@ -83,15 +83,18 @@ public final class Quickstart {
                 .uniqueIdentifier();
             System.out.println("created " + id);
 
-            // Get returns the object. The array is this program's copy of the
-            // key: it erases it when it is done with it.
-            GetResponse got = client.get(id).send();
-            byte[] bytes = client.keyBytes(got.object());
-            System.out.println("read it back: " + bytes.length + " bytes of key");
-            Arrays.fill(bytes, (byte) 0);
-
-            client.destroy(id).send();
-            System.out.println("destroyed " + id);
+            try {
+                // Get returns the object. The array is this program's copy of
+                // the key: it erases it when it is done with it.
+                GetResponse got = client.get(id).send();
+                byte[] bytes = client.keyBytes(got.object());
+                System.out.println("read it back: " + bytes.length + " bytes of key");
+                Arrays.fill(bytes, (byte) 0);
+            } finally {
+                // Also if what is above fails.
+                client.destroy(id).send();
+                System.out.println("destroyed " + id);
+            }
         }
     }
 }

@@ -45,7 +45,7 @@ The task you have probably come for has its own page:
 Rust 1.94 or later, OpenSSL with its headers, and a C compiler
 ([`docs/platforms.md`](docs/platforms.md)). For the fuzzers, a nightly
 compiler and cargo-fuzz ([`fuzz/README.md`](fuzz/README.md)). For a
-binding, its language: Java 22 with Maven, .NET 8, a C++20 compiler with CMake 3.20+, Python 3.10 with
+binding, its language: Java 22 with Maven, .NET 8, a C++20 compiler with CMake 3.21+, Python 3.10 with
 [uv](https://docs.astral.sh/uv/), Go 1.24.
 
 ## Building and testing, per language

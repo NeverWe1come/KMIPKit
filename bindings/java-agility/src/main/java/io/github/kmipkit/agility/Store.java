@@ -60,7 +60,7 @@ public final class Store extends Owned {
 
     // Collected without close(), it forgets its listener too.
     private Store(MemorySegment pointer, Listening<Change> listening) {
-        super(pointer, Native.STORE_FREE, listening::forget);
+        super(pointer, Native.STORE_FREE, listening.forget());
         this.listening = listening;
     }
 
@@ -178,6 +178,9 @@ public final class Store extends Owned {
          * @return the store
          */
         public Store build() {
+            // Read once: what the library is given is what is held.
+            Policy floor = this.floor;
+            List<TrustedKey> signedBy = this.signedBy;
             // Closing the source does nothing once the library has it.
             try (source; Arena arena = Arena.ofConfined()) {
                 MemorySegment options = arena.allocate(Native.STORE_OPTIONS);

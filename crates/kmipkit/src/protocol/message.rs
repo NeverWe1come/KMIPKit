@@ -196,16 +196,10 @@ impl RequestMessage {
     pub fn encode(&self) -> Result<Ttlv> {
         let version = self.header.version;
         check_batch(Tag::RequestMessage, self.batch_items.len())?;
-        let needs_ids = self.batch_items.len() > 1 && Tag::UniqueBatchItemId.is_defined_in(version);
+        check_identifiers(&self.batch_items, version)?;
         let mut message = Writer::new(Tag::RequestMessage, version)?;
         message.put_item(self.header.encode(self.batch_items.len())?);
         for item in &self.batch_items {
-            if needs_ids && item.unique_batch_item_id.is_none() {
-                return Err(Error::Missing {
-                    parent: Tag::BatchItem.into(),
-                    tag: Tag::UniqueBatchItemId,
-                });
-            }
             message.put_item(item.encode(version)?);
         }
         Ok(message.finish())
@@ -225,6 +219,7 @@ impl RequestMessage {
         message.finish()?;
         check_batch(Tag::RequestMessage, batch_items.len())?;
         check_batch_count(batch_count, batch_items.len())?;
+        check_identifiers(&batch_items, version)?;
         Ok(RequestMessage {
             header,
             batch_items,
@@ -685,6 +680,29 @@ impl MessageExtension {
         extension.finish()?;
         Ok(decoded)
     }
+}
+
+/// Checks that each of several requests of a message has a *Unique Batch
+/// Item ID* of its own, where the version has them: "REQUIRED if Batch Count
+/// > 1", to tell whose each answer is.
+fn check_identifiers(items: &[RequestBatchItem], version: Version) -> Result<()> {
+    if items.len() < 2 || !Tag::UniqueBatchItemId.is_defined_in(version) {
+        return Ok(());
+    }
+    let mut seen = std::collections::HashSet::with_capacity(items.len());
+    for item in items {
+        let id = item.unique_batch_item_id.as_ref().ok_or(Error::Missing {
+            parent: Tag::BatchItem.into(),
+            tag: Tag::UniqueBatchItemId,
+        })?;
+        if !seen.insert(id) {
+            return Err(Error::Invalid {
+                tag: Tag::UniqueBatchItemId.into(),
+                reason: "two requests of the message have the same".into(),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// The version a message declares in its header. It must be read before

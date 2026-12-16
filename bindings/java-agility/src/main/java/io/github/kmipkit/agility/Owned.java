@@ -12,7 +12,7 @@ import java.util.function.Supplier;
  * thread. Closed while a call with it runs, it takes no new one, and is freed
  * when that one ends.
  */
-abstract sealed class Owned implements AutoCloseable, Native.Handle
+abstract sealed class Owned implements AutoCloseable
     permits Policy, SigningKey, TrustedKey, Guard, Source, Store, CentralServer {
 
     private static final Cleaner CLEANER = Cleaner.create();
@@ -119,8 +119,7 @@ abstract sealed class Owned implements AutoCloseable, Native.Handle
      * fails once it is closed, and a call that has it goes on if it is closed
      * meanwhile.
      */
-    @Override
-    public MemorySegment pointer() {
+    final MemorySegment pointer() {
         return held.pointer;
     }
 

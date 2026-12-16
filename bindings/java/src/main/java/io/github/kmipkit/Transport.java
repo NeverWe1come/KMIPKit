@@ -27,9 +27,9 @@ public interface Transport {
     byte[] exchange(byte[] request) throws Exception;
 
     /**
-     * Called once: when an exchange has failed (what {@link #exchange}
-     * threw, or an answer that is not KMIP), or else when the client is
-     * closed. After a failed exchange the client sends nothing more through
+     * Called once: when an exchange has failed ({@link #exchange} threw, or
+     * returned null), or else when the client is closed. An answer that
+     * cannot be read keeps the transport. After a failed exchange the client sends nothing more through
      * this transport: its later calls fail with {@link ErrorKind#CONNECTION}.
      * By default nothing.
      */

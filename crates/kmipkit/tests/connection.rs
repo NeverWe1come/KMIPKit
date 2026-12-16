@@ -283,6 +283,21 @@ fn a_pool_that_cannot_connect_says_so_and_recovers() {
     }
 }
 
+/// A client put in the place of the one lent may be of another server: it is
+/// not lent to anybody, and the pool opens another.
+#[test]
+fn a_client_put_in_the_place_of_the_one_lent_does_not_enter_the_pool() {
+    let certificates = Certificates::new();
+    let (server, another) = (serve(&certificates, 0), serve(&certificates, 0));
+    let pool = builder(&certificates, &server).pool(1);
+    let mut foreign = builder(&certificates, &another).connect().unwrap();
+    std::mem::swap(&mut *pool.get().unwrap(), &mut foreign);
+    assert_eq!(pool.idle(), 0);
+    pool.get().unwrap().create_aes_key(128).send().unwrap();
+    assert_eq!(server.state.lock().unwrap().stored(), 1);
+    assert_eq!(another.state.lock().unwrap().stored(), 0);
+}
+
 #[test]
 fn what_a_borrower_changes_on_a_pooled_client_does_not_reach_the_next() {
     let certificates = Certificates::new();

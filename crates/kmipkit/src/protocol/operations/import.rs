@@ -38,6 +38,7 @@ operation!(ImportRequest, Import, ImportResponse);
 // Written by hand: the object is a field whose tag depends on its type.
 impl Payload for ImportRequest {
     fn encode(&self, version: Version) -> Result<Vec<Ttlv>> {
+        super::check_object_type(self.object_type, &self.object)?;
         let mut request = Writer::new(Tag::RequestPayload, version)?;
         <Required<Typed<Identifier>>>::put(
             &mut request,
@@ -73,6 +74,7 @@ impl Payload for ImportRequest {
             object: super::take_object(&mut request)?,
         };
         request.finish()?;
+        super::check_object_type(decoded.object_type, &decoded.object)?;
         Ok(decoded)
     }
 }

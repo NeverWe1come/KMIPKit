@@ -12,7 +12,7 @@ use kmipkit::protocol::attributes::{
 };
 use kmipkit::protocol::credential::{Credential, Ticket};
 use kmipkit::protocol::message::{ResponseBatchItem, ResponseHeader, ResponseMessage};
-use kmipkit::protocol::objects::{KeyBlock, ManagedObject};
+use kmipkit::protocol::objects::{KeyBlock, ManagedObject, PasswordCredential};
 use kmipkit::protocol::operations::{
     AdjustmentValue, AttributeReference, CreateResponse, DerivationParameters,
     GetAttributesRequest, LeaseTime, Payload, Response, Rights,
@@ -99,7 +99,16 @@ fn call_everything(client: &mut Client) {
     let _ = client.create_user().name("ana").send();
     let _ = client.create_group().name("admins").send();
     let _ = client
-        .create_credential(CredentialType::UsernameAndPassword, key())
+        .create_credential(
+            CredentialType::UsernameAndPassword,
+            ManagedObject::PasswordCredential(PasswordCredential {
+                password: Some("hunter2".into()),
+                password_salt: None,
+                password_salt_algorithm: None,
+                salted_password: None,
+                iteration_count: None,
+            }),
+        )
         .send();
 
     // Attributes.
@@ -1043,5 +1052,49 @@ fn retire_deactivates_in_3_0_unless_the_reason_is_a_compromise() {
         let revoked = retired_with(RevocationReason::new(code));
         assert!(revoked[0].contains("Operation: Revoke"), "{revoked:?}");
     }
+    assert_eq!(server.0.lock().unwrap().stored(), 0);
+}
+
+/// A name may pass to another object between two requests: what was read of
+/// one object is not done to the other.
+#[test]
+fn retire_names_the_object_by_the_identifier_it_read() {
+    /// Passes the name to `other` once the first request is answered.
+    struct Moves(Shared, String, bool);
+    impl kmipkit::transport::Transport for Moves {
+        fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, kmipkit::transport::Error> {
+            let tree = kmipkit::ttlv::decode(request).unwrap();
+            let shown = format!("{tree:?}");
+            if std::mem::replace(&mut self.2, true) {
+                assert!(shown.contains(&self.1), "{shown}");
+                assert!(!shown.contains("the-name"), "{shown}");
+                return self.0.exchange(request);
+            }
+            assert!(shown.contains("the-name"), "{shown}");
+            // The fake server does not know names: it is asked by identifier.
+            let mut message = kmipkit::protocol::message::RequestMessage::decode(&tree).unwrap();
+            for field in &mut message.batch_items[0].payload {
+                if field.tag == kmipkit::spec::Tag::UniqueIdentifier {
+                    field.value = kmipkit::ttlv::Value::Identifier(self.1.as_str().into());
+                }
+            }
+            let request = kmipkit::ttlv::encode(&message.encode().unwrap()).unwrap();
+            self.0.exchange(&request)
+        }
+    }
+    let server = Shared::new(&[Version::V3_0]);
+    let mut client = Client::over(server.clone(), Version::V3_0);
+    let key = client.create_aes_key(128).send().unwrap().unique_identifier;
+    client.activate(&key).send().unwrap();
+    let Identifier::Id(id) = key else { panic!() };
+    let mut client = Client::over(Moves(server.clone(), id, false), Version::V3_0);
+    client
+        .retire(
+            Identifier::Name("the-name".into()),
+            RevocationReason::new(RevocationReasonCode::Superseded),
+        )
+        .state(kmipkit::spec::State::Active)
+        .send()
+        .unwrap();
     assert_eq!(server.0.lock().unwrap().stored(), 0);
 }

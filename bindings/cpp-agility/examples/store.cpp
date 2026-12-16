@@ -12,16 +12,19 @@ using namespace kmipkit;
 /// What the store tells: on the thread that read the policy.
 static void told(const agility::Change& change) {
     if (change.kind == agility::Change::Kind::Applied) {
-        std::cout << "the store put a new version of " << change.policy << " in force\n";
+        std::cout << "the store put a new version of " << examples::escaped(change.policy)
+                  << " in force\n";
     } else {
-        std::cout << "the store says of " << change.policy << ": " << change.message << '\n';
+        std::cout << "the store says of " << examples::escaped(change.policy) << ": "
+                  << examples::escaped(change.message) << '\n';
     }
 }
 // [/told]
 
 static void make(Client& client, const agility::Guard& guard) {
     const auto key = guard.create_key(client, "payments-dek", examples::unique_name("dek"));
-    std::cout << "made " << key.unique_identifier << " as the recipe payments-dek says\n";
+    std::cout << "made " << examples::escaped(key.unique_identifier)
+              << " as the recipe payments-dek says\n";
     examples::retire(client, key.unique_identifier);
 }
 
@@ -51,7 +54,7 @@ static int example(const std::string& folder, const std::string& first) {
         examples::retire(client, made.unique_identifier.text);
         return 1;
     } catch (const RefusedError& refused) {
-        std::cout << "refused, as the new version says: " << refused.what() << '\n';
+        std::cout << "refused, as the new version says: " << examples::escaped(refused.what()) << '\n';
     }
 
     // 3. A version with a mistake: reported, and the previous one stays.
@@ -69,7 +72,10 @@ int main(int argc, char** argv) {
         // The folder the policies are kept in; a real program is given one.
         const auto folder =
             std::filesystem::temp_directory_path() / examples::unique_name("policies");
-        std::filesystem::create_directory(folder);
+        if (!std::filesystem::create_directory(folder)) {
+            // It is removed at the end: not one that was there.
+            throw std::runtime_error(folder.string() + " exists already");
+        }
         const int outcome = examples::run([&] {
             examples::write_policy(folder, first);
             return example(folder.string(), first);

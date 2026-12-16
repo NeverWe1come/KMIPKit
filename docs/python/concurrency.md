@@ -27,6 +27,9 @@ threads may share one: it has a lock, and a thread that calls while another
 is in a call waits for it. That is correct but serial; to send from several
 threads at once, give each its own connection with a [pool](#several-threads-a-pool).
 
+An `Item` and an `Attributes` may be read by several threads while one adds
+to it, and a request is sent with what they held when it was written.
+
 ## Changing the settings of a client
 
 `Client.set_settings` (and `set_unreadable_attributes`, `add_credential`,
@@ -266,13 +269,18 @@ async def through(host: str, port: int) -> AsyncPool:
   `exchange_timeout_ms` of its `Call`, raises `TimeoutFailure`, and the
   coroutine is cancelled.
 - `close()` is called once: when an exchange fails or runs out of time,
-  before its request is answered on that loop, or when the pool is closed.
+  before its request is answered on that loop, or when the pool is closed
+  (on the loop, or on the thread that closes the pool if the loop is not
+  running).
 - The pool cannot open the transport again: after a failure every request
   raises `ConnectionFailure` without sending anything. Make a new pool over a
   new transport.
 - Version `0`, the default, asks the other end.
 - Close it with `aclose()`. `close()` on the loop of the transport raises
-  `RuntimeError`: it would block the loop the last answers need.
+  `RuntimeError`: it would block the loop the last answers need. So does
+  `aclose()` in an exchange, which it would wait for.
+- `exchange` must not await another request of its own pool: it would wait
+  for the only connection, which is this one, until its time runs out.
 
 ## Cancelling
 
@@ -348,8 +356,10 @@ Rules for all of them:
 
 - A function the library calls cannot use, or close, the object that is
   calling it: that raises `RuntimeError` (`the client is already in a call
-  on this thread...`). It would deadlock or free what is in use.
-- An `AsyncPool` cannot be closed from its own thread (from a trace of it,
+  on this thread...`). It would deadlock or free what is in use. Nor can one
+  that a client lent by a `Pool` calls close the pool.
+- An `AsyncPool` cannot be closed, by `close()` or `aclose()`, from its own
+  thread (from a trace of it,
   or from what runs while an answer is delivered), nor from a handler of the
   [library's logs](diagnostics.md#the-librarys-logs), which may run on it:
   `RuntimeError`. A trace of

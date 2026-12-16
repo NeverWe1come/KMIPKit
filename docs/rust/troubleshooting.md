@@ -237,7 +237,7 @@ hint: this library speaks KMIP 2.0, 2.1 and 3.0, or those of them the client was
 ```
 
 `connect()` asks the server which versions it speaks (*Discover Versions*)
-and takes the newest that both have. A server that speaks only KMIP 1.x
+and takes the first of its list that the client has too. A server that speaks only KMIP 1.x
 cannot be used with this library. If the builder was limited with
 `.versions([...])`, widen it. A server that does not answer *Discover
 Versions* can be told the version instead, which asks nothing:

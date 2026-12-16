@@ -141,7 +141,7 @@ auto pool = kmipkit::AsyncPool::over(std::make_unique<Tunnel>(
 ### Cancellation
 
 Pass a C++20 `std::stop_token` (from `std::stop_source`) to any `AsyncPool`
-operation. It is looked at once, before sending: if it was stopped, the future
+operation, or to the `send` of a [shortcut](shortcuts.md) of either client. It is looked at once, before sending: if it was stopped, the future
 throws `TimeoutError` and nothing is sent. A call already sent is not
 cancelled; bound it with an exchange timeout.
 

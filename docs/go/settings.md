@@ -27,8 +27,8 @@ func configuredPool() (*kmipkit.Pool, error) {
 ```
 
 A program that sets nothing but the host and the certificates gets: port
-5696, TTLV straight over TLS 1.2 or later, the newest KMIP version the
-server also speaks, a connection that stays open and is opened again when
+5696, TTLV straight over TLS 1.2 or later, the KMIP version the
+server prefers of those both speak, a connection that stays open and is opened again when
 lost, a 30-second timeout, and one retry of read-only requests.
 
 **The zero value of every field is the library's default**: `Options` is a
@@ -131,7 +131,7 @@ The size of a pool is the second argument of `NewPool(options, size)` and
 
 | `Options` | Default | What it decides |
 |---|---|---|
-| `Versions` | 2.0, 2.1 and 3.0 | The KMIP versions the client may agree on with the server: the newest both have. One version alone: that one, without asking the server. |
+| `Versions` | 2.0, 2.1 and 3.0 | The KMIP versions the client may agree on with the server: the first of the server's list, its order of preference, that is one of them. One version alone: that one, without asking the server. |
 | `MaxMessageSize` | 16 MiB | The largest response read, in bytes. Negative is refused. |
 | `MaxDepth` | 64 levels | The most deeply nested response read. Negative is refused. At most 128: more is taken as 128, so that no message can overflow the stack of the thread that reads it. |
 | `MinimumTLSVersion` | `TLS12` | The oldest TLS accepted, a `TLSVersion`: `TLS12` or `TLS13`. |

@@ -42,6 +42,10 @@ Verdict decide(const GuardState& state, const Item& message) {
         std::span(decision.value.message, decision.value.message_len));
 }
 
+/// Whether `id` is an identifier a server gave: a name or a reference, sent back as a text, could
+/// lead to another object.
+bool assigned(const Id& id) noexcept { return id.kind == IdKind::Text && !id.text.empty(); }
+
 /// The state of a guard that was not moved from.
 const std::shared_ptr<GuardState>& live(const std::shared_ptr<GuardState>& state) {
     if (state == nullptr) {
@@ -100,26 +104,19 @@ std::optional<Rotated> replace(
 
 } // namespace
 
-void GuardState::listen(
-    const std::shared_ptr<kmip_agility_guard>& guard, Slot<Finding>::Listener listener) {
-    slot.set(std::move(listener), [&](std::uintptr_t number) {
-        call_c([&](auto error) {
-            return kmip_agility_guard_on_finding(
-                guard.get(), number != 0 ? kmipkit_agility_cpp_finding : nullptr,
-                reinterpret_cast<void*>(number), error);
-        });
+GuardState::GuardState(
+    Owned<kmip_agility_guard, kmip_agility_guard_free> guard, std::shared_ptr<StoreState> store)
+    : handle(
+          std::shared_ptr<kmip_agility_guard>(
+              guard.release(),
+              [store = std::move(store)](kmip_agility_guard* held) {
+                  kmip_agility_guard_free(held);
+              }),
+          "guard") {
+    call_c([&](auto error) {
+        return kmip_agility_guard_on_finding(
+            handle.get().get(), kmipkit_agility_cpp_finding, slot.number(), error);
     });
-}
-
-void GuardState::close() noexcept {
-    if (const auto guard = handle.take()) {
-        try {
-            listen(guard, {});
-        } catch (...) {
-            // From inside its own listener: the call in progress ends, and there are no more.
-            slot.silence();
-        }
-    }
 }
 
 Verdict verdict_of(
@@ -190,7 +187,8 @@ std::string_view to_string(Mode mode) noexcept {
 Encrypted Encrypted::of(
     const EncryptResponse& answer, std::optional<std::vector<std::uint8_t>> additional_data,
     std::optional<Item> cryptographic_parameters) {
-    if (!answer.unique_identifier || !answer.data) {
+    if (!answer.unique_identifier || !detail::assigned(*answer.unique_identifier) ||
+        !answer.data) {
         detail::fail(Status::InvalidArgument, "the answer does not name the key, or has no data");
     }
     return Encrypted{
@@ -222,8 +220,8 @@ Guard& Guard::operator=(Guard&& other) noexcept {
 Guard::~Guard() noexcept { close(); }
 
 void Guard::close() noexcept {
-    if (state_ != nullptr) {
-        state_->close();
+    if (const auto state = state_) {
+        state->close();
     }
 }
 
@@ -271,8 +269,8 @@ std::vector<Policy> Guard::policies() const {
 }
 
 void Guard::on_finding(std::function<void(const Finding&)> listener) {
-    const auto guard = detail::pointer(state_);
-    state_->listen(guard, std::move(listener));
+    const auto state = detail::live(state_);
+    state->slot.set(std::move(listener));
 }
 
 Verdict Guard::decide(const Item& message) const {
@@ -318,14 +316,12 @@ KeyRequest Guard::key_request(
 
 namespace {
 
-/// The text of the identifier of a key made; a placeholder or an index, which only a request
-/// has, is refused.
+/// The text of the identifier of a key made; what is no identifier the server gave is refused.
 std::string made(const Id& id) {
-    if (id.kind == IdKind::Placeholder || id.kind == IdKind::Index) {
+    if (!detail::assigned(id)) {
         detail::fail(
             Status::Internal,
-            "kmipkit-agility: the server named the key it made with a placeholder or an index, "
-            "which is no identifier");
+            "kmipkit-agility: the server named the key it made with what is no identifier");
     }
     return id.text;
 }
@@ -334,11 +330,12 @@ std::string made(const Id& id) {
 
 Created Guard::create_key(
     Client& client, std::string_view recipe, std::string_view name) const {
+    const kmipkit::detail::Bound<Client> open(client); // As in `sender_of`.
     const KeyRequest request = key_request(recipe, name, client.version());
     if (const auto* create = std::get_if<CreateRequest>(&request)) {
-        return Created{made(client.send(*create).unique_identifier), std::nullopt};
+        return Created{made(open.lock()->send(*create).unique_identifier), std::nullopt};
     }
-    const auto pair = client.send(std::get<CreateKeyPairRequest>(request));
+    const auto pair = open.lock()->send(std::get<CreateKeyPairRequest>(request));
     return Created{
         made(pair.private_key_unique_identifier), made(pair.public_key_unique_identifier)};
 }
@@ -395,7 +392,7 @@ std::array<KeySignature, 2> Guard::sign_dual(
     std::span<const std::uint8_t> data) const {
     detail::Task task(KMIP_AGILITY_TASK_SIGN_DUAL, std::nullopt, std::nullopt);
     std::array<std::string, 4> texts;
-    std::array<std::optional<std::vector<std::uint8_t>>, 2> parameters;
+    std::array<std::optional<Secret>, 2> parameters;
     std::array<kmip_agility_sign_with, 2> with{
         KMIP_AGILITY_SIGN_WITH_INIT, KMIP_AGILITY_SIGN_WITH_INIT};
     for (std::size_t index = 0; index < 2; ++index) {
@@ -416,7 +413,7 @@ std::array<SignatureCheck, 2> Guard::verify_dual(
     const std::array<KeySignature, 2>& signatures, const VerifyOptions& options) const {
     detail::Task task(KMIP_AGILITY_TASK_VERIFY_DUAL, std::nullopt, std::nullopt);
     std::array<std::string, 2> keys;
-    std::array<std::optional<std::vector<std::uint8_t>>, 2> parameters;
+    std::array<std::optional<Secret>, 2> parameters;
     std::array<kmip_agility_signature, 2> given{
         KMIP_AGILITY_SIGNATURE_INIT, KMIP_AGILITY_SIGNATURE_INIT};
     for (std::size_t index = 0; index < 2; ++index) {

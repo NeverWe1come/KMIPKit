@@ -13,6 +13,7 @@
 #include <kmipkit/batch.hpp>
 #include <kmipkit/client.hpp>
 #include <kmipkit/generated/operations.hpp>
+#include <kmipkit/secret.hpp>
 
 #include "detail/call.hpp"
 #include "kmipkit/agility/error.hpp"
@@ -63,9 +64,10 @@ kmip_bytes c_bytes(std::span<const std::uint8_t> bytes) noexcept;
 
 /// Those of an optional field; absent for none.
 kmip_bytes c_bytes(const std::optional<std::vector<std::uint8_t>>& bytes) noexcept;
+kmip_bytes c_bytes(const std::optional<Secret>& bytes) noexcept;
 
-/// An item for C, in TTLV; none for none.
-std::optional<std::vector<std::uint8_t>> c_item(const std::optional<Item>& item);
+/// An item for C, in TTLV; none for none. Wiped: parameters of KMIP 3.0 may have key material.
+std::optional<Secret> c_item(const std::optional<Item>& item);
 
 /// What an `Encrypted` is for C; it points to `data`.
 struct CEncrypted {
@@ -74,7 +76,7 @@ struct CEncrypted {
     CEncrypted& operator=(const CEncrypted&) = delete;
 
     std::string unique_identifier;
-    std::optional<std::vector<std::uint8_t>> parameters;
+    std::optional<Secret> parameters;
     kmip_agility_encrypted c = KMIP_AGILITY_ENCRYPTED_INIT;
 };
 

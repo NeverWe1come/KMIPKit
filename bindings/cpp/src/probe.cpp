@@ -110,13 +110,31 @@ ProbeReport report_from_c(const kmip_probe_result* r) {
     return out;
 }
 
+/// The functions of the options: copies, as one may change the options it is in.
+struct Functions {
+    explicit Functions(const ProbeOptions& options)
+        : progress(options.progress),
+          trace(options.connection.trace),
+          hook(options.connection.request_hook) {}
+
+    std::function<void(std::uint64_t, std::string_view)> progress;
+    TraceCallback trace;
+    RequestHook hook;
+};
+
+const kmip_probe_stop* c_stop(const void* handle) {
+    if (handle == nullptr) {
+        throw LibraryError(ErrorKind::InvalidArgument, "the ProbeStop was moved from");
+    }
+    return static_cast<const kmip_probe_stop*>(handle);
+}
+
 kmip_probe_options build_probe_options(
     const ProbeOptions& opts,
     detail::Arena& arena,
     kmip_options& conn_storage,
-    const std::function<void(std::uint64_t, std::string_view)>* progress_cb) {
-    conn_storage = arena.build_options(
-        opts.connection, opts.connection.trace, opts.connection.request_hook);
+    const Functions& functions) {
+    conn_storage = arena.build_options(opts.connection, functions.trace, functions.hook);
     kmip_probe_options c = {};
     c.size = sizeof(c);
     c.connection = &conn_storage;
@@ -133,9 +151,9 @@ kmip_probe_options build_probe_options(
     c.read_only = opts.read_only;
     c.record = opts.record;
     c.replay = arena.optional_text(opts.replay);
-    if (progress_cb != nullptr && *progress_cb) {
+    if (functions.progress) {
         c.progress = &probe_progress_trampoline;
-        c.progress_user = const_cast<void*>(static_cast<const void*>(progress_cb));
+        c.progress_user = const_cast<void*>(static_cast<const void*>(&functions.progress));
     }
     return c;
 }
@@ -195,12 +213,12 @@ ProbeReport Probe::run(const ProbeOptions& options) {
     throw LibraryError(
         ErrorKind::Configuration, "kmipkit_c was built without probe support (KMIP_NO_PROBE)");
 #else
+    const Functions functions(options);
     detail::Arena arena;
     kmip_options conn = {};
-    kmip_probe_options c_opts =
-        build_probe_options(options, arena, conn, options.progress ? &options.progress : nullptr);
+    kmip_probe_options c_opts = build_probe_options(options, arena, conn, functions);
     if (options.stop != nullptr) {
-        c_opts.stop = static_cast<const kmip_probe_stop*>(options.stop->handle_);
+        c_opts.stop = c_stop(options.stop->handle_);
     }
     kmip_probe_result* result = nullptr;
     kmip_error* err = nullptr;
@@ -220,13 +238,10 @@ ProbeReport Probe::cleanup(const ProbeOptions& options) {
     throw LibraryError(
         ErrorKind::Configuration, "kmipkit_c was built without probe support (KMIP_NO_PROBE)");
 #else
+    const Functions functions(options);
     detail::Arena arena;
     kmip_options conn = {};
-    kmip_probe_options c_opts =
-        build_probe_options(options, arena, conn, options.progress ? &options.progress : nullptr);
-    if (options.stop != nullptr) {
-        c_opts.stop = static_cast<const kmip_probe_stop*>(options.stop->handle_);
-    }
+    kmip_probe_options c_opts = build_probe_options(options, arena, conn, functions);
     kmip_probe_result* result = nullptr;
     kmip_error* err = nullptr;
     const kmip_status st = kmip_probe_cleanup(&c_opts, &result, &err);
@@ -257,7 +272,7 @@ std::int32_t Probe::command(const std::vector<std::string>& args, const ProbeSto
     const kmip_status st = kmip_probe_command(
         argv.data(),
         argv.size(),
-        stop != nullptr ? static_cast<const kmip_probe_stop*>(stop->handle_) : nullptr,
+        stop != nullptr ? c_stop(stop->handle_) : nullptr,
         &code,
         &err);
     if (st != KMIP_STATUS_OK) {

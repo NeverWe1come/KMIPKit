@@ -388,7 +388,7 @@ public final class ClientOptions {
 
     /**
      * The versions of KMIP to accept. One: that one, without asking the
-     * server. None (the default): the newest both have.
+     * server. None (the default): the one the server prefers.
      *
      * @param versions the versions
      * @return these options
@@ -933,14 +933,15 @@ public final class ClientOptions {
         o.set(JAVA_LONG, POOL_WAIT, millis(poolWait));
         o.set(ADDRESS, USERNAME, marshal.cText(username, "ClientOptions.username"));
         o.set(ADDRESS, PASSWORD, marshal.cText(password, "ClientOptions.password"));
-        if (!vendors.isEmpty()) {
+        int vendorCount = vendors.size();
+        if (vendorCount > 0) {
             MemorySegment array = marshal.allocate(
-                java.lang.foreign.MemoryLayout.sequenceLayout(vendors.size(), Structs.KMIP_VENDOR));
-            for (int index = 0; index < vendors.size(); index++) {
+                java.lang.foreign.MemoryLayout.sequenceLayout(vendorCount, Structs.KMIP_VENDOR));
+            for (int index = 0; index < vendorCount; index++) {
                 vendors.get(index).write(marshal, array, index * Structs.KMIP_VENDOR.byteSize());
             }
             o.set(ADDRESS, VENDORS + Marshal.LIST_ITEMS, array);
-            o.set(JAVA_LONG, VENDORS + Marshal.LIST_COUNT, vendors.size());
+            o.set(JAVA_LONG, VENDORS + Marshal.LIST_COUNT, vendorCount);
         }
         o.set(JAVA_INT, EXTENSION_NAMES, extensionNames == null ? 0 : extensionNames.number());
         o.set(JAVA_INT, ENUMERATION_NAMES, enumerationNames == null ? 0 : enumerationNames.number());

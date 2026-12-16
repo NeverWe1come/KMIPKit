@@ -125,9 +125,12 @@ impl Handler for Channel {
     fn on_message(&mut self, _: Version) {
         // The first message of the server on a connection: it pushes to it
         // from now on, so what changed before (a policy withdrawn since the
-        // first read, or while the connection was lost) is read now.
-        if !std::mem::replace(&mut self.served, true)
-            && let Some(shared) = self.shared.upgrade()
+        // first read, or while the connection was lost) is read now. And so
+        // it is while the policies cannot be had: the server is there, and
+        // may give them again (a line of its assignments put back).
+        let first = !std::mem::replace(&mut self.served, true);
+        if let Some(shared) = self.shared.upgrade()
+            && (first || shared.lost())
         {
             shared.refresh();
         }
