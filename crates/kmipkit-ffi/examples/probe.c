@@ -102,7 +102,9 @@ int main(void)
     write_file("profile.yaml", kmip_probe_result_profile(result));
     write_file("report.md", kmip_probe_result_report(result));
     uint32_t exit_code = kmip_probe_result_exit(result);
-    if (exit_code != KMIP_PROBE_EXIT_FAILED) {
+    /* A run that only reads writes no ledger: one that is there is of an
+     * earlier run, and says what that one left on the server. */
+    if (exit_code != KMIP_PROBE_EXIT_FAILED && !options.read_only) {
         remove(options.ledger);
     }
     kmip_probe_result_free(result);

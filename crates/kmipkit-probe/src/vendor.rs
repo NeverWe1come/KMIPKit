@@ -36,7 +36,7 @@ use openssl::nid::Nid;
 use crate::knobs::{Choice, Knob};
 use crate::ledger::Ledger;
 use crate::method::{Outcome, numbers_text};
-use crate::objects::{Made, Place, claim};
+use crate::objects::{self, Made, Place, Proved, claim, literal};
 use crate::session::{Session, answer_of};
 use crate::wire::Channel;
 
@@ -85,7 +85,7 @@ pub(crate) fn probe(
     // asks, and no form can be told from another. Without TTLV, only a form
     // that works somewhere shows that it does.
     if !place.channel.is_text() {
-        let (ok, what, numbers) = certify(session, place, ledger, &public);
+        let (ok, what, numbers) = certify(session, place, place, ledger, &public);
         lines.push(format!(
             "{} {} (control): {what}",
             place.channel.label(),
@@ -98,9 +98,33 @@ pub(crate) fn probe(
         }
     }
     let mut found = Vec::new();
+    // Whether the key pair is the probe's at the port of HTTPS too, if it was
+    // made at the other.
+    let mut shared = false;
     for (channel, version, choice) in cells {
         if !Knob::ExtensionNames.applies(*channel) {
             continue;
+        }
+        let here = Place {
+            channel: *channel,
+            version: *version,
+            choice: *choice,
+        };
+        // Where what is made here is destroyed.
+        let home = if place.same_server(here) { place } else { here };
+        if !place.same_server(here) && !shared {
+            let made = ledger.objects.iter().find(|made| made.id == public);
+            let proved = made.map(|made| objects::prove(session, here, made));
+            if !matches!(proved, Some(Proved::Ours(_))) {
+                let why = format!(
+                    "the key pair made over {} is not known to be there over {}, so nothing was \
+                     certified with it",
+                    place.channel.label(),
+                    channel.label()
+                );
+                return (Outcome::NotProbed(why), evidence, lines);
+            }
+            shared = true;
         }
         let mut works = [false; 2];
         for (value, works) in Knob::ExtensionNames.values().into_iter().zip(&mut works) {
@@ -108,11 +132,10 @@ pub(crate) fn probe(
                 return (interrupted(), evidence, lines);
             }
             let at = Place {
-                channel: *channel,
-                version: *version,
                 choice: choice.with(Knob::ExtensionNames, value),
+                ..here
             };
-            let (ok, what, numbers) = certify(session, at, ledger, &public);
+            let (ok, what, numbers) = certify(session, at, home, ledger, &public);
             evidence.extend(numbers);
             lines.push(format!(
                 "{} {} with {}: {} ({})",
@@ -172,8 +195,8 @@ fn decide(found: &[(String, [bool; 2])], control: bool) -> Outcome {
 /// An RSA key pair of 2048 bits, both keys activated, with two names of
 /// the ledger: the public key.
 fn key_pair(session: &mut Session, place: Place, ledger: &mut Ledger) -> Result<String, String> {
-    let private_name = ledger.reserve()?;
-    let public_name = match ledger.reserve() {
+    let private_name = ledger.reserve(place)?;
+    let public_name = match ledger.reserve(place) {
         Ok(name) => name,
         Err(why) => {
             ledger.unused(&private_name);
@@ -218,8 +241,8 @@ fn key_pair(session: &mut Session, place: Place, ledger: &mut Ledger) -> Result<
             ));
         }
     };
-    let private = pair.private_key_unique_identifier.to_string();
-    let public = pair.public_key_unique_identifier.to_string();
+    let private = literal(&pair.private_key_unique_identifier);
+    let public = literal(&pair.public_key_unique_identifier);
     // Both before anything is done to either: each is an object to destroy.
     let claimed = [
         (
@@ -241,6 +264,7 @@ fn key_pair(session: &mut Session, place: Place, ledger: &mut Ledger) -> Result<
             name,
             what: what.into(),
             kind: Some(kind),
+            place: Some(place),
         };
         claim(session, place, ledger, made, "Create Key Pair")
     });
@@ -272,16 +296,18 @@ fn key_pair(session: &mut Session, place: Place, ledger: &mut Ledger) -> Result<
     Ok(public)
 }
 
-/// Certifies `public` at `place`, the subject in Cosmian's structure with
+/// Certifies `public` at `place`, the certificate to be destroyed at `home`
+/// (the same server), the subject in Cosmian's structure with
 /// a common name of the ledger, and reads the certificate: whether its
 /// subject has that name, what happened, and the numbers of the requests.
 fn certify(
     session: &mut Session,
     place: Place,
+    home: Place,
     ledger: &mut Ledger,
     public: &str,
 ) -> (bool, String, Vec<usize>) {
-    let name = match ledger.reserve() {
+    let name = match ledger.reserve(home) {
         Ok(name) => name,
         Err(why) => return (false, why, Vec::new()),
     };
@@ -305,7 +331,7 @@ fn certify(
         false,
     );
     let certificate = match result {
-        Ok(response) => response.unique_identifier.to_string(),
+        Ok(response) => literal(&response.unique_identifier),
         Err(error) => {
             ledger.not_made(&error, &name);
             return (
@@ -320,6 +346,7 @@ fn certify(
         name: name.clone(),
         what: "a certificate".into(),
         kind: Some(ObjectType::Certificate),
+        place: Some(home),
     };
     if let Err(why) = claim(session, place, ledger, made, "Certify") {
         return (false, why, vec![number]);

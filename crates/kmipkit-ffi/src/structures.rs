@@ -189,7 +189,8 @@ pub unsafe extern "C" fn kmip_item_link_type(attribute: *const kmip_item) -> u32
 
 /// The identifier of the object an attribute that is a link points to (as
 /// `kmip_item_link_type` reads it), for the caller to free with
-/// `kmip_string_free`; null if it is not such a link.
+/// `kmip_string_free`; null if it is not such a link, or if the identifier
+/// has a zero byte, which C text cannot hold.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_copy_linked_object(attribute: *const kmip_item) -> *mut c_char {
     guard_value(ptr::null_mut(), || {
@@ -198,7 +199,9 @@ pub unsafe extern "C" fn kmip_item_copy_linked_object(attribute: *const kmip_ite
             return ptr::null_mut();
         };
         match link_of(item).map(|link| link.linked_object) {
-            Some(Identifier::Id(id) | Identifier::Reference(id) | Identifier::Name(id)) => {
+            Some(Identifier::Id(id) | Identifier::Reference(id) | Identifier::Name(id))
+                if !id.contains('\0') =>
+            {
                 memory::owned_text(&id)
             }
             _ => ptr::null_mut(),

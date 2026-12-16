@@ -529,7 +529,8 @@ pub unsafe extern "C" fn kmip_listener_port(listener_pointer: *const kmip_listen
 /// or `kmip_listener_free` from another thread), a call that waits returns
 /// `KMIP_STATUS_LISTENER_CLOSED` within a few milliseconds, and so does
 /// every call after it: the end of accepting. A handshake already under
-/// way is finished first (it has the `timeout_ms` of the options).
+/// way is finished first (it has the `handshake_timeout_ms` of the options,
+/// which is their `timeout_ms` unless set).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_listener_accept(
     listener_pointer: *const kmip_listener,

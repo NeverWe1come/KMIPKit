@@ -54,6 +54,9 @@ native library alone is a release of the C library, not of the jar.
 
 - `requestHook` and `groups` fail with a native library from before them
   (`c-v0.4.0`), which ignored them: a request the program forbids was sent.
+- With this version of the native library, an identifier with a zero byte in
+  an answer of the server is an invalid response. It arrived with another
+  character in its place, and could name another object.
 - The documentation said that connecting agrees on the newest version both ends
   speak: it is the one the server prefers.
 - `Pool.close()` waited for ever if a thread waited in `get()` for a client

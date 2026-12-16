@@ -31,6 +31,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <arpa/inet.h>
+#include <errno.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <stddef.h>
@@ -43,7 +44,8 @@
 
 #include "kmipkit.h"
 
-static int failures = 0;
+/* The threads of a test count in it too. */
+static _Atomic int failures = 0;
 
 #define CHECK(condition)                                                      \
     do {                                                                      \
@@ -900,9 +902,13 @@ static void test_batch(void)
           KMIP_STATUS_INVALID_ARGUMENT);
     kmip_error_free(error);
     OK(kmip_batch_get_destroy(results, third, &destroyed, &error));
+    /* The raw message is shared, not copied, and outlives the results. */
+    kmip_bytes raw = kmip_batch_results_raw(results, KMIP_ENCODING_TTLV);
+    CHECK(destroyed.raw_ttlv.data == raw.data && destroyed.raw_ttlv.len == raw.len);
+    kmip_batch_results_free(results);
+    CHECK(destroyed.raw_ttlv.len > 8 && destroyed.raw_ttlv.data[0] == 0x42);
     kmip_response_free(&destroyed);
 
-    kmip_batch_results_free(results);
     kmip_batch_free(batch);
     free(id);
     kmip_client_free(client);
@@ -1379,6 +1385,110 @@ static void test_transport_and_handler(void)
     kmip_error_free(error);
 }
 
+/* A response made by hand, in `user`. */
+static void by_hand(void *user, const uint8_t *request, size_t len, kmip_reply *reply)
+{
+    (void)request;
+    (void)len;
+    const kmip_buffer *response = user;
+    kmip_reply_set(reply, response->data, response->len);
+}
+
+/* What `by_hand` answers to a request: `result`, and the item `last`. */
+static kmip_client *answered_with(uint32_t operation, uint32_t result, kmip_item *last,
+                                  kmip_buffer *response)
+{
+    kmip_item *version = kmip_item_structure(KMIP_TAG_PROTOCOL_VERSION);
+    CHECK(kmip_item_add(version, kmip_item_integer(KMIP_TAG_PROTOCOL_VERSION_MAJOR, 2)));
+    CHECK(kmip_item_add(version, kmip_item_integer(KMIP_TAG_PROTOCOL_VERSION_MINOR, 1)));
+    kmip_item *header = kmip_item_structure(KMIP_TAG_RESPONSE_HEADER);
+    CHECK(kmip_item_add(header, version));
+    CHECK(kmip_item_add(header, kmip_item_date_time(KMIP_TAG_TIME_STAMP, 1700000000)));
+    CHECK(kmip_item_add(header, kmip_item_integer(KMIP_TAG_BATCH_COUNT, 1)));
+    kmip_item *item = kmip_item_structure(KMIP_TAG_BATCH_ITEM);
+    CHECK(kmip_item_add(item, kmip_item_enumeration(KMIP_TAG_OPERATION, operation)));
+    CHECK(kmip_item_add(item, kmip_item_enumeration(KMIP_TAG_RESULT_STATUS, result)));
+    CHECK(kmip_item_add(item, last));
+    kmip_item *message = kmip_item_structure(KMIP_TAG_RESPONSE_MESSAGE);
+    CHECK(kmip_item_add(message, header));
+    CHECK(kmip_item_add(message, item));
+    OK(kmip_item_encode(message, KMIP_ENCODING_TTLV, response, &error));
+    kmip_item_free(message);
+    kmip_transport transport = KMIP_TRANSPORT_INIT;
+    transport.user = response;
+    transport.exchange = by_hand;
+    kmip_client *client = NULL;
+    OK(kmip_client_over(&transport, KMIP_VERSION_2_1, &client, &error));
+    return client;
+}
+
+/* An identifier with a zero byte, which C text cannot hold, is not changed
+ * into another: the answer, or the link, is as one that cannot be read. */
+static void test_identifier_with_a_zero_byte(void)
+{
+    kmip_item *payload = kmip_item_structure(KMIP_TAG_RESPONSE_PAYLOAD);
+    CHECK(kmip_item_add(payload, kmip_item_text(KMIP_TAG_UNIQUE_IDENTIFIER, "key-Z-1")));
+    kmip_buffer response = KMIP_BUFFER_INIT;
+    kmip_client *client =
+        answered_with(KMIP_OPERATION_LOCATE, KMIP_RESULT_STATUS_SUCCESS, payload, &response);
+    kmip_locate_request locate = KMIP_LOCATE_REQUEST_INIT;
+    kmip_locate_response located = KMIP_LOCATE_RESPONSE_INIT;
+    OK(kmip_locate(client, &locate, &located, &error));
+    CHECK(located.unique_identifiers.count == 1);
+    kmip_response_free(&located);
+    located = (kmip_locate_response)KMIP_LOCATE_RESPONSE_INIT;
+    for (size_t i = 0; i < response.len; i++) {
+        if (response.data[i] == 'Z') {
+            response.data[i] = 0;
+        }
+    }
+    kmip_error *error = NULL;
+    CHECK(kmip_locate(client, &locate, &located, &error) == KMIP_STATUS_INVALID_RESPONSE);
+    CHECK(error != NULL && strstr(kmip_error_message(error), "key-\\0-1") != NULL);
+    CHECK(located.owner == NULL && located.unique_identifiers.count == 0);
+    kmip_error_free(error);
+    kmip_client_free(client);
+    kmip_buffer_free(&response);
+
+    kmip_item *link =
+        kmip_item_link(KMIP_LINK_TYPE_REPLACEMENT_OBJECT_LINK, "key-Z-1", KMIP_VERSION_2_1);
+    OK(kmip_item_encode(link, KMIP_ENCODING_TTLV, &response, &error));
+    kmip_item_free(link);
+    for (size_t i = 0; i < response.len; i++) {
+        if (response.data[i] == 'Z') {
+            response.data[i] = 0;
+        }
+    }
+    link = NULL;
+    OK(kmip_item_decode(KMIP_ENCODING_TTLV, response.data, response.len, &link, &error));
+    CHECK(kmip_item_link_type(link) == KMIP_LINK_TYPE_REPLACEMENT_OBJECT_LINK);
+    CHECK(kmip_item_copy_linked_object(link) == NULL);
+    const kmip_item *linked = kmip_item_find(link, KMIP_TAG_LINKED_OBJECT_IDENTIFIER);
+    CHECK(kmip_item_get_text(linked).len == strlen("key-Z-1"));
+    CHECK(kmip_item_copy_text(linked) == NULL);
+    kmip_item_free(link);
+    kmip_buffer_free(&response);
+}
+
+/* An operation left pending: what to poll with, and that status. */
+static void test_pending(void)
+{
+    static const uint8_t value[] = {1, 2, 3};
+    kmip_buffer response = KMIP_BUFFER_INIT;
+    kmip_client *client = answered_with(
+        KMIP_OPERATION_LOCATE, KMIP_RESULT_STATUS_OPERATION_PENDING,
+        kmip_item_bytes(KMIP_TAG_ASYNCHRONOUS_CORRELATION_VALUE, value, sizeof value), &response);
+    kmip_locate_request locate = KMIP_LOCATE_REQUEST_INIT;
+    kmip_locate_response located = KMIP_LOCATE_RESPONSE_INIT;
+    kmip_error *error = NULL;
+    CHECK(kmip_locate(client, &locate, &located, &error) == KMIP_STATUS_PENDING);
+    CHECK(kmip_error_result_status(error) == KMIP_RESULT_STATUS_OPERATION_PENDING);
+    CHECK(kmip_error_correlation_value(error).len == sizeof value);
+    kmip_error_free(error);
+    kmip_client_free(client);
+    kmip_buffer_free(&response);
+}
+
 struct listening {
     kmip_listener *listener;
     struct received received;
@@ -1492,6 +1602,19 @@ static void pause_ms(long milliseconds)
 {
     struct timespec wait = {milliseconds / 1000, (milliseconds % 1000) * 1000000L};
     nanosleep(&wait, NULL);
+}
+
+/* Waits for `changed` under `lock`, as a test does for an answer. One that
+ * never comes ends the program: the objects of the test are still in use. */
+static void wait_for(pthread_cond_t *changed, pthread_mutex_t *lock)
+{
+    struct timespec until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += 60;
+    if (pthread_cond_timedwait(changed, lock, &until) == ETIMEDOUT) {
+        fprintf(stderr, "nothing came in a minute, after %d failed check(s)\n", failures);
+        exit(1);
+    }
 }
 
 struct waiting_accept {
@@ -1908,7 +2031,7 @@ static void test_async_check_inside(void)
                        &error));
     pthread_mutex_lock(&inside.lock);
     while (!inside.called) {
-        pthread_cond_wait(&inside.done, &inside.lock);
+        wait_for(&inside.done, &inside.lock);
     }
     pthread_mutex_unlock(&inside.lock);
     CHECK(inside.validated == KMIP_STATUS_OK);
@@ -2104,7 +2227,7 @@ static kmip_status outcome(struct outcomes *outcomes, int count)
 {
     pthread_mutex_lock(&outcomes->lock);
     while (outcomes->arrived < count) {
-        pthread_cond_wait(&outcomes->changed, &outcomes->lock);
+        wait_for(&outcomes->changed, &outcomes->lock);
     }
     kmip_status last = outcomes->last;
     pthread_mutex_unlock(&outcomes->lock);
@@ -2355,9 +2478,13 @@ static void tunnel_end(struct tunnel *tunnel)
 /* Gives the answer kept, from whichever thread calls it. */
 static void answer_kept(struct tunnel *tunnel)
 {
-    kmip_async_reply_set(tunnel->reply, tunnel->response.data, tunnel->response.len);
-    kmip_buffer_free(&tunnel->response);
+    /* Taken first: once it is answered, the next exchange writes them. */
+    kmip_async_reply *reply = tunnel->reply;
+    kmip_buffer response = tunnel->response;
     tunnel->reply = NULL;
+    tunnel->response = (kmip_buffer)KMIP_BUFFER_INIT;
+    kmip_async_reply_set(reply, response.data, response.len);
+    kmip_buffer_free(&response);
 }
 
 static void *answer_later(void *argument)
@@ -2415,7 +2542,7 @@ static void wait_asked(struct tunnel *tunnel, int asked)
 {
     pthread_mutex_lock(&tunnel->lock);
     while (tunnel->asked < asked) {
-        pthread_cond_wait(&tunnel->changed, &tunnel->lock);
+        wait_for(&tunnel->changed, &tunnel->lock);
     }
     pthread_mutex_unlock(&tunnel->lock);
 }
@@ -3849,6 +3976,8 @@ int main(void)
     test_pool();
     test_connection_errors();
     test_transport_and_handler();
+    test_identifier_with_a_zero_byte();
+    test_pending();
     test_listener();
     test_listener_close();
     test_listener_handshake_timeout();

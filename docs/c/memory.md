@@ -1,7 +1,7 @@
 # Memory: who frees what
 
 Part of the [C guide](../c-abi.md). The header has no hidden allocator, no
-reference counts and no global state. It has three rules, and this page is
+reference counts and nothing to initialise. It has three rules, and this page is
 those rules with a program for each.
 
 ## The three rules

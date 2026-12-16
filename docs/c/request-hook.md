@@ -188,8 +188,9 @@ group. It runs against any server, and against the
 /*
  * One rule for every key the program makes, in one place: a function that
  * sees each request before it leaves (kmip_options.request_hook). This one
- * refuses to make a key of any algorithm but AES, and puts every new key
- * in a group when the program did not name one.
+ * refuses a Create of any algorithm but AES, or of none, and every Create
+ * Key Pair, and puts every new key in a group when the program did not name
+ * one.
  *
  *   ./request_hook
  */
@@ -220,23 +221,31 @@ static void policy(void *user, const uint8_t *message, size_t len, kmip_verdict 
         kmip_item *item = kmip_item_at_mut(request, i);
         uint32_t operation = 0;
         if (kmip_item_tag(item) != KMIP_TAG_BATCH_ITEM ||
-            !kmip_item_get_enumeration(kmip_item_child(item, KMIP_TAG_OPERATION), &operation) ||
-            operation != KMIP_OPERATION_CREATE) {
+            !kmip_item_get_enumeration(kmip_item_child(item, KMIP_TAG_OPERATION), &operation)) {
+            continue;
+        }
+        if (operation == KMIP_OPERATION_CREATE_KEY_PAIR) {
+            kmip_verdict_refuse(verdict, "key pairs are not allowed, only AES keys", NULL);
+            refused = true;
+        }
+        if (operation != KMIP_OPERATION_CREATE) {
             continue;
         }
         kmip_item *attributes = kmip_item_find_mut(item, KMIP_TAG_ATTRIBUTES);
         uint32_t algorithm = 0;
-        if (kmip_item_get_enumeration(kmip_item_child(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM),
-                                      &algorithm) &&
-            algorithm != KMIP_CRYPTOGRAPHIC_ALGORITHM_AES) {
+        if (!kmip_item_get_enumeration(
+                kmip_item_child(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM), &algorithm)) {
+            kmip_verdict_refuse(verdict, "the request does not say the algorithm, only AES is allowed",
+                                NULL);
+            refused = true;
+        } else if (algorithm != KMIP_CRYPTOGRAPHIC_ALGORITHM_AES) {
             /* Refused, not changed: the program asked for this algorithm. */
             char reason[128];
             snprintf(reason, sizeof reason, "%s keys are not allowed, only AES",
                      common_value_name(KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM, algorithm));
             kmip_verdict_refuse(verdict, reason, NULL);
             refused = true;
-        } else if (attributes != NULL &&
-                   kmip_item_child(attributes, KMIP_TAG_OBJECT_GROUP) == NULL) {
+        } else if (kmip_item_child(attributes, KMIP_TAG_OBJECT_GROUP) == NULL) {
             added |= kmip_item_add(attributes, kmip_item_text(KMIP_TAG_OBJECT_GROUP, GROUP));
         }
     }

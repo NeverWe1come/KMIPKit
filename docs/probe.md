@@ -142,7 +142,10 @@ kmipkit-probe: the server does not say its version (Server Version) in any answe
 | The version | `--product-version 8.5.0`: the one its administrator sees |
 | Who makes it | `--product-vendor "Acme Inc."`. It is not `--vendor`, which names tables KMIPKit has. |
 
-The vendor is never taken for the name of the product. What you give wins
+The vendor is never taken for the name of the product, and what one answer
+says is not put together with what another says of a different product. If no
+single answer has the name, the version and the vendor, the profile has no
+`identifies` either. What you give wins
 over what the server says, and the profile says in `source` what was given by
 hand. Such a profile has no `identifies`, because nothing in the server's
 answers could lead [the detection](profiles.md#detecting-the-profile-of-a-server)
@@ -163,6 +166,12 @@ Two settings cannot be measured without an object:
 | `unreadable_attributes` | One AES key of 128 bits, to read its attributes. The *ID Placeholder* case of `enumeration_names` uses the same key. | Always, but with `--read-only` |
 | `extension_names` | An RSA key pair and a few certificates of it. | Only with `--vendor cosmian`, and not with `--read-only` |
 
+The requests about an object that does not exist name it
+`kmipkit-probe-<run>-0`. Before any other of them, the probe asks the server
+for the *State* of that identifier (*Get Attributes*). If there is an object
+with it, nothing is measured and the run fails, asking for another `--run`:
+those requests would reach somebody's key.
+
 **It touches only what it made.** Its objects are named
 `kmipkit-probe-<run>-<n>`, with the random identifier of the run. It
 activates, revokes, destroys and reads the objects it made and no others:
@@ -178,24 +187,41 @@ may answer *Locate* with every object the client can see. So:
   With no name, or if the server does not answer that, the object is taken
   for the probe's, because the answer to its own request says so, unless
   the identifier is one that a *Locate* had shown before, or that another
-  request had given.
+  request had given. An identifier refused once stays refused: it is not
+  taken later because it has the name looked for.
+- A creating answer that gives a name, a placeholder or a number in the place
+  of the identifier gives none: the object is looked for by its name.
 - Before any search by name, the probe asks *Locate* for a name no object
   has. If the server gives something for it, nothing that *Locate* gives is
   used.
 - An object found by its name is the probe's only if the server, asked for
-  the *Name* of that identifier (*Get Attributes*), answers exactly the name
-  looked for and no other. With another name, none, or an error, the object
-  is not touched. At most four are asked for each name.
+  the *Name* and the *Object Type* of that identifier (*Get Attributes*),
+  answers exactly the name looked for and no other, and the type the probe
+  makes with that name. With another name or type, none, one that cannot be
+  read, or an error, the object is not touched. At most four are asked for
+  each name.
+- The run makes one object with each name. If more than one has it, or
+  *Locate* says that there are more than it gives, none of those that were
+  found is touched, and the name is reported: they may be of another run with
+  the same `--run`.
+- The port of TLS and the port of HTTPS may lead to two servers. An object is
+  destroyed at the port it was made at.
 
 **It always cleans up, and then checks.** When the measure ends, fails,
 panics, or is stopped with Ctrl-C or SIGTERM, it destroys every object it
 made, the newest first (with *Revoke* before, where the server does not
-destroy an active object). An object whose *Create* was not answered is
-looked for by its name, and destroyed if it is proved to be the probe's.
+destroy an active object). If *Destroy* fails for anything else, or is not
+answered, the server has to say again that the object is the probe's before
+another request changes it. An object whose *Create* was not answered, or was
+answered with neither success nor failure, is looked for by its name, and
+destroyed if it is proved to be the probe's.
 Then it asks the server: *Get* of every identifier must give nothing, and
 *Locate* by every name no other object of the probe. Only an answer of the
 server counts: if *Get* could not be asked, the object is reported as one
-that may still be usable and the exit code is 1.
+that may still be usable, if *Locate* was not answered, its name is reported
+as one that may be left, and the exit code is 1. (A server that has no
+*Locate*, or does not look at the *Name*, cannot be asked the second; the
+report says so, and that alone is no failure.)
 
 **It says what it cannot know.** If the answer to a *Create* was lost and
 the object could not be found, or what was found could not be proved to be
@@ -259,14 +285,14 @@ that, and the caller learns that the run was stopped.**
 | When it is asked | What happens |
 |---|---|
 | Before the run starts | Nothing is sent. |
-| While the probe connects, or waits for an answer | That is waited for, at most `--timeout`. Nothing else is measured. |
+| While the probe connects, or waits for an answer | That is waited for: at most `--timeout` without hearing from the server, and at most 120 seconds for a request and its whole answer. Nothing else is measured. |
 | From the function that is told each request | That request is not sent, and the function is not called again. |
-| Again, while the cleanup runs | The cleanup goes on: no second Ctrl-C cuts it. |
+| While the cleanup runs, the first time or again | The cleanup goes on: no Ctrl-C cuts it. The run ends as one that was stopped. |
 | When the program ends | It ends after the cleanup, if the language lets a program wait: [Java](java/probe.md#stopping-it), [C#](csharp/probe.md#stopping-it) and [Python](python/probe.md#stopping-it) do it alone; in Go, C, C++ and Rust the program waits for the call before it ends. |
 
 The run ends with code 1 and the report, without a profile, and the settings
 it did not reach are *not probed*. The cleanup is short: some requests for
-each object of the run, each waited for at most `--timeout`. To end the
+each object of the run, each waited for as above. To end the
 process without it, kill it (`kill -9`): its ledger is then what finishes.
 
 ## If a run is cut
@@ -287,14 +313,17 @@ kmipkit-probe --cleanup --host kms.example.com \
 
 destroys what the ledgers of that directory list, checks it as above, and
 writes a report for each, `kmipkit-probe-<run>-cleanup.md`, with a number if
-it is there. Ledgers of runs that ended clean are passed over. A ledger or a
+it is there. Ledgers of runs that ended clean are passed over. On Unix, the
+ledger of a run that is still going on, or that another cleanup is using, is
+refused; everywhere, one that changed during its cleanup is not marked clean.
+A ledger or a
 report that fails is said, and does not stop the others; the exit code is
 then 1. So it is if the directory has no ledger.
 
 **A ledger is not believed.** Time has passed and the file may have changed,
 so each object must be proved to be the probe's: the server must say that it
-has exactly the name in the ledger, and the type. If it says another name,
-none, or does not answer, the object is not touched, and the report has it
+has exactly the name in the ledger and no other, and the type. If it says
+another, none, one that cannot be read, or does not answer, the object is not touched, and the report has it
 under *Objects that may be left*. There is one exception: a certificate
 without a name, if the ledger says it is one, the server says so too, and
 its subject is the one the probe gives (`O=KMIPKit probe`, and the name as
@@ -307,7 +336,10 @@ path and the name its certificate is checked against), and `--cleanup` does
 nothing with the ledger of another: give them as they were then. It also has
 the transport, the version and the settings the run had found to work, which
 are tried first, so a server that does not read the standard forms is
-cleaned up too. On Unix, a ledger that is a symbolic link, that another user
+cleaned up too. If the port an object was made at does not answer, the other
+is asked, and there only an object proved to be the probe's counts: that it
+has none does not say that it is gone. Of a query in the HTTPS path, which may
+be a credential, the ledger has only a digest. On Unix, a ledger that is a symbolic link, that another user
 owns, or that others can write is refused.
 
 Without the ledger, `--cleanup --run 3f09c2b7` looks for the names of that
@@ -366,8 +398,10 @@ standard forms and tries each setting with each of its values, the others
 as found so far, until a round changes nothing. A setting no value of which
 works alone is tried together with each other one. If the server answers no
 message at all in the standard forms, the probe first looks for the forms
-it does answer, the fewest changes first. Where the standard form works, it
-stays.
+it does answer, the fewest changes first; if there is no channel in TTLV to
+compare with, those are what the profile has. Where the standard form works,
+it stays. At the end, the settings needed anywhere are tried all together on
+each channel: where they do not work together, they are a conflict.
 
 **What it cannot see.** A server that ignores what it does not understand,
 and answers as if nothing had happened, looks like one that read it. That
@@ -481,8 +515,11 @@ differ. To try yours all the same, give it another name with `--product`.
 Those of the connection are the ones of `kmipkit-verify`. Each can be given
 in the environment too: `--tls-port` is `KMIPKIT_PROBE_TLS_PORT`. A flag
 wins. The variable of an option without a value is `1`, `true`, `yes` or
-`on`, or `0`, `false`, `no` or `off`, in any case; with anything else the
-command says so and does nothing.
+`on`, or `0`, `false`, `no` or `off`, in any case; with anything else, or
+empty, the command says so and does nothing. So it does with a variable
+`KMIPKIT_PROBE_...` of no option, or that is not UTF-8, and with an option
+that is missing its value (a value that begins with `--` is given as
+`--product=--x`): what was lost could be `--read-only`.
 
 | Option | What it is |
 |---|---|

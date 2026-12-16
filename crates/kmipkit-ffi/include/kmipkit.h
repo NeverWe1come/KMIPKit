@@ -95,8 +95,9 @@
  *
  *   A client, a batch, a connection and the items and lists of attributes
  *   are for one thread at a time. A pool, an asynchronous pool and a
- *   listener can be shared. There is no global state: nothing to initialise
- *   and nothing to clean up at the end.
+ *   listener can be shared. There is nothing to initialise and nothing to
+ *   clean up at the end. Two things are the whole program's: the logs
+ *   (kmip_log_set) and the server profiles it loads (kmip_profile_load_file).
  *
  * This file is generated from the Rust source of crates/kmipkit-ffi by
  * `cargo xtask ffi`: it is always what the library exports.
@@ -287,6 +288,8 @@ typedef struct kmip_batch kmip_batch;
  */
 typedef struct kmip_batch_results kmip_batch_results;
 
+#ifndef KMIP_NO_ASYNC
+
 /**
  * Connections to one server for requests that do not block. Can be used
  * by several threads at once.
@@ -304,6 +307,8 @@ typedef struct kmip_async_pool kmip_async_pool;
  * reply is freed as always: a reply must be given even when it is late.
  */
 typedef struct kmip_async_reply kmip_async_reply;
+
+#endif /* KMIP_NO_ASYNC */
 
 /**
  * Where a function of the handler says why it refuses a request.
@@ -327,6 +332,8 @@ typedef struct kmip_connection kmip_connection;
  */
 typedef struct kmip_detected kmip_detected;
 
+#ifndef KMIP_NO_PROBE
+
 /**
  * What stops a probe from another thread, or from a signal handler: made
  * with `kmip_probe_stop_new`, given in the options of a run or to
@@ -340,6 +347,8 @@ typedef struct kmip_probe_stop kmip_probe_stop;
  * `kmip_probe_result_free`; everything it gives lives as long as it does.
  */
 typedef struct kmip_probe_result kmip_probe_result;
+
+#endif /* KMIP_NO_PROBE */
 
 /** Several values in a row. `items` null: none, not even an empty list. */
 typedef struct kmip_u32_list {
@@ -975,7 +984,8 @@ kmip_bytes kmip_item_get_text(const kmip_item *item);
 
 /**
  * The same text as C text, for the caller to free with
- * `kmip_string_free`; null if the item has no text.
+ * `kmip_string_free`; null if the item has no text, or one with a zero
+ * byte, which C text cannot hold (`kmip_item_get_text` gives it whole).
  */
 char *kmip_item_copy_text(const kmip_item *item);
 
@@ -1264,7 +1274,8 @@ uint32_t kmip_item_link_type(const kmip_item *attribute);
 /**
  * The identifier of the object an attribute that is a link points to (as
  * `kmip_item_link_type` reads it), for the caller to free with
- * `kmip_string_free`; null if it is not such a link.
+ * `kmip_string_free`; null if it is not such a link, or if the identifier
+ * has a zero byte, which C text cannot hold.
  */
 char *kmip_item_copy_linked_object(const kmip_item *attribute);
 
@@ -1741,7 +1752,8 @@ const kmip_item *kmip_attributes_get(const kmip_attributes *attributes, uint32_t
 
 /**
  * The text of the first attribute *Name*, for the caller to free with
- * `kmip_string_free`; null if the list has none.
+ * `kmip_string_free`; null if the list has none, or one with a zero byte
+ * (`kmip_item_copy_text`).
  */
 char *kmip_attributes_copy_name(const kmip_attributes *attributes);
 
@@ -1906,8 +1918,10 @@ typedef void (*kmip_trace_function)(void *, const kmip_event *);
  * call), and the verdict to fill. It is not asked about the messages that
  * agree on the KMIP version. It is called by the thread that makes the
  * call; the clients of a pool each call it, perhaps at the same time, and
- * those of an asynchronous client or pool call it on the thread of the
- * pool. So it must be quick and must not block. The function and its
+ * those of an asynchronous pool call it on the thread of the pool, except
+ * `kmip_async_request_validate` and `kmip_async_request_preview`, which call
+ * it on the thread that calls them, perhaps at the same time. So it must be
+ * quick, must not block, and must lock what it shares. The function and its
  * `user` must stay valid as long as the client or the pool they were
  * given to; `kmip_async_pool_set_request_hook` says when those it replaces
  * are no longer used. `kmipkit-agility` gives one; a program can write its own.
@@ -4034,7 +4048,8 @@ uint16_t kmip_listener_port(const kmip_listener *listener_pointer);
  * or `kmip_listener_free` from another thread), a call that waits returns
  * `KMIP_STATUS_LISTENER_CLOSED` within a few milliseconds, and so does
  * every call after it: the end of accepting. A handshake already under
- * way is finished first (it has the `timeout_ms` of the options).
+ * way is finished first (it has the `handshake_timeout_ms` of the options,
+ * which is their `timeout_ms` unless set).
  */
 kmip_status kmip_listener_accept(
     const kmip_listener *listener_pointer,
@@ -4659,7 +4674,8 @@ typedef struct kmip_probe_object {
      */
     size_t size;
     /**
-     * Its *Unique Identifier*.
+     * Its *Unique Identifier*; empty if it has a zero byte, which C text
+     * cannot hold.
      */
     const char *unique_identifier;
     /**

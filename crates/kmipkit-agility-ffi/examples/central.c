@@ -22,17 +22,21 @@
 
 #include "kmipkit_agility.h"
 
-/* The text of a file, for the caller to free; null if it cannot be read. */
+/* The whole text of a file, for the caller to free; null if it cannot be
+ * read or is of 64 KiB or more. */
 static char *read_text(const char *path)
 {
     FILE *file = fopen(path, "rb");
     if (file == NULL) {
         return NULL;
     }
-    char *text = calloc(1, 65536);
+    char *text = calloc(1, 65537);
     if (text != NULL) {
-        size_t read = fread(text, 1, 65535, file);
-        text[read] = '\0';
+        size_t read = fread(text, 1, 65536, file);
+        if (read == 65536 || ferror(file)) {
+            free(text);
+            text = NULL;
+        }
     }
     fclose(file);
     return text;
@@ -102,18 +106,15 @@ static kmip_status use(kmip_client *client, const kmip_agility_guard *guard,
     char *next = read_text(path);
     next = replace(next, "serial: 1", "serial: 2");
     next = replace(next, "[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
-    FILE *file = fopen(path, "wb");
-    if (next == NULL || file == NULL) {
-        fprintf(stderr, "error: %s cannot be written\n", path);
-        free(next);
-        if (file != NULL) {
-            fclose(file);
-        }
+    /* Opened, which empties it, only with the new text at hand. */
+    FILE *file = next != NULL ? fopen(path, "wb") : NULL;
+    bool written = file != NULL && fputs(next, file) >= 0;
+    written = file != NULL && fclose(file) == 0 && written;
+    free(next);
+    if (!written) {
+        fprintf(stderr, "error: %s cannot be read or written\n", path);
         return KMIP_STATUS_INTERNAL;
     }
-    fputs(next, file);
-    fclose(file);
-    free(next);
     kmip_agility_strings *pushed = NULL;
     kmip_agility_error *problem = NULL;
     if (kmip_agility_central_refresh(central, &pushed, &problem) == KMIP_STATUS_OK) {

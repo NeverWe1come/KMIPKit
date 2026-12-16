@@ -128,6 +128,17 @@ A change to the library adds a line under **Unreleased** in the same commit.
 - `kmip_agility_step.next` says its own size, not that of the caller's step,
   which may be larger; an empty `kmip_bytes` points to something real; and
   `check_whys` was undefined behaviour for Rust.
+- An identifier of the server with a zero byte, which C text cannot hold, is
+  `KMIP_STATUS_INVALID_RESPONSE`. It was given with U+FFFD, as another one.
+- `timeout_ms` of `kmip_agility_connection` bounds the whole request, as the
+  header says: it was each read and write, and the request 120 seconds.
+- `kmip_agility_policy_report` returns `KMIP_STATUS_INVALID_RESPONSE`, as the
+  header says, for what is not TTLV or not a *Response Payload*.
+- `kmip_agility_steps_next` drops the answers given also when `out` has no
+  size. Given again, as the header says, they were one too many.
+- No listener can change a listener, its own or another's
+  (`KMIP_STATUS_INVALID_ARGUMENT`): two that changed each other's waited for
+  ever. The header says that two must not free each other's guard or store.
 - `kmip_agility_policy_check` with a null `policy` or `json` sets
   `agility_error`.
 - `kmip_agility_connection.profile_version` without `profile_product` is

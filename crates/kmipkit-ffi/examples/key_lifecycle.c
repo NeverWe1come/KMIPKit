@@ -3,10 +3,10 @@
  * retire it and destroy it.
  *
  * A key on a KMIP server has a *state*. It is created Pre-Active (nobody
- * can use it yet), becomes Active, and must be revoked (Deactivated or
- * Compromised) before it can be destroyed: KMIP has the server enforce the
- * order, which not every server does every time. Revoking first works with
- * all of them.
+ * can use it yet), becomes Active, and must be Deactivated or Compromised
+ * before it can be destroyed: KMIP has the server enforce the order, which
+ * not every server does every time. Revoke does it, and in KMIP 3.0, where
+ * Revoke always says Compromised, Deactivate: kmip_retire sends the right one.
  *
  *   ./key_lifecycle
  */
@@ -130,10 +130,10 @@ static kmip_status example(kmip_client *client, kmip_error **error)
 
     /*
      * 5. Retire both. KMIP does not let an Active key be destroyed: it is
-     *    revoked first (Revoke), saying why. The old key is Deactivated by
+     *    taken out of use first, saying why. The old key is Deactivated by
      *    the Re-key and the new one may not be Active yet, so kmip_retire
      *    reads the state (Get Attributes), revokes the key only if it is
-     *    Active, and then destroys it (Destroy).
+     *    Active (in KMIP 3.0, Deactivate), and then destroys it (Destroy).
      */
     const char *const both[] = {key, rotated};
     for (size_t i = 0; i < 2 && status == KMIP_STATUS_OK; i++) {

@@ -150,9 +150,11 @@ pub(crate) fn profile(
     }
     // What it identifies is compared with what the server says, its version
     // included: a name that is not written as it is identifies nothing, and
-    // neither does a product whose name or version were given by hand.
+    // neither does a product whose name or version were given by hand, or
+    // that no answer of the server says whole.
     let exact = |text: &str| one_line(text) == text && text.chars().count() <= MAX_NAME;
     if let Some(vendor_identification) = &identity.vendor_identification
+        && state.identified
         && options.product.is_none()
         && options.product_version.is_none()
         && options.product_vendor.is_none()
@@ -631,13 +633,19 @@ fn compare(md: &mut String, run: &Run<'_>) {
     };
     let product = run.options.product.as_deref();
     let name = product.or(run.identity.name()).unwrap_or_default();
-    let Some(table) = profiles::tables()
-        .into_iter()
-        .find(|table| table.product.eq_ignore_ascii_case(name))
-    else {
+    let tables = profiles::tables();
+    let mut tables = tables
+        .iter()
+        .filter(|table| table.product.eq_ignore_ascii_case(name));
+    let Some(mut table) = tables.clone().next() else {
         return;
     };
-    let Ok(profile) = table.at(version) else {
+    // The product may have a table for some versions and another for others.
+    let found = tables.find_map(|table| Some((table, table.at(version).ok()?)));
+    let Some(profile) = found.map(|(of_version, profile)| {
+        table = of_version;
+        profile
+    }) else {
         let _ = writeln!(
             md,
             "The library has a profile for {} at other versions; none for this one.\n",

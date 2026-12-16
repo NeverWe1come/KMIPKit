@@ -514,7 +514,12 @@ fn the_example_of_a_central_server_runs() {
         lines[1].starts_with("made ") && lines[1].ends_with(" as the recipe says"),
         "{printed}"
     );
-    assert_eq!(lines[2], "the server pushed 1 new version(s)", "{printed}");
+    // None, if the server had read the folder by itself already.
+    assert!(
+        lines[2] == "the server pushed 1 new version(s)"
+            || lines[2] == "the server pushed 0 new version(s)",
+        "{printed}"
+    );
     assert!(
         lines[3].starts_with("refused, as the new version says: ") && lines[3].contains("ChaCha20"),
         "{printed}"

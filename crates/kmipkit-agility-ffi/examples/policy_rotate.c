@@ -45,6 +45,14 @@ static void print_escaped(const char *text)
     putchar('\n');
 }
 
+/* Whether the key `id` is in the inventory. */
+static bool listed(const char *inventory, const char *id)
+{
+    char field[512];
+    snprintf(field, sizeof field, "\"unique_identifier\":\"%s\"", id);
+    return strstr(inventory, field) != NULL;
+}
+
 /* Whether the old key still decrypts what it encrypted. */
 static kmip_status read_old(kmip_client *client, const char *key, const kmip_item *gcm,
                             const kmip_encrypt_response *encrypted, const char *order,
@@ -82,11 +90,15 @@ static kmip_status example(kmip_client *client, const kmip_agility_guard *guard,
     fields.cryptographic_algorithm = KMIP_CRYPTOGRAPHIC_ALGORITHM_AES;
     fields.block_cipher_mode = KMIP_BLOCK_CIPHER_MODE_GCM;
     kmip_item *gcm = kmip_item_cryptographic_parameters(&fields);
+    /* To encrypt, the server makes the IV, and returns it. */
+    const bool yes = true;
+    fields.random_iv = &yes;
+    kmip_item *gcm_random = kmip_item_cryptographic_parameters(&fields);
     kmip_encrypt_response encrypted = KMIP_ENCRYPT_RESPONSE_INIT;
     if (status == KMIP_STATUS_OK) {
         kmip_encrypt_request encrypt = KMIP_ENCRYPT_REQUEST_INIT;
         encrypt.unique_identifier.text = key;
-        encrypt.cryptographic_parameters = gcm;
+        encrypt.cryptographic_parameters = gcm_random;
         encrypt.data.data = (const uint8_t *)order;
         encrypt.data.len = strlen(order);
         status = kmip_encrypt(client, &encrypt, &encrypted, error);
@@ -140,7 +152,7 @@ static kmip_status example(kmip_client *client, const kmip_agility_guard *guard,
         printf("every page was read: %s\n",
                strstr(inventory, "\"complete\":true") != NULL ? "yes" : "no");
         printf("both keys are in the inventory: %s\n",
-               strstr(inventory, key) != NULL && strstr(inventory, in_use) != NULL ? "yes" : "no");
+               listed(inventory, key) && listed(inventory, in_use) ? "yes" : "no");
     }
     kmip_agility_string_free(inventory);
     /* [/inventory] */
@@ -148,6 +160,7 @@ static kmip_status example(kmip_client *client, const kmip_agility_guard *guard,
     kmip_agility_string_free(key);
     kmip_response_free(&encrypted);
     kmip_item_free(gcm);
+    kmip_item_free(gcm_random);
     return status;
 }
 
