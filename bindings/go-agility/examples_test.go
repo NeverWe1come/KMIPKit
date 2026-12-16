@@ -134,7 +134,8 @@ func TestTheExampleOfACentralServer(t *testing.T) {
 	lines := run(t, "central", centralFolder(t))
 	if len(lines) < 5 || !strings.HasPrefix(lines[0], "the central server listens on 127.0.0.1:") ||
 		!strings.HasPrefix(lines[1], "made ") || !strings.HasSuffix(lines[1], " as the recipe says") ||
-		lines[2] != "the server pushed 1 new version(s)" ||
+		// 0 if the server had read the folder by itself just before.
+		(lines[2] != "the server pushed 1 new version(s)" && lines[2] != "the server pushed 0 new version(s)") ||
 		!strings.HasPrefix(lines[3], "refused, as the new version says: ") || !strings.Contains(lines[3], "ChaCha20") ||
 		lines[4] != "what the server knows:" || !strings.Contains(strings.Join(lines, "\n"), `"payments"`) {
 		t.Fatalf("printed %q", lines)

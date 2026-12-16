@@ -17,6 +17,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -118,9 +119,10 @@ func example(ctx context.Context) (err error) {
 	}
 	key := created.UniqueIdentifier.Text
 	defer func() {
-		// Remove the key, whatever happened. Nothing is in flight here.
-		_, _ = pool.Revoke(ctx, kmipkit.NewRevokeRequest(kmipkit.TextID(key), common.RevocationReason("")))
-		_, _ = pool.Destroy(ctx, kmipkit.NewDestroyRequest(kmipkit.TextID(key)))
+		// Remove the key, whatever happened and whatever state it is in.
+		if _, failed := pool.Retire(ctx, kmipkit.TextID(key), common.RevocationReason("")); failed != nil {
+			err = errors.Join(err, failed)
+		}
 	}()
 	if _, err := pool.Activate(ctx, kmipkit.NewActivateRequest(kmipkit.TextID(key))); err != nil {
 		return err

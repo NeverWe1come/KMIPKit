@@ -47,11 +47,12 @@ func newKey(ctx context.Context, client *kmipkit.Client, guard *agility.Guard, r
 	if err != nil {
 		return "", err
 	}
-	for _, key := range []string{made.UniqueIdentifier, made.PublicKey} {
-		if key == "" {
-			continue // It is not a pair.
-		}
-		*mine = append(*mine, key)
+	keys := []string{made.UniqueIdentifier}
+	if made.PublicKey != "" {
+		keys = append(keys, made.PublicKey) // It is a pair.
+	}
+	*mine = append(*mine, keys...)
+	for _, key := range keys {
 		if _, err := client.Activate(ctx, &kmipkit.ActivateRequest{UniqueIdentifier: kmipkit.TextID(key)}); err != nil {
 			return "", err
 		}
@@ -138,6 +139,7 @@ func data(ctx context.Context, client *kmipkit.Client, guard *agility.Guard, nam
 		if err != nil {
 			return err
 		}
+		defer read.Wipe()
 		fmt.Println("the letter is read with the new key:", bytes.Equal(read.Data, letter))
 	}
 	// [/reencrypt]
