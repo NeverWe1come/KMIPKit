@@ -31,9 +31,10 @@
 
 use serde_json::Value as Json;
 
+use super::describe::holds_secrets;
 use super::{
     Error, Naming, Syntax, check_name, parse_item_type, parse_tag, quoted_name, quoted_value,
-    tag_hex, tag_label, tag_name, value_from_text, value_text,
+    tag_hex, tag_label, tag_name, value_from_text, value_text, why_not,
 };
 use crate::spec::{Enumeration, ItemType};
 use crate::ttlv::{Limits, TagId, Ttlv, Value};
@@ -104,7 +105,7 @@ pub fn decode_naming(text: &str, limits: &Limits, names: &Naming) -> Result<Ttlv
         more.map_err(invalid)?;
         return Err(Error::new("", "invalid JSON: more than one value"));
     }
-    read_item(&json, 1, max_depth, "", names)
+    read_item(&json, 1, max_depth, "", names, false)
 }
 
 /// Whether the arrays and objects of `text` nest deeper than `limit`,
@@ -225,6 +226,7 @@ fn read_item(
     max_depth: usize,
     parent: &str,
     names: &Naming,
+    inside: bool,
 ) -> Result<Ttlv, Error> {
     let Json::Object(members) = json else {
         return Err(Error::new(parent, "an item must be a JSON object"));
@@ -263,23 +265,25 @@ fn read_item(
     let value = members.get("value");
 
     if item_type == ItemType::Structure {
+        let inside = holds_secrets(tag, inside);
         let children = match value {
             None | Some(Json::Null) => Vec::new(),
             Some(Json::Array(items)) => items
                 .iter()
-                .map(|child| read_item(child, depth + 1, max_depth, &path, names))
+                .map(|child| read_item(child, depth + 1, max_depth, &path, names, inside))
                 .collect::<Result<_, _>>()?,
             Some(_) => return Err(at("a structure's value must be an array".into())),
         };
         return Ok(Ttlv::structure(tag, children));
     }
 
+    let hiding = |m: String| at(why_not(tag, item_type, inside, m));
     let value = match value {
         None => return Err(at("missing \"value\"".into())),
         Some(Json::String(text)) => {
-            value_from_text(tag, item_type, text, Syntax::Json, names).map_err(at)?
+            value_from_text(tag, item_type, text, Syntax::Json, names).map_err(hiding)?
         }
-        Some(Json::Number(n)) => number_value(item_type, n).map_err(at)?,
+        Some(Json::Number(n)) => number_value(item_type, n).map_err(hiding)?,
         Some(Json::Bool(b)) if item_type == ItemType::Boolean => Value::Boolean(*b),
         // Not the value itself, which can be a key in the wrong form.
         Some(other) => {

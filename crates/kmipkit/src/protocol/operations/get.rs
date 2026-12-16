@@ -93,6 +93,7 @@ impl Response for GetResponse {
 
 impl Payload for GetResponse {
     fn encode(&self, version: Version) -> Result<Vec<Ttlv>> {
+        super::check_object_type(self.object_type, &self.object)?;
         let mut response = Writer::new(Tag::ResponsePayload, version)?;
         response.put_enumeration(Tag::ObjectType, self.object_type)?;
         response.put_item(
@@ -122,6 +123,7 @@ impl Payload for GetResponse {
             unread_attributes: Vec::new(),
         };
         response.finish()?;
+        super::check_object_type(decoded.object_type, &decoded.object)?;
         Ok(decoded)
     }
 }

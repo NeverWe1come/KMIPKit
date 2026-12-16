@@ -148,7 +148,14 @@ impl<'a> Reader<'a> {
 
     /// Every remaining field with this tag, in order.
     pub(crate) fn repeated(&mut self, tag: Tag) -> Vec<&'a Ttlv> {
-        std::iter::from_fn(|| self.optional(tag)).collect()
+        if !tag.is_defined_in(self.version) {
+            return Vec::new();
+        }
+        self.items
+            .iter_mut()
+            .filter(|slot| slot.is_some_and(|item| item.tag == tag))
+            .filter_map(Option::take)
+            .collect()
     }
 
     /// Every remaining field, in order: for the structures that hold items

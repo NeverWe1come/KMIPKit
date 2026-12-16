@@ -625,8 +625,9 @@ impl KeyBlock {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeyValue {
     /// A wrapped (encrypted, or MACed/signed) key value: a Byte String that
-    /// only the holder of the wrapping key can interpret.
-    Wrapped(Vec<u8>),
+    /// only the holder of the wrapping key can interpret; or, with the
+    /// *Wrapping Method* *MAC/sign*, anybody can: so it is a [`Secret`].
+    Wrapped(Secret<Vec<u8>>),
     /// A key value in the clear.
     Plain {
         /// *Key Material*.
@@ -656,7 +657,7 @@ impl KeyValue {
 
     fn decode(item: &Ttlv, format: Enumerated<KeyFormatType>, version: Version) -> Result<Self> {
         if let Value::ByteString(wrapped) = &item.value {
-            return Ok(KeyValue::Wrapped(wrapped.clone()));
+            return Ok(KeyValue::Wrapped(wrapped.clone().into()));
         }
         let mut value = Reader::new(item, Tag::KeyValue, version)?;
         let decoded = KeyValue::Plain {
