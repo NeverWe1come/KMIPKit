@@ -19,6 +19,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - What a function of a `Handler` throws, other than a `Refusal`, is a line of the logs at `LogLevel::Error` with the target `kmipkit`, as in the other bindings; the server is still told only that it failed.
 - CMake package config (`find_package(kmipkit-cpp)`), `pkg-config` (`kmipkit-cpp.pc`), CTest integration suite, 16 runnable examples, verification battery (`verifications/cpp`), and full documentation.
 
+### Fixed
+
+- Hints name `Listener::close`, `Error::unread_answer`, `Attributes::add_item`
+  and `vendors::cosmian::CertificateAttributes`, not the functions of C.
+
 ### Changed
 
 - A batch of requests of a server stops at the first that fails, as KMIP

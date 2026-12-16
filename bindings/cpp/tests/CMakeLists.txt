@@ -24,6 +24,10 @@ add_kmipkit_cpp_test(test_profiles_probe test_profiles_probe.cpp)
 add_kmipkit_cpp_test(test_serve_diagnostics test_serve_diagnostics.cpp)
 add_kmipkit_cpp_test(test_items_safety test_items_safety.cpp)
 add_kmipkit_cpp_test(test_request_hook test_request_hook.cpp)
+add_kmipkit_cpp_test(test_hints test_hints.cpp)
+# It calls the translation itself, which no public header has.
+target_include_directories(test_hints PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../src" "${KMIPKIT_C_INCLUDE_DIR}")
 add_kmipkit_cpp_test(test_windows_macros test_windows_macros.cpp)
 
 # The blocks of C++ of the guide compile. The test builds them, so that one that does not is a test
