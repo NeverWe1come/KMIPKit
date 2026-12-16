@@ -357,7 +357,7 @@ Rules for all of them:
 - A function the library calls cannot use, or close, the object that is
   calling it: that raises `RuntimeError` (`the client is already in a call
   on this thread...`). It would deadlock or free what is in use. Nor can one
-  that a client lent by a `Pool` calls close the pool.
+  that a client lent by a `Pool` calls close the pool, or wait in its `get`.
 - An `AsyncPool` cannot be closed, by `close()` or `aclose()`, from its own
   thread (from a trace of it,
   or from what runs while an answer is delivered), nor from a handler of the

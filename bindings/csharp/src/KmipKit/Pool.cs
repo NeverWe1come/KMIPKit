@@ -107,6 +107,15 @@ public sealed class Pool : IDisposable
         return clients;
     }
 
+    private void RefuseInACall(string what)
+    {
+        if (Lent().Exists(client => client.IsInCallHere))
+        {
+            throw new InvalidOperationException(
+                $"a client of the pool is in a call on this thread: a callback cannot {what}");
+        }
+    }
+
     /// <summary>Whether the pool has been closed.</summary>
     public bool IsClosed => _lock.IsClosed;
 
@@ -116,9 +125,14 @@ public sealed class Pool : IDisposable
     /// <summary>Number of currently open idle connections.</summary>
     public int Idle => _lock.Use(h => checked((int)Native.kmip_pool_idle(h)));
 
-    /// <summary>Borrows a <see cref="Client"/> from the pool, waiting up to <see cref="ClientOptions.PoolWait"/>.</summary>
+    /// <summary>
+    /// Borrows a <see cref="Client"/> from the pool, waiting up to <see cref="ClientOptions.PoolWait"/>.
+    /// Throws <see cref="InvalidOperationException"/> from a callback of a call on this thread with the pool or a
+    /// client it lent: it could wait for the connection of that call.
+    /// </summary>
     public unsafe Client Get()
     {
+        RefuseInACall("take another connection and wait for it");
         return _lock.Use(h =>
         {
             using var arena = new MarshalArena();
@@ -157,11 +171,7 @@ public sealed class Pool : IDisposable
     /// </summary>
     public void Dispose()
     {
-        if (Lent().Exists(client => client.IsInCallHere))
-        {
-            throw new InvalidOperationException(
-                "a client of the pool is in a call on this thread: a callback cannot close the pool");
-        }
+        RefuseInACall("close the pool");
         _lock.Close(() => Lent().ForEach(client => client.Dispose()));
         GC.SuppressFinalize(this);
     }

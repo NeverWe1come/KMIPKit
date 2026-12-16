@@ -508,6 +508,22 @@ def test_a_trace_cannot_reenter_its_client(servers: Servers, does: str) -> None:
     assert clean(result).split() == ["refused:", "True", "still", "open:", "True"]
 
 
+def test_a_trace_cannot_wait_for_a_connection_of_its_pool(servers: Servers) -> None:
+    refused = []
+
+    def trace(event: object) -> None:
+        try:
+            pool.get()
+        except (RuntimeError, KmipError) as error:
+            refused.append(type(error))
+
+    with Pool(options(servers, trace=trace, pool_wait_ms=100), 1) as pool, pool.get() as client:
+        refused.clear()  # the trace of connecting, while `get` is in the pool
+        client.discover_versions()
+    assert refused
+    assert set(refused) == {RuntimeError}
+
+
 # ---------------------------------------------------------------------------
 # 7. A handler always gives the library a defined answer
 # ---------------------------------------------------------------------------

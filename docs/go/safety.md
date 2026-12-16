@@ -93,7 +93,7 @@ The library calls Go back in four places, on the goroutine (or, for an
 
 | Function | A panic in it | It must not |
 |---|---|---|
-| `Options.Trace`, `client.SetTrace` | is recovered and dropped: the request goes on. | use the client or pool it is the trace of: that call waits for the one in progress, which waits for the trace. |
+| `Options.Trace`, `client.SetTrace` | is recovered and dropped: the request goes on. | use the client or pool it is the trace of: that call waits for the one in progress, which waits for the trace. Nor wait in `Acquire` for a connection of the pool of its client: it may be the one in use. |
 | The trace of an `AsyncPool` | is recovered and dropped: the request goes on. | wait for a request of the pool, whose answer needs its thread, or close the pool (`Close` returns an error). It may [change the pool](concurrency.md#changing-the-asynchronous-pool). |
 | `Options.RequestHook`, `client.SetRequestHook` | refuses the request, with `the request hook panicked: ` and the value ([checking requests](request-hook.md)). | use the client or pool it is the hook of, for the same reason. |
 | The request hook of an `AsyncPool` | refuses the request, in the same way. | use the pool: `ValidateRequest` and `PreviewRequest` ask the hook too, and a change of the pool from there would wait for itself. `Close` returns an error. |

@@ -103,6 +103,25 @@ public sealed class LifetimeTest
     }
 
     [Fact]
+    public void ACallbackCannotWaitForAConnectionOfThePoolOfItsCall()
+    {
+        Pool? pool = null;
+        var refused = new List<Exception?>();
+        using (pool = Pool.Open(TestServer.Get().Options().WithPoolWait(TimeSpan.FromMilliseconds(100)), 1))
+        {
+            using Client client = pool.Get();
+            client.SetTrace(_ =>
+            {
+                refused.Add(Record.Exception(() => pool.Get()));
+                Assert.Null(pool.TryGet());
+            });
+            client.DiscoverVersions(new DiscoverVersionsRequest());
+        }
+        Assert.NotEmpty(refused);
+        Assert.All(refused, one => Assert.IsType<InvalidOperationException>(one));
+    }
+
+    [Fact]
     public void ACallbackCannotCloseThePoolOfItsCall()
     {
         Pool? pool = null;

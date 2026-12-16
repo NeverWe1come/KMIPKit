@@ -30,6 +30,8 @@ public:
     [[nodiscard]] static Pool open(const ClientOptions& options, std::size_t size);
 
     /// Borrows a client, waiting up to `options.pool_wait` if all connections are busy.
+    /// Throws `LibraryError` in a function that a client of this pool calls: it could wait for
+    /// the connection of that call.
     [[nodiscard]] Client get() const;
 
     /// Borrows a client immediately if one is idle or capacity remains, else `std::nullopt`.

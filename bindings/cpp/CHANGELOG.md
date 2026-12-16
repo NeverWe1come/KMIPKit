@@ -94,3 +94,5 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The `encrypt` example asks for a tag of 16 bytes, not of 128.
 - `RetryPolicy` has the defaults of the library, as in every other binding: it
   repeated three times where they repeat none.
+- `Pool::get()` in a function that a client of that pool calls throws
+  `LibraryError`: it could wait for ever for the connection of that call.

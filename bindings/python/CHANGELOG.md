@@ -106,6 +106,8 @@ of the package (docs/releases.md).
   what is not a number of their range, as every other number.
 - The `extensions` of the answer a `Handler` gives to a *Query* are sent: they were
   left out.
+- `Pool.get` in a function that a client of that pool calls raises
+  `RuntimeError`: it could wait for ever for the connection of that call.
 
 ## [0.4.0] - 2026-12-12
 

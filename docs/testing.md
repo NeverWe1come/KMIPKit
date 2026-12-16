@@ -96,8 +96,12 @@ EC or Seed transparent keys and only one kind of 3.0 credential object; those
 are covered by unit tests only.
 
 `oasis_operations.rs` reads the payload of every batch item into the request
-or response type of its operation and writes it back: 8,391 payloads of 64
-operations. It would print how many payloads belong to operations that are not
+or response type of its operation and writes it back: 8,389 payloads of
+56 operations. The other 8 a client sends (*Decapsulate*, *Encapsulate*, *Get
+Usage Allocation*, *Obtain Lease*, *Re-Provision*, *Set Endpoint Role*,
+*Validate*, which no vector has, and *PKCS#11*, whose vectors are
+among the deviations above) and *Notify* and *Put* are tested only by the unit
+tests and by `client_calls.rs` and `s2c.rs`. It would print how many payloads belong to operations that are not
 implemented; there are none. It has one known deviation:
 
 | Error | Files | Why |

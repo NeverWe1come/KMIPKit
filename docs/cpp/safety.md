@@ -19,7 +19,8 @@ calls in progress of other threads and closes the clients still borrowed.
 
 A function that the library calls (trace, request hook, transport, handler) cannot use or
 close the client or connection it runs under: that would wait for itself, so it
-throws `LibraryError`. Destroying an object from there is allowed. The functions of
+throws `LibraryError`. So does closing the `Pool` of that client, or waiting in its
+`get()`. Destroying an object from there is allowed. The functions of
 an `AsyncPool` (trace, request hook, `AsyncTransport`) may use the pool
 ([change it](concurrency.md#changing-the-asynchronous-pool), send a request), but not
 close it nor another `AsyncPool`, nor wait for an answer; nor may a logger close one,

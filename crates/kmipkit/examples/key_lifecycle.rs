@@ -2,9 +2,10 @@
 //! retire it and destroy it.
 //!
 //! A key on a KMIP server has a *state*. It is created Pre-Active (nobody
-//! can use it yet), becomes Active, and must be revoked (Deactivated or
-//! Compromised) before it can be destroyed: KMIP has the server enforce the
-//! order, which not every server does every time. Revoking first works with
+//! can use it yet), becomes Active, and must be Deactivated or
+//! Compromised before it can be destroyed (with *Revoke*; in KMIP 3.0, which
+//! makes it Compromised, with *Deactivate*): KMIP has the server enforce the
+//! order, which not every server does every time. Doing it first works with
 //! all of them.
 //!
 //! ```text
@@ -53,9 +54,9 @@ fn example(client: &mut Client) -> Result<(), Error> {
     println!("rotated: {key} is replaced by {rotated}");
 
     // 5. Retire both. KMIP does not let an Active key be destroyed: it is
-    //    revoked first (Revoke), saying why. The old key is Deactivated by
+    //    revoked first (in 3.0, deactivated), saying why. The old key is Deactivated by
     //    the Re-key and the new one may not be Active yet, so `retire` reads
-    //    the state (Get Attributes), revokes the key only if it is Active,
+    //    the state (Get Attributes), does that only if the key is Active,
     //    and then destroys it (Destroy).
     for id in [&key, &rotated] {
         let reason = RevocationReason::new(RevocationReasonCode::CessationOfOperation)

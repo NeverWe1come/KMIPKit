@@ -1,7 +1,9 @@
-//! One rule for every key the program makes, in one place: a function that
-//! sees each request before it leaves (`ClientBuilder::request_hook`). This
-//! one refuses to make a key of any algorithm but AES, and puts every new
-//! key in a group when the program did not name one.
+//! One rule for every key the program has the server create, in one place: a
+//! function that sees each request before it leaves
+//! (`ClientBuilder::request_hook`). This one refuses a *Create* of any
+//! algorithm but AES, or of none, and every *Create Key Pair*, and puts every
+//! new key in a group when the program did not name one (*Object Group*, which
+//! KMIP 3.0 does not have: there it would refuse every key).
 //!
 //! ```text
 //! cargo run --example request_hook
@@ -29,6 +31,9 @@ fn policy(message: &RequestMessage) -> Verdict {
     let mut added = false;
     // A batch is one message: every request in it is looked at.
     for item in &mut filled.batch_items {
+        if item.operation == Operation::CreateKeyPair {
+            return Verdict::Refuse("key pairs are not allowed, only AES keys".into());
+        }
         if item.operation != Operation::Create {
             continue;
         }
@@ -42,9 +47,12 @@ fn policy(message: &RequestMessage) -> Verdict {
                 Attribute::CryptographicAlgorithm(algorithm) => Some(*algorithm),
                 _ => None,
             });
-        if let Some(algorithm) = algorithm
-            && algorithm != CryptographicAlgorithm::Aes
-        {
+        let Some(algorithm) = algorithm else {
+            return Verdict::Refuse(
+                "the request does not say the algorithm: only AES is allowed".into(),
+            );
+        };
+        if algorithm != CryptographicAlgorithm::Aes {
             // Refused, not changed: the program asked for this algorithm.
             return Verdict::Refuse(format!("{algorithm} keys are not allowed, only AES"));
         }

@@ -1953,8 +1953,9 @@ mod docs_rust_operations_check_1 {
 
         let answer = client.check(&key).usage(CryptographicUsageMask::ENCRYPT).send()?;
         match answer.cryptographic_usage_mask {
-            None => println!("{key} may encrypt"),
             Some(denied) => println!("{key} may not be used for {denied:?}"),
+            None if answer.unique_identifier.is_some() => println!("{key} may encrypt"),
+            None => println!("the server did not say"), // an answer that names no key allows nothing
         }
         Ok(())
     }
@@ -2037,6 +2038,12 @@ mod docs_rust_operations_create_credential_2 {
         use kmipkit::protocol::objects::{ManagedObject, OtpCredential};
         use kmipkit::spec::{CredentialType, CryptographicAlgorithm, OtpAlgorithm};
 
+        /// Yours: shows it to her once, as a QR code for example. It is a secret: not
+        /// in a file, a message or a log.
+        fn show_to_anna(seed: &[u8]) {
+            todo!("{} bytes", seed.len())
+        }
+
         let seed = client.rng_retrieve(20).send()?.data;
         let credential = OtpCredential {
             otp_algorithm: OtpAlgorithm::Totp.into(),
@@ -2050,7 +2057,7 @@ mod docs_rust_operations_create_credential_2 {
             .create_credential(CredentialType::OneTimePassword, ManagedObject::OtpCredential(credential))
             .send()?;
         println!("created {}", created.unique_identifier);
-        std::fs::write("seed-for-anna.bin", &seed[..])?;    // destroy it after it is used
+        show_to_anna(&seed);
         Ok(())
     }
 }
@@ -2994,6 +3001,7 @@ mod docs_rust_operations_encrypt_2 {
             }
             correlation = Some(answer.correlation_value.ok_or("the server takes no parts")?);
         }
+        let (iv, tag) = iv.zip(tag).ok_or("the server did not return the IV and the tag")?;
         println!("store the IV and the tag too: {iv:?} {tag:?}");
         Ok(())
     }
@@ -4052,41 +4060,42 @@ mod docs_rust_operations_obtain_lease_2 {
         let id: kmipkit::protocol::Identifier = todo!();
         let key: kmipkit::protocol::Identifier = todo!();
         let object: kmipkit::protocol::objects::ManagedObject = todo!();
+        let error: kmipkit::Error = todo!();
         use std::time::{Duration, Instant};
 
-        use kmipkit::Error;
         use kmipkit::protocol::Identifier;
         use kmipkit::protocol::objects::ManagedObject;
 
         struct CachedKey {
             id: Identifier,
-            object: ManagedObject,
-            last_change: i64,
+            copy: Option<(ManagedObject, i64)>, // and its Last Change Date
             lease_end: Instant,
         }
 
         impl CachedKey {
-            fn load(client: &mut Client, id: &Identifier) -> Result<CachedKey, Error> {
-                let lease = client.obtain_lease(id).send()?;
-                let object = client.get(id).send()?.object;
-                let lease_end = Instant::now() + Duration::from_secs(lease.lease_time.into());
-                Ok(CachedKey { id: id.clone(), object, last_change: lease.last_change_date, lease_end })
-            }
-
-            fn object(&mut self, client: &mut Client) -> Result<&ManagedObject, Error> {
-                if Instant::now() >= self.lease_end {
+            fn object(&mut self, client: &mut Client) -> Result<&ManagedObject, Box<dyn std::error::Error>> {
+                if self.copy.is_none() || Instant::now() >= self.lease_end {
+                    let asked = Instant::now(); // before asking: the lease may run from then
+                    let old = self.copy.take(); // without a lease, the copy is not used
                     let lease = client.obtain_lease(&self.id).send()?;
-                    if lease.last_change_date != self.last_change {
-                        self.object = client.get(&self.id).send()?.object;
-                        self.last_change = lease.last_change_date;
+                    let copy = match old.filter(|(_, changed)| *changed == lease.last_change_date) {
+                        Some(copy) => copy,
+                        None => (client.get(&self.id).send()?.object, lease.last_change_date),
+                    };
+                    // 0 is no limit: this still looks for changes once an hour.
+                    let seconds = if lease.lease_time == 0 { 3600 } else { lease.lease_time };
+                    self.lease_end = asked + Duration::from_secs(seconds.into());
+                    if Instant::now() >= self.lease_end {
+                        return Err("the lease ended before the key arrived".into());
                     }
-                    self.lease_end = Instant::now() + Duration::from_secs(lease.lease_time.into());
+                    self.copy = Some(copy);
                 }
-                Ok(&self.object)
+                let (object, _) = self.copy.as_ref().ok_or("there is no copy")?;
+                Ok(object)
             }
         }
 
-        let mut cached = CachedKey::load(&mut client, &key)?;
+        let mut cached = CachedKey { id: key, copy: None, lease_end: Instant::now() };
         let object = cached.object(&mut client)?;    // asks the server only when it has to
         println!("{:?}", object.object_type());
         Ok(())
@@ -5061,18 +5070,20 @@ mod docs_rust_operations_server_put_1 {
     fn example() -> Result<(), Box<dyn std::error::Error>> {
         let mut client: Client = todo!();
         let object: kmipkit::protocol::objects::ManagedObject = todo!();
+        use kmipkit::protocol::Identifier;
+        use kmipkit::protocol::objects::ManagedObject;
         use kmipkit::protocol::operations::{NotifyRequest, PutRequest};
         use kmipkit::s2c::{Handler, Refusal};
-        use kmipkit::spec::ResultReason;
 
-        struct KeyFolder;
+        #[derive(Default)]
+        struct Received {
+            objects: Vec<(Identifier, ManagedObject)>,
+        }
 
-        impl Handler for KeyFolder {
+        impl Handler for Received {
             fn on_put(&mut self, put: PutRequest) -> Result<(), Refusal> {
-                let Some(bytes) = put.object.key_bytes() else {
-                    return Err(Refusal::new(ResultReason::InvalidField, "only keys are kept"));
-                };
-                println!("{}: {}, {} bytes", put.unique_identifier, put.put_function, bytes.len());
+                println!("{}: {}", put.unique_identifier, put.put_function);
+                self.objects.push((put.unique_identifier, put.object));
                 Ok(())
             }
 
@@ -5081,7 +5092,7 @@ mod docs_rust_operations_server_put_1 {
             }
         }
 
-        client.serve(&mut KeyFolder)?;
+        client.serve(&mut Received::default())?;
         Ok(())
     }
 }
@@ -5098,6 +5109,7 @@ mod docs_rust_operations_server_put_2 {
         let object: kmipkit::protocol::objects::ManagedObject = todo!();
         use std::collections::HashMap;
 
+        use kmipkit::protocol::Identifier;
         use kmipkit::protocol::objects::ManagedObject;
         use kmipkit::protocol::operations::{NotifyRequest, PutRequest};
         use kmipkit::s2c::{Handler, Refusal};
@@ -5108,17 +5120,22 @@ mod docs_rust_operations_server_put_2 {
             keys: HashMap<String, ManagedObject>,
         }
 
+        /// The text of an identifier: KMIP has others (an index), which are not names.
+        fn text(id: Option<Identifier>) -> Result<String, Refusal> {
+            match id {
+                Some(Identifier::Id(text)) => Ok(text),
+                _ => Err(Refusal::new(ResultReason::InvalidField, "an identifier is not a text")),
+            }
+        }
+
         impl Handler for KeyStore {
             fn on_put(&mut self, put: PutRequest) -> Result<(), Refusal> {
                 if !matches!(put.object, ManagedObject::SymmetricKey(_)) {
                     return Err(Refusal::new(ResultReason::InvalidObjectType, "only symmetric keys"));
                 }
-                let id = put.unique_identifier.to_string();
+                let id = text(Some(put.unique_identifier))?;
                 let replaced = if put.put_function == PutFunction::Replace {
-                    let Some(old) = &put.replaced_unique_identifier else {
-                        return Err(Refusal::new(ResultReason::InvalidField, "which key is replaced?"));
-                    };
-                    Some(old.to_string())
+                    Some(text(put.replaced_unique_identifier)?)
                 } else {
                     None
                 };

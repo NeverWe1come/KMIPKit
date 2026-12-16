@@ -1601,7 +1601,10 @@ class Pool(Uncopied):
 
     def get(self) -> Client:
         """A connection of the pool, waiting for one if all are in use (as
-        long as `Options.pool_wait_ms` says). Closing it gives it back."""
+        long as `Options.pool_wait_ms` says). Closing it gives it back. Not
+        from a function that one of its clients calls: `RuntimeError`, since it
+        could wait for the connection of that call."""
+        self._not_in_a_call("take another connection and wait for it")
         error = c_void_p()
         with self._life.call() as pool, received(_lib().kmip_client_free) as handle:
             status = _lib().kmip_pool_get(pool, byref(handle), byref(error))
@@ -1638,11 +1641,7 @@ class Pool(Uncopied):
         a `get` in progress is waited for, and what it gets is given back.
         Closing again does nothing. Not from a function that one of its
         clients calls: `RuntimeError`, and the pool stays open."""
-        if any(client._life.here for client in self._not_back()):
-            raise RuntimeError(
-                "the pool cannot be closed by a function one of its clients calls "
-                "(trace, request hook): close it after the call returns"
-            )
+        self._not_in_a_call("close the pool")
         self._life.stop()
         while lent := self._not_back():
             for client in lent:
@@ -1651,6 +1650,13 @@ class Pool(Uncopied):
         if self._life.freed:
             self._finalizer.detach()
             self._functions = None
+
+    def _not_in_a_call(self, what: str) -> None:
+        if any(client._life.here for client in self._not_back()):
+            raise RuntimeError(
+                "a function that a client of the pool calls (trace, request hook) "
+                f"cannot {what}: do it after the call returns"
+            )
 
     def _not_back(self) -> list[Client]:
         """The clients lent and not given back yet, also one that is being
