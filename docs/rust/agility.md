@@ -609,8 +609,9 @@ What each does, and what to be careful with:
 `migrate(client, recipe, name)` returns `None` if the key is what the recipe
 says already, and otherwise a `Rotated`, the one of
 [a rotation](#keys-by-name-rotation-and-the-inventory): `created` is the new
-key, `replaced` the old one. Its `problems` have two more kinds:
-`NotLinked` and `OtherNames`. `NameNotMoved` is there whenever
+key, `replaced` the old one. Its `problems` have two more kinds,
+`NotLinked` and `OtherNames`; both have `NotAsRecipe`, a new key that is not
+what was asked for. `NameNotMoved` is there whenever
 it stopped before its end: call it again. The new key is named with
 `MIGRATING_SUFFIX` until then.
 

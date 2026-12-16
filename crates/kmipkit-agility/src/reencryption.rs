@@ -461,8 +461,10 @@ impl Guard {
             _ => None,
         });
         let before = data.cryptographic_parameters.as_ref();
-        // If the key's own are not said, those of the old data may be others.
-        let same = parameters == before || (parameters.is_none() && own == before);
+        // Nothing was asked for, and the key says nothing: there is no reason
+        // to change what the program chose then.
+        let same = parameters == before
+            || (parameters.is_none() && own.is_none_or(|own| Some(own) == before));
         if key.to_string() == data.unique_identifier.to_string() && same {
             return Ok(None);
         }

@@ -526,9 +526,9 @@ fn whole(id: Identifier, read: &GetAttributesResponse, pair: bool) -> Result<Cre
     })
 }
 
-/// The keys of [`whole`], and what `wanted` of the attributes of the public
-/// one says, which has to be one and lead back to the private one: who
-/// replaces a pair writes on both.
+/// The keys of [`whole`], and the attributes of the public one, which has to
+/// be one and lead back to the private one: who replaces a pair writes on
+/// both.
 async fn whole_both_ways(
     client: &mut AnyClient<'_>,
     id: Identifier,
@@ -649,19 +649,11 @@ impl Guard {
         let Some((old, new)) = self.to_migrate(client, &recipe, name).await? else {
             return Ok(None);
         };
-        // Also for a key an earlier call made: the rules on the name it gets
-        // may have changed since.
-        let request = self.next_key(recipe_name, name, client.version())?;
-        // The policies may have changed while the server was asked.
-        let (now, mark) = self.recipe(recipe_name)?;
-        if now != recipe {
-            return Err(KeyError::Client(Error::Refused(format!(
-                "the recipe {recipe_name:?} changed while the migration of {name:?} began: nothing was made, migrate again"
-            ))));
-        }
+        // Of the policies in force now, as what `next_key` makes.
+        let (_, mark) = self.recipe(recipe_name)?;
         let new = match new {
             Some(new) => new,
-            None => match request {
+            None => match self.next_key(&recipe, name, client.version())? {
                 KeyRequest::Object(request) => Created::object(client.send(&request).await?),
                 KeyRequest::Pair(request) => Created::pair(client.send(&request).await?),
             },
@@ -681,8 +673,20 @@ impl Guard {
 
     /// The request that makes the new key. The rules are asked about the key
     /// as it will be, with its name, since one may be about that name only.
-    fn next_key(&self, recipe: &str, name: &str, version: Version) -> Result<KeyRequest, KeyError> {
-        let request = self.key_request(recipe, name, version)?;
+    fn next_key(
+        &self,
+        recipe: &Recipe,
+        name: &str,
+        version: Version,
+    ) -> Result<KeyRequest, KeyError> {
+        let request = self.key_request(recipe.name(), name, version)?;
+        // The policies may have changed while the server was asked.
+        if self.recipe(recipe.name())?.0 != *recipe {
+            return Err(KeyError::Client(Error::Refused(format!(
+                "the recipe {:?} changed while the migration of {name:?} began: migrate again",
+                recipe.name()
+            ))));
+        }
         let (operation, payload) = match &request {
             KeyRequest::Object(request) => (Operation::Create, request.encode(version)),
             KeyRequest::Pair(request) => (Operation::CreateKeyPair, request.encode(version)),
@@ -888,6 +892,9 @@ impl Guard {
                 }
             }
         }
+        // The rules on the name it gets may have changed since it was made.
+        self.next_key(recipe, name, version)
+            .map_err(|why| unfinished(why.to_string()))?;
         Ok(Some((old, Some(new))))
     }
 

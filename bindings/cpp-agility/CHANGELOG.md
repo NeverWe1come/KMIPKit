@@ -32,6 +32,11 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- The fixes of `kmipkit-agility` for stores, the central server, rotations,
+  migrations, signatures and re-encryption, from an independent review
+  ([its changelog](https://github.com/garaguv/KMIPKit/blob/main/crates/kmipkit-agility/CHANGELOG.md)).
+  A rotation may now say that the new key is not what the recipe says, and is
+  refused if the server does not say the public key of a pair.
 - `Guard::create_key` throws `AgilityError` (`Internal`) if the server answers with a
   placeholder or an index instead of an identifier: it returned
   an empty one.

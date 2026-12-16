@@ -204,9 +204,7 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   references.
 - `Guard::verify_dual` asks that the private key be one and lead back to the
   public one, and refuses a key given by its name.
-- `Guard::reencrypt` fails if an IV repeats that of other data of the key, and
-  encrypts again if the key does not say its parameters and the old data had
-  some.
+- `Guard::reencrypt` fails if an IV repeats that of other data of the key.
 - A store gives its guards all a refresh changed at once, and looks at the
   first set whole: the order of its policies does not matter. `validate`
   puts them together by name too, as a program does.

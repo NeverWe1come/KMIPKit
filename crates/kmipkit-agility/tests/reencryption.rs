@@ -589,14 +589,3 @@ fn an_iv_used_twice_is_an_error() {
         );
     }
 }
-
-#[test]
-fn parameters_that_are_not_known_to_be_the_same_are_others() {
-    let (mut client, _, guard, data) = encrypted(Version::V2_1);
-    let options = through().parameters(gcm());
-    let new = guard.reencrypt(&mut client, "dek", "k", &data, &options);
-    let new = new.unwrap().unwrap();
-    // The key has none of its own, so the server's are not known.
-    let again = guard.reencrypt(&mut client, "dek", "k", &new, &through());
-    assert_eq!(again.unwrap().unwrap().cryptographic_parameters, None);
-}

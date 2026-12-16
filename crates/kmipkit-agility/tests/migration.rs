@@ -996,7 +996,7 @@ fn writes(shared: &keys::fake::Shared) -> bool {
 
 #[test]
 fn a_migration_goes_on_only_if_the_name_may_have_such_a_key_now() {
-    let (mut client, shared, guard, [old, _]) = half_done("dek", Version::V2_1);
+    let (mut client, shared, guard, [old, new]) = half_done("dek", Version::V2_1);
     let recipes = "format: 1
 name: payments
 recipes:
@@ -1012,6 +1012,7 @@ rules:
     guard.set_policy(Policy::from_yaml(recipes).unwrap());
     let error = guard.migrate(&mut client, "dek", "k").unwrap_err();
     assert!(error.to_string().contains("not-for-k"), "{error}");
+    unfinished(error, &[&old.unique_identifier, &new.unique_identifier]);
     assert!(!writes(&shared));
     assert_eq!(guard.key(&mut client, "k").unwrap(), old.unique_identifier);
 }
