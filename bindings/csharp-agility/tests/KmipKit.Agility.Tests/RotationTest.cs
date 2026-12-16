@@ -305,6 +305,42 @@ public sealed class RotationTest
         Assert.Equal(ulong.MaxValue, key.Policies[0].Serial);
     }
 
+    /// <summary>The words are those of <c>crates/kmipkit-agility/src/steps.rs</c>.</summary>
+    [Theory]
+    [InlineData("name not moved", RotationProblemKind.NameNotMoved)]
+    [InlineData("not active", RotationProblemKind.NotActive)]
+    [InlineData("dates", RotationProblemKind.Dates)]
+    [InlineData("replaced not active", RotationProblemKind.ReplacedNotActive)]
+    [InlineData("not marked", RotationProblemKind.NotMarked)]
+    [InlineData("unread", RotationProblemKind.Unread)]
+    [InlineData("not as recipe", RotationProblemKind.NotAsRecipe)]
+    [InlineData("not linked", RotationProblemKind.NotLinked)]
+    [InlineData("other names", RotationProblemKind.OtherNames)]
+    public void EveryProblemOfTheLibraryIsKnown(string word, RotationProblemKind kind) =>
+        Assert.Equal(
+            new RotationProblem(kind, "m"),
+            Json.Read($$"""{"kind":"{{word}}","message":"m"}""", RotationProblem.Of));
+
+    [Theory]
+    [InlineData("in force", MadeUnder.InForce, "allowed", RulesAnswer.Allowed)]
+    [InlineData("other", MadeUnder.Other, "refused", RulesAnswer.Refused)]
+    [InlineData("unmarked", MadeUnder.Unmarked, "unknown", RulesAnswer.Unknown)]
+    [InlineData("unknown", MadeUnder.Unknown, "unknown", RulesAnswer.Unknown)]
+    public void EveryAnswerOfAnInventoryIsKnown(string mark, MadeUnder under, string rules, RulesAnswer answer)
+    {
+        Inventory inventory = Json.Read(
+            $$"""
+            {"complete":true,"keys":[{"unique_identifier":"a","object_type":2,"names":["n"],"state":2,"algorithm":3,
+            "length":256,"made_under":"{{mark}}","policies":[{"name":"p","version":"v","serial":4}],"recipe":"r",
+            "today":{"rules":"{{rules}}","policy":"p","rule":"r","why":"w"},"due":true,"error":null}]}
+            """, Inventory.Of);
+        Assert.True(inventory.Complete);
+        InventoryKey key = Assert.Single(inventory.Keys);
+        Assert.Equal((under, new RulesToday(answer, "p", "r", "w")), (key.MadeUnder, key.Today));
+        Assert.Equal([new MarkedPolicy("p", "v", 4)], key.Policies);
+        Assert.Equal((true, 256, "r"), (key.Due, key.Length, key.Recipe));
+    }
+
     [Fact]
     public unsafe void ARequestThisPackageDoesNotKnow()
     {

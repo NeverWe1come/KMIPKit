@@ -517,3 +517,43 @@ def test_several_requests_whose_answers_cannot_all_be_read(
     assert isinstance(failure, AgilityError)
     assert failure.status == agility.INTERNAL
     assert told == [failure]
+
+
+def test_every_word_of_the_library_is_known() -> None:
+    """Those of `crates/kmipkit-agility/src/steps.rs`."""
+    half = {"unique_identifier": "a", "public_key": None, "state": None, "public_state": None}
+    kinds = {
+        "name not moved": RotationProblemKind.NAME_NOT_MOVED,
+        "not active": RotationProblemKind.NOT_ACTIVE,
+        "dates": RotationProblemKind.DATES,
+        "replaced not active": RotationProblemKind.REPLACED_NOT_ACTIVE,
+        "not marked": RotationProblemKind.NOT_MARKED,
+        "unread": RotationProblemKind.UNREAD,
+        "not as recipe": RotationProblemKind.NOT_AS_RECIPE,
+        "not linked": RotationProblemKind.NOT_LINKED,
+        "other names": RotationProblemKind.OTHER_NAMES,
+    }
+    problems = [{"kind": word, "message": word} for word in kinds]
+    rotated = rotated_of({"created": half, "replaced": half, "problems": problems})
+    assert {problem.message: problem.kind for problem in rotated.problems} == kinds
+
+    marks = {
+        "in force": MadeUnder.IN_FORCE,
+        "other": MadeUnder.OTHER,
+        "unmarked": MadeUnder.UNMARKED,
+        "unknown": MadeUnder.UNKNOWN,
+    }
+    rules = {"allowed": Rules.ALLOWED, "refused": Rules.REFUSED, "unknown": Rules.UNKNOWN}
+    key = dict.fromkeys(("state", "algorithm", "length", "recipe", "due", "error"))
+    key |= {"unique_identifier": "a", "object_type": 2, "names": ["n"], "policies": []}
+    keys = [
+        key | {"made_under": mark, "today": {"rules": rule, "why": "w"}}
+        for mark in marks
+        for rule in rules
+    ]
+    read = inventory_of({"complete": True, "keys": keys})
+    assert read.complete
+    assert [(one.made_under, one.today.rules) for one in read.keys] == [
+        (mark, rule) for mark in marks.values() for rule in rules.values()
+    ]
+    assert {one.today.why for one in read.keys} == {"w"}

@@ -1569,7 +1569,7 @@ impl StoreBuilder {
 /// the server sends, and closes at the server's next request or when its
 /// wait for one ends.
 pub struct Store {
-    shared: Arc<Shared>,
+    pub(crate) shared: Arc<Shared>,
     stop: Option<Sender<()>>,
     thread: Option<JoinHandle<()>>,
     /// How to connect to a central server, to listen once the first guard

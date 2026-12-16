@@ -358,6 +358,57 @@ void a_newer_library_is_read() {
     KMIP_CHECK_EQ(key.policies.at(0).serial, 18446744073709551615u);
 }
 
+/// The words are those of `crates/kmipkit-agility/src/steps.rs`.
+void every_word_of_the_library_is_known() {
+    using Kind = RotationProblem::Kind;
+    for (const auto& [word, kind, name] :
+         {std::tuple{"name not moved", Kind::NameNotMoved, "NAME_NOT_MOVED"},
+          std::tuple{"not active", Kind::NotActive, "NOT_ACTIVE"},
+          std::tuple{"dates", Kind::Dates, "DATES"},
+          std::tuple{"replaced not active", Kind::ReplacedNotActive, "REPLACED_NOT_ACTIVE"},
+          std::tuple{"not marked", Kind::NotMarked, "NOT_MARKED"},
+          std::tuple{"unread", Kind::Unread, "UNREAD"},
+          std::tuple{"not as recipe", Kind::NotAsRecipe, "NOT_AS_RECIPE"},
+          std::tuple{"not linked", Kind::NotLinked, "NOT_LINKED"},
+          std::tuple{"other names", Kind::OtherNames, "OTHER_NAMES"},
+          std::tuple{"new", Kind::Other, "OTHER"}}) {
+        const std::string half =
+            R"({"unique_identifier":"a","public_key":null,"state":null,"public_state":null})";
+        const Rotated rotated = detail::rotated_of(Json::read(
+            "{\"created\":" + half + ",\"replaced\":" + half + R"(,"problems":[{"kind":")" + word +
+            R"(","message":"m"}]})"));
+        KMIP_CHECK(rotated.problems.at(0) == (RotationProblem{kind, "m"}));
+        KMIP_CHECK_EQ(to_string(kind), name);
+    }
+    using MadeUnder = InventoryKey::MadeUnder;
+    using Answer = RulesToday::Answer;
+    for (const auto& [mark, made_under, name] :
+         {std::tuple{"in force", MadeUnder::InForce, "IN_FORCE"},
+          std::tuple{"other", MadeUnder::Other, "OTHER"},
+          std::tuple{"unmarked", MadeUnder::Unmarked, "UNMARKED"},
+          std::tuple{"unknown", MadeUnder::Unknown, "UNKNOWN"}}) {
+        for (const auto& [rules, answer] :
+             {std::pair{"allowed", Answer::Allowed}, std::pair{"refused", Answer::Refused},
+              std::pair{"unknown", Answer::Unknown}}) {
+            const Inventory inventory = detail::inventory_of(Json::read(
+                std::string(
+                    R"({"complete":true,"keys":[{"unique_identifier":"a","object_type":2,"names":["n"],
+                    "state":1,"algorithm":3,"length":256,"policies":[],"recipe":"r","due":true,
+                    "error":null,"made_under":")") +
+                mark + R"(","today":{"rules":")" + rules + R"(","why":"w"}}]})"));
+            const InventoryKey& key = inventory.keys.at(0);
+            KMIP_CHECK(inventory.complete && key.made_under == made_under);
+            KMIP_CHECK(key.today.answer == answer && key.today.why == "w");
+        }
+        KMIP_CHECK_EQ(to_string(made_under), name);
+    }
+    using Check = SignatureCheck::State;
+    KMIP_CHECK_EQ(to_string(Check::Valid), "VALID");
+    KMIP_CHECK_EQ(to_string(Check::Invalid), "INVALID");
+    KMIP_CHECK_EQ(to_string(Check::Denied), "DENIED");
+    KMIP_CHECK_EQ(to_string(Check::Unknown), "UNKNOWN");
+}
+
 void a_request_this_package_does_not_know() {
     auto items = Item::structure(Tag::Attributes).encode(Encoding::Ttlv);
     auto fields = items;
@@ -410,5 +461,6 @@ int main() {
           a_serious_failure_is_not_taken_for_another},
          {"the_inventory", the_inventory},
          {"a_newer_library_is_read", a_newer_library_is_read},
+         {"every_word_of_the_library_is_known", every_word_of_the_library_is_known},
          {"a_request_this_package_does_not_know", a_request_this_package_does_not_know}});
 }

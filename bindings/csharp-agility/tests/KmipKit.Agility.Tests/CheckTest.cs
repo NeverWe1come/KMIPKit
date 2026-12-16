@@ -130,4 +130,41 @@ public sealed class CheckTest
             Fails(AgilityStatus.Internal, () => Json.Read(broken, CheckAnswer.All));
         }
     }
+
+    /// <summary>The words are those of <c>crates/kmipkit-agility/src/check.rs</c>.</summary>
+    [Theory]
+    [InlineData("checked", CheckState.Checked)]
+    [InlineData("no connections", CheckState.NoConnections)]
+    [InlineData("invalid", CheckState.Invalid)]
+    [InlineData("unsupported", CheckState.Unsupported)]
+    [InlineData("not connected", CheckState.NotConnected)]
+    [InlineData("no answer", CheckState.NoAnswer)]
+    [InlineData("failed", CheckState.Failed)]
+    public void EveryStateOfTheLibraryIsKnown(string word, CheckState state)
+    {
+        CheckOutcome outcome = Assert.Single(Json.Read(
+            $$$"""[{"cn":"a","connection":null,"trouble":true,"outcome":{"state":"{{{word}}}","why":"w"}}]""",
+            CheckAnswer.All)).Outcome;
+        Assert.Equal((state, 0, "w"), (outcome.State, outcome.Connections.Count, outcome.Why));
+    }
+
+    [Fact]
+    public void AWholeReportIsRead()
+    {
+        KmsReport report = Json.Read("""
+            {"vendor": "v", "server": "s", "product": "p", "server_version": "1", "kmip": "3.0",
+             "measured": {"product": "m", "version": "2"}, "recipes": [
+               {"recipe": "a", "can": "yes", "why": "w"}, {"recipe": "b", "can": "no", "why": "w"},
+               {"recipe": "c", "can": "unknown", "why": "w"}]}
+            """, KmsReport.Of);
+        Assert.Equal(
+            new KmsReport("v", "s", "p", "1", KmipVersion.V3_0, new MeasuredOn("m", "2"), report.Recipes), report);
+        Assert.Equal(
+            [
+                new RecipeCheck("a", Capability.Yes, "w"),
+                new RecipeCheck("b", Capability.No, "w"),
+                new RecipeCheck("c", Capability.Unknown, "w"),
+            ],
+            report.Recipes);
+    }
 }

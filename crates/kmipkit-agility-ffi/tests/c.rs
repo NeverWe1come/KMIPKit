@@ -85,6 +85,15 @@ fn compile(source: &Path, program: &Path, link: &[String]) {
     );
 }
 
+/// The private and the public key, in PEM, of who signs policies.
+fn policy_keys() -> (Vec<u8>, Vec<u8>) {
+    let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
+    (
+        key.private_key_to_pem_pkcs8().unwrap(),
+        key.public_key_to_pem().unwrap(),
+    )
+}
+
 /// `tests/c/<source>.c`, linked one way, run against a fresh server: what
 /// it printed, and the server.
 fn run(source: &str, name: &str, link: &[String]) -> (String, servers::Server) {
@@ -106,7 +115,7 @@ fn run(source: &str, name: &str, link: &[String]) -> (String, servers::Server) {
         fs::write(&path, contents).unwrap();
         path
     };
-    let signing = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
+    let (signing, trusted) = policy_keys();
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/c/{source}.c"));
     let program = directory.join(name);
     compile(&source, &program, link);
@@ -125,14 +134,8 @@ fn run(source: &str, name: &str, link: &[String]) -> (String, servers::Server) {
             "KMIP_TEST_KEY",
             write("client.key", certificates.client.key_pem()),
         )
-        .env(
-            "KMIP_TEST_SIGNING_KEY",
-            write("signing.pem", signing.private_key_to_pem_pkcs8().unwrap()),
-        )
-        .env(
-            "KMIP_TEST_TRUSTED_KEY",
-            write("trusted.pem", signing.public_key_to_pem().unwrap()),
-        )
+        .env("KMIP_TEST_SIGNING_KEY", write("signing.pem", signing))
+        .env("KMIP_TEST_TRUSTED_KEY", write("trusted.pem", trusted))
         .env(
             "ASAN_OPTIONS",
             if cfg!(target_os = "linux") {
@@ -569,13 +572,14 @@ fn the_store() {
 
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("agility-store");
     let folder = directory.join("policies");
-    let _ = fs::remove_dir_all(&folder);
+    let _ = fs::remove_dir_all(&directory);
     fs::create_dir_all(&folder).unwrap();
     let write = |file: &str, contents: Vec<u8>| {
         let path = directory.join(file);
         fs::write(&path, contents).unwrap();
         path
     };
+    let (signing, trusted) = policy_keys();
     let program = directory.join("store");
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     compile(
@@ -588,6 +592,8 @@ fn the_store() {
         .env("KMIPKIT_LOG", "info")
         .env_remove("KMIPKIT_LOG_FILE")
         .env("KMIP_TEST_FOLDER", &folder)
+        .env("KMIP_TEST_SIGNING_KEY", write("signing.pem", signing))
+        .env("KMIP_TEST_TRUSTED_KEY", write("trusted.pem", trusted))
         .env("KMIP_TEST_PORT", server.port.to_string())
         .env(
             "KMIP_TEST_CA",
@@ -643,13 +649,14 @@ fn the_central_server() {
     kms.state.lock().unwrap().vendor_identification = Some("cosmian".into());
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("agility-central");
     let folder = directory.join("policies");
-    let _ = fs::remove_dir_all(&folder);
+    let _ = fs::remove_dir_all(&directory);
     fs::create_dir_all(&folder).unwrap();
     let write = |file: &str, contents: Vec<u8>| {
         let path = directory.join(file);
         fs::write(&path, contents).unwrap();
         path
     };
+    let (signing, trusted) = policy_keys();
     let program = directory.join("central");
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     compile(
@@ -659,6 +666,8 @@ fn the_central_server() {
     );
     let output = Command::new(&program)
         .env("KMIP_TEST_FOLDER", &folder)
+        .env("KMIP_TEST_SIGNING_KEY", write("signing.pem", signing))
+        .env("KMIP_TEST_TRUSTED_KEY", write("trusted.pem", trusted))
         .env("KMIP_TEST_PORT", kms.port.to_string())
         .env(
             "KMIP_TEST_CA",

@@ -231,6 +231,9 @@ impl Handler for Channel {
 
 #[cfg(test)]
 mod tests {
+    use kmipkit::protocol::objects::{KeyBlock, OpaqueObject};
+    use kmipkit::spec::{CryptographicAlgorithm, PutFunction};
+
     use super::*;
 
     #[test]
@@ -256,5 +259,76 @@ mod tests {
             let refusal = ask(operation, vendor, true).unwrap_err();
             assert_eq!(refusal.reason, ResultReason::UnknownMessageExtension);
         }
+    }
+
+    #[test]
+    fn what_is_not_a_policy_is_refused_and_a_policy_is_taken() {
+        let store = crate::Store::builder(crate::Source::folder("nowhere")).build();
+        let mut channel = Channel {
+            shared: std::sync::Arc::downgrade(&store.shared),
+            served: false,
+            closed: false,
+        };
+        let opaque = |bytes: &[u8]| {
+            ManagedObject::OpaqueObject(OpaqueObject {
+                opaque_data_type: 0x8000_0001,
+                opaque_data_value: bytes.to_vec().into(),
+            })
+        };
+        let mut put = |object, name: Option<&str>| {
+            channel.on_put(PutRequest {
+                unique_identifier: "1".into(),
+                put_function: PutFunction::New.into(),
+                replaced_unique_identifier: None,
+                object,
+                attributes: name.map(|name| vec![Attribute::Name(name.into())]),
+            })
+        };
+        let policy: &[u8] = b"format: 1\nname: payments\n";
+        let key = ManagedObject::SymmetricKey(KeyBlock::raw(
+            vec![7; 16],
+            CryptographicAlgorithm::Aes,
+            128,
+        ));
+        for (object, name, reason, says) in [
+            (
+                key,
+                Some("payments"),
+                ResultReason::InvalidObjectType,
+                "Opaque Object",
+            ),
+            (opaque(policy), None, ResultReason::MissingData, "its Name"),
+            (
+                opaque(&vec![b'#'; MAX_BYTES + 1]),
+                Some("payments"),
+                ResultReason::InvalidField,
+                "bytes",
+            ),
+            (
+                opaque(b"\xff"),
+                Some("payments"),
+                ResultReason::InvalidField,
+                "not UTF-8",
+            ),
+            (
+                opaque(b"format: 2\n"),
+                Some("payments"),
+                ResultReason::InvalidField,
+                "format",
+            ),
+        ] {
+            let refusal = put(object, name).unwrap_err();
+            assert_eq!(refusal.reason, reason, "{says}");
+            assert!(format!("{refusal:?}").contains(says), "{refusal:?}");
+        }
+        assert!(store.policies().is_empty());
+        put(opaque(policy), Some("payments")).unwrap();
+        assert_eq!(store.policies().len(), 1);
+
+        // Without its store, it ends.
+        drop(store);
+        let refusal = put(opaque(policy), Some("payments")).unwrap_err();
+        assert_eq!(refusal.reason, ResultReason::PermissionDenied);
+        assert!(channel.closed);
     }
 }

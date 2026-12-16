@@ -396,6 +396,36 @@ class RotationTest {
         assertEquals("18446744073709551615", Long.toUnsignedString(key.policies().get(0).serial()));
     }
 
+    /** The words are those of {@code crates/kmipkit-agility/src/steps.rs}: the names, in lower case. */
+    @Test
+    void everyWordOfTheLibraryIsKnown() {
+        String half = "{\"unique_identifier\":\"a\",\"public_key\":null,\"state\":null,\"public_state\":null}";
+        for (RotationProblem.Kind kind : RotationProblem.Kind.values()) {
+            Rotated rotated = Rotated.of((Map<?, ?>) Json.read("{\"created\":" + half + ",\"replaced\":" + half
+                + ",\"problems\":[{\"kind\":\"" + word(kind) + "\",\"message\":\"m\"}]}"));
+            assertEquals(List.of(new RotationProblem(kind, "m")), rotated.problems());
+        }
+        for (InventoryKey.MadeUnder mark : InventoryKey.MadeUnder.values()) {
+            for (RulesToday.Answer rules : RulesToday.Answer.values()) {
+                Inventory inventory = Inventory.of((Map<?, ?>) Json.read("""
+                    {"complete":true,"keys":[{"unique_identifier":"a","object_type":2,"names":["n"],"state":2,
+                    "algorithm":3,"length":256,"made_under":"%s","policies":[{"name":"p","version":"v","serial":4}],
+                    "recipe":"r","today":{"rules":"%s","policy":"p","rule":"r","why":"w"},"due":true,"error":null}]}
+                    """.formatted(word(mark), word(rules))));
+                assertTrue(inventory.complete());
+                InventoryKey key = inventory.keys().get(0);
+                assertEquals(mark, key.madeUnder());
+                assertEquals(new RulesToday(rules, "p", "r", "w"), key.today());
+                assertEquals(List.of(new MarkedPolicy("p", "v", 4)), key.policies());
+                assertEquals(true, key.due());
+            }
+        }
+    }
+
+    private static String word(Enum<?> value) {
+        return value.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ');
+    }
+
     private static void set(Arena arena, MemorySegment step, String field, byte[] value) {
         step.set(ValueLayout.ADDRESS, Native.offset(Native.STEP, field),
             arena.allocateFrom(ValueLayout.JAVA_BYTE, value));

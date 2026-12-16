@@ -71,16 +71,21 @@ static char *read_file(const char *name, size_t *len)
     return data;
 }
 
-static int findings[5];
+static int findings[6];
 static uint32_t last_operation;
+static int last_enforced;
+static char last_text[512]; /* its policy, rule and message */
 
 static void count(void *user, const kmip_agility_finding *finding)
 {
     (void)user;
-    if (finding->kind < 5) {
+    if (finding->kind < 6) {
         findings[finding->kind]++;
     }
     last_operation = finding->operation;
+    last_enforced = finding->enforced;
+    snprintf(last_text, sizeof last_text, "%s/%s: %s", finding->policy, finding->rule,
+             finding->message);
 }
 
 static void policies(void)
@@ -93,6 +98,8 @@ static void policies(void)
     CHECK(kmip_agility_policy_serial(policy) == 7);
     CHECK(!kmip_agility_policy_deprecated(policy));
     CHECK(kmip_agility_policy_recipe_count(policy) == 2);
+    CHECK(strcmp(kmip_agility_policy_recipe_name(policy, 0), "payments-dek") == 0);
+    CHECK(strcmp(kmip_agility_policy_recipe_name(policy, 1), "payments-signing") == 0);
     CHECK(kmip_agility_policy_recipe_name(policy, 2) == NULL);
     kmip_agility_policy_free(policy);
 
@@ -103,7 +110,26 @@ static void policies(void)
     CHECK(status == KMIP_AGILITY_STATUS_INVALID_POLICY);
     CHECK(kmip_agility_error_status(error) == KMIP_AGILITY_STATUS_INVALID_POLICY);
     CHECK(kmip_agility_error_line(error) == 5);
+    CHECK(kmip_agility_error_column(error) == 12);
+    CHECK(strcmp(kmip_agility_error_key(error), "rules[0].field") == 0);
     CHECK(strstr(kmip_agility_error_message(error), "Nothing") != NULL);
+    kmip_agility_error_free(error);
+    error = NULL;
+
+    /* A file: read, invalid, or not there, which has no place in it. */
+    char path[4096];
+    snprintf(path, sizeof path, "%s.yaml", getenv("KMIP_TEST_SIGNING_KEY"));
+    FILE *file = fopen(path, "w");
+    CHECK(file != NULL && fputs("format: 1\nname: filed\ndeprecated: true\n", file) >= 0);
+    fclose(file);
+    CHECK(kmip_agility_policy_from_file(path, &policy, &error) == KMIP_STATUS_OK);
+    CHECK(strcmp(kmip_agility_policy_name(policy), "filed") == 0);
+    CHECK(kmip_agility_policy_deprecated(policy));
+    kmip_agility_policy_free(policy);
+    CHECK(kmip_agility_policy_from_file("/nonexistent/policy.yaml", &policy, &error)
+          == KMIP_AGILITY_STATUS_IO);
+    CHECK(kmip_agility_error_line(error) == 0 && kmip_agility_error_column(error) == 0);
+    CHECK(strcmp(kmip_agility_error_key(error), "") == 0);
     kmip_agility_error_free(error);
     error = NULL;
 
@@ -136,6 +162,13 @@ static void signatures(void)
     /* Not signed: refused when a signature is required. */
     CHECK(kmip_agility_policy_from_signed_yaml(POLICY, keys, 1, &policy, &error)
           == KMIP_AGILITY_STATUS_INVALID_POLICY);
+    kmip_agility_error_free(error);
+    error = NULL;
+    /* What is not a key. */
+    kmip_agility_trusted_key *no_key = NULL;
+    CHECK(kmip_agility_trusted_key_from_pem((const uint8_t *)"x", 1, &no_key, &error)
+          == KMIP_AGILITY_STATUS_SIGNATURE);
+    CHECK(no_key == NULL && kmip_agility_error_message(error)[0] != 0);
     kmip_agility_error_free(error);
 
     kmip_agility_string_free(signed_text);
@@ -208,11 +241,14 @@ static void guard(void)
     CHECK(findings[KMIP_AGILITY_FINDING_REFUSED] == 1);
     /* The operation's KMIP value, not its place in a list. */
     CHECK(last_operation == KMIP_OPERATION_CREATE);
+    CHECK(last_enforced);
+    CHECK(strcmp(last_text, "payments/no-short-aes: Cryptographic Length 128 is denied") == 0);
 
     /* Warn mode: sent as written, and reported. */
     CHECK(kmip_agility_guard_set_mode(guard, KMIP_AGILITY_MODE_WARN, NULL) == KMIP_STATUS_OK);
     CHECK(create_aes(client, 128, &error) == KMIP_STATUS_OK);
     CHECK(findings[KMIP_AGILITY_FINDING_REFUSED] == 2);
+    CHECK(!last_enforced);
     /* Without a listener, nothing is counted. */
     CHECK(kmip_agility_guard_on_finding(guard, NULL, NULL, NULL) == KMIP_STATUS_OK);
     CHECK(create_aes(client, 128, &error) == KMIP_STATUS_OK);
@@ -253,6 +289,13 @@ static void guard(void)
           && pair.public_key_attributes != NULL);
     kmip_agility_key_request_free(&pair);
     CHECK(pair.attributes == NULL);
+    CHECK(kmip_agility_guard_key_request(guard, "payments-dek", "k", KMIP_VERSION_2_1, &pair, NULL)
+          == KMIP_STATUS_OK);
+    CHECK(pair.kind == KMIP_AGILITY_KEY_OBJECT);
+    CHECK(pair.object_type == KMIP_OBJECT_TYPE_SYMMETRIC_KEY);
+    CHECK(pair.attributes != NULL && pair.private_key_attributes == NULL
+          && pair.public_key_attributes == NULL);
+    kmip_agility_key_request_free(&pair);
 
     /* The decision itself, for a message that is not one. */
     kmip_agility_decision decision = KMIP_AGILITY_DECISION_INIT;
@@ -265,11 +308,127 @@ static void guard(void)
     kmip_agility_guard_free(guard);
 }
 
+/* What the guard was last asked of: a whole request message. */
+static uint8_t asked[4096];
+static size_t asked_len;
+
+static void keep(void *user, const uint8_t *message, size_t len, kmip_verdict *verdict)
+{
+    (void)user;
+    CHECK(len <= sizeof asked);
+    asked_len = len <= sizeof asked ? len : 0;
+    memcpy(asked, message, asked_len);
+    kmip_verdict_refuse(verdict, "kept", NULL);
+}
+
+/* Whether `data` has `text` in it. */
+static int has(const uint8_t *data, size_t len, const char *text)
+{
+    size_t size = strlen(text);
+    for (size_t at = 0; at + size <= len; at++) {
+        if (memcmp(data + at, text, size) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Each verdict, finding and place of the mark, for a Create of an AES key
+ * that is not sent. */
+static void decisions(void)
+{
+    static const char *rules =
+        "format: 1\nname: each\nrules:\n"
+        "  - {rule: warns, field: Cryptographic Length, warn: 256}\n"
+        "  - {rule: fills, field: Object Group, fill: payments}\n"
+        "  - {rule: denies, field: Cryptographic Length, deny: 128}\n";
+    kmip_agility_policy *policy = NULL;
+    kmip_agility_guard *guard = NULL;
+    CHECK(kmip_agility_policy_from_yaml(rules, &policy, NULL) == KMIP_STATUS_OK);
+    CHECK(kmip_agility_guard_new(policy, KMIP_AGILITY_MODE_ENFORCE, &guard, NULL)
+          == KMIP_STATUS_OK);
+    CHECK(kmip_agility_guard_on_finding(guard, count, NULL, NULL) == KMIP_STATUS_OK);
+    kmip_client *client = open_client();
+    CHECK(client != NULL);
+    CHECK(kmip_client_set_request_hook(client, keep, NULL, NULL) == KMIP_STATUS_OK);
+
+    kmip_agility_decision decision = KMIP_AGILITY_DECISION_INIT;
+    memset(findings, 0, sizeof findings);
+    CHECK(create_aes(client, 128, NULL) == KMIP_STATUS_REFUSED);
+    CHECK(kmip_agility_guard_decide(guard, asked, asked_len, &decision, NULL) == KMIP_STATUS_OK);
+    CHECK(decision.verdict == KMIP_AGILITY_VERDICT_REFUSE);
+    CHECK(decision.reason != NULL && strstr(decision.reason, "\"denies\"") != NULL);
+    CHECK(decision.message == NULL);
+    kmip_agility_decision_free(&decision);
+
+    CHECK(create_aes(client, 256, NULL) == KMIP_STATUS_REFUSED);
+    memset(findings, 0, sizeof findings);
+    static const struct {
+        uint32_t tag;
+        const char *written[2];
+    } places[] = {
+        {KMIP_AGILITY_TAG_APPLICATION_SPECIFIC_INFORMATION,
+         {KMIP_AGILITY_TAG_NAMESPACE, "\"name\":\"each\""}},
+        {KMIP_AGILITY_TAG_VENDOR_ATTRIBUTE, {KMIP_AGILITY_TAG_ATTRIBUTE, "\"name\":\"each\""}},
+        {KMIP_AGILITY_TAG_DESCRIPTION, {"\"name\":\"each\"", "\"name\":\"each\""}},
+    };
+    for (size_t index = 0; index < 3; index++) {
+        CHECK(kmip_agility_guard_set_tag(guard, places[index].tag, NULL) == KMIP_STATUS_OK);
+        CHECK(kmip_agility_guard_tag(guard) == places[index].tag);
+        CHECK(kmip_agility_guard_decide(guard, asked, asked_len, &decision, NULL)
+              == KMIP_STATUS_OK);
+        CHECK(decision.verdict == KMIP_AGILITY_VERDICT_FILL && decision.reason == NULL);
+        CHECK(has(decision.message, decision.message_len, "payments"));
+        CHECK(has(decision.message, decision.message_len, places[index].written[0]));
+        CHECK(has(decision.message, decision.message_len, places[index].written[1]));
+        /* In that place only. */
+        CHECK(has(decision.message, decision.message_len, KMIP_AGILITY_TAG_ATTRIBUTE)
+              == (places[index].tag == KMIP_AGILITY_TAG_VENDOR_ATTRIBUTE));
+        CHECK(has(decision.message, decision.message_len, KMIP_AGILITY_TAG_NAMESPACE)
+              == (places[index].tag == KMIP_AGILITY_TAG_APPLICATION_SPECIFIC_INFORMATION));
+        kmip_agility_decision_free(&decision);
+    }
+    CHECK(findings[KMIP_AGILITY_FINDING_WARNED] == 3);
+    CHECK(findings[KMIP_AGILITY_FINDING_FILLED] == 3);
+    CHECK(findings[KMIP_AGILITY_FINDING_REFUSED] == 0);
+    CHECK(kmip_agility_guard_set_tag(guard, KMIP_AGILITY_TAG_OFF, NULL) == KMIP_STATUS_OK);
+    CHECK(kmip_agility_guard_decide(guard, asked, asked_len, &decision, NULL) == KMIP_STATUS_OK);
+    CHECK(!has(decision.message, decision.message_len, "each"));
+    kmip_agility_decision_free(&decision);
+    CHECK(kmip_agility_guard_set_tag(guard, 9, NULL) == KMIP_STATUS_INVALID_ARGUMENT);
+
+    /* Off: sent as it is, and nothing is told. */
+    memset(findings, 0, sizeof findings);
+    CHECK(kmip_agility_guard_set_mode(guard, KMIP_AGILITY_MODE_OFF, NULL) == KMIP_STATUS_OK);
+    CHECK(kmip_agility_guard_mode(guard) == KMIP_AGILITY_MODE_OFF);
+    CHECK(kmip_agility_guard_decide(guard, asked, asked_len, &decision, NULL) == KMIP_STATUS_OK);
+    CHECK(decision.verdict == KMIP_AGILITY_VERDICT_SEND && decision.message == NULL);
+    for (size_t kind = 0; kind < 6; kind++) {
+        CHECK(findings[kind] == 0);
+    }
+
+    /* Another policy in the same guard, and the list of them. */
+    kmip_agility_policy_free(policy);
+    CHECK(kmip_agility_policy_from_yaml("format: 1\nname: open\n", &policy, NULL)
+          == KMIP_STATUS_OK);
+    CHECK(kmip_agility_guard_set_policy(guard, policy, NULL) == KMIP_STATUS_OK);
+    kmip_agility_stored *list = NULL;
+    CHECK(kmip_agility_guard_policies(guard, &list, NULL) == KMIP_STATUS_OK);
+    CHECK(kmip_agility_stored_count(list) == 1);
+    CHECK(strcmp(kmip_agility_policy_name(kmip_agility_stored_policy(list, 0)), "open") == 0);
+    kmip_agility_stored_free(list);
+
+    kmip_agility_policy_free(policy);
+    kmip_client_free(client);
+    kmip_agility_guard_free(guard);
+}
+
 int main(void)
 {
     policies();
     signatures();
     guard();
+    decisions();
     if (failures != 0) {
         fprintf(stderr, "%d checks failed\n", failures);
         return 1;

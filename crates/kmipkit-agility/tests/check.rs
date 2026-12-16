@@ -564,6 +564,108 @@ fn an_answer_that_is_not_one_is_not_trusted() {
     });
 }
 
+/// Each thing a program, or its library, may say of itself instead of a
+/// check, and how the command shows it.
+#[test]
+fn each_outcome_is_told_apart_and_shown() {
+    let report = r#"{"state":"checked","connections":[{"name":"main","error":"timed out"}]}"#;
+    for (number, (answer, outcome, shown)) in [
+        (
+            r#"{"state":"no connections"}"#,
+            Some(CheckOutcome::NoConnections),
+            "registers no KMS to check",
+        ),
+        (
+            r#"{"state":"unsupported"}"#,
+            Some(CheckOutcome::Unsupported),
+            "does not know how to check",
+        ),
+        (
+            r#"{"state":"not connected"}"#,
+            Some(CheckOutcome::NotConnected),
+            "not connected",
+        ),
+        (
+            r#"{"state":"no answer"}"#,
+            Some(CheckOutcome::NoAnswer),
+            "no answer",
+        ),
+        (
+            r#"{"state":"failed","why":"broken"}"#,
+            Some(CheckOutcome::Failed("broken".into())),
+            "could not answer: broken",
+        ),
+        (
+            r#"{"state":"invalid","why":"line 1"}"#,
+            Some(CheckOutcome::Invalid("line 1".into())),
+            "cannot read the policy: line 1",
+        ),
+        (
+            r#"{"state":"of a later library"}"#,
+            None,
+            "could not answer: it says \"of a later library\"",
+        ),
+        (report, None, "main: not checked"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let certificates = Certificates::new();
+        let server = server(&certificates, &folder(&format!("outcome-{number}")));
+        program(&certificates, &server, Says(answer.into()), || {
+            let answers = server.check(RECIPES, "*", LONG).unwrap();
+            let said = answers[0].to_string();
+            assert!(said.contains(shown), "{said}");
+            if let Some(outcome) = outcome {
+                assert_eq!(only(answers), outcome);
+            }
+        });
+    }
+}
+
+#[test]
+fn why_a_kms_could_not_be_asked_is_told_without_its_text() {
+    use std::io;
+    let certificates = Certificates::new();
+    let server = server(&certificates, &folder("why-not"));
+    let store = store(&certificates, &server).build();
+    let io =
+        |kind: io::ErrorKind| Error::from(transport::Error::Io(io::Error::new(kind, "SECRET")));
+    type Make = Box<dyn Fn() -> Error + Send + Sync>;
+    let cases: Vec<(&str, Make)> = vec![
+        (
+            "could not connect, or the connection was lost",
+            Box::new(move || io(io::ErrorKind::ConnectionRefused)),
+        ),
+        ("timed out", Box::new(move || io(io::ErrorKind::TimedOut))),
+        (
+            "the TLS handshake failed",
+            Box::new(|| transport::Error::Handshake("SECRET".into()).into()),
+        ),
+        (
+            "the KMS's answer cannot be read",
+            Box::new(|| transport::Error::Http("SECRET".into()).into()),
+        ),
+        (
+            "it could not be asked",
+            Box::new(|| Error::Refused("SECRET".into())),
+        ),
+    ];
+    let expected: Vec<&str> = cases.iter().map(|(why, _)| *why).collect();
+    for (why, make) in cases {
+        store.check_with(why, move || Err(make()));
+    }
+    let _guard = listening(&server, &store);
+    let CheckOutcome::Checked(checks) = only(server.check(RECIPES, "*", LONG).unwrap()) else {
+        panic!("not checked")
+    };
+    let told: Vec<&str> = checks
+        .iter()
+        .map(|check| check.result.as_ref().unwrap_err().as_str())
+        .collect();
+    assert_eq!(told, expected);
+}
+
 // --- The command ------------------------------------------------------------------
 
 fn run(arguments: &[&str]) -> Output {

@@ -707,8 +707,9 @@ fn exchange(
 ) -> kmipkit::protocol::message::ResponseMessage {
     use kmipkit::transport::Transport;
     let mut message = message.clone();
+    let several = message.batch_items.len() > 1; // KMIP 3.0 has no such number
     for (number, item) in message.batch_items.iter_mut().enumerate() {
-        item.unique_batch_item_id = Some(vec![u8::try_from(number).unwrap()]);
+        item.unique_batch_item_id = several.then(|| vec![u8::try_from(number).unwrap()]);
     }
     let bytes = kmipkit::ttlv::encode(&message.encode().unwrap()).unwrap();
     let answer = transport.exchange(&bytes).unwrap();
@@ -1022,4 +1023,228 @@ fn a_search_of_archived_or_system_objects_finds_no_policy() {
     assert_eq!(found(Some(online | archived), None), 1);
     assert_eq!(found(None, Some(ObjectClassMask::SYSTEM)), 0);
     assert_eq!(found(None, Some(ObjectClassMask::USER)), 1);
+}
+
+#[test]
+fn a_server_given_a_key_publishes_only_what_it_signed() {
+    let certificates = Certificates::new();
+    let folder = folder("signed-only");
+    let key = openssl::pkey::PKey::generate_ed25519().unwrap();
+    let signing =
+        kmipkit_agility::SigningKey::from_pem(&key.private_key_to_pem_pkcs8().unwrap()).unwrap();
+    let trusted = kmipkit_agility::TrustedKey::from_pem(&key.public_key_to_pem().unwrap()).unwrap();
+    let signed = signing.sign(&policy("payments", "DES", "AES")).unwrap();
+    write(&folder, "payments", &signed);
+    write(&folder, "billing", &policy("billing", "DES", "AES"));
+    everyone(&folder, &["payments"]);
+    let server = builder(&certificates, &folder)
+        .signed_by(trusted)
+        .start()
+        .unwrap();
+    let names: Vec<String> = server
+        .policies()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(names, ["payments"]);
+    let problems = server.status().problems;
+    assert!(
+        problems.len() == 1 && problems[0].contains("billing") && problems[0].contains("sign"),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn the_assignments_and_the_state_may_be_outside_the_folder() {
+    let certificates = Certificates::new();
+    let (folder, own) = (folder("read-only"), folder("read-only-own"));
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    write(&folder, "billing", &policy("billing", "DES", "AES"));
+    everyone(&own, &["payments"]);
+    let server = builder(&certificates, &folder)
+        .clients(own.join("clients.yaml"))
+        .state(own.join("kept"))
+        .start()
+        .unwrap();
+    let given = || {
+        let guard = store(&certificates, &server)
+            .build()
+            .guard(kmipkit_agility::Mode::Enforce)
+            .unwrap();
+        guard.policies().len()
+    };
+    assert_eq!(given(), 1);
+    everyone(&own, &["billing", "payments"]);
+    server.refresh();
+    assert_eq!(given(), 2);
+    assert!(own.join("kept").join("journal.jsonl").exists());
+    // The folder of the policies is only read.
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2);
+}
+
+#[test]
+fn past_the_cap_of_connections_the_next_waits() {
+    let certificates = Certificates::new();
+    let folder = folder("max-connections");
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    everyone(&folder, &["payments"]);
+    let server = builder(&certificates, &folder)
+        .max_connections(1)
+        .start()
+        .unwrap();
+    let first = client_of(&certificates, &server);
+    let (connected, waits) = mpsc::channel();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut client = client_of(&certificates, &server);
+            connected
+                .send(client.locate().send().unwrap().unique_identifiers.len())
+                .unwrap();
+        });
+        waits
+            .recv_timeout(Duration::from_millis(500))
+            .expect_err("served past the cap");
+        drop(first);
+        assert_eq!(waits.recv_timeout(Duration::from_secs(10)).unwrap(), 1);
+    });
+}
+
+#[test]
+fn past_the_cap_of_handshakes_a_connection_is_closed() {
+    use std::io::Read;
+    let certificates = Certificates::new();
+    let folder = folder("max-handshakes");
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    everyone(&folder, &["payments"]);
+    let server = builder(&certificates, &folder)
+        .handshakes(1)
+        .start()
+        .unwrap();
+    let silent = std::net::TcpStream::connect(server.local_addr()).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    let mut second = std::net::TcpStream::connect(server.local_addr()).unwrap();
+    second
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let read = second.read(&mut [0u8; 1]);
+    let timed_out = |error: &std::io::Error| {
+        [std::io::ErrorKind::WouldBlock, std::io::ErrorKind::TimedOut].contains(&error.kind())
+    };
+    assert!(
+        match &read {
+            Ok(bytes) => *bytes == 0,
+            Err(error) => !timed_out(error),
+        },
+        "{read:?}"
+    );
+    drop(silent);
+    eventually("a place for a program", || {
+        Client::builder("localhost")
+            .port(server.local_addr().port())
+            .tls(certificates.config())
+            .connect()
+            .ok()
+    });
+}
+
+#[test]
+fn the_server_says_what_it_does_and_refuses_the_rest() {
+    use kmipkit::protocol::Identifier;
+    use kmipkit::spec::{ObjectType, QueryFunction, Tag};
+    use kmipkit::ttlv::{Ttlv, Value};
+    let certificates = Certificates::new();
+    let folder = folder("refuses");
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    write(&folder, "billing", &policy("billing", "DES", "AES"));
+    everyone(&folder, &["payments"]);
+    let server = builder(&certificates, &folder).start().unwrap();
+    let mut client = client_of(&certificates, &server);
+    let said = client
+        .query([
+            QueryFunction::QueryOperations,
+            QueryFunction::QueryObjects,
+            QueryFunction::QueryServerInformation,
+        ])
+        .send()
+        .unwrap();
+    assert!(said.operations.contains(&Operation::Locate.into()));
+    assert!(!said.operations.contains(&Operation::Create.into()));
+    assert_eq!(said.object_types, [ObjectType::OpaqueObject]);
+    assert!(said.vendor_identification.unwrap().contains("KMIPKit"));
+
+    let mut transport = TlsTransport::connect(
+        "localhost",
+        server.local_addr().port(),
+        &certificates.config(),
+    )
+    .unwrap();
+    let mut ask = |version, operation, payload| {
+        let item = RequestBatchItem::new(operation, payload);
+        let mut answer = exchange(&mut transport, &RequestMessage::new(version, vec![item]));
+        let item = answer.batch_items.remove(0);
+        match item.result_reason {
+            None => Ok(item.payload.unwrap()),
+            Some(reason) => Err((reason.known().unwrap(), item.result_message.unwrap())),
+        }
+    };
+    let version = Version::V2_1;
+    let (reason, why) = ask(version, Operation::Create, Vec::new()).unwrap_err();
+    assert_eq!(reason, ResultReason::OperationNotSupported);
+    assert!(why.contains("does not perform Create"), "{why}");
+    let role = Ttlv::new(Tag::EndpointRole, Value::Enumeration(0x8000_0001));
+    let (reason, _) = ask(version, Operation::SetEndpointRole, vec![role]).unwrap_err();
+    assert_eq!(reason, ResultReason::InvalidField);
+    let id = version_of(&server, "payments");
+    let wrapped = vec![
+        Ttlv::new(Tag::UniqueIdentifier, Value::TextString(id.clone())),
+        Ttlv::structure(
+            Tag::KeyWrappingSpecification,
+            vec![Ttlv::new(Tag::WrappingMethod, Value::Enumeration(1))],
+        ),
+    ];
+    let (reason, why) = ask(version, Operation::Get, wrapped).unwrap_err();
+    assert_eq!(reason, ResultReason::FeatureNotSupported, "{why}");
+    // Not a Locate: what cannot be read is the message's fault.
+    let odd = vec![Ttlv::new(Tag::MaximumItems, Value::Boolean(true))];
+    let (reason, _) = ask(version, Operation::Locate, odd).unwrap_err();
+    assert_eq!(reason, ResultReason::InvalidMessage);
+
+    // KMIP 3.0 asks for an object by its Name too: the version in force,
+    // and only of a policy given to the program.
+    let mut by_name = |name: &str| {
+        let request = kmipkit::protocol::operations::GetRequest {
+            unique_identifier: Some(Identifier::Name(name.into())),
+            ..Default::default()
+        };
+        let payload = request.encode(Version::V3_0).unwrap();
+        ask(Version::V3_0, Operation::Get, payload)
+    };
+    let answer = format!("{:?}", by_name("payments").unwrap());
+    assert!(answer.contains(&id), "{answer}");
+    for name in ["billing", "nothing"] {
+        assert_eq!(by_name(name).unwrap_err().0, ResultReason::ItemNotFound);
+    }
+}
+
+#[test]
+fn a_message_that_is_not_one_is_answered_as_invalid() {
+    use kmipkit::spec::Tag;
+    let certificates = Certificates::new();
+    let folder = folder("not-a-message");
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    let server = server(&certificates, &folder);
+    let mut transport = TlsTransport::connect(
+        "localhost",
+        server.local_addr().port(),
+        &certificates.config(),
+    )
+    .unwrap();
+    // A request without its header.
+    let bytes = ttlv::encode(&ttlv::Ttlv::structure(Tag::RequestMessage, Vec::new())).unwrap();
+    let answer = transport.exchange(&bytes).unwrap();
+    let answer = ResponseMessage::decode(&ttlv::decode(&answer).unwrap()).unwrap();
+    assert_eq!(
+        answer.batch_items[0].result_reason,
+        Some(ResultReason::InvalidMessage.into())
+    );
 }

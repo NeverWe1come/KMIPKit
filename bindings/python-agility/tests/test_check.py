@@ -133,3 +133,52 @@ def test_what_a_newer_library_answers_is_not_lost() -> None:
     assert report is not None and str(report.version) == "4.1"
     assert report.recipes == [RecipeCheck("dek", Capability.UNKNOWN, "who knows")]
     assert [wait_ms(timedelta(microseconds=us)) for us in (0, 1, 2500)] == [0, 1, 2]
+
+
+def test_every_word_of_the_library_is_known() -> None:
+    """Those of `crates/kmipkit-agility/src/check.rs`."""
+    states = {
+        "no connections": CheckState.NO_CONNECTIONS,
+        "invalid": CheckState.INVALID,
+        "unsupported": CheckState.UNSUPPORTED,
+        "not connected": CheckState.NOT_CONNECTED,
+        "no answer": CheckState.NO_ANSWER,
+        "failed": CheckState.FAILED,
+    }
+    answers = answers_of(
+        [
+            {
+                "cn": word,
+                "connection": None,
+                "trouble": True,
+                "outcome": {"state": word, "why": "w"},
+            }
+            for word in states
+        ]
+    )
+    assert {answer.cn: answer.outcome.state for answer in answers} == states
+    assert {answer.outcome.why for answer in answers} == {"w"}
+
+    # What a KMS says it is, and a recipe of each kind.
+    words = {"yes": Capability.YES, "no": Capability.NO, "unknown": Capability.UNKNOWN}
+    report = {
+        "name": "main",
+        "kmip": "3.0",
+        "vendor": "v",
+        "server": "s",
+        "product": "p",
+        "server_version": "1",
+        "measured": {"product": "m", "version": "2"},
+        "recipes": [{"recipe": word, "can": word, "why": "w"} for word in words],
+    }
+    outcome = {"state": "checked", "connections": [report]}
+    (answer,) = answers_of([{"cn": "c", "connection": 1, "trouble": False, "outcome": outcome}])
+    assert answer.outcome.connections[0].report == KmsReport(
+        "v",
+        "s",
+        "p",
+        "1",
+        Version.V3_0,
+        agility.MeasuredOn("m", "2"),
+        [RecipeCheck(word, can, "w") for word, can in words.items()],
+    )

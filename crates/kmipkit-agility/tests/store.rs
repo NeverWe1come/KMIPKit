@@ -602,3 +602,127 @@ fn a_list_the_server_cuts_short_takes_no_policy_away() {
     assert!(changes[0].message.contains("found 2"), "{changes:?}");
     assert_eq!(guard.policies().len(), 2);
 }
+
+/// The object named as the policy, which cannot be it: each is said, and
+/// nothing is put in force.
+#[test]
+fn an_object_of_a_kms_that_is_not_the_policy_is_said() {
+    let shared = fake::Shared::new(&[Version::V2_1]);
+    let mut admin = Client::over(shared.clone(), Version::V2_1);
+    let long = format!("{}#{}", policy("DES"), "a".repeat(256 * 1024));
+    let value = |bytes: &[u8]| {
+        ManagedObject::OpaqueObject(OpaqueObject {
+            opaque_data_type: 0x8000_0001,
+            opaque_data_value: bytes.to_vec().into(),
+        })
+    };
+    for (object, says) in [
+        (value(b"format: 1\nname: \xff\n"), "is not UTF-8 text"),
+        (value(long.as_bytes()), "is over 262144 bytes"),
+        (
+            opaque("format: 1\nname: other\n"),
+            "is named \"other\" inside",
+        ),
+        (opaque("format: 2\n"), "this library reads format 1"),
+    ] {
+        let id = admin
+            .register(object)
+            .name("payments")
+            .send()
+            .unwrap()
+            .unique_identifier;
+        let client = shared.clone();
+        let connect = move || Ok(Client::over(client.clone(), Version::V2_1));
+        let error = Store::builder(Source::kmip(connect, ["payments"]))
+            .build()
+            .guard(Mode::Enforce)
+            .unwrap_err();
+        assert!(error.to_string().contains(says), "{error}");
+        admin.destroy(&id).send().unwrap();
+    }
+}
+
+#[test]
+fn a_connection_to_the_kms_that_was_lost_is_opened_again() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    /// Connection `number`; those up to `lost` do not answer.
+    struct Numbered {
+        shared: fake::Shared,
+        number: usize,
+        lost: Arc<AtomicUsize>,
+    }
+    impl kmipkit::transport::Transport for Numbered {
+        fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, kmipkit::transport::Error> {
+            if self.number <= self.lost.load(Ordering::SeqCst) {
+                return Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe).into());
+            }
+            self.shared.exchange(request)
+        }
+    }
+    let shared = fake::Shared::new(&[Version::V2_1]);
+    let mut admin = Client::over(shared.clone(), Version::V2_1);
+    let first = admin
+        .register(opaque(&policy("DES")))
+        .name("payments")
+        .send()
+        .unwrap()
+        .unique_identifier;
+    let (opened, lost) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let connect = {
+        let (opened, lost) = (Arc::clone(&opened), Arc::clone(&lost));
+        move || {
+            let transport = Numbered {
+                shared: shared.clone(),
+                number: opened.fetch_add(1, Ordering::SeqCst) + 1,
+                lost: Arc::clone(&lost),
+            };
+            Ok(Client::over(transport, Version::V2_1))
+        }
+    };
+    let store = Store::builder(Source::kmip(connect, ["payments"])).build();
+    let guard = store.guard(Mode::Enforce).unwrap();
+    assert_eq!(kinds(&store), []);
+    assert_eq!(opened.load(Ordering::SeqCst), 1, "one connection is kept");
+
+    // Lost between two reads: another is opened, and nobody notices.
+    lost.store(1, Ordering::SeqCst);
+    admin.destroy(&first).send().unwrap();
+    admin
+        .register(opaque(&policy("DES, 3DES")))
+        .name("payments")
+        .send()
+        .unwrap();
+    assert_eq!(kinds(&store), [ChangeKind::Applied]);
+    assert!(refused(&guard, CryptographicAlgorithm::TripleDes));
+    assert_eq!(opened.load(Ordering::SeqCst), 2);
+
+    // The new one fails too: said, and tried again at the next refresh.
+    lost.store(3, Ordering::SeqCst);
+    assert_eq!(kinds(&store), [ChangeKind::Unavailable]);
+    assert_eq!(opened.load(Ordering::SeqCst), 3);
+    assert_eq!(kinds(&store), [ChangeKind::Available]);
+    assert_eq!(opened.load(Ordering::SeqCst), 4);
+}
+
+#[test]
+fn an_error_of_a_store_has_its_cause() {
+    use std::error::Error as _;
+    let folder = folder("cause");
+    write(&folder, "payments", "format: 2\nname: payments\n");
+    let store = || Store::builder(Source::folder(&folder)).build();
+    let error = store().guard(Mode::Enforce).unwrap_err();
+    assert!(
+        error
+            .source()
+            .is_some_and(|it| it.to_string().contains("format")),
+        "{error:?}"
+    );
+    std::fs::remove_dir_all(&folder).unwrap();
+    let error = store().guard(Mode::Enforce).unwrap_err();
+    assert!(
+        matches!(error, kmipkit_agility::StoreError::Unavailable(_)),
+        "{error:?}"
+    );
+    assert!(error.source().is_none());
+}

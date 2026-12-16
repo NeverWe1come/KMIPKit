@@ -8,12 +8,14 @@
  * The environment: KMIP_TEST_FOLDER (an empty folder of the program's),
  * KMIP_TEST_CA, KMIP_TEST_CERT, KMIP_TEST_KEY (the client's),
  * KMIP_TEST_SERVER_CERT, KMIP_TEST_SERVER_KEY, and KMIP_TEST_PORT, the port
- * of a KMS that says it is Cosmian KMS 5.30.0.
+ * of a KMS that says it is Cosmian KMS 5.30.0, and KMIP_TEST_SIGNING_KEY and
+ * KMIP_TEST_TRUSTED_KEY (PEM files of a key pair for policies).
  */
 
 /* nanosleep */
 #define _POSIX_C_SOURCE 200809L
 
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -242,6 +244,158 @@ static void what_the_kmss_can_do(const kmip_agility_central *central,
     CHECK(json == NULL);
 }
 
+static char *read_pem(const char *name)
+{
+    static char data[16384];
+    FILE *file = fopen(getenv(name), "rb");
+    size_t len = file != NULL ? fread(data, 1, sizeof data - 1, file) : 0;
+    if (file != NULL) {
+        fclose(file);
+    }
+    data[len] = 0;
+    return data;
+}
+
+/* The kind of the last change of the policy "other", for each store. */
+static _Atomic uint32_t withdrawn[2];
+
+static void told(void *user, const kmip_agility_change *change)
+{
+    if (strcmp(change->policy, "other") == 0) {
+        atomic_store((_Atomic uint32_t *)user, change->kind);
+    }
+}
+
+/* A server with every option: signed policies, and its assignments and its
+ * state outside the folder. A policy no longer assigned is withdrawn from a
+ * store, and kept by one that asks for signatures. */
+static void options_of_a_server(kmip_agility_central_options options,
+                                kmip_agility_connection connection)
+{
+    const char *folder = options.folder;
+    kmip_agility_signing_key *signer = NULL;
+    kmip_agility_trusted_key *trusted = NULL;
+    const char *pem = read_pem("KMIP_TEST_SIGNING_KEY");
+    CHECK(kmip_agility_signing_key_from_pem((const uint8_t *)pem, strlen(pem), &signer, NULL)
+          == KMIP_STATUS_OK);
+    pem = read_pem("KMIP_TEST_TRUSTED_KEY");
+    CHECK(kmip_agility_trusted_key_from_pem((const uint8_t *)pem, strlen(pem), &trusted, NULL)
+          == KMIP_STATUS_OK);
+    static const char *const files[] = {"payments.yaml", "other.yaml"};
+    static const char *const texts[] = {"format: 1\nname: payments\nserial: 9\n",
+                                        "format: 1\nname: other\n"};
+    for (size_t index = 0; index < 2; index++) {
+        char *text = NULL;
+        CHECK(kmip_agility_signing_key_sign(signer, texts[index], &text, NULL) == KMIP_STATUS_OK);
+        write_file(files[index], text);
+        kmip_agility_string_free(text);
+    }
+    write_file("unsigned.yaml", "format: 1\nname: unsigned\n");
+    write_file("assigned.txt",
+               "format: 1\nclients:\n  - cn: client\n    policies: [other, payments]\n");
+    char clients[4096], state[4096];
+    snprintf(clients, sizeof clients, "%s/assigned.txt", folder);
+    snprintf(state, sizeof state, "%s-state", folder);
+    const kmip_agility_trusted_key *keys[] = {trusted};
+    /* With the assignments elsewhere, it would be a policy. */
+    char before[4096];
+    snprintf(before, sizeof before, "%s/clients.yaml", folder);
+    CHECK(remove(before) == 0);
+
+    /* The same arguments for the check: the file without a signature. */
+    kmip_agility_strings *found = NULL;
+    CHECK(kmip_agility_validate(folder, clients, keys, 1, NULL, &found, NULL) == KMIP_STATUS_OK);
+    for (size_t index = 1; index < kmip_agility_strings_count(found); index++) {
+        fprintf(stderr, "validate: %s\n", kmip_agility_strings_at(found, index));
+    }
+    CHECK(kmip_agility_strings_count(found) == 1);
+    CHECK(strstr(kmip_agility_strings_at(found, 0), "unsigned.yaml") != NULL);
+    CHECK(kmip_agility_strings_at(found, 1) == NULL);
+    kmip_agility_strings_free(found);
+
+    options.clients_file = clients;
+    options.state_folder = state;
+    options.signed_by = keys;
+    options.signed_by_count = 1;
+    options.ping_ms = 100;
+    options.handshakes = 4;
+    options.handshakes_per_address = 4;
+    options.handshake_timeout_ms = 3000;
+    options.max_connections = 8;
+    kmip_agility_central *central = NULL;
+    CHECK(kmip_agility_central_start(&options, &central, NULL) == KMIP_STATUS_OK);
+    char *json = NULL;
+    CHECK(kmip_agility_central_status(central, &json, NULL) == KMIP_STATUS_OK);
+    static const char *const known[] = {"\"name\": \"other\"", "unsigned.yaml"};
+    CHECK(had(json, known, 2));
+    char journal[5000];
+    snprintf(journal, sizeof journal, "%s/journal.jsonl", state);
+    FILE *file = fopen(journal, "r");
+    CHECK(file != NULL);
+    if (file != NULL) {
+        fclose(file);
+    }
+
+    connection.port = kmip_agility_central_port(central);
+    /* [0] follows what it is given; [1] wants a signature to let go. */
+    kmip_agility_store *stores[2] = {NULL, NULL};
+    kmip_agility_guard *guards[2] = {NULL, NULL};
+    for (size_t index = 0; index < 2; index++) {
+        kmip_agility_source *source = NULL;
+        kmip_agility_store_options how = KMIP_AGILITY_STORE_OPTIONS_INIT;
+        how.signed_by = keys;
+        how.signed_by_count = index;
+        CHECK(kmip_agility_source_central(&connection, &source, NULL) == KMIP_STATUS_OK);
+        CHECK(kmip_agility_store_new(source, &how, &stores[index], NULL) == KMIP_STATUS_OK);
+        CHECK(kmip_agility_store_on_change(stores[index], told, &withdrawn[index], NULL)
+              == KMIP_STATUS_OK);
+        CHECK(kmip_agility_store_guard(stores[index], KMIP_AGILITY_MODE_ENFORCE, &guards[index],
+                                       NULL)
+              == KMIP_STATUS_OK);
+        CHECK(kmip_agility_guard_policy_count(guards[index]) == 2);
+    }
+    write_file("assigned.txt", "format: 1\nclients:\n  - cn: client\n    policies: [payments]\n");
+    kmip_agility_strings *names = NULL;
+    CHECK(kmip_agility_central_refresh(central, &names, NULL) == KMIP_STATUS_OK);
+    kmip_agility_strings_free(names);
+    static const uint32_t expected[] = {KMIP_AGILITY_CHANGE_WITHDRAWN, KMIP_AGILITY_CHANGE_KEPT};
+    for (size_t index = 0; index < 2; index++) {
+        /* Told by the server, or read by the program: once either way. */
+        kmip_agility_changes *changes = NULL;
+        CHECK(kmip_agility_store_refresh(stores[index], &changes, NULL) == KMIP_STATUS_OK);
+        kmip_agility_changes_free(changes);
+        CHECK(atomic_load(&withdrawn[index]) == expected[index]);
+        CHECK(kmip_agility_guard_policy_count(guards[index]) == 1 + index);
+        kmip_agility_guard_free(guards[index]);
+        kmip_agility_store_free(stores[index]);
+    }
+
+    /* A signed file is deprecated and restored with its key, not without. */
+    CHECK(kmip_agility_deprecate(folder, "payments", NULL, NULL, NULL)
+          == KMIP_AGILITY_STATUS_FAILED);
+    CHECK(kmip_agility_deprecate(folder, "payments", signer, NULL, NULL) == KMIP_STATUS_OK);
+    CHECK(refreshed(central, "payments"));
+    CHECK(kmip_agility_restore(folder, "payments", signer, NULL, NULL) == KMIP_STATUS_OK);
+    CHECK(refreshed(central, "payments"));
+    pause_ms(300);
+    kmip_agility_central_free(central);
+    /* An older serial than the state knows. */
+    char *older = NULL;
+    CHECK(kmip_agility_signing_key_sign(signer, texts[0], &older, NULL) == KMIP_STATUS_OK);
+    write_file(files[0], older);
+    kmip_agility_string_free(older);
+    write_file("unsigned.yaml", "#");
+    CHECK(kmip_agility_validate(folder, clients, keys, 1, state, &found, NULL) == KMIP_STATUS_OK);
+    int serial = 0;
+    for (size_t index = 0; index < kmip_agility_strings_count(found); index++) {
+        serial += strstr(kmip_agility_strings_at(found, index), "serial 9 is not above 11") != NULL;
+    }
+    CHECK(serial == 1);
+    kmip_agility_strings_free(found);
+    kmip_agility_signing_key_free(signer);
+    kmip_agility_trusted_key_free(trusted);
+}
+
 int main(void)
 {
     const char *folder = getenv("KMIP_TEST_FOLDER");
@@ -322,6 +476,7 @@ int main(void)
     kmip_agility_store_free(store);
     pause_ms(300);
     kmip_agility_central_free(central);
+    options_of_a_server(options, connection);
     pause_ms(300);
     if (failures != 0) {
         fprintf(stderr, "%d checks failed\n", failures);
