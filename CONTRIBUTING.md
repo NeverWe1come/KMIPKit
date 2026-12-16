@@ -140,8 +140,8 @@ be accepted.
   package (the crate, the C library, Java, C#, C++, Python, Go, the probe) adds its line under
   *Unreleased* in that package's `CHANGELOG.md`, in the same commit
   (`cargo xtask changelog --since <rev>` finds the packages whose code
-  changed and whose changelog did not; a commit whose change needs no line
-  says `Changelog: none` in its message). A
+  changed and whose changelog has no line added; a commit whose change needs
+  no line says `Changelog: none` in its message, for itself only). A
   change that breaks the binary interface of the C library (see
   [`docs/releases.md`](docs/releases.md#the-abi-of-the-c-library)) says so
   there, and the next C release gets a new `KMIP_ABI_VERSION`.
@@ -206,8 +206,10 @@ before it is published.
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo clippy -p kmipkit --all-targets --locked -- -D warnings          # without the asynchronous client
+cargo clippy -p kmipkit-agility --features tokio --all-targets --locked -- -D warnings   # crypto-agility with it
 cargo clippy -p kmipkit-ffi --all-targets --no-default-features --locked -- -D warnings
 cargo test --workspace --locked
+cargo test -p kmipkit-agility --features tokio --locked
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --features kmipkit/tokio --locked
 cargo xtask check
 cargo xtask changelog --since origin/main
@@ -431,7 +433,8 @@ Every commit of a pull request ends with a line
 `Signed-off-by: Your Name <your@address>`, with the address of the
 commit's author. `git commit -s` adds it; for commits already made,
 `git rebase --signoff origin/main`. The job `sign-off (DCO)` of CI checks
-it. Dependabot's commits, on a branch of this repository, are the one exception: a bot cannot certify
+it, except on merges: GitHub's button *Update branch* makes them without one.
+Dependabot's commits, on a branch of this repository, are the other exception: a bot cannot certify
 anything, its commits only change versions, and the maintainer reviews
 them before merging.
 

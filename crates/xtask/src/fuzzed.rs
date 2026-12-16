@@ -46,9 +46,12 @@ fn payload_types(operations: &str) -> Vec<String> {
     names
 }
 
-/// Whether `name` is in `text` as a whole word.
+/// Whether `name` is in the code of `text` (not in a comment of a line) as
+/// a whole word.
 fn mentions(text: &str, name: &str) -> bool {
-    text.split(|c: char| !c.is_ascii_alphanumeric())
+    text.lines()
+        .filter_map(|line| line.split("//").next())
+        .flat_map(|code| code.split(|c: char| !c.is_ascii_alphanumeric()))
         .any(|word| word == name)
 }
 
@@ -66,5 +69,6 @@ mod tests {
         );
         assert!(mentions("    GetRequest,\n", "GetRequest"));
         assert!(!mentions("    GetRequestMore,\n", "GetRequest"));
+        assert!(!mentions("    // GetRequest,\n", "GetRequest"));
     }
 }
