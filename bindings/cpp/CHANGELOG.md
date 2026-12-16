@@ -48,3 +48,5 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   library gives is copied.
 - The functions the library calls have C linkage.
 - The `encrypt` example asks for a tag of 16 bytes, not of 128.
+- `RetryPolicy` has the defaults of the library, as in every other binding: it
+  repeated three times where they repeat none.

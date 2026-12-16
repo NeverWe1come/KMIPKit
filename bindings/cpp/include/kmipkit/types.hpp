@@ -201,12 +201,18 @@ struct ResponseInfo {
     void wipe() noexcept;
 };
 
-/// Retry policy for transient failures.
+/// When to send a request again after the connection failed, or to try to
+/// connect again. The defaults are those of the library, as in C.
 struct RetryPolicy {
-    std::uint32_t attempts{3};
-    std::chrono::milliseconds delay{std::chrono::milliseconds(100)};
-    std::uint32_t backoff{2};
-    std::chrono::milliseconds max_delay{std::chrono::milliseconds(5000)};
+    /// How many times more, at most. 0: never.
+    std::uint32_t attempts{0};
+    /// How long to wait before the first.
+    std::chrono::milliseconds delay{0};
+    /// By how much the wait is multiplied each time. 0: 2.
+    std::uint32_t backoff{0};
+    /// The longest wait. 0: 30 s.
+    std::chrono::milliseconds max_delay{0};
+    /// Operations to repeat besides the ones that only read.
     std::vector<spec::Operation> also{};
 };
 

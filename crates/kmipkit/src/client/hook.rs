@@ -192,7 +192,7 @@ mod tests {
                 text(Tag::Name, "a"),
                 Ttlv::structure(
                     Tag::CryptographicParameters,
-                    vec![number(Tag::TagLength, 16), number(Tag::IvLength, 12)],
+                    vec![number(Tag::TagLength, 16), number(Tag::IvLength, 96)],
                 ),
             ],
         );
