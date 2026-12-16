@@ -107,6 +107,7 @@ says so, and the heading of the release gives the new number.
   `kmip_attributes_copy_name` and `kmip_item_copy_linked_object` give null, and
   a `kmip_probe_object` an empty `unique_identifier`.
 - The responses of a batch share one copy of the raw message. Each had its own.
+- The functions of `kmip_buffer` take the `size` of an older header.
 - `kmip_error_result_status` is `KMIP_RESULT_STATUS_OPERATION_PENDING` for a
   `KMIP_STATUS_PENDING`. It was 0, *Success*.
 - The header with `KMIP_NO_ASYNC` or `KMIP_NO_PROBE` does not declare the types
