@@ -21,6 +21,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `AsyncPool::close` was refused in any function the library calls, such as a
+  trace of a `Client`. Now only in those an `AsyncPool` calls and in a logger,
+  where it could wait for itself.
 - Hints name `Listener::close`, `Error::unread_answer`, `Attributes::add_item`
   and `vendors::cosmian::CertificateAttributes`, not the functions of C.
 

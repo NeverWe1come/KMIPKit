@@ -163,6 +163,8 @@ Kmip.DisableLogging();
   sink during shutdown so no native callback fires into a torn-down runtime.
 - Log lines never contain keys, passwords, plaintexts, or ciphertexts, though
   they do contain hostnames, object names, and identifiers.
+- `AsyncPool.Dispose()` throws `InvalidOperationException` in a sink: the line
+  may be on the thread of the pool, for which it waits.
 
 ## The raw message
 

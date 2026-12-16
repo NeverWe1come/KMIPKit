@@ -10,6 +10,7 @@ import io.github.kmipkit.QueryRequest;
 import io.github.kmipkit.spec.QueryFunction;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.lang.ref.Reference;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,6 +40,8 @@ public final class Policy extends Owned {
             names.add(Native.text((MemorySegment) Native.get(Native.POLICY_RECIPE_NAME, pointer, index)));
         }
         this.recipes = List.copyOf(names);
+        // Until here the cleaner must not free the pointer read above.
+        Reference.reachabilityFence(this);
     }
 
     /**
@@ -108,17 +111,20 @@ public final class Policy extends Owned {
      * @throws AgilityException if the answer cannot be read
      */
     public KmsReport check(Client client) {
-        byte[] payload = client.sendRaw(new QueryRequest().queryFunctions(List.of(
-            QueryFunction.QUERY_OPERATIONS, QueryFunction.QUERY_OBJECTS,
-            QueryFunction.QUERY_SERVER_INFORMATION))).encode(Encoding.TTLV);
-        int version = client.version().number();
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment out = arena.allocate(ADDRESS);
-            MemorySegment data = arena.allocateFrom(JAVA_BYTE, payload);
-            Native.check(arena, error -> (int) Native.POLICY_REPORT.invokeExact(
-                pointer(), version, data, (long) payload.length, out, error), this);
-            return KmsReport.of((Map<?, ?>) Json.read(Native.owned(out.get(ADDRESS, 0))));
-        }
+        // Held from before the Query: nothing is sent for a policy that is closed.
+        return holding(() -> {
+            byte[] payload = client.sendRaw(new QueryRequest().queryFunctions(List.of(
+                QueryFunction.QUERY_OPERATIONS, QueryFunction.QUERY_OBJECTS,
+                QueryFunction.QUERY_SERVER_INFORMATION))).encode(Encoding.TTLV);
+            int version = client.version().number();
+            try (Arena arena = Arena.ofConfined()) {
+                MemorySegment out = arena.allocate(ADDRESS);
+                MemorySegment data = arena.allocateFrom(JAVA_BYTE, payload);
+                Native.check(arena, error -> (int) Native.POLICY_REPORT.invokeExact(
+                    pointer(), version, data, (long) payload.length, out, error));
+                return KmsReport.of((Map<?, ?>) Json.read(Native.owned(out.get(ADDRESS, 0))));
+            }
+        });
     }
 
     /** A copy of the lent policy at {@code pointer}. */
@@ -146,7 +152,7 @@ public final class Policy extends Owned {
     }
 
     /**
-     * Its {@code serial}.
+     * Its {@code serial}, an unsigned number ({@link Long#toUnsignedString(long)}).
      *
      * @return the serial
      */
@@ -174,6 +180,7 @@ public final class Policy extends Owned {
 
     @Override
     public String toString() {
-        return "Policy[" + name + " " + version + ", serial " + serial + (deprecated ? ", deprecated]" : "]");
+        return "Policy[" + name + " " + version + ", serial " + Long.toUnsignedString(serial)
+            + (deprecated ? ", deprecated]" : "]");
     }
 }

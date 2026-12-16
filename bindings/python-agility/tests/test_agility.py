@@ -458,6 +458,14 @@ def test_what_cannot_cross_is_refused(tmp_path: Path, server: Server) -> None:
                 key_file=server.file("client.key"),
                 port=port,
             )
+    # A store takes its source also if an option is refused.
+    closed = Policy.from_yaml(POLICY)
+    closed.close()
+    source = Source.folder(tmp_path)
+    with pytest.raises(ValueError, match="the Policy is closed"):
+        Store(source, floor=closed)
+    with pytest.raises(ValueError, match="the Source is closed"):
+        Store(source)
     # A negative cap is not a huge one.
     for caps in ({"max_connections": -1}, {"handshakes": (-1, 8)}):
         with pytest.raises(ValueError, match="negative"):
@@ -527,7 +535,10 @@ def test_what_a_newer_library_says_is_not_lost() -> None:
 
     assert _id_text(Id.reference("k1")) == "k1"
     assert _id_text("k2") == "k2"
-    assert _id_text(Id.placeholder()) == ""
+    for none in (Id.placeholder(), Id.index(1), None):
+        with pytest.raises(AgilityError, match="no identifier") as unnamed:
+            _id_text(none)
+        assert unnamed.value.status == agility.INTERNAL
 
 
 def test_an_object_the_program_marked_itself_is_found_not_marked(server: Server) -> None:

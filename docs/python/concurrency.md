@@ -350,7 +350,9 @@ Rules for all of them:
   calling it: that raises `RuntimeError` (`the client is already in a call
   on this thread...`). It would deadlock or free what is in use.
 - An `AsyncPool` cannot be closed from its own thread (from a trace of it,
-  or from what runs while an answer is delivered): `RuntimeError`. A trace of
+  or from what runs while an answer is delivered), nor from a handler of the
+  [library's logs](diagnostics.md#the-librarys-logs), which may run on it:
+  `RuntimeError`. A trace of
   it may [change it](#changing-the-asynchronous-pool).
 - An exception a trace raises does not reach the client: Python reports it
   through `sys.unraisablehook`, and the request goes on. An exception a

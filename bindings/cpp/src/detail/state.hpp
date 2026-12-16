@@ -49,6 +49,11 @@ private:
 /// What a thread is `Inside` of while the library calls a trace, a request hook or a logger.
 inline constexpr char kCallback = 0;
 
+/// What a thread is `Inside` of, as well, while an asynchronous pool calls a function, on its own
+/// thread or, its request hook, on that of a `validate_request`; and in a logger, which does not
+/// know its thread. Closing an asynchronous pool there could wait for itself.
+inline constexpr char kPoolCallback = 0;
+
 /// An error of the binding's own among the library's logs: `message`, and `what` was thrown.
 void log_failure(const char* message, const char* what) noexcept;
 

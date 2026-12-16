@@ -99,6 +99,52 @@ class AgilityTest {
         closed.close();
         closed.close();
         assertThrows(IllegalStateException.class, () -> Guard.of(closed, Mode.ENFORCE));
+        // The serial is unsigned.
+        try (Policy last = Policy.fromYaml("format: 1\nname: p\nserial: 18446744073709551615\n")) {
+            assertTrue(last.toString().endsWith(", serial 18446744073709551615]"), last.toString());
+        }
+    }
+
+    /** A check of a closed policy sends nothing; one of a policy closed meanwhile ends. */
+    @Test
+    void aPolicyIsHeldWhileItIsChecked() {
+        Policy policy = Policy.fromYaml(POLICY);
+        List<Item> sent = new ArrayList<>();
+        try (Client client = Client.connect(TestServer.get().options())) {
+            client.setRequestHook(message -> {
+                sent.add(message);
+                policy.close();
+                return Verdict.send();
+            });
+            assertNotNull(policy.check(client));
+            assertEquals(1, sent.size());
+            assertThrows(IllegalStateException.class, () -> policy.check(client));
+            assertEquals(1, sent.size());
+        }
+    }
+
+    /** A server that names the key it made with no identifier. */
+    @Test
+    void aKeyWithoutAnIdentifierIsAnError() {
+        byte[] answer = Item.structure(Tag.RESPONSE_MESSAGE,
+            Item.structure(Tag.RESPONSE_HEADER,
+                Item.structure(Tag.PROTOCOL_VERSION,
+                    Item.integer(Tag.PROTOCOL_VERSION_MAJOR, 2), Item.integer(Tag.PROTOCOL_VERSION_MINOR, 1)),
+                Item.dateTime(Tag.TIME_STAMP, java.time.Instant.ofEpochSecond(1_700_000_000)),
+                Item.integer(Tag.BATCH_COUNT, 1)),
+            Item.structure(Tag.BATCH_ITEM,
+                Item.enumeration(Tag.OPERATION, Operation.CREATE),
+                Item.enumeration(Tag.RESULT_STATUS, 0),
+                Item.structure(Tag.RESPONSE_PAYLOAD,
+                    Item.enumeration(Tag.OBJECT_TYPE, ObjectType.SYMMETRIC_KEY),
+                    Item.enumeration(Tag.UNIQUE_IDENTIFIER, 1)))).encode(Encoding.TTLV);
+        try (Policy policy = Policy.fromYaml(POLICY);
+             Guard guard = Guard.of(policy, Mode.ENFORCE);
+             Client client = Client.over(request -> answer, KmipVersion.V2_1)) {
+            AgilityException refused = assertThrows(AgilityException.class,
+                () -> guard.createKey(client, "payments-dek", "java-unnamed"));
+            assertEquals(AgilityException.INTERNAL, refused.status(), refused.getMessage());
+        }
     }
 
     static String pem(String kind, byte[] der) {
@@ -413,8 +459,11 @@ class AgilityTest {
             () -> new Connection("localhost").timeout(Duration.ofSeconds(-1)));
         assertEquals(1, Native.millis(Duration.ofNanos(500_000), "a time"));
         assertEquals(0, Native.millis(Duration.ZERO, "a time"));
+        Source source = Source.folder(folder);
         assertThrows(IllegalArgumentException.class,
-            () -> Store.builder(Source.folder(folder)).every(Duration.ofMillis(-20)).build());
+            () -> Store.builder(source).every(Duration.ofMillis(-20)).build());
+        // The source is taken all the same.
+        assertThrows(IllegalStateException.class, () -> Store.of(source));
         // A negative cap is not a huge one.
         CentralServer.Builder central = CentralServer.builder(folder, server.file("server.pem"),
             server.file("server.key"), server.file("ca.pem"));
@@ -614,6 +663,19 @@ class AgilityTest {
         assertThrows(IllegalStateException.class, () -> guard.decide(message));
         assertThrows(IllegalStateException.class, () -> guard.setPolicy(policy));
         guard.close();
+    }
+
+    /** Closed once a call has it, and before that one asks for its pointer: the call goes on. */
+    @Test
+    void aGuardIsClosedBeforeACallThatHasItUsesIt() {
+        try (Policy policy = Policy.fromYaml(POLICY)) {
+            Guard guard = Guard.of(policy, Mode.WARN);
+            assertEquals(Mode.WARN.number(), guard.holding(() -> {
+                guard.close();
+                return Native.get(Native.GUARD_MODE, guard.pointer());
+            }));
+            assertThrows(IllegalStateException.class, guard::mode);
+        }
     }
 
     /** A request a client sends, as its hook sees it. */

@@ -245,8 +245,9 @@ own date and format.)
   on the library's, so a handler must not use the binding. Only
   `enableLogging` and `disableLogging` may be called there; the lines of
   other threads are then not waited for. Anywhere else they wait for them,
-  so do not call them holding a lock the handler needs. What a handler
-  throws is dropped.
+  so do not call them holding a lock the handler needs. `AsyncPool.close()`
+  throws `IllegalStateException` there if the line is on the thread of an
+  `AsyncPool`, for which it would wait. What a handler throws is dropped.
 
 A trace is the program's, for one client, as events it can read field by
 field; the logs are the library's, for every client, as lines for a

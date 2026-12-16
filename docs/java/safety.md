@@ -80,7 +80,7 @@ Rules for all of them:
   call still uses or waiting for itself. Other objects (another client, a
   queue, a logger) they may use. Those of an `AsyncPool` may use the pool
   ([change it](concurrency.md#changing-the-asynchronous-pool), send a
-  request) but not close it, nor wait for an answer.
+  request) but not close it nor another `AsyncPool`, nor wait for an answer.
 - **Nothing they throw crosses into native code.** What a trace throws is
   dropped, and the request goes on. What a request hook throws refuses
   the request, with what it threw as the reason. What a `Transport` or an

@@ -588,6 +588,13 @@ func TestWhatCannotCrossIsRefused(t *testing.T) {
 	refused("StartCentral(nil)", err)
 	_, err = agility.PolicyFromSignedYAML(policyText, []*agility.TrustedKey{nil})
 	refused("a nil key", err)
+	// A store takes its source also if an option is refused.
+	source := must(agility.SourceFolder(t.TempDir()))
+	_, err = agility.NewStore(source, &agility.StoreOptions{SignedBy: []*agility.TrustedKey{nil}})
+	refused("a nil key of a store", err)
+	if _, err = agility.NewStore(source, nil); !errors.Is(err, agility.ErrClosed) {
+		t.Fatalf("the source was not taken: %v", err)
+	}
 	policy := must(agility.PolicyFromYAML(policyText))
 	defer policy.Close()
 	guard := must(agility.NewGuard(policy, agility.ModeEnforce))

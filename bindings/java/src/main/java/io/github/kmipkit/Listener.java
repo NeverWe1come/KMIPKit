@@ -166,6 +166,10 @@ public final class Listener implements AutoCloseable {
 
     @Override
     public String toString() {
-        return handle.isClosed() ? "Listener[closed]" : "Listener[port=" + port() + "]";
+        try {
+            return handle.isClosed() ? "Listener[closed]" : "Listener[port=" + port() + "]";
+        } catch (IllegalStateException closedMeanwhile) {
+            return "Listener[closed]";
+        }
     }
 }

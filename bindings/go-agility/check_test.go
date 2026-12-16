@@ -55,6 +55,17 @@ func TestWhetherAKMSCanMakeTheKeys(t *testing.T) {
 	if _, err := policy.Check(context.Background(), client); !errors.Is(err, kmipkit.StatusRefused) || kindOf(err) != 0 {
 		t.Fatalf("refused by the hook: %v", err)
 	}
+	// A policy closed meanwhile is checked to the end; a closed one sends nothing.
+	closed, sent := must(agility.PolicyFromYAML(asked)), 0
+	check(t, client.SetRequestHook(func(*kmipkit.Item) kmipkit.Verdict {
+		sent++
+		closed.Close()
+		return kmipkit.Send()
+	}))
+	checkReport(t, must(closed.Check(context.Background(), client)))
+	if _, err := closed.Check(context.Background(), client); !errors.Is(err, agility.ErrClosed) || sent != 1 {
+		t.Fatalf("a closed policy: %v, %d sent", err, sent)
+	}
 
 	guard := must(store.Guard(agility.ModeEnforce))
 	defer guard.Close()

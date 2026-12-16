@@ -75,6 +75,12 @@ native library alone is a release of the C library, not of the jar.
 - **Security**: `Item.toString()` hides what the library hides: everything inside a
   *Credential Value* but who it is for, and the texts and numbers that stand
   where a secret goes.
+- `AsyncPool.close()` was refused in any function the library calls, such as a
+  trace of a `Client`. Now it is only where it would wait for itself: on the
+  thread of an `AsyncPool`, and in the request hook that its own
+  `validateRequest` or `previewRequest` asks.
+- `toString()` of a `Client`, a `Pool`, a `Listener` or a `Connection` that
+  another thread closes meanwhile says it is closed: it could throw.
 - `Kmip.objectKeyBytes` returns an empty array, never null, for a key of no bytes.
 
 ## [0.4.0] - 2026-12-12

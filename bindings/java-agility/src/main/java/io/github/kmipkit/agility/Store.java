@@ -178,7 +178,8 @@ public final class Store extends Owned {
          * @return the store
          */
         public Store build() {
-            try (Arena arena = Arena.ofConfined()) {
+            // Closing the source does nothing once the library has it.
+            try (source; Arena arena = Arena.ofConfined()) {
                 MemorySegment options = arena.allocate(Native.STORE_OPTIONS);
                 options.set(JAVA_LONG, 0, Native.STORE_OPTIONS.byteSize());
                 options.set(JAVA_LONG, Native.offset(Native.STORE_OPTIONS, "every_ms"),

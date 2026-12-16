@@ -60,6 +60,7 @@ std::string in_cpp(std::uint32_t level, std::string_view line) {
 extern "C" void log_trampoline(
     void* user, std::uint32_t level, const char* target, const char* message) {
     const detail::Inside inside(&detail::kCallback);
+    const detail::Inside pool(&detail::kPoolCallback);
     try {
         if (const auto callback = given_callback(user)) {
             (*callback)(LogRecord{

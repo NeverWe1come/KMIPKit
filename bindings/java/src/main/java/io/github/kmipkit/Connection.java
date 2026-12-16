@@ -105,6 +105,10 @@ public final class Connection implements AutoCloseable {
         if (handle.isClosed()) {
             return "Connection[closed]";
         }
-        return lock.isHeldByCurrentThread() ? "Connection[serving]" : "Connection[" + peer() + "]";
+        try {
+            return lock.isHeldByCurrentThread() ? "Connection[serving]" : "Connection[" + peer() + "]";
+        } catch (IllegalStateException closedMeanwhile) {
+            return "Connection[closed]";
+        }
     }
 }

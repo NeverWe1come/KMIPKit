@@ -24,6 +24,11 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- `Policy.Check` of a closed policy sent the *Query* before it failed, and the
+  policy closed meanwhile made it fail: nothing is sent, and it ends.
+- `Guard.CreateKey` throws an `AgilityException` (`Internal`) if the server answers with a
+  placeholder or an index instead of an identifier: it returned
+  a `Created` with null.
 - The memory for a list of a huge number of elements is measured without
   overflow.
 - A guard that refuses because its policies cannot be had went on sending

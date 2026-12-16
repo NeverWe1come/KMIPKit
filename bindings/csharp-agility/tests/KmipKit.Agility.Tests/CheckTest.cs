@@ -52,6 +52,21 @@ public sealed class CheckTest
             client.SetRequestHook(_ => Verdict.Refuse("not now"));
             Assert.Equal(ErrorKind.Refused, Assert.Throws<KmipLibraryException>(() => policy.Check(client)).Kind);
         }
+        // A policy closed meanwhile is checked to the end; a closed one sends nothing.
+        Policy closed = Policy.FromYaml(Asked);
+        int sent = 0;
+        using (Client client = Client.Connect(server.Options()))
+        {
+            client.SetRequestHook(_ =>
+            {
+                sent++;
+                closed.Dispose();
+                return Verdict.Send();
+            });
+            Check(closed.Check(client));
+            Assert.Throws<ObjectDisposedException>(() => closed.Check(client));
+            Assert.Equal(1, sent);
+        }
         using CentralServer central = server.Central(folder.Path);
         using var store = new Store(Source.Central(server.Connection(central.Port)));
         using Guard guard = store.Guard(Mode.Enforce);

@@ -13,6 +13,7 @@ import io.github.kmipkit.CreateKeyPairResponse;
 import io.github.kmipkit.CreateRequest;
 import io.github.kmipkit.CreateResponse;
 import io.github.kmipkit.Encoding;
+import io.github.kmipkit.Id;
 import io.github.kmipkit.Item;
 import io.github.kmipkit.KmipVersion;
 import io.github.kmipkit.RequestHook;
@@ -373,17 +374,28 @@ public final class Guard extends Owned {
      * @param name the key's name
      * @return what was made
      * @throws AgilityException {@link AgilityException#REFUSED} if no policy
-     *     in force has the recipe, before anything is sent
+     *     in force has the recipe, before anything is sent;
+     *     {@link AgilityException#INTERNAL} if the server answered without
+     *     the text of an identifier: it may have made the key
      */
     public Created createKey(Client client, String recipe, String name) {
         KeyRequest request = keyRequest(recipe, name, client.version());
         if (request instanceof KeyRequest.Key key) {
             CreateResponse response = client.send(key.create());
-            return new Created(response.uniqueIdentifier().text(), null);
+            return new Created(made(response.uniqueIdentifier()), null);
         }
         CreateKeyPairResponse response = client.send(((KeyRequest.Pair) request).createKeyPair());
         return new Created(
-            response.privateKeyUniqueIdentifier().text(), response.publicKeyUniqueIdentifier().text());
+            made(response.privateKeyUniqueIdentifier()), made(response.publicKeyUniqueIdentifier()));
+    }
+
+    /** The text of the identifier of a key made; a placeholder or an index, which only a request has, is refused. */
+    private static String made(Id id) {
+        if (id.text() == null) {
+            throw new AgilityException(AgilityException.INTERNAL,
+                "kmipkit-agility: the server named the key it made with " + id + ", which is no identifier", 0, 0, "");
+        }
+        return id.text();
     }
 
     /**

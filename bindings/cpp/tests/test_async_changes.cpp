@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <future>
 #include <memory>
@@ -304,6 +306,60 @@ int main() {
             answer_now(request, reply);
             (void)query.get();
             wait_for("the replaced traces are let go", [&] { return all_gone(replaced); });
+        }},
+        {"only_what_could_wait_for_itself_cannot_close_a_pool", [&] {
+            auto unrelated = AsyncPool::open(server.tls_options(), 1);
+            auto client = Client::connect(server.tls_options());
+            client.set_trace([&](const TraceEvent&) { unrelated.close(); });
+            (void)client.query(query_operations());
+            KMIP_CHECK(!unrelated.is_open());
+
+            std::atomic<int> refused{0};
+            std::atomic<AsyncPool*> open{nullptr};
+            auto options = server.tls_options();
+            const RequestHook hook = [&](const Item&) {
+                if (AsyncPool* own = open.load()) {
+                    (void)error_of([&] { own->close(); });
+                    refused.fetch_add(1);
+                }
+                return Verdict::send();
+            };
+            options.request_hook = hook;
+            auto pool = AsyncPool::open(options, 1);
+            open = &pool;
+            // On this thread, then on the library's.
+            for (int given = 0; given < 2; ++given) {
+                pool.validate_request(query_operations());
+                (void)pool.preview_request(query_operations());
+                (void)pool.query(query_operations()).get();
+                pool.set_request_hook(hook);
+            }
+            KMIP_CHECK_EQ(refused.load(), 6);
+            pool.close();
+        }},
+        {"a_logger_does_not_close_a_pool", [&] {
+            auto pool = AsyncPool::over(std::make_unique<Carried>(std::make_shared<Seen>()));
+            std::atomic<int> refused{0};
+            std::atomic<int> closed{0};
+            set_logger(LogLevel::Trace, [&](const LogRecord&) {
+                try {
+                    pool.close();
+                    closed.fetch_add(1);
+                } catch (const LibraryError&) {
+                    refused.fetch_add(1);
+                }
+            });
+            auto query = pool.query(query_operations());
+            if (query.wait_for(std::chrono::seconds(20)) != std::future_status::ready) {
+                // Not a failed check: what this destroys would wait for that line.
+                std::fputs("a logger that closes the pool waits for itself\n", stderr);
+                std::abort();
+            }
+            (void)query.get();
+            set_logger(LogLevel::Off);
+            KMIP_CHECK(refused.load() > 0);
+            KMIP_CHECK_EQ(closed.load(), 0);
+            pool.close();
         }},
         {"the_hook_of_a_pool_over_a_transport", [&] {
             const auto seen = std::make_shared<Seen>();

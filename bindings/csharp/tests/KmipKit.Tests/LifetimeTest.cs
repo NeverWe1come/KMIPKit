@@ -164,6 +164,47 @@ public sealed class LifetimeTest
         Assert.NotNull(connection.Peer);
     }
 
+    /// <summary>An asynchronous pool is closed by any function but those an asynchronous pool calls.</summary>
+    [Fact]
+    public async Task OnlyWhatCouldWaitForItselfCannotCloseAnAsyncPool()
+    {
+        ClientOptions options = TestServer.Get().Options();
+        AsyncPool unrelated = AsyncPool.Open(options, 1);
+        var thrown = new System.Collections.Concurrent.ConcurrentQueue<Exception?>();
+        using (Client client = Client.Connect(options))
+        {
+            client.SetTrace(_ => thrown.Enqueue(Record.Exception(unrelated.Dispose)));
+            await InTime(() => client.Query(new QueryRequest()));
+        }
+        Assert.NotEmpty(thrown);
+        Assert.All(thrown, Assert.Null);
+        Assert.True(unrelated.IsClosed);
+
+        // The hook of its own, given when it is opened or later: on this thread, then on the library's.
+        thrown.Clear();
+        AsyncPool? pool = null;
+        Func<Item, Verdict> hook = _ =>
+        {
+            if (Volatile.Read(ref pool) is { } open)
+            {
+                thrown.Enqueue(Record.Exception(open.Dispose));
+                thrown.Enqueue(Record.Exception(() => { open.DisposeAsync(); }));
+            }
+            return Verdict.Send();
+        };
+        pool = AsyncPool.Open(TestServer.Get().Options().WithRequestHook(hook), 1);
+        for (int given = 0; given < 2; given++)
+        {
+            await InTime(() => pool.ValidateRequest(new QueryRequest()));
+            await InTime(() => pool.PreviewRequest(new QueryRequest()));
+            await pool.QueryAsync(new QueryRequest()).WaitAsync(Limit);
+            pool.SetRequestHook(hook);
+        }
+        Assert.Equal(12, thrown.Count);
+        Assert.All(thrown, refused => Assert.IsType<InvalidOperationException>(refused));
+        await InTime(pool.Dispose);
+    }
+
     [Fact]
     public async Task AnAsyncPoolIsNotClosedFromItsOwnThread()
     {

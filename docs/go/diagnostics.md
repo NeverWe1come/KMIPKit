@@ -265,6 +265,8 @@ time=2026-12-10T21:30:12.117Z level=DEBUG msg="conn=1 call=3 request: Get in KMI
   goroutine it waits for); the lines of other goroutines are then not waited
   for. Anywhere else they wait for them, so do not call them holding a lock
   the handler needs. A panic in the handler is recovered and dropped.
+  `AsyncPool.Close` returns an error there: the line may be on the thread of
+  the pool, for which it waits.
 - Nothing has to be turned off before the program ends.
 
 A trace is the program's, for one client, as events it can read field by

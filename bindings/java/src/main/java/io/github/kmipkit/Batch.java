@@ -53,6 +53,7 @@ public final class Batch implements AutoCloseable {
         this.handle = new Handle(this, pointer, Native::kmip_batch_free, client != null ? client : pool);
     }
 
+    /** The pointer, for a call made in this batch's monitor, which keeps the cleaner from freeing it meanwhile. */
     private synchronized MemorySegment pointer() {
         return handle.get("batch");
     }

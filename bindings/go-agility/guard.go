@@ -391,7 +391,8 @@ func attributes(data *C.uint8_t, length C.size_t) (*kmipkit.Attributes, error) {
 
 // CreateKey makes the key the recipe of a policy in force says, named name
 // (a pair: the private key name, the public key name + PublicSuffix), with
-// client, whose hook this guard should be.
+// client, whose hook this guard should be. An answer without the text of an
+// identifier is an *Error of StatusInternal: the server may have made the key.
 func (g *Guard) CreateKey(ctx context.Context, client *kmipkit.Client, recipe, name string) (Created, error) {
 	if client == nil {
 		return Created{}, argument("the client is nil")
@@ -405,16 +406,32 @@ func (g *Guard) CreateKey(ctx context.Context, client *kmipkit.Client, recipe, n
 		if err := client.Send(ctx, request.Create, &response); err != nil {
 			return Created{}, err
 		}
-		return Created{UniqueIdentifier: response.UniqueIdentifier.Text}, nil
+		id, err := made(response.UniqueIdentifier)
+		return Created{UniqueIdentifier: id}, err
 	}
 	var response kmipkit.CreateKeyPairResponse
 	if err := client.Send(ctx, request.CreateKeyPair, &response); err != nil {
 		return Created{}, err
 	}
-	return Created{
-		UniqueIdentifier: response.PrivateKeyUniqueIdentifier.Text,
-		PublicKey:        response.PublicKeyUniqueIdentifier.Text,
-	}, nil
+	private, err := made(response.PrivateKeyUniqueIdentifier)
+	if err != nil {
+		return Created{}, err
+	}
+	public, err := made(response.PublicKeyUniqueIdentifier)
+	if err != nil {
+		return Created{}, err
+	}
+	return Created{UniqueIdentifier: private, PublicKey: public}, nil
+}
+
+// made is the text of the identifier of a key made; a placeholder or an
+// index, which only a request has, is an error.
+func made(id kmipkit.ID) (string, error) {
+	if id.Kind == kmipkit.IDPlaceholder || id.Kind == kmipkit.IDIndex {
+		return "", &Error{Kind: StatusInternal, Message: fmt.Sprintf(
+			"kmipkit-agility: the server named the key it made with %v, which is no identifier", id)}
+	}
+	return id.Text, nil
 }
 
 // Close frees it, once the calls in progress on it end; its listener is

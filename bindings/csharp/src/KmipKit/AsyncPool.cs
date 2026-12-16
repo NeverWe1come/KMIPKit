@@ -96,7 +96,10 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
             using var arena = new MarshalArena();
             nint outPtr = arena.AllocPointer();
             nint errPtr = arena.AllocPointer();
-            uint status = Native.kmip_async_pool_new(options.Write(arena, trace.User, hook.User), (nuint)size, outPtr, errPtr);
+            var given = (KmipOptions*)options.Write(arena, trace.User, hook.User);
+            given->Trace = trace.User == 0 ? 0 : Upcalls.PoolTracePtr;
+            given->RequestHook = hook.User == 0 ? 0 : Upcalls.PoolRequestHookPtr;
+            uint status = Native.kmip_async_pool_new((nint)given, (nuint)size, outPtr, errPtr);
             KmipException.Check(status, errPtr);
             return new AsyncPool(*(nint*)outPtr, trace, hook);
         }
@@ -397,7 +400,7 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
         trace,
         given => Interlocked.Exchange(ref _trace, given),
         (h, user, errPtr) =>
-            Native.kmip_async_pool_set_trace(h, trace is null ? 0 : Upcalls.TracePtr, user, errPtr));
+            Native.kmip_async_pool_set_trace(h, trace is null ? 0 : Upcalls.PoolTracePtr, user, errPtr));
 
     /// <summary>
     /// Sets the function asked about every request message from now on (<see cref="ClientOptions.RequestHook"/>), by
@@ -410,7 +413,7 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
         hook,
         given => Interlocked.Exchange(ref _hook, given),
         (h, user, errPtr) =>
-            Native.kmip_async_pool_set_request_hook(h, hook is null ? 0 : Upcalls.RequestHookPtr, user, errPtr));
+            Native.kmip_async_pool_set_request_hook(h, hook is null ? 0 : Upcalls.PoolRequestHookPtr, user, errPtr));
 
     private void Change(Func<nint, MarshalArena, nint, uint> change) => _lock.Use(h =>
     {
@@ -523,26 +526,31 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
     }
 
     /// <summary>Waits for all in-flight operations to finish, closes all connections, and stops the worker thread.</summary>
+    /// <exception cref="InvalidOperationException">
+    /// In a function an asynchronous pool calls, this or another (its trace, its request hook, its transport), or in a
+    /// log sink: it could wait for itself.
+    /// </exception>
     public void Dispose()
     {
-        RefuseInCallback();
+        RefuseOnAPoolThread();
         _lock.Close();
         GC.SuppressFinalize(this);
     }
 
-    /// <summary>The pool's own thread runs callbacks, and closing the pool waits for that thread.</summary>
-    private static void RefuseInCallback()
+    /// <summary>Closing a pool waits for its thread, and for the calls that ask its hook.</summary>
+    private static void RefuseOnAPoolThread()
     {
-        if (Upcalls.IsInside)
+        if (Upcalls.MayBeOnAPoolThread)
         {
-            throw new InvalidOperationException("an asynchronous pool cannot be closed from a callback of the library");
+            throw new InvalidOperationException(
+                "an asynchronous pool cannot be closed by a function an asynchronous pool calls, nor by a log sink");
         }
     }
 
     /// <summary>Asynchronously waits for all in-flight operations to finish and closes the pool.</summary>
     public ValueTask DisposeAsync()
     {
-        RefuseInCallback();
+        RefuseOnAPoolThread();
         return new(Task.Run(Dispose));
     }
 

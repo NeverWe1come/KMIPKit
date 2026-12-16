@@ -243,7 +243,9 @@ INFO kmipkit.client conn=36 call=- connection closed
   Only `enable_logging` and `disable_logging` may be called there; the lines
   other threads are writing are then not waited for. Anywhere else, they
   return once no line is being written for what was set before, so do not
-  call them holding a lock a handler needs.
+  call them holding a lock a handler needs. `AsyncPool.close` raises
+  `RuntimeError` there: the line may be on the thread of the pool, for which
+  it waits.
 - The logs end on their own when the interpreter does; turning them on after
   that (a function of `atexit`, a daemon thread) does nothing.
 

@@ -42,6 +42,9 @@ its shared library: the notes of each release say which release of
 
 ### Fixed
 
+- `AsyncPool.Close` called by a handler of the library's logs waited for itself
+  for ever if the line was on the pool's thread: it is an error in a handler,
+  as in the pool's own functions.
 - A `Handler` changed while it serves goes on with the functions it had.
 - A `Pool.Acquire` that waits while the pool is closed fails once it gets its
   turn, instead of giving a client of a closed pool.

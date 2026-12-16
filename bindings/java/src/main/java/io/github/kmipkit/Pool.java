@@ -215,6 +215,10 @@ public final class Pool implements AutoCloseable {
         if (closing) {
             return "Pool[closed]";
         }
-        return "Pool[size=" + size() + ", idle=" + idle() + "]";
+        try {
+            return "Pool[size=" + size() + ", idle=" + idle() + "]";
+        } catch (IllegalStateException closedMeanwhile) {
+            return "Pool[closed]";
+        }
     }
 }

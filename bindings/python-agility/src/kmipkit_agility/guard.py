@@ -301,7 +301,9 @@ class Guard(Owned):
     def create_key(self, client: Client, recipe: str, name: str) -> Created:
         """Makes the key the recipe `recipe` of a policy in force says, named
         `name` (a pair: the private key `name`, the public key `name` +
-        `PUBLIC_SUFFIX`), with `client`, whose hook this guard should be."""
+        `PUBLIC_SUFFIX`), with `client`, whose hook this guard should be.
+        `AgilityError` with `INTERNAL` if the server answered without the text
+        of an identifier: it may have made the key."""
         request = self.key_request(recipe, name, client.version)
         if isinstance(request, CreateRequest):
             return Created(_id_text(client.send(request).unique_identifier))
@@ -506,10 +508,16 @@ def _verdict(verdict: int, reason: bytes | None, message: Any) -> Verdict:
 
 
 def _id_text(identifier: str | Id | None) -> str:
-    """The text of a *Unique Identifier*: "" for one of a form without text."""
-    if identifier is None or isinstance(identifier, str):
-        return identifier or ""
-    return identifier.text or ""
+    """The text of the *Unique Identifier* of a key made; a placeholder or an
+    index, which only a request has, is refused."""
+    text = identifier.text if isinstance(identifier, Id) else identifier
+    if text is None:
+        raise AgilityError(
+            INTERNAL,
+            f"kmipkit-agility: the server named the key it made with {identifier}, "
+            "which is no identifier",
+        )
+    return text
 
 
 def _attributes(data: int | None, length: int) -> Attributes | None:

@@ -201,7 +201,7 @@ class Store(Owned):
         remember_serials: str | os.PathLike[str] | None = None,
         when_unavailable: Unavailable = Unavailable.KEEP_LAST,
     ) -> None:
-        """A store of `source`, which it takes.
+        """A store of `source`, which it takes, even if this fails.
 
         `every`: how often it reads, on a thread of its own (at least 10 ms;
         None or zero: never, the program calls `refresh`; a central source
@@ -215,9 +215,13 @@ class Store(Owned):
 
         Nothing is read yet: the first `guard()` raises `AgilityError` with
         `UNAVAILABLE` if the source cannot give its policies."""
-        shortest, longest = reconnect if reconnect is not None else (None, None)
-        held = contextlib.nullcontext() if floor is None else floor._use()
-        with keys_array(signed_by) as keys, held as floor_handle:
+        # Closing the source does nothing once the library has it.
+        with (
+            source,
+            keys_array(signed_by) as keys,
+            contextlib.nullcontext() if floor is None else floor._use() as floor_handle,
+        ):
+            shortest, longest = reconnect if reconnect is not None else (None, None)
             options = _ffi.StoreOptions(
                 size=sizeof(_ffi.StoreOptions),
                 every_ms=_ms(every),

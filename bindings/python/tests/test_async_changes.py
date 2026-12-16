@@ -44,6 +44,7 @@ from kmipkit.operations import DiscoverVersionsRequest
 from kmipkit.vendors import Cosmian
 
 from .conftest import Servers
+from .test_origin_and_logs import run
 from .test_request_hook import grouped
 from .test_safety import clean, isolated, options
 
@@ -620,3 +621,33 @@ def test_a_forgotten_pool_closes_its_transport() -> None:
         await asyncio.wait_for(closed.wait(), 30)
 
     asyncio.run(main())
+
+
+def test_a_handler_of_the_logs_does_not_close_the_pool() -> None:
+    """The lines of a request come on the thread of the pool, which closing it
+    waits for. In a process of its own, which ends if they wait for each other."""
+    out, err = run("""
+import asyncio, faulthandler, logging, threading, kmipkit
+faulthandler.dump_traceback_later(20, exit=True)
+class LoopBack:
+    async def exchange(self, request):
+        return kmipkit.respond(kmipkit.Handler(), request)[0]
+said = set()
+async def main():
+    pool = await kmipkit.AsyncPool.over(LoopBack(), kmipkit.constants.Version.V2_1)
+    class Closes(logging.Handler):
+        def emit(self, record):
+            try:
+                pool.close()
+                said.add("closed")
+            except RuntimeError as refused:
+                said.add(str(refused).partition(":")[0])
+    logging.getLogger("kmipkit").addHandler(Closes())
+    kmipkit.enable_logging("trace")
+    await pool.query()
+    kmipkit.disable_logging()
+    await pool.aclose()
+asyncio.run(main())
+print(*said)
+""")
+    assert (out, err) == (["the pool cannot be closed on its own thread"], "")

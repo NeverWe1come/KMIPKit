@@ -96,10 +96,12 @@ func NewAsyncPool(options *Options, size int) (*AsyncPool, error) {
 // delivered, closes the connections and stops the thread of the pool.
 // A call that starts meanwhile fails. Closing twice does nothing. It fails,
 // and closes nothing, if a function the pool calls (its trace, its request
-// hook, the Close of its transport) calls it: it would wait for itself.
+// hook, the Close of its transport) calls it, or a handler of the logs in the
+// middle of a line: it could wait for itself.
 func (p *AsyncPool) Close() error {
-	if C.kmipkit_go_on_a_pool_thread() != 0 {
-		return argumentError("the asynchronous pool cannot be closed by a function it calls (a trace, a request hook, a transport)")
+	// A line of the logs does not say whose thread it is on.
+	if C.kmipkit_go_on_a_pool_thread() != 0 || C.kmipkit_go_in_a_line() != 0 {
+		return argumentError("the asynchronous pool cannot be closed by a function it calls (a trace, a request hook, a transport), nor by a handler of the logs")
 	}
 	p.closing.Lock()
 	defer p.closing.Unlock()

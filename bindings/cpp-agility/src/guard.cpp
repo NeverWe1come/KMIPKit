@@ -316,15 +316,31 @@ KeyRequest Guard::key_request(
     return create;
 }
 
+namespace {
+
+/// The text of the identifier of a key made; a placeholder or an index, which only a request
+/// has, is refused.
+std::string made(const Id& id) {
+    if (id.kind == IdKind::Placeholder || id.kind == IdKind::Index) {
+        detail::fail(
+            Status::Internal,
+            "kmipkit-agility: the server named the key it made with a placeholder or an index, "
+            "which is no identifier");
+    }
+    return id.text;
+}
+
+} // namespace
+
 Created Guard::create_key(
     Client& client, std::string_view recipe, std::string_view name) const {
     const KeyRequest request = key_request(recipe, name, client.version());
     if (const auto* create = std::get_if<CreateRequest>(&request)) {
-        return Created{client.send(*create).unique_identifier.text, std::nullopt};
+        return Created{made(client.send(*create).unique_identifier), std::nullopt};
     }
     const auto pair = client.send(std::get<CreateKeyPairRequest>(request));
     return Created{
-        pair.private_key_unique_identifier.text, pair.public_key_unique_identifier.text};
+        made(pair.private_key_unique_identifier), made(pair.public_key_unique_identifier)};
 }
 
 std::string Guard::key(Client& client, std::string_view name) const {

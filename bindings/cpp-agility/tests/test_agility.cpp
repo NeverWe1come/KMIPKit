@@ -413,6 +413,40 @@ void what_cannot_cross_is_refused() {
     });
 }
 
+/// A server that names the key it made with no identifier.
+void a_key_without_an_identifier_is_an_error() {
+    class Answering : public CustomTransport {
+        std::vector<std::uint8_t> exchange(std::span<const std::uint8_t>) override {
+            const auto answer = Item::structure(
+                Tag::ResponseMessage,
+                {Item::structure(
+                     Tag::ResponseHeader,
+                     {Item::structure(
+                          Tag::ProtocolVersion,
+                          {Item::integer(Tag::ProtocolVersionMajor, 2),
+                           Item::integer(Tag::ProtocolVersionMinor, 1)}),
+                      Item::date_time(Tag::TimeStamp, std::int64_t{1'700'000'000}),
+                      Item::integer(Tag::BatchCount, 1)}),
+                 Item::structure(
+                     Tag::BatchItem,
+                     {Item::enumeration(Tag::Operation, spec::Operation::Create),
+                      Item::enumeration(Tag::ResultStatus, spec::ResultStatus::Success),
+                      Item::structure(
+                          Tag::ResponsePayload,
+                          {Item::enumeration(Tag::ObjectType, spec::ObjectType::SymmetricKey),
+                           Item::enumeration(
+                               Tag::UniqueIdentifier,
+                               spec::UniqueIdentifier::IDPlaceholder)})})});
+            const auto bytes = answer.encode(Encoding::Ttlv);
+            return {bytes.begin(), bytes.end()};
+        }
+    };
+    const Guard guard(Policy::from_yaml(kPolicy), Mode::Enforce);
+    auto client = Client::over(std::make_unique<Answering>());
+    (void)fails(
+        Status::Internal, [&] { (void)guard.create_key(client, "payments-dek", "cpp-unnamed"); });
+}
+
 void what_a_newer_library_says_is_not_lost() {
     // A verdict this package does not know refuses.
     const Verdict unknown = detail::verdict_of(3, nullptr, {});
@@ -687,6 +721,7 @@ int main() {
           a_store_reads_on_its_own_and_its_guards_keep_it},
          {"the_options_of_a_central_server_arrive", the_options_of_a_central_server_arrive},
          {"what_cannot_cross_is_refused", what_cannot_cross_is_refused},
+         {"a_key_without_an_identifier_is_an_error", a_key_without_an_identifier_is_an_error},
          {"what_a_newer_library_says_is_not_lost", what_a_newer_library_says_is_not_lost},
          {"an_object_the_program_marked_itself_is_found_not_marked",
           an_object_the_program_marked_itself_is_found_not_marked},

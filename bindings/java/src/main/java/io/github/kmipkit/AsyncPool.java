@@ -12,7 +12,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -57,7 +56,7 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
      * outside the lock: freeing waits for the answers, whose completions may
      * send again (and must then fail, not wait for the lock).
      */
-    private final ReadWriteLock lock = new ReentrantReadWriteLock();
+    private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
     /** Set, under the write lock, when the pool starts closing. */
     private boolean closing;
 
@@ -781,14 +780,17 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
      * fails with {@link IllegalStateException}. Closing twice does nothing;
      * the second waits for the first.
      *
-     * @throws IllegalStateException if called on the library's thread (from a
-     *     future completed there, its trace or its transport), where it would
-     *     wait for itself
+     * @throws IllegalStateException if called on the library's thread, of
+     *     this pool or of another (from a future completed there, a trace, a
+     *     request hook or a transport), or from the request hook that
+     *     {@link #validateRequest} or {@link #previewRequest} of this pool
+     *     asks: it would wait for itself
      */
     @Override
     public void close() {
-        if (Upcalls.inside()) {
-            throw new IllegalStateException("an asynchronous pool cannot be closed from its own thread");
+        if (lock.getReadHoldCount() > 0 || Upcalls.onLibraryThread()) {
+            throw new IllegalStateException("an asynchronous pool cannot be closed from the thread of one, "
+                + "nor by its own request hook");
         }
         lock.writeLock().lock();
         try {

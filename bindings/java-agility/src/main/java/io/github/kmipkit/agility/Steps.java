@@ -95,6 +95,7 @@ final class Steps {
         return guard.holding(() -> steps(guard, version, send, batch, kind, recipe, name, fill));
     }
 
+    /** The task, with {@code guard} held. */
     private static Done steps(Guard guard, int version, Function<Request<?>, Item> send, Supplier<Batch> batch,
             int kind, String recipe, String name, BiConsumer<Arena, MemorySegment> fill) {
         MemorySegment steps;
@@ -110,7 +111,7 @@ final class Steps {
                     fill.accept(arena, task);
                 }
                 Native.check(arena, error -> (int) Native.GUARD_START.invokeExact(
-                    guard.pointer(), task, version, out, error), guard);
+                    guard.pointer(), task, version, out, error));
             } finally {
                 // What is signed may be secret.
                 wipe(task.asSlice(Native.offset(Native.TASK, "data"), Native.BYTES));

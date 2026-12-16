@@ -59,6 +59,16 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- A call with an object of the library that another thread closed just as it
+  began could fail halfway with `IllegalStateException`: it now goes on to its
+  end. The garbage collector cannot close an object under a call either.
+- `Policy.check` of a closed policy sent the *Query* before it failed, and the
+  policy closed meanwhile made it fail: nothing is sent, and it ends.
+- `Guard.createKey` throws an `AgilityException` (`INTERNAL`) if the server
+  answers with a placeholder or an index instead of an identifier: it returned
+  a `Created` with null.
+- `Policy.toString()` writes a serial over 2^63 - 1 as the unsigned number it is.
+- `Store.Builder.build()` takes the source, as it says, also if a setting is refused.
 - **Security**: closing a `Guard`, a `Store` or another object of the library
   while a call with it ran in another thread freed the memory that call used.
   Now it takes no new call, and is freed when that one ends.
