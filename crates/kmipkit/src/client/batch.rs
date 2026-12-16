@@ -246,10 +246,10 @@ impl Batch<'_> {
     pub fn send(self) -> Result<BatchResults, Error> {
         let (client, mut sealed) = self.seal();
         sealed.message.header.credentials = client.core.credentials.clone();
-        let response = client.round_trip(&sealed.message, &sealed.settings, sealed.timeout);
-        let (response, raw) = client.core.traced(response, &sealed.settings)?;
+        let answer = client.round_trip(&mut sealed.message, &sealed.settings, sealed.timeout);
         let reading = client.core.reading(&sealed.settings);
-        sealed.results(response, raw, reading)
+        let results = answer.and_then(|(response, raw)| sealed.results(response, raw, reading));
+        client.core.traced(results, &sealed.settings)
     }
 }
 

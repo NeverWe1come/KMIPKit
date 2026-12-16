@@ -261,7 +261,9 @@ fn element_tag(
         return Ok(tag.into());
     }
     match element.strip_prefix(['x', 'X']) {
-        Some(digits) if digits.len() == 6 => parse_tag(&format!("0x{digits}"), names),
+        Some(digits) if digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit()) => {
+            parse_tag(&format!("0x{digits}"), names)
+        }
         // An element with the name a vendor gives to one of its tags.
         _ => parse_tag(element, names).map_err(|_| format!("unknown tag {}", quoted_name(element))),
     }

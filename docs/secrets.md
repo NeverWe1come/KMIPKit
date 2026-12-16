@@ -68,6 +68,8 @@ A field is a `Secret` if its **tag** can hold a secret, whoever sends it:
 | `Data` and every *Data* field of a payload | the data of *Encrypt*, *Decrypt*, *Sign*, *MAC*, *Hash*, *RNG Retrieve*, *RNG Seed*, *Encapsulate*, *Decapsulate*... in both directions. A ciphertext is erased too: the tag does not say which it is. |
 | `DerivationParameters` | `derivation_data` |
 | `CreateKeyPairRequest` | `seed` |
+| `CryptographicParameters` | `input_key_material`, `random` |
+| `ResponseHeader` | `server_hashed_password` |
 | `Pkcs11Request`, `Pkcs11Response` | the input and output parameters (they can carry a PIN) |
 
 Wrapped key values, initialization vectors, signatures, MACs, salts,

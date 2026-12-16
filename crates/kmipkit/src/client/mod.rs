@@ -1442,6 +1442,7 @@ impl Client {
             &Version::ALL,
             Negotiation::default(),
             None,
+            Limits::default(),
             Calls::new(),
         )
     }
@@ -1454,9 +1455,11 @@ impl Client {
         allowed: &[Version],
         negotiation: Negotiation,
         keep_unread_answer: Option<usize>,
+        limits: Limits,
         calls: Calls,
     ) -> Result<Client, Error> {
         let mut client = Client::over_with(transport, Version::LATEST, calls);
+        client.core.limits = limits;
         // What the builder says of an answer that cannot be read holds for
         // the first one too.
         let mut options = CallOptions::new();
@@ -1575,8 +1578,10 @@ impl Client {
     /// notifications, queries (see [`s2c`]).
     ///
     /// Returns when the server gives the client role back, after which the
-    /// client can send requests again, or closes the connection. Waiting for
-    /// each request is subject to the timeout of the transport; set it to
+    /// client can send requests again, or closes the connection; after that,
+    /// or an error, a client made by the builder opens another for its next
+    /// request. Waiting for each request of the server is subject to the
+    /// timeout of the transport; set it to
     /// `None` to wait for as long as it takes.
     pub fn serve(&mut self, handler: &mut dyn s2c::Handler) -> Result<s2c::End, Error> {
         let one_way = || {
@@ -1590,6 +1595,16 @@ impl Client {
         {
             return Err(one_way());
         }
+        // Nor can one that is closed after each request, or HTTPS when
+        // there is no connection open to ask: the server would be told to
+        // change roles for nothing.
+        let https = self
+            .connector
+            .as_ref()
+            .is_some_and(|builder| builder.http_path.is_some());
+        if https || self.core.connection == Connection::PerRequest {
+            return Err(one_way());
+        }
         let role = EndpointRole::Server;
         let accepted = self.set_endpoint_role(role).send()?.endpoint_role;
         if accepted != role {
@@ -1597,10 +1612,20 @@ impl Client {
                 "the server took the role {accepted} instead of exchanging roles"
             )));
         }
-        let connection = self.responder().ok_or_else(one_way)?;
+        let naming = self.core.naming_for(&Settings::new());
+        // Out of the client while the roles are exchanged: it goes back only
+        // if the server gives the role back. Closed, or failed with the
+        // roles as they are, it is of no use for a request.
+        let mut transport = self.transport.take().ok_or_else(one_way)?;
+        let connection = transport.responder().ok_or_else(one_way)?;
+        connection.set_naming(naming);
         // What arrives here are the server's requests, not responses: one
         // that is not KMIP in its JSON or XML stays the transport's error.
-        s2c::serve(connection, handler).map_err(Error::Transport)
+        let end = s2c::serve(connection, handler).map_err(Error::Transport)?;
+        if end == s2c::End::RolesRestored {
+            self.transport = Some(transport);
+        }
+        Ok(end)
     }
 
     /// Sends one request and returns its response, or the server's refusal
@@ -1677,8 +1702,8 @@ impl Client {
         request: &O,
         options: &CallOptions,
     ) -> Result<Ttlv, Error> {
-        let message = self.core.message(request, true, options)?;
-        let (response, _raw) = self.round_trip(&message, &options.settings, options.timeout)?;
+        let mut message = self.core.message(request, true, options)?;
+        let (response, _raw) = self.round_trip(&mut message, &options.settings, options.timeout)?;
         self.core
             .payload::<O>(&message, &response, &options.settings)
     }
@@ -1724,20 +1749,21 @@ impl Client {
         authenticated: bool,
         options: &CallOptions,
     ) -> Result<O::Response, Error> {
-        let message = self.core.message(request, authenticated, options)?;
-        let (response, raw) = self.round_trip(&message, &options.settings, options.timeout)?;
+        let mut message = self.core.message(request, authenticated, options)?;
+        let (response, raw) = self.round_trip(&mut message, &options.settings, options.timeout)?;
         self.core
             .answer::<O>(&message, &response, &raw, &options.settings)
     }
 
     /// Sends a message and returns the server's, whatever it says, read and
     /// as it arrived. Everything but carrying the bytes is the [`Core`]'s.
+    /// `message` is left as it was sent, with what the request hook added.
     ///
     /// `settings` are those of the call: if they change how JSON or XML are
     /// written or read, the transport is told for this exchange.
     fn round_trip(
         &mut self,
-        message: &RequestMessage,
+        message: &mut RequestMessage,
         settings: &Settings,
         limit: Option<Option<Duration>>,
     ) -> Result<(ResponseMessage, RawMessages), Error> {
@@ -1837,11 +1863,6 @@ impl Client {
                 Err((error, sent))
             }
         }
-    }
-
-    /// The connection as the end that answers, if it can be.
-    fn responder(&mut self) -> Option<&mut dyn transport::Responder> {
-        self.transport.as_mut()?.responder()
     }
 }
 
@@ -2600,6 +2621,7 @@ impl ClientBuilder {
                 &self.allowed_versions(),
                 self.connection_negotiation(),
                 self.connection_settings().keep_unread_answer,
+                self.tls_settings().response_limits(),
                 calls,
             )
             .inspect_err(|error| self.log_not_connected(ids, error))?,

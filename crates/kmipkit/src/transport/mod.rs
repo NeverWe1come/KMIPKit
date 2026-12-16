@@ -144,6 +144,15 @@ pub trait Responder {
     fn limits(&self) -> crate::ttlv::Limits {
         crate::ttlv::Limits::default()
     }
+
+    /// How JSON and XML requests are read, and the responses written, from
+    /// now on; `None`, as the connection was told when it was made. What
+    /// [`Client::serve`](crate::Client::serve) says first, for the settings
+    /// and vendors the client was given since. The default, for a responder
+    /// that does not translate messages, ignores it.
+    fn set_naming(&mut self, naming: Option<Naming>) {
+        let _ = naming;
+    }
 }
 
 impl<T: Transport + ?Sized> Transport for Box<T> {

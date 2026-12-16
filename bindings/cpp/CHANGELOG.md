@@ -18,3 +18,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `ListenerOptions::handshake_timeout`, the bound of the whole TLS handshake with a server that connects (by default, `timeout`).
 - What a function of a `Handler` throws, other than a `Refusal`, is a line of the logs at `LogLevel::Error` with the target `kmipkit`, as in the other bindings; the server is still told only that it failed.
 - CMake package config (`find_package(kmipkit-cpp)`), `pkg-config` (`kmipkit-cpp.pc`), CTest integration suite, 16 runnable examples, verification battery (`verifications/cpp`), and full documentation.
+
+### Changed
+
+- A batch of requests of a server stops at the first that fails, as KMIP
+  says, unless it says *Continue*; *Undo* is refused (*Feature Not
+  Supported*). Before, the rest was always performed.
+- A client's whole TLS handshake is bounded by its `timeout`, not only each
+  read and write of it. `Client::serve` is refused at once on a client that
+  opens a connection per request or uses HTTPS.

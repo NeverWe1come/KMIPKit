@@ -164,10 +164,15 @@ the program's to erase.
 | `raw_ttlv.bytes()`, `raw_json.text()`, `raw_xml.text()` of a response | **Everything**: the message as it arrived. |
 
 So: log errors, events and typed values freely; never log a raw tree, a
-raw message or a kept unread answer. The raw trees a typed value can hold are few: a response's
-`extensions` and `unread_attributes`, `Attribute::Other`,
-`Credential::Other` and the `fields` of a `PollResponse`. Print those with
-`kmipkit::codec::describe`, which hides what may be secret.
+raw message or a kept unread answer. The raw trees of a response (its
+`extensions` and `unread_attributes`, and the `fields` of a `PollResponse`)
+show in its `{:?}` with the size of each byte string and big integer in its
+place. A few other typed values hold raw trees that their `{:?}` shows whole:
+`Attribute::Other`, `Credential::Other`, the `vendor_specific` items of a
+*Server Information*, the payloads of a `RequestMessage` or a
+`ResponseMessage` and the `extensions` of `CallOptions`. Print those, and any
+tree taken out of a response, with `kmipkit::codec::describe`, which hides
+what may be secret.
 
 **On the wire.** Everything travels inside TLS. A program that turns
 verification off (`insecure_skip_verification`) has encryption without

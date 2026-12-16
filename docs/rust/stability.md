@@ -16,7 +16,7 @@ is what they mean for a Rust program.
 | Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). On `main`, between two releases, the interface can change from one commit to the next. |
 
 A program that takes the crate from crates.io has a version:
-`kmipkit = "0.3"` takes the PATCH releases of 0.3 and no MINOR, and
+`kmipkit = "0.4"` takes the PATCH releases of 0.4 and no MINOR, and
 `Cargo.lock` records the one it has. A program that takes what is on
 `main` and not released yet, as a `git` dependency or from a clone by path
 ([installation](install.md#from-git)), has a commit instead.
@@ -162,7 +162,7 @@ changelog says what a MINOR changed or removed, under *Changed* and
    you move to. From one commit of `main` to another, read
    `git log <old>..<new> -- crates/kmipkit` instead: the commit messages
    say what changed.
-2. Change the version in `Cargo.toml` (`kmipkit = "0.3"`), or the commit,
+2. Change the version in `Cargo.toml` (`kmipkit = "0.4"`), or the commit,
    and write down which.
 3. Build. The compiler finds what was renamed. What it cannot find is a
    change of behaviour, and those are the commits to read: a default, what

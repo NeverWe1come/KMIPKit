@@ -55,6 +55,10 @@ says so, and the heading of the release gives the new number.
 - `kmip_listener_options.timeout_ms` bounds a server's whole TLS
   handshake too, not only each read and write of it, unless
   `handshake_timeout_ms` (new, at the end of the struct) says otherwise.
+- A batch of requests of a server stops at the first that fails, as KMIP
+  says, unless it says *Continue*; *Undo* is refused (*Feature Not
+  Supported*). Before, the rest was always performed.
+- A client's TLS handshake is bounded as a whole by `timeout_ms`.
 
 ### Fixed
 
@@ -64,6 +68,12 @@ says so, and the heading of the release gives the new number.
   `kmip_verdict_fill` did: it is in memory already. They refused more than
   16 MiB, such as the request of a large *Sign*. What a server sends keeps
   the limit of its connection (`max_message_size`), and the depth its own.
+- `kmip_client_serve` is refused before the server is asked to change roles
+  on a client that opens a connection per request or uses HTTPS, and a
+  connection that closes or fails while it serves is not used again.
+- The other fixes of the core under *Unreleased* in its
+  [changelog](../kmipkit/CHANGELOG.md): the limits, HTTP, and the identifiers
+  a request hook adds.
 
 ## [0.4.0] - 2026-12-12
 

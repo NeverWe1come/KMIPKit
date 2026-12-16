@@ -59,7 +59,8 @@ use crate::protocol::operations::{
     SetEndpointRoleResponse,
 };
 use crate::spec::{
-    EndpointRole, Enumeration, ObjectType, Operation, QueryFunction, ResultReason, ResultStatus,
+    BatchErrorContinuationOption, EndpointRole, Enumeration, ObjectType, Operation, QueryFunction,
+    ResultReason, ResultStatus,
 };
 use crate::transport::{self, Responder};
 use crate::ttlv::{self, Limits};
@@ -200,6 +201,10 @@ fn now() -> i64 {
 /// Every request gets a response: one that cannot be read is answered with
 /// an *Invalid Message* failure in the newest KMIP version.
 ///
+/// The requests of a batch are answered in order up to the first that fails,
+/// as KMIP says, unless its *Batch Error Continuation Option* is *Continue*;
+/// one that says *Undo* is refused whole (*Feature Not Supported*).
+///
 /// The request is read within the default [`Limits`] (16 MiB, 64 levels);
 /// [`respond_with`] takes others.
 pub fn respond(handler: &mut dyn Handler, request: &[u8], now: i64) -> Reply {
@@ -219,23 +224,45 @@ pub fn respond_with(handler: &mut dyn Handler, request: &[u8], now: i64, limits:
         Ok(request) => {
             let version = request.header.version;
             handler.on_message(version);
-            let extended = request
-                .batch_items
-                .iter()
-                .map(|item| match &item.message_extensions[..] {
-                    [] => Ok(Vec::new()),
-                    given => handler.on_message_extensions(item.operation, given, version),
-                })
-                .collect::<Result<Vec<_>, _>>();
+            let on_error = request
+                .header
+                .batch_error_continuation_option
+                .and_then(|option| option.known());
+            let extended = if on_error == Some(BatchErrorContinuationOption::Undo) {
+                // Nothing a handler did can be undone: "the request should
+                // be rejected as not supported" (KMIP 3.0 §11.5).
+                let why = "a client does not undo the requests of a batch";
+                Err(Refusal::new(ResultReason::FeatureNotSupported, why))
+            } else {
+                request
+                    .batch_items
+                    .iter()
+                    .map(|item| match &item.message_extensions[..] {
+                        [] => Ok(Vec::new()),
+                        given => handler.on_message_extensions(item.operation, given, version),
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+            };
+            // Unless told to go on, a failure stops the batch: the requests
+            // after it are neither performed nor answered.
+            let go_on = on_error == Some(BatchErrorContinuationOption::Continue);
+            let mut stopped = false;
             let items = request.batch_items.iter();
             ResponseMessage {
                 header: ResponseHeader::new(version, now),
                 batch_items: match extended {
                     Ok(extended) => items
                         .zip(extended)
-                        .map(|(item, extensions)| ResponseBatchItem {
-                            message_extensions: extensions,
-                            ..answer(handler, item, version, &mut role)
+                        .map_while(|(item, extensions)| {
+                            if stopped {
+                                return None;
+                            }
+                            let answered = answer(handler, item, version, &mut role);
+                            stopped = !answered.is_success() && !go_on;
+                            Some(ResponseBatchItem {
+                                message_extensions: extensions,
+                                ..answered
+                            })
                         })
                         .collect(),
                     Err(refusal) => items

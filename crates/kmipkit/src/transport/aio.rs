@@ -29,8 +29,8 @@ use zeroize::Zeroizing;
 
 use super::encoding::document_ends;
 use super::https::{
-    Body, DEFAULT_PATH, Head, MAX_LINE, Response, chunk_end, chunk_size, grow, interim_seen,
-    is_interim, request_head, status, text_line, too_large,
+    Body, DEFAULT_PATH, Head, MAX_LINE, Response, chunk_end, chunk_size, grow, has_body,
+    interim_seen, is_interim, request_head, status, text_line, too_large,
 };
 use super::tls::{TlsConfig, TlsDetails, with_verification};
 use super::{Encoding, Error, Received, lines};
@@ -366,7 +366,7 @@ impl AsyncTlsTransport {
         // Taken first: it is for this exchange, whatever happens to it.
         let limit = self.next_limit.take().unwrap_or(self.exchange_timeout);
         let names = naming.unwrap_or(&self.names);
-        let request = self.encoding.write(request, &self.limits, names)?;
+        let request = self.encoding.write(request, names)?;
         let (stream, encoding, limits, timeout) =
             (&mut self.stream, self.encoding, &self.limits, self.timeout);
         let response = before(deadline(limit), async {
@@ -493,7 +493,7 @@ impl AsyncHttpsTransport {
             .unwrap_or(self.config.time_for_exchange());
         let limits = self.config.response_limits();
         let timeout = self.config.time_allowed();
-        let body: Zeroizing<Vec<u8>> = self.encoding.write(request, &limits, names)?;
+        let body: Zeroizing<Vec<u8>> = self.encoding.write(request, names)?;
         let head = request_head(&self.path, &self.host, self.port, self.encoding, body.len())?;
         let mut stream = match self.stream.take() {
             Some(stream) => stream,
@@ -609,6 +609,9 @@ async fn read_response(
             head.header(&line)?;
         }
     };
+    if !has_body(status) {
+        return Ok(Response::without_body(status, reason));
+    }
     let mut head = Head::new(&version);
     loop {
         let line = read_line(&mut reader, timeout).await?;

@@ -251,17 +251,20 @@ impl Pool {
     }
 
     fn lend(&self, client: Client) -> PooledClient {
+        // Made first: if the logger panics, dropping it gives the
+        // connection back.
+        let lent = PooledClient {
+            client: Some(client),
+            shared: Arc::clone(&self.shared),
+        };
         log_line_of!(
             debug,
             logging::POOL,
-            Ids::conn(client.core.calls.conn()),
+            Ids::conn(lent.core.calls.conn()),
             "pool={} lends this connection",
             self.shared.id
         );
-        PooledClient {
-            client: Some(client),
-            shared: Arc::clone(&self.shared),
-        }
+        lent
     }
 }
 
