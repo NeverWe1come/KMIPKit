@@ -95,7 +95,7 @@ public sealed unsafe class Source : NativeObject
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(names);
         using var arena = new MarshalArena();
-        var array = (nint*)arena.Alloc((nuint)(names.Count * sizeof(nint)));
+        var array = (nint*)arena.Alloc(checked((nuint)names.Count * (nuint)sizeof(nint)));
         for (int index = 0; index < names.Count; index++)
         {
             array[index] = arena.Required(names[index]);

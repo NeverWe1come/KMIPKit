@@ -38,7 +38,6 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.StructLayout;
-import java.lang.ref.Reference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -92,6 +91,12 @@ final class Steps {
     /** The same, with {@code send} and {@code batch} for a client of KMIP {@code version}. */
     static Done run(Guard guard, int version, Function<Request<?>, Item> send, Supplier<Batch> batch, int kind,
             String recipe, String name, BiConsumer<Arena, MemorySegment> fill) {
+        // Until the end, for its listener to be told every finding.
+        return guard.holding(() -> steps(guard, version, send, batch, kind, recipe, name, fill));
+    }
+
+    private static Done steps(Guard guard, int version, Function<Request<?>, Item> send, Supplier<Batch> batch,
+            int kind, String recipe, String name, BiConsumer<Arena, MemorySegment> fill) {
         MemorySegment steps;
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment task = arena.allocate(Native.TASK);
@@ -146,8 +151,6 @@ final class Steps {
             }
         } finally {
             Native.run(Native.STEPS_FREE, steps);
-            // Until the end, for its listener to be told every finding.
-            Reference.reachabilityFence(guard);
         }
     }
 
@@ -200,13 +203,17 @@ final class Steps {
     }
 
     /** Sends {@code step} and those that follow it in one message: of each, its payload or its failure. */
-    private static void together(MemorySegment step, Supplier<Batch> batches, List<byte[]> payloads,
+    static void together(MemorySegment step, Supplier<Batch> batches, List<byte[]> payloads,
             List<RuntimeException> failures) {
         try (Batch batch = batches.get()) {
             List<Receipt<?>> receipts = new ArrayList<>();
             for (MemorySegment part = step; !part.equals(MemorySegment.NULL);
                     part = Native.at(next(part), Native.STEP.byteSize())) {
-                Receipt<?> receipt = batch.add(request(part));
+                Request<?> request = request(part);
+                if (!(request instanceof DecryptRequest || request instanceof EncryptRequest)) {
+                    throw unknown(part.get(JAVA_INT, Native.offset(Native.STEP, "operation")));
+                }
+                Receipt<?> receipt = batch.add(request);
                 receipts.add(receipt);
                 if (ephemeral(part)) {
                     batch.ephemeral(receipt);
@@ -236,7 +243,8 @@ final class Steps {
         List<Item> fields = new ArrayList<>();
         if (response instanceof DecryptResponse decrypted) {
             add(fields, Tag.DATA, decrypted.data());
-        } else if (response instanceof EncryptResponse encrypted) {
+        } else {
+            EncryptResponse encrypted = (EncryptResponse) response;
             add(fields, Tag.DATA, encrypted.data());
             add(fields, Tag.IV_COUNTER_NONCE, encrypted.ivCounterNonce());
             add(fields, Tag.AUTHENTICATED_ENCRYPTION_TAG, encrypted.authenticatedEncryptionTag());
@@ -477,10 +485,14 @@ final class Steps {
             default -> null;
         };
         if (request == null || !fields.isEmpty()) {
-            throw new AgilityException(AgilityException.INTERNAL,
-                "kmipkit-agility: a request this package does not know (" + operation + ")", 0, 0, "");
+            throw unknown(operation);
         }
         return request;
+    }
+
+    private static AgilityException unknown(int operation) {
+        return new AgilityException(AgilityException.INTERNAL,
+            "kmipkit-agility: a request this package does not know (" + operation + ")", 0, 0, "");
     }
 
     private static Attributes attributes(Item list) {

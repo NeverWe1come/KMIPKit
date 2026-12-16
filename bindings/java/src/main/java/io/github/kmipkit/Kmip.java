@@ -93,7 +93,7 @@ public final class Kmip {
     }
 
     /**
-     * The name of a status of the library ({@code "KMIP_STATUS_SERVER_ERROR"}).
+     * The name of a status of the library ({@code "SERVER"}).
      *
      * @param status the number ({@link ErrorKind#number()})
      * @return the name

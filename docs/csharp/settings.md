@@ -87,7 +87,7 @@ How `TimeSpan?` values are interpreted:
 | `Retry.Of(uint attempts, TimeSpan delay)` | | Retry up to `attempts` times starting with `delay`. |
 | `.Delay(TimeSpan)` | `0` ms | Initial wait before the first retry. |
 | `.WithBackoff(uint multiplier)` | `0` (meaning `2`) | Exponential backoff factor (`1` = fixed delay). |
-| `.MaxDelay(TimeSpan)` | `0` (meaning 30 s) | Cap on backoff delay. |
+| `.MaxDelay(TimeSpan)` | 30 s | Cap on backoff delay. Zero is 1 ms; a negative one throws `ArgumentOutOfRangeException`. |
 | `.WithAlso(params uint[] operations)` | none | Additional `KmipKit.Spec.Operation` codes allowed to be retried beyond read-only operations. |
 
 ## Connections

@@ -146,6 +146,7 @@ public sealed class OperationData : IEquatable<OperationData>
     {
         DataKind.Bytes => $"OperationData(<{_bytes?.Length ?? 0} bytes>)",
         DataKind.Index => $"OperationData.Index({Number})",
+        DataKind.OutputOf => $"OperationData.OutputOf({unchecked((uint)Number)})",
         _ => $"OperationData.{Kind}(<{_bytes?.Length ?? 0} bytes>)",
     };
 }
@@ -243,9 +244,11 @@ public sealed class Retry
     public static Retry Of(uint attempts, TimeSpan delay) => new Retry(attempts).Delay(delay);
 
     /// <summary>Sets the initial wait before the first retry.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">It is negative.</exception>
     public Retry Delay(TimeSpan delay)
     {
-        DelayMs = checked((ulong)Math.Max(0, (long)delay.TotalMilliseconds));
+        ArgumentOutOfRangeException.ThrowIfLessThan(delay, TimeSpan.Zero);
+        DelayMs = (ulong)delay.TotalMilliseconds;
         return this;
     }
 
@@ -256,10 +259,12 @@ public sealed class Retry
         return this;
     }
 
-    /// <summary>Caps the wait between retries.</summary>
+    /// <summary>Caps the wait between retries. Less than a millisecond, zero too, is one, not the default.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">It is negative.</exception>
     public Retry MaxDelay(TimeSpan maxDelay)
     {
-        MaxDelayMs = checked((ulong)Math.Max(0, (long)maxDelay.TotalMilliseconds));
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxDelay, TimeSpan.Zero);
+        MaxDelayMs = Math.Max(1, (ulong)maxDelay.TotalMilliseconds);
         return this;
     }
 

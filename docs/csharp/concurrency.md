@@ -76,7 +76,8 @@ static Item[] FetchAll(ClientOptions options, IReadOnlyList<string> keys)
   open idle connections.
 - `pool.Dispose()` closes the clients it lent, waiting for a call one of them is
   making, then the pool. Using such a client afterwards throws
-  `ObjectDisposedException`; disposing it does nothing.
+  `ObjectDisposedException`; disposing it does nothing. A `pool.Get()` that
+  waits in another thread throws `ObjectDisposedException` too.
 
 ## Without blocking: the asynchronous pool
 

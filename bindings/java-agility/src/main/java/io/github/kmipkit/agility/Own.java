@@ -2,7 +2,7 @@ package io.github.kmipkit.agility;
 
 import java.util.function.Consumer;
 
-/** What keeps a listener from changing itself. */
+/** What keeps a listener from changing itself, or closing its owner. */
 final class Own {
     private Own() {
     }
@@ -12,6 +12,13 @@ final class Own {
         if (inside.get() != null) {
             throw new AgilityException(AgilityException.INVALID_ARGUMENT,
                 "kmipkit-agility: a listener cannot change itself", 0, 0, "");
+        }
+    }
+
+    /** Fails on a thread that is in the listener {@code inside} marks of the {@code owner} to close. */
+    static void refuseClose(ThreadLocal<Boolean> inside, String owner) {
+        if (inside.get() != null) {
+            throw new IllegalStateException("the " + owner + " cannot be closed by its own listener");
         }
     }
 

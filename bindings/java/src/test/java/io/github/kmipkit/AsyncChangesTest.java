@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.kmipkit.spec.CredentialType;
 import io.github.kmipkit.spec.CryptographicUsageMask;
 import io.github.kmipkit.spec.ObjectType;
+import io.github.kmipkit.spec.Operation;
 import io.github.kmipkit.spec.Tag;
 import io.github.kmipkit.vendors.Cosmian;
 import java.lang.ref.WeakReference;
@@ -468,5 +469,39 @@ class AsyncChangesTest {
             System.gc();
             return Upcalls.registered() <= registered;
         });
+    }
+
+    /** An Error while a request is written is thrown, and leaves nothing registered. */
+    @Test
+    void anErrorThatKeepsARequestFromBeingSentLeavesNothing() {
+        Request<GetResponse> broken = new Request<>() {
+            @Override
+            public int operation() {
+                return Operation.GET;
+            }
+
+            @Override
+            java.lang.foreign.MemorySegment write(Marshal marshal) {
+                throw new OutOfMemoryError("none left");
+            }
+
+            @Override
+            java.lang.foreign.StructLayout responseLayout() {
+                return new GetRequest().responseLayout();
+            }
+
+            @Override
+            GetResponse read(java.lang.foreign.MemorySegment structure) {
+                throw new AssertionError("there is no answer");
+            }
+        };
+        try (AsyncPool pool = AsyncPool.over(new Carried(), KmipVersion.V2_1)) {
+            int before = Upcalls.registered();
+            for (int i = 0; i < 100; i++) {
+                assertThrows(OutOfMemoryError.class, () -> pool.send(broken));
+            }
+            // The cleaner may unregister what other tests left, never register.
+            assertTrue(Upcalls.registered() <= before, "the requests that failed are registered");
+        }
     }
 }

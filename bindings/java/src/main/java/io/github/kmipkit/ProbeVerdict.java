@@ -42,7 +42,7 @@ public final class ProbeVerdict {
     }
 
     /**
-     * The number the C ABI gives it ({@code KMIP_PROBE_REMAINS_*}).
+     * The number the C ABI gives it ({@code KMIP_PROBE_VERDICT_*}).
      *
      * @return the number
      */

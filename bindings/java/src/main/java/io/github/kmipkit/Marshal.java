@@ -67,6 +67,14 @@ final class Marshal implements AutoCloseable {
         return segment;
     }
 
+    /** A number the library takes as a size_t: a negative one would be a huge one there. */
+    static long size(long number, String what) {
+        if (number < 0) {
+            throw new IllegalArgumentException(what + " is negative: " + number);
+        }
+        return number;
+    }
+
     /** A place for one pointer the library writes: an output of a call. */
     MemorySegment pointer() {
         return arena.allocate(ADDRESS);

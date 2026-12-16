@@ -139,6 +139,7 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
      * @param size the most connections at once
      * @return the pool
      * @throws KmipException if it cannot connect
+     * @throws IllegalArgumentException if {@code size} is negative
      */
     public static AsyncPool open(ClientOptions options, int size) {
         return open(options, size, ForkJoinPool.commonPool());
@@ -155,6 +156,7 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
      * @param executor where the futures are completed
      * @return the pool
      * @throws KmipException if it cannot connect
+     * @throws IllegalArgumentException if {@code size} is negative
      */
     public static AsyncPool open(ClientOptions options, int size, Executor executor) {
         Objects.requireNonNull(executor, "executor");
@@ -163,7 +165,8 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
             MemorySegment out = marshal.pointer();
             MemorySegment error = marshal.pointer();
             KmipException.check(Native.kmip_async_pool_new(
-                options.write(marshal, given.trace.user, given.hook.user), size, out, error), error);
+                options.write(marshal, given.trace.user, given.hook.user),
+                Marshal.size(size, "size"), out, error), error);
             return new AsyncPool(out.get(ADDRESS, 0), given, executor);
         } catch (Throwable failure) {
             given.release();
@@ -237,6 +240,8 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
             return body.apply(handle.get("asynchronous pool"));
         } finally {
             lock.readLock().unlock();
+            // Until here the cleaner must not free what the call uses.
+            Reference.reachabilityFence(this);
             Reference.reachabilityFence(hook);
         }
     }
@@ -289,21 +294,9 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
             }
             deliver(future, value, failure);
         });
-        try {
-            shared(pool -> {
-                try (Marshal marshal = new Marshal()) {
-                    MemorySegment error = marshal.pointer();
-                    int status = Native.kmip_async_send_with(pool, request.operation(), request.write(marshal),
-                        Call.write(marshal, call), Upcalls.Completions.FUNCTION, user, error);
-                    // If the call itself fails, the function is never called.
-                    KmipException.check(status, error);
-                }
-                return null;
-            });
-        } catch (RuntimeException failure) {
-            Upcalls.unregister(user);
-            future.completeExceptionally(failure);
-        }
+        start(future, user, (pool, marshal, error) ->
+            Native.kmip_async_send_with(pool, request.operation(), request.write(marshal),
+                Call.write(marshal, call), Upcalls.Completions.FUNCTION, user, error));
         return future;
     }
 
@@ -353,21 +346,9 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
             }
             deliver(future, value, failure);
         });
-        try {
-            shared(pool -> {
-                try (Marshal marshal = new Marshal()) {
-                    MemorySegment error = marshal.pointer();
-                    int status = Native.kmip_async_send_raw(pool, request.operation(), request.write(marshal),
-                        Call.write(marshal, call), Upcalls.Completions.FUNCTION, user, error);
-                    // If the call itself fails, the function is never called.
-                    KmipException.check(status, error);
-                }
-                return null;
-            });
-        } catch (RuntimeException failure) {
-            Upcalls.unregister(user);
-            future.completeExceptionally(failure);
-        }
+        start(future, user, (pool, marshal, error) ->
+            Native.kmip_async_send_raw(pool, request.operation(), request.write(marshal),
+                Call.write(marshal, call), Upcalls.Completions.FUNCTION, user, error));
         return future;
     }
 
@@ -428,21 +409,9 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
             }
             deliver(future, value, failure);
         });
-        try {
-            shared(pool -> {
-                try (Marshal marshal = new Marshal()) {
-                    MemorySegment error = marshal.pointer();
-                    int status = Native.kmip_async_retire(pool, marshal.cText(id, "id"), marshal.cItem(reason),
-                        state, Upcalls.Completions.FUNCTION, user, error);
-                    // If the call itself fails, the function is never called.
-                    KmipException.check(status, error);
-                }
-                return null;
-            });
-        } catch (RuntimeException failure) {
-            Upcalls.unregister(user);
-            future.completeExceptionally(failure);
-        }
+        start(future, user, (pool, marshal, error) ->
+            Native.kmip_async_retire(pool, marshal.cText(id, "id"), marshal.cItem(reason),
+                state, Upcalls.Completions.FUNCTION, user, error));
         return future;
     }
 
@@ -466,21 +435,14 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
             }
             deliver(future, value, failure);
         });
-        try {
-            shared(pool -> {
-                try (Marshal marshal = new Marshal()) {
-                    MemorySegment error = marshal.pointer();
-                    KmipException.check(Native.kmip_async_batch_send(
-                        pool, batch, Upcalls.Completions.BATCH, user, error), error);
-                }
+        start(future, user, (pool, marshal, error) -> {
+            int status = Native.kmip_async_batch_send(pool, batch, Upcalls.Completions.BATCH, user, error);
+            if (status == 0) {
                 // The library took the requests and left the batch empty.
                 taken.run();
-                return null;
-            });
-        } catch (RuntimeException failure) {
-            Upcalls.unregister(user);
-            future.completeExceptionally(failure);
-        }
+            }
+            return status;
+        });
         return future;
     }
 
@@ -572,20 +534,8 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
             }
             deliver(future, value, failure);
         });
-        try {
-            shared(pool -> {
-                try (Marshal marshal = new Marshal()) {
-                    MemorySegment error = marshal.pointer();
-                    int status = Native.kmip_async_detect_profile(pool, Upcalls.Completions.FUNCTION, user, error);
-                    // If the call itself fails, the function is never called.
-                    KmipException.check(status, error);
-                }
-                return null;
-            });
-        } catch (RuntimeException failure) {
-            Upcalls.unregister(user);
-            future.completeExceptionally(failure);
-        }
+        start(future, user, (pool, marshal, error) ->
+            Native.kmip_async_detect_profile(pool, Upcalls.Completions.FUNCTION, user, error));
         return future;
     }
 
@@ -595,6 +545,23 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
             Sending.validate((marshal, error) -> change.call(pool, marshal, error));
             return null;
         });
+    }
+
+    /**
+     * Sends a request with {@code call}, whose answer {@code user} receives.
+     * If the call itself fails, that is never called: {@code future} fails
+     * instead, but for an {@link Error}, which is thrown.
+     */
+    private void start(CompletableFuture<?> future, MemorySegment user, Change call) {
+        try {
+            change(call);
+        } catch (Throwable failure) {
+            Upcalls.unregister(user);
+            if (failure instanceof Error serious) {
+                throw serious;
+            }
+            future.completeExceptionally(failure);
+        }
     }
 
     private interface Change {

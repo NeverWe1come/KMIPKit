@@ -63,10 +63,10 @@ name where the system's loader looks, then in `java.library.path`.
 
 Each class that holds something of the library (`Policy`, `Guard`,
 `Store`...) is `AutoCloseable`: close it when done, or the library frees it
-once it is no longer reachable. `close()` must not run while another call
-on the same object does, and a `Guard` must not be closed while a client
-may still send through it; a closed guard refuses every request. A guard
-of a store keeps the store alive, so that it keeps following it.
+once it is no longer reachable. Closed while a call with it runs on another
+thread, it takes no new call, and is freed when that one ends. A closed
+guard refuses every request, so close its clients first. A guard of a store
+keeps the store alive, so that it keeps following it.
 
 What C cannot be given is refused before anything is called: a text with
 a zero byte (C would cut it short there), a port out of 0-65535, a
@@ -410,10 +410,10 @@ guard.setMode(Mode.WARN);
 It is called on the thread that sends the request, maybe several at once:
 it must be quick, must not block, and must be safe to call from several
 threads. What it throws is ignored. `onFinding(null)` stops it: once that
-returns, or once the guard is closed, it is called no more. It may use its
+returns, or once the guard is freed, it is called no more. It may use its
 guard (a request of its own is decided, and its findings told, on the same
 thread), but not change its own listener (`AgilityException` of status
-`INVALID_ARGUMENT`) nor close its guard.
+`INVALID_ARGUMENT`) nor close its guard (`IllegalStateException`).
 
 ## Policies kept outside the program: the store
 
@@ -464,8 +464,9 @@ The listener of `onChange` is called on the thread that read the policy:
 the store's, the program's (`refresh`, the first `guard`), or the
 connection to a central server, maybe two at once. It may use its store
 (a refresh tells its changes on the same thread), but not change its own
-listener (`INVALID_ARGUMENT`) nor close the store. Closing the store stops its thread; its guards keep the policies
-they have.
+listener (`INVALID_ARGUMENT`) nor close the store
+(`IllegalStateException`). Closing the store stops its thread; its guards
+keep the policies they have.
 
 ## A central server
 

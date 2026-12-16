@@ -7,7 +7,6 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 import static java.lang.foreign.ValueLayout.JAVA_SHORT;
 
 import java.lang.foreign.Arena;
-import java.lang.ref.Reference;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.Linker;
 import java.lang.foreign.MemoryLayout;
@@ -115,10 +114,19 @@ final class Native {
             .orElseGet(() -> failing(descriptor, "the kmipkit-agility library has no function " + name));
     }
 
-    private static MethodHandle failing(FunctionDescriptor descriptor, String why) {
+    static MethodHandle failing(FunctionDescriptor descriptor, String why) {
         MethodType type = descriptor.toMethodType();
-        MethodHandle thrower = MethodHandles.throwException(type.returnType(), UnsatisfiedLinkError.class);
-        thrower = MethodHandles.insertArguments(thrower, 0, new UnsatisfiedLinkError(why));
+        MethodHandle thrower;
+        try {
+            // A new one for each call, with the caller's stack trace.
+            thrower = MethodHandles.collectArguments(
+                MethodHandles.throwException(type.returnType(), UnsatisfiedLinkError.class), 0,
+                MethodHandles.lookup().findConstructor(UnsatisfiedLinkError.class,
+                    MethodType.methodType(void.class, String.class)));
+        } catch (ReflectiveOperationException impossible) {
+            throw new AssertionError(impossible);
+        }
+        thrower = MethodHandles.insertArguments(thrower, 0, why);
         return MethodHandles.dropArguments(thrower, 0, type.parameterList());
     }
 
@@ -331,22 +339,33 @@ final class Native {
 
     /**
      * Calls {@code call} with an out-parameter for the error, and throws an
-     * {@link AgilityException} if the status it returns is not 0.
+     * {@link AgilityException} if the status it returns is not 0. The objects
+     * {@code used} whose pointers it is given, each or null, are not freed
+     * before it returns; if one is closed, nothing is called.
      */
-    static void check(Arena arena, Call call, Object... keep) {
+    static void check(Arena arena, Call call, Owned... used) {
         MemorySegment error = arena.allocate(ADDRESS);
         error.set(ADDRESS, 0, MemorySegment.NULL);
         int status;
+        int held = 0;
         try {
+            for (; held < used.length; held++) {
+                if (used[held] != null) {
+                    used[held].hold();
+                }
+            }
             status = call.invoke(error);
         } catch (RuntimeException | Error passed) {
             throw passed;
         } catch (Throwable failure) {
             throw new IllegalStateException(failure);
         } finally {
-            // What the call uses the pointers of is not freed by its Cleaner
-            // before the call returns.
-            Reference.reachabilityFence(keep);
+            while (held > 0) {
+                held--;
+                if (used[held] != null) {
+                    used[held].release();
+                }
+            }
         }
         if (status != 0) {
             throw AgilityException.from(status, error.get(ADDRESS, 0));

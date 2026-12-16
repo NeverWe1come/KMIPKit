@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.kmipkit.spec.CredentialType;
 import io.github.kmipkit.spec.Operation;
+import io.github.kmipkit.spec.LinkType;
 import io.github.kmipkit.spec.PutFunction;
 import io.github.kmipkit.spec.QueryFunction;
 import io.github.kmipkit.spec.ResultReason;
@@ -18,6 +19,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 /** What the review of the binding found, each a case that failed before. */
@@ -53,6 +55,39 @@ class SafetyTest {
         invalid(() -> new Attributes().addText(Tag.OBJECT_GROUP, "group\0").items());
         invalid(() -> new Attributes().addName("name\0").items());
         invalid(() -> Item.uniqueIdentifier(Tag.UNIQUE_IDENTIFIER, "id\0", KmipVersion.V2_1));
+        invalid(() -> Item.link(LinkType.REPLACED_OBJECT_LINK, "id\0", KmipVersion.V2_1));
+    }
+
+    /** C takes them unsigned: a negative size would be no limit at all, and 65536 would be 0. */
+    @Test
+    void aNumberCWouldTakeForAnotherIsRefused() {
+        for (org.junit.jupiter.api.function.Executable wrong : List.<org.junit.jupiter.api.function.Executable>of(
+                () -> new ClientOptions().maxMessageSize(-1), () -> new ClientOptions().maxDepth(-1),
+                () -> new ListenerOptions("127.0.0.1:0").maxMessageSize(-1),
+                () -> new ListenerOptions("127.0.0.1:0").maxDepth(-1),
+                () -> Pool.open(TestServer.get().options(), -1),
+                () -> AsyncPool.open(TestServer.get().options(), -1),
+                () -> Vendor.of(Cosmian.PRODUCT, 65536, 0, 0), () -> Vendor.of(Cosmian.PRODUCT, 5, 65536, 0),
+                () -> Vendor.of(Cosmian.PRODUCT, 5, 0, -1))) {
+            assertThrows(IllegalArgumentException.class, wrong);
+        }
+        assertEquals(65535, Vendor.of(Cosmian.PRODUCT, 65535, 0, 0).major());
+    }
+
+    /** What serves has the functions the handler had when it began. */
+    @Test
+    void aHandlerChangedWhileItServesIsNotNoticed() {
+        AtomicReference<String> given = new AtomicReference<>();
+        Handler handler = new Handler();
+        handler.onPut(put -> given.set(put.uniqueIdentifier().text())).onMessage(version -> handler.onPut(null));
+        try (Client server = loopBack(handler)) {
+            PutRequest put = new PutRequest()
+                .uniqueIdentifier("k").putFunction(PutFunction.NEW).object(ServeTest.symmetricKey());
+            server.put(put);
+            assertEquals("k", given.get());
+            assertEquals(ResultReason.OPERATION_NOT_SUPPORTED,
+                assertThrows(KmipException.class, () -> server.put(put)).resultReason());
+        }
     }
 
     // ---- A handler's answer

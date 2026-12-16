@@ -19,10 +19,13 @@ internal static class ProbeExample
 
         try
         {
+            // The ports are the probe's own: it uses both, and it tries every setting itself.
             ClientOptions conn = Common.StandardOptions();
+            int tlsPort = conn.Port;
+            conn.WithPort(0).WithTrace(null);
             var probeOpts = new ProbeOptions()
                 .WithConnection(conn)
-                .WithTlsPort(conn.Port)
+                .WithTlsPort(tlsPort)
                 .WithReadOnly(Common.Variable("KMIP_PROBE_READ_ONLY") is not null)
                 .WithProgress((n, what) => Console.Error.WriteLine($"[{n}] {what}"));
 
