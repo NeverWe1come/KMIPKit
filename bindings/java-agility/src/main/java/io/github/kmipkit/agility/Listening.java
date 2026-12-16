@@ -49,7 +49,7 @@ final class Listening<T> {
                 try (Arena arena = Arena.ofConfined()) {
                     MemorySegment called = listener == null ? MemorySegment.NULL : upcall;
                     Native.check(arena, error -> (int) function.invokeExact(
-                        owner.pointer(), called, MemorySegment.ofAddress(given), error), owner);
+                        owner.pointer(), called, MemorySegment.ofAddress(given), error));
                 } catch (RuntimeException | Error failed) {
                     ALL.remove(given);
                     throw failed;

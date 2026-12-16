@@ -3,6 +3,7 @@ package io.github.kmipkit.agility;
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandle;
 import java.lang.ref.Cleaner;
+import java.lang.ref.Reference;
 import java.util.function.Supplier;
 
 /**
@@ -28,10 +29,6 @@ abstract sealed class Owned implements AutoCloseable, Native.Handle
             this.pointer = pointer;
             this.free = free;
             this.also = also;
-        }
-
-        synchronized boolean isClosed() {
-            return closed;
         }
 
         /** Closes it without freeing it; false if it was closed. */
@@ -103,6 +100,8 @@ abstract sealed class Owned implements AutoCloseable, Native.Handle
 
     final void release() {
         held.release();
+        // Until here the cleaner must not close what the call uses, nor the store of a guard.
+        Reference.reachabilityFence(this);
     }
 
     /** What {@code body} gives, with this kept from being freed until it ends. */
@@ -115,12 +114,13 @@ abstract sealed class Owned implements AutoCloseable, Native.Handle
         }
     }
 
-    /** The pointer, to be used while this is held; throws once it is closed. */
+    /**
+     * The pointer, to be used only while this is held: {@link #hold} is what
+     * fails once it is closed, and a call that has it goes on if it is closed
+     * meanwhile.
+     */
     @Override
     public MemorySegment pointer() {
-        if (held.isClosed()) {
-            throw closed();
-        }
         return held.pointer;
     }
 

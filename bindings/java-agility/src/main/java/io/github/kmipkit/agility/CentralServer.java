@@ -5,6 +5,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.lang.ref.Reference;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -22,6 +23,8 @@ public final class CentralServer extends Owned {
     private CentralServer(MemorySegment pointer) {
         super(pointer, Native.CENTRAL_FREE);
         this.address = Native.text((MemorySegment) Native.get(Native.CENTRAL_ADDRESS, pointer));
+        // Until here the cleaner must not free the pointer read above.
+        Reference.reachabilityFence(this);
     }
 
     /**
