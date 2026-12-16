@@ -10,8 +10,50 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
+### Changed
+
+- A second object with the name of one of the run's is not destroyed: it may
+  be of another run with the same `--run`. It is reported, and the run fails.
+- The command refuses an option that is missing its value (`--product
+  --read-only` took the second for the value of the first), an empty variable
+  of a switch, a variable `KMIPKIT_PROBE_...` of no option and one that is not
+  UTF-8. A value that begins with `--` is given as `--option=VALUE`.
+- `cleanup` and `cleanup_run` refuse options with `read_only` or `replay`, and
+  a run played back writes no ledger.
+- A stop asked during the cleanup ends the run as stopped, without a profile.
+- A run that differs from the transcript it plays back fails
+  (`Probe::exit`), without a profile.
+- A ledger says where each object was made, and the identifiers that are of
+  others; an earlier version does not read it. On Unix it is locked while its
+  run, or a cleanup, works with it.
+
 ### Fixed
 
+- The cleanup destroys only what one check proves to be the probe's: an
+  object of a ledger, or found by its name, needs exactly its name and its
+  type, both readable; an identifier once refused is not taken for its name;
+  and an object is destroyed at the port (TLS or HTTPS) it was made at.
+- *Revoke* and a second *Destroy* follow only a refusal for the state of the
+  object, or a new proof that it is the probe's.
+- What is not known counts as left: a *Locate* that is not answered or counts
+  more objects than it gives, a creating answer that is neither success nor
+  failure or has no identifier, a ledger that changed during its cleanup.
+- Nothing is measured if an object has the identifier the probe asks for as
+  one that nobody has.
+- A ledger cut in the middle of a character is read.
+- **Security**: a transcript has no secret that came as a *Reference* or a
+  *Name Reference*, in a repeated member of JSON or in a comment of XML; and
+  the report and the ledger do not have the query of `--https-path`.
+- Long messages of a server are cut when they arrive.
+- The settings needed on different channels are tried together, and are a
+  conflict where they do not work so; a channel in JSON or XML is looked for
+  in every version; and without TTLV the profile has the forms without which
+  the server answers nothing.
+- Of two requests in one message, the first that fails is said.
+- The name, the version and the vendor of different products are not put
+  together, and `identifies` is written only if one answer has them all.
+- The report compares with the profile of the version measured when the
+  product has several; and `2026-02-31` is not a date.
 - **Security**: the error of a malformed answer, which the transcript keeps, no
   longer quotes a value that may be secret.
 - A date or a product's version that a profile cannot have (`2026-13-45`,

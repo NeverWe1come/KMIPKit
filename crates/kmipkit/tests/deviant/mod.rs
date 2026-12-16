@@ -99,6 +99,11 @@ pub enum Deviation {
     GetRefused,
     /// Does not say the *State* of an object.
     NoStates,
+    /// Reads tags and enumeration values in hexadecimal: XML, only so, and
+    /// JSON either of them, but not both in one message.
+    HexadecimalNotTogether,
+    /// Reads JSON and XML only in KMIP 2.0.
+    OldText,
     /// Takes [`SLOW`] to accept a connection, and as much to answer
     /// *Create*.
     Slow,
@@ -110,7 +115,7 @@ const SLOW: Duration = Duration::from_millis(400);
 
 impl Deviation {
     /// Every one, with its name on the command line of the test server.
-    pub const ALL: [(&'static str, Deviation); 27] = [
+    pub const ALL: [(&'static str, Deviation); 29] = [
         ("masks-as-numbers", Deviation::MasksAsNumbers),
         ("no-masks", Deviation::NoMasks),
         ("no-underscores", Deviation::NoUnderscores),
@@ -140,6 +145,11 @@ impl Deviation {
         ("destroy-refused", Deviation::DestroyRefused),
         ("get-refused", Deviation::GetRefused),
         ("no-states", Deviation::NoStates),
+        (
+            "hexadecimal-not-together",
+            Deviation::HexadecimalNotTogether,
+        ),
+        ("old-text", Deviation::OldText),
         ("slow", Deviation::Slow),
     ];
 
@@ -556,6 +566,20 @@ impl Shared {
         let hexadecimal = |value: &str| value.starts_with("0x");
         // The only mask the probe sends, by its tag in hexadecimal.
         let usage_mask = format!("0x{:06X}", Tag::CryptographicUsageMask.value());
+        let minor = format!("0x{:06X}", Tag::ProtocolVersionMinor.value());
+        if self.has(Deviation::HexadecimalNotTogether) {
+            let items = items(encoding, text);
+            let mut items = items.iter().filter(|item| item.tag != "RequestMessage");
+            let tags = items.clone().any(|item| hexadecimal(&item.tag));
+            let values = items.any(|item| item.kind == "Enumeration" && hexadecimal(&item.value));
+            let refused = match encoding {
+                Encoding::Json => tags && values,
+                _ => !(tags && values),
+            };
+            if refused {
+                return Some("hexadecimal is not read like this".into());
+            }
+        }
         for item in items(encoding, text) {
             let Item {
                 tag,
@@ -595,6 +619,11 @@ impl Shared {
                 && self.has(Deviation::TagsInHexadecimal)
             {
                 Some("a tag is in hexadecimal")
+            } else if (tag == "ProtocolVersionMinor" || *tag == minor)
+                && value != "0"
+                && self.has(Deviation::OldText)
+            {
+                Some("only KMIP 2.0")
             } else if kind.is_empty()
                 && tag != "RequestMessage"
                 && self.has(Deviation::StructureTypes)

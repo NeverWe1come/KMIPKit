@@ -11,6 +11,12 @@
 //! A change of what the probe sends makes the transcript differ, and the
 //! test says where: record it again with that command, against a Cosmian
 //! KMS of that version. A transcript has no credential and no key material.
+//!
+//! Since 2026-12-16 the probe asks *Get Attributes* of the identifier no
+//! object has before anything else is asked of it, and not after: that
+//! exchange (one request that changes nothing, in KMIP 2.1 over HTTPS) was
+//! moved up in the transcript, as that server answered it. Nothing else of it
+//! was changed.
 
 #![allow(missing_docs)]
 
@@ -60,6 +66,21 @@ fn the_real_cosmian_kms() {
         );
     }
     kmipkit::profiles::validate(&probe.profile.unwrap()).unwrap();
+}
+
+/// A transcript with something the run does not ask: the run failed, and
+/// there is no profile to take from it.
+#[test]
+fn a_run_that_differs_has_no_profile() {
+    let mut options = Options::new("localhost");
+    options.vendor = Some("cosmian".into());
+    options.run_id = Some("interop5300".into());
+    let more = format!("{COSMIAN}{{\"open\":\"ttlv-tls\"}}\n");
+    options.replay = Some(Transcript::parse(&more).unwrap());
+    let probe = kmipkit_probe::run(&options);
+    assert!(probe.replay_mismatch.is_some());
+    assert_eq!(probe.exit, Exit::Failed);
+    assert_eq!(probe.profile, None);
 }
 
 /// What a transcript must not have is not in this one.

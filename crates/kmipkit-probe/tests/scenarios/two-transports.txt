@@ -5,86 +5,86 @@ exit	0
 stopped	no
 run	ab12cd34
 identity	cosmian	Cosmian KMS		5.30.0
-finding	tag_names	2	hexadecimal		needs hexadecimal	14,15,16,17,18,19,43,44,45,46,47,48	JSON/HTTPS 2.1: needs hexadecimal; by_name refused (#14, #15, #16, #17), hexadecimal works (#14, #16, #18, #19) / JSON/HTTPS 2.0: needs hexadecimal; by_name refused (#43, #44, #45, #46), hexadecimal works (#43, #45, #47, #48)
-finding	enumeration_names	1			standard works		JSON/HTTPS 2.1: standard works; by_name works (#20, #21, #22, #23, #24, #25), hexadecimal works (#20, #22, #24, #26, #27, #28) / JSON/HTTPS 2.0: standard works; by_name works (#49, #50, #51, #52, #53, #54), hexadecimal works (#49, #51, #53, #55, #56, #57)
-finding	mask_names	1			standard works		JSON/HTTPS 2.1: standard works; by_name works (#29, #30, #31, #32), number works (#29, #31, #33, #34) / JSON/HTTPS 2.0: standard works; by_name works (#58, #59, #60, #61), number works (#58, #60, #62, #63)
+finding	tag_names	2	hexadecimal		needs hexadecimal	16,17,18,19,20,21,45,46,47,48,49,50	JSON/HTTPS 2.1: needs hexadecimal; by_name refused (#16, #17, #18, #19), hexadecimal works (#16, #18, #20, #21) / JSON/HTTPS 2.0: needs hexadecimal; by_name refused (#45, #46, #47, #48), hexadecimal works (#45, #47, #49, #50)
+finding	enumeration_names	1			standard works		JSON/HTTPS 2.1: standard works; by_name works (#22, #23, #24, #25, #26, #27), hexadecimal works (#22, #24, #26, #28, #29, #30) / JSON/HTTPS 2.0: standard works; by_name works (#51, #52, #53, #54, #55, #56), hexadecimal works (#51, #53, #55, #57, #58, #59)
+finding	mask_names	1			standard works		JSON/HTTPS 2.1: standard works; by_name works (#31, #32, #33, #34), number works (#31, #33, #35, #36) / JSON/HTTPS 2.0: standard works; by_name works (#60, #61, #62, #63), number works (#60, #62, #64, #65)
 finding	extension_names	5		no vendor was named (--vendor)	not probed: no vendor was named (--vendor)		
-finding	json_numbers	1			standard works		JSON/HTTPS 2.1: standard works; number works (#35, #36), hexadecimal works (#35, #37) / JSON/HTTPS 2.0: standard works; number works (#64, #65), hexadecimal works (#64, #66)
-finding	json_date_times	1			standard works		JSON/HTTPS 2.1: standard works; text works (#38, #39), hexadecimal works (#38, #40) / JSON/HTTPS 2.0: standard works; text works (#67, #68), hexadecimal works (#67, #69)
-finding	structure_types	1			standard works		JSON/HTTPS 2.1: standard works; omitted works (#14, #16, #18, #19), written works (#14, #16, #41, #42) / JSON/HTTPS 2.0: standard works; omitted works (#43, #45, #47, #48), written works (#43, #45, #70, #71)
+finding	json_numbers	1			standard works		JSON/HTTPS 2.1: standard works; number works (#37, #38), hexadecimal works (#37, #39) / JSON/HTTPS 2.0: standard works; number works (#66, #67), hexadecimal works (#66, #68)
+finding	json_date_times	1			standard works		JSON/HTTPS 2.1: standard works; text works (#40, #41), hexadecimal works (#40, #42) / JSON/HTTPS 2.0: standard works; text works (#69, #70), hexadecimal works (#69, #71)
+finding	structure_types	1			standard works		JSON/HTTPS 2.1: standard works; omitted works (#16, #18, #20, #21), written works (#16, #18, #43, #44) / JSON/HTTPS 2.0: standard works; omitted works (#45, #47, #49, #50), written works (#45, #47, #72, #73)
 finding	xml_namespace	5		no channel in JSON or XML where it matters answered	not probed: no channel in JSON or XML where it matters answered		
 finding	text_reading	4			not observed		
-finding	unreadable_attributes	4			not observed	72,73,74,75	TTLV/TLS 2.1: read (#72: done) / TTLV/TLS 2.0: read (#73: done) / JSON/HTTPS 2.1: read (#74: done) / JSON/HTTPS 2.0: read (#75: done)
+finding	unreadable_attributes	4			not observed	74,75,76,77	TTLV/TLS 2.1: read (#74: done) / TTLV/TLS 2.0: read (#75: done) / JSON/HTTPS 2.1: read (#76: done) / JSON/HTTPS 2.0: read (#77: done)
 finding	negotiation	1			standard works	1,2,3,4,5,6,8,9,10	TTLV/TLS 3.0: refused: Invalid Message (cannot read the request) (#1) / TTLV/TLS 2.1: done (#2); it lists 2.1, 2.0 / TTLV/TLS 2.0: done (#3); it lists 2.1, 2.0 / JSON/HTTPS 3.0: refused: Invalid Message (a tag is in hexadecimal: RequestHeader ) (#4) / JSON/HTTPS 2.1: refused: Invalid Message (a tag is in hexadecimal: RequestHeader ) (#5) / JSON/HTTPS 2.0: refused: Invalid Message (a tag is in hexadecimal: RequestHeader ) (#6) / JSON/HTTPS 3.0 with tag_names: hexadecimal: refused: Invalid Message (cannot read the request) (#8) / JSON/HTTPS 2.1 with tag_names: hexadecimal: done (#9); it lists 2.1, 2.0 / JSON/HTTPS 2.0 with tag_names: hexadecimal: done (#10); it lists 2.1, 2.0
 observation	Protocol versions	1	2.1	1	2	lists 2.1, 2.0
 observation	Protocol versions	3	2.1	1	9	lists 2.1, 2.0
-observation	Query Operations	1	2.1	1	76	18 operations: Create, Register, Get, Get Attributes, Locate, Activate, Revoke, Destroy, Add Attribute, Set Attribute, Modify Attribute, Delete Attribute, Re-key, Re-key Key Pair, Encrypt, Decrypt, Discover Versions, Query
-observation	Query Objects	1	2.1	1	77	Symmetric Key, Public Key, Private Key, Certificate
-observation	Query Server Information	1	2.1	1	78	Vendor Identification "cosmian", Server Name "Cosmian KMS", Server Version "5.30.0"
-observation	Query Application Namespaces	1	2.1	1	79	nothing
-observation	Query Extension List	1	2.1	1	80	nothing
-observation	Query Extension Map	1	2.1	1	81	nothing
-observation	Query Attestation Types	1	2.1	1	82	nothing
-observation	Query RNGs	1	2.1	1	83	Unspecified
-observation	Query Validations	1	2.1	1	84	nothing
-observation	Query Profiles	1	2.1	1	85	nothing
-observation	Query Capabilities	1	2.1	1	86	nothing
-observation	Query Client Registration Methods	1	2.1	1	87	nothing
-observation	Query Defaults Information	1	2.1	1	88	nothing
-observation	Query Storage Protection Masks	1	2.1	1	89	nothing
-observation	Several operations in one message	1	2.1	1	90	both were answered
-observation	Locate by Name	1	2.1	1	91	a name no object has finds nothing
-observation	Get	1	2.1	1	92	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
-observation	Get Attributes	1	2.1	1	93	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
-observation	Get Attribute List	1	2.1	3	94	refused: Operation Not Supported (Get Attribute List is not supported)
-observation	Check	1	2.1	3	95	refused: Operation Not Supported (Check is not supported)
-observation	Obtain Lease	1	2.1	3	96	refused: Operation Not Supported (Obtain Lease is not supported)
-observation	Encrypt	1	2.1	1	97	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
-observation	Decrypt	1	2.1	1	98	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
-observation	Sign	1	2.1	3	99	refused: Operation Not Supported (Sign is not supported)
-observation	Signature Verify	1	2.1	3	100	refused: Operation Not Supported (Signature Verify is not supported)
-observation	MAC	1	2.1	3	101	refused: Operation Not Supported (MAC is not supported)
-observation	MAC Verify	1	2.1	3	102	refused: Operation Not Supported (MAC Verify is not supported)
-observation	Validate	1	2.1	3	103	refused: Operation Not Supported (Validate is not supported)
-observation	Hash	1	2.1	3	104	refused: Operation Not Supported (Hash is not supported)
-observation	RNG Retrieve	1	2.1	3	105	refused: Operation Not Supported (RNG Retrieve is not supported)
-observation	Ping	1	2.1	3	106	refused: Operation Not Supported (Ping is not supported)
-observation	Get Constraints	1	2.1	3	107	refused: Operation Not Supported (Get Constraints is not supported)
-observation	Query Operations	1	2.0	1	108	18 operations: Create, Register, Get, Get Attributes, Locate, Activate, Revoke, Destroy, Add Attribute, Set Attribute, Modify Attribute, Delete Attribute, Re-key, Re-key Key Pair, Encrypt, Decrypt, Discover Versions, Query
-observation	Query Objects	1	2.0	1	109	Symmetric Key, Public Key, Private Key, Certificate
-observation	Query Server Information	1	2.0	1	110	Vendor Identification "cosmian", Server Name "Cosmian KMS", Server Version "5.30.0"
-observation	Query Application Namespaces	1	2.0	1	111	nothing
-observation	Query Extension List	1	2.0	1	112	nothing
-observation	Query Extension Map	1	2.0	1	113	nothing
-observation	Query Attestation Types	1	2.0	1	114	nothing
-observation	Query RNGs	1	2.0	1	115	Unspecified
-observation	Query Validations	1	2.0	1	116	nothing
-observation	Query Profiles	1	2.0	1	117	nothing
-observation	Query Capabilities	1	2.0	1	118	nothing
-observation	Query Client Registration Methods	1	2.0	1	119	nothing
-observation	Query Defaults Information	1	2.0	1	120	nothing
-observation	Query Storage Protection Masks	1	2.0	1	121	nothing
-observation	Several operations in one message	1	2.0	1	122	both were answered
-observation	Locate by Name	1	2.0	1	123	a name no object has finds nothing
-observation	Get	1	2.0	1	124	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
-observation	Get Attributes	1	2.0	1	125	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
-observation	Get Attribute List	1	2.0	3	126	refused: Operation Not Supported (Get Attribute List is not supported)
-observation	Check	1	2.0	3	127	refused: Operation Not Supported (Check is not supported)
-observation	Obtain Lease	1	2.0	3	128	refused: Operation Not Supported (Obtain Lease is not supported)
-observation	Encrypt	1	2.0	1	129	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
-observation	Decrypt	1	2.0	1	130	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
-observation	Sign	1	2.0	3	131	refused: Operation Not Supported (Sign is not supported)
-observation	Signature Verify	1	2.0	3	132	refused: Operation Not Supported (Signature Verify is not supported)
-observation	MAC	1	2.0	3	133	refused: Operation Not Supported (MAC is not supported)
-observation	MAC Verify	1	2.0	3	134	refused: Operation Not Supported (MAC Verify is not supported)
-observation	Validate	1	2.0	3	135	refused: Operation Not Supported (Validate is not supported)
-observation	Hash	1	2.0	3	136	refused: Operation Not Supported (Hash is not supported)
-observation	RNG Retrieve	1	2.0	3	137	refused: Operation Not Supported (RNG Retrieve is not supported)
-observation	Attributes of an object	1	2.1	1	72	every attribute of a key is as KMIP defines it
-observation	Attributes of an object	1	2.0	1	73	every attribute of a key is as KMIP defines it
-observation	Attributes of an object	3	2.1	1	74	every attribute of a key is as KMIP defines it
-observation	Attributes of an object	3	2.0	1	75	every attribute of a key is as KMIP defines it
-object	fake-3	kmipkit-probe-ab12cd34-1	an AES key of 128 bits	1	the server knows nothing of it	destroyed (#138)
+observation	Query Operations	1	2.1	1	78	18 operations: Create, Register, Get, Get Attributes, Locate, Activate, Revoke, Destroy, Add Attribute, Set Attribute, Modify Attribute, Delete Attribute, Re-key, Re-key Key Pair, Encrypt, Decrypt, Discover Versions, Query
+observation	Query Objects	1	2.1	1	79	Symmetric Key, Public Key, Private Key, Certificate
+observation	Query Server Information	1	2.1	1	80	Vendor Identification "cosmian", Server Name "Cosmian KMS", Server Version "5.30.0"
+observation	Query Application Namespaces	1	2.1	1	81	nothing
+observation	Query Extension List	1	2.1	1	82	nothing
+observation	Query Extension Map	1	2.1	1	83	nothing
+observation	Query Attestation Types	1	2.1	1	84	nothing
+observation	Query RNGs	1	2.1	1	85	Unspecified
+observation	Query Validations	1	2.1	1	86	nothing
+observation	Query Profiles	1	2.1	1	87	nothing
+observation	Query Capabilities	1	2.1	1	88	nothing
+observation	Query Client Registration Methods	1	2.1	1	89	nothing
+observation	Query Defaults Information	1	2.1	1	90	nothing
+observation	Query Storage Protection Masks	1	2.1	1	91	nothing
+observation	Several operations in one message	1	2.1	1	92	both were answered
+observation	Locate by Name	1	2.1	1	93	a name no object has finds nothing
+observation	Get	1	2.1	1	94	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Get Attributes	1	2.1	1	12	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Get Attribute List	1	2.1	3	95	refused: Operation Not Supported (Get Attribute List is not supported)
+observation	Check	1	2.1	3	96	refused: Operation Not Supported (Check is not supported)
+observation	Obtain Lease	1	2.1	3	97	refused: Operation Not Supported (Obtain Lease is not supported)
+observation	Encrypt	1	2.1	1	98	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Decrypt	1	2.1	1	99	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Sign	1	2.1	3	100	refused: Operation Not Supported (Sign is not supported)
+observation	Signature Verify	1	2.1	3	101	refused: Operation Not Supported (Signature Verify is not supported)
+observation	MAC	1	2.1	3	102	refused: Operation Not Supported (MAC is not supported)
+observation	MAC Verify	1	2.1	3	103	refused: Operation Not Supported (MAC Verify is not supported)
+observation	Validate	1	2.1	3	104	refused: Operation Not Supported (Validate is not supported)
+observation	Hash	1	2.1	3	105	refused: Operation Not Supported (Hash is not supported)
+observation	RNG Retrieve	1	2.1	3	106	refused: Operation Not Supported (RNG Retrieve is not supported)
+observation	Ping	1	2.1	3	107	refused: Operation Not Supported (Ping is not supported)
+observation	Get Constraints	1	2.1	3	108	refused: Operation Not Supported (Get Constraints is not supported)
+observation	Query Operations	1	2.0	1	109	18 operations: Create, Register, Get, Get Attributes, Locate, Activate, Revoke, Destroy, Add Attribute, Set Attribute, Modify Attribute, Delete Attribute, Re-key, Re-key Key Pair, Encrypt, Decrypt, Discover Versions, Query
+observation	Query Objects	1	2.0	1	110	Symmetric Key, Public Key, Private Key, Certificate
+observation	Query Server Information	1	2.0	1	111	Vendor Identification "cosmian", Server Name "Cosmian KMS", Server Version "5.30.0"
+observation	Query Application Namespaces	1	2.0	1	112	nothing
+observation	Query Extension List	1	2.0	1	113	nothing
+observation	Query Extension Map	1	2.0	1	114	nothing
+observation	Query Attestation Types	1	2.0	1	115	nothing
+observation	Query RNGs	1	2.0	1	116	Unspecified
+observation	Query Validations	1	2.0	1	117	nothing
+observation	Query Profiles	1	2.0	1	118	nothing
+observation	Query Capabilities	1	2.0	1	119	nothing
+observation	Query Client Registration Methods	1	2.0	1	120	nothing
+observation	Query Defaults Information	1	2.0	1	121	nothing
+observation	Query Storage Protection Masks	1	2.0	1	122	nothing
+observation	Several operations in one message	1	2.0	1	123	both were answered
+observation	Locate by Name	1	2.0	1	124	a name no object has finds nothing
+observation	Get	1	2.0	1	125	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Get Attributes	1	2.0	1	126	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Get Attribute List	1	2.0	3	127	refused: Operation Not Supported (Get Attribute List is not supported)
+observation	Check	1	2.0	3	128	refused: Operation Not Supported (Check is not supported)
+observation	Obtain Lease	1	2.0	3	129	refused: Operation Not Supported (Obtain Lease is not supported)
+observation	Encrypt	1	2.0	1	130	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Decrypt	1	2.0	1	131	it is there: refused: Item Not Found (no object kmipkit-probe-ab12cd34-0)
+observation	Sign	1	2.0	3	132	refused: Operation Not Supported (Sign is not supported)
+observation	Signature Verify	1	2.0	3	133	refused: Operation Not Supported (Signature Verify is not supported)
+observation	MAC	1	2.0	3	134	refused: Operation Not Supported (MAC is not supported)
+observation	MAC Verify	1	2.0	3	135	refused: Operation Not Supported (MAC Verify is not supported)
+observation	Validate	1	2.0	3	136	refused: Operation Not Supported (Validate is not supported)
+observation	Hash	1	2.0	3	137	refused: Operation Not Supported (Hash is not supported)
+observation	RNG Retrieve	1	2.0	3	138	refused: Operation Not Supported (RNG Retrieve is not supported)
+observation	Attributes of an object	1	2.1	1	74	every attribute of a key is as KMIP defines it
+observation	Attributes of an object	1	2.0	1	75	every attribute of a key is as KMIP defines it
+observation	Attributes of an object	3	2.1	1	76	every attribute of a key is as KMIP defines it
+observation	Attributes of an object	3	2.0	1	77	every attribute of a key is as KMIP defines it
+object	fake-3	kmipkit-probe-ab12cd34-1	an AES key of 128 bits	1	the server knows nothing of it	destroyed (#139)
 server	untouched 0 0 Check,Create,Decrypt,Destroy,DiscoverVersions,Encrypt,Get,GetAttributeList,GetAttributes,GetConstraints,Hash,Locate,Mac,MacVerify,ObtainLease,Ping,Query,RngRetrieve,Sign,SignatureVerify,Validate
 profile
 # The profile of Cosmian KMS, measured by kmipkit-probe X.Y.Z (run ab12cd34, 2026-12-10):
@@ -109,8 +109,8 @@ settings:
       change: >-
         Every tag of KMIP is written as its number in hexadecimal instead of by name in JSON and XML.
       reason: >-
-        The server does not answer a request written in the standard form as it answers the same request in TTLV, and does in this one: JSON/HTTPS 2.1: needs hexadecimal; by_name refused (#14, #15, #16, #17), hexadecimal works (#14, #16, #18, #19); JSON/HTTPS 2.0: needs hexadecimal; by_name refused (#43, #44, #45, #46), hexadecimal works (#43, #45, #47, #48). For example, over JSON/HTTPS in KMIP 2.1, Locate (a Name no object has): refused: Invalid Message in the standard form (#15), done with tag_names: hexadecimal (#18).
+        The server does not answer a request written in the standard form as it answers the same request in TTLV, and does in this one: JSON/HTTPS 2.1: needs hexadecimal; by_name refused (#16, #17, #18, #19), hexadecimal works (#16, #18, #20, #21); JSON/HTTPS 2.0: needs hexadecimal; by_name refused (#45, #46, #47, #48), hexadecimal works (#45, #47, #49, #50). For example, over JSON/HTTPS in KMIP 2.1, Locate (a Name no object has): refused: Invalid Message in the standard form (#17), done with tag_names: hexadecimal (#20).
       standard: >-
         Both forms are valid: a tag is its name or "0x" and its six hexadecimal digits (KMIP Profiles 2.1 §5.4.1.3 for XML and §5.5.1.3 for JSON, Tags). The name stays the default.
       evidence: >-
-        kmipkit-probe X.Y.Z, run ab12cd34 of 2026-12-10: requests #14, #15, #16, #17, #18, #19, #43, #44, #45, #46, #47, #48 of its report
+        kmipkit-probe X.Y.Z, run ab12cd34 of 2026-12-10: requests #16, #17, #18, #19, #20, #21, #45, #46, #47, #48, #49, #50 of its report

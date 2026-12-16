@@ -17,10 +17,15 @@
 //! clean
 //! ```
 //!
-//! `unused NAME`: the server refused to make the object. `foreign NAME`: the
-//! identifier it answered with is of an object that is not of the probe, and
-//! is not to be touched; the one with that name may be there. `clean`: the
-//! cleanup found nothing left.
+//! `place`: where the objects of the names after it are made; written again
+//! when that changes. `unused NAME`: the server refused to make the object.
+//! `foreign NAME "the identifier"`: the identifier it answered with is of an
+//! object that is not of the probe, and is not to be touched, whatever name
+//! it has; the one made for that name may be there. `clean`: the cleanup
+//! found nothing left.
+//!
+//! The file is locked while its run goes on, and while a cleanup works from
+//! it (on Unix).
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -28,13 +33,13 @@ use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 
 use kmipkit::Version;
-use kmipkit::spec::{Enumeration as _, ObjectType};
+use kmipkit::spec::{Enumeration as _, ObjectType, ResultStatus};
 use serde_json::{Value as Json, json};
 
 use crate::files;
 use crate::knobs::{Choice, Knob};
-use crate::objects::{Made, Place};
-use crate::wire::{Address, Channel};
+use crate::objects::{Foreign, Made, Place};
+use crate::wire::{Address, Channel, hex};
 
 /// The name of the ledger file of the run `run` in the directory of the
 /// output: `kmipkit-probe-<run>.ledger`.
@@ -60,12 +65,12 @@ pub(crate) struct Ledger {
     pub objects: Vec<Made>,
     /// Every identifier such an answer gave, those of others too.
     given: Vec<String>,
-    /// The names whose answer gave the identifier of another object, and
-    /// how that is known.
-    pub foreign: Vec<(String, String)>,
-    /// Every name asked for that the server did not refuse.
-    pub names: Vec<String>,
-    placed: bool,
+    /// The names whose answer gave the identifier of another object.
+    pub foreign: Vec<Foreign>,
+    /// Every name asked for that the server did not refuse, and where.
+    pub names: Vec<(String, Place)>,
+    /// The last place written.
+    place: Option<Place>,
     file: Option<(PathBuf, File)>,
     /// How much of the file is whole lines.
     written: u64,
@@ -86,7 +91,7 @@ impl Ledger {
             given: Vec::new(),
             foreign: Vec::new(),
             names: Vec::new(),
-            placed: false,
+            place: None,
             file: None,
             written: 0,
             failure: None,
@@ -96,6 +101,7 @@ impl Ledger {
         };
         let header = format!("{LEDGER_HEADER}\nrun {run}\nserver {server}\n");
         let created = files::create_private(&path).and_then(|mut file| {
+            files::lock(&file)?;
             file.write_all(header.as_bytes())?;
             file.sync_all()?;
             files::sync_directory(&path)?;
@@ -161,48 +167,46 @@ impl Ledger {
         }
     }
 
-    /// Where the objects are made, and so where a cleanup can reach them:
-    /// written before the first.
-    pub fn place(&mut self, place: Place) -> Result<(), String> {
-        if self.placed {
-            return Ok(());
-        }
-        self.write(&format!("place {}", place_text(place)))?;
-        self.placed = true;
-        Ok(())
-    }
-
-    /// The name of the next object, written down before it is asked for. If
-    /// it cannot be written, the object must not be asked for: after a kill
-    /// nobody would know of it.
-    pub fn reserve(&mut self) -> Result<String, String> {
+    /// The name of the next object, written down before it is asked for, and
+    /// `place`, where a cleanup can reach it. If it cannot be written, the
+    /// object must not be asked for: after a kill nobody would know of it.
+    pub fn reserve(&mut self, place: Place) -> Result<String, String> {
         if let Some(why) = &self.failure {
             return Err(why.clone());
         }
         if self.next == MAX_OBJECTS {
             return Err(format!("a run makes at most {MAX_OBJECTS} objects"));
         }
+        if self.place != Some(place) {
+            self.write(&format!("place {}", place_text(place)))?;
+            self.place = Some(place);
+        }
         let name = format!("kmipkit-probe-{}-{}", self.run, self.next + 1);
         self.write(&format!("name {name}"))?;
         self.next += 1;
-        self.names.push(name.clone());
+        self.names.push((name.clone(), place));
         Ok(name)
     }
 
     /// The object with the name `name` was never asked for, or the server
     /// refused to make it: none has it.
     pub fn unused(&mut self, name: &str) {
-        self.names.retain(|known| known != name);
+        self.names.retain(|(known, _)| known != name);
         // If it cannot be written, a cleanup looks for a name nothing has.
         let _ = self.write(&format!("unused {name}"));
     }
 
     /// The request that was to make the object `name` failed with `error`.
-    /// If the server refused it, or it was never sent, there is no object;
-    /// otherwise the answer was lost, the object may be there, and its name
-    /// stays for the cleanup to look for.
+    /// If the server said that it failed, or it was never sent, there is no
+    /// object; otherwise (the answer was lost, the server has not finished,
+    /// or says something KMIP does not define) the object may be there, and
+    /// its name stays for the cleanup to look for.
     pub fn not_made(&mut self, error: &kmipkit::Error, name: &str) {
-        if matches!(error, kmipkit::Error::Server { .. }) || error.nothing_was_sent() {
+        let failed = matches!(error, kmipkit::Error::Server { status, .. } if matches!(
+            status.known(),
+            Some(ResultStatus::OperationFailed | ResultStatus::OperationUndone)
+        ));
+        if failed || error.nothing_was_sent() {
             self.unused(name);
         }
     }
@@ -229,22 +233,27 @@ impl Ledger {
         self.write(&line)
     }
 
-    /// The identifier the server answered with for `name` is of an object
+    /// The identifier the server answered with for `made` is of an object
     /// that is not of the probe, as `why` says: it is not touched, and the
     /// object with that name is looked for.
-    pub fn foreign(&mut self, name: &str, why: String) {
-        self.objects.retain(|made| made.name != name);
-        self.foreign.push((name.to_string(), why));
-        // If it cannot be written, a cleanup asks for its name again.
-        let _ = self.write(&format!("foreign {name}"));
+    pub fn foreign(&mut self, made: &Made, why: String) {
+        self.objects.retain(|known| known.name != made.name);
+        // If it cannot be written, a cleanup asks for its name and its type
+        // again.
+        let _ = self.write(&format!("foreign {} {}", made.name, json!(made.id)));
+        self.foreign.push(Foreign {
+            name: made.name.clone(),
+            id: made.id.clone(),
+            why,
+        });
     }
 
-    /// The names asked for whose object is not known.
-    pub fn unanswered(&self) -> Vec<String> {
+    /// The names asked for whose object is not known, and where.
+    pub fn unanswered(&self) -> Vec<(String, Place)> {
         let known = |name: &String| self.objects.iter().any(|made| made.name == *name);
         self.names
             .iter()
-            .filter(|name| !known(name))
+            .filter(|(name, _)| !known(name))
             .cloned()
             .collect()
     }
@@ -259,16 +268,24 @@ impl Ledger {
 
 /// The server of a run, as its ledger names it: the host, the ports, the
 /// path, and the name its certificate is checked against if it was given.
-/// The same server gives the same text.
+/// The same server gives the same text. A query of the path may be a
+/// credential, and may say which server it is: only its digest is written.
 pub(crate) fn server_text(address: &Address) -> String {
-    json!({
+    let (path, query) = match address.https_path.split_once('?') {
+        Some((path, query)) => (path, Some(query)),
+        None => (address.https_path.as_str(), None),
+    };
+    let mut server = json!({
         "host": address.host.to_ascii_lowercase(),
         "tls_port": address.tls_port,
         "https_port": address.https_port,
-        "https_path": address.https_path,
+        "https_path": path,
         "server_name": address.tls.expected_server_name(),
-    })
-    .to_string()
+    });
+    if let Some(query) = query {
+        server["https_query_sha256"] = hex(&openssl::sha::sha256(query.as_bytes())).into();
+    }
+    server.to_string()
 }
 
 /// A place as a ledger writes it.
@@ -327,8 +344,60 @@ pub struct LedgerFile {
     pub possible: Vec<String>,
     /// Whether the run's cleanup ended with nothing left.
     pub clean: bool,
-    /// Where the run made its objects.
+    /// Where the run made its objects: the last place it says.
     pub(crate) place: Option<Place>,
+    /// Where the object of each name was asked for.
+    pub(crate) places: BTreeMap<String, Place>,
+    /// The identifiers the server answered with that are of others.
+    pub(crate) foreign: Vec<Foreign>,
+}
+
+/// A ledger file a cleanup works from: open, and locked, from when it is
+/// read until it is marked, so that what is marked is what was cleaned up.
+#[derive(Debug)]
+pub(crate) struct Held {
+    path: PathBuf,
+    file: File,
+    /// What was read.
+    read: Vec<u8>,
+}
+
+impl Held {
+    /// Opens, locks and reads the ledger at `path`.
+    pub fn open(path: &Path) -> Result<(Held, LedgerFile), String> {
+        let at = |error: String| format!("{}: {error}", path.display());
+        let mut file = files::open_private(path)?;
+        if !files::lock(&file).map_err(|error| at(error.to_string()))? {
+            return Err(at(
+                "its run, or another cleanup of it, is still going on".into()
+            ));
+        }
+        let mut read = Vec::new();
+        file.read_to_end(&mut read)
+            .map_err(|error| at(error.to_string()))?;
+        let ledger = LedgerFile::from_bytes(&read).map_err(at)?;
+        let path = path.to_path_buf();
+        Ok((Held { path, file, read }, ledger))
+    }
+
+    /// Writes at the end that nothing of the run is left: only if the file
+    /// is still the one that was read.
+    pub fn mark_clean(mut self) -> Result<(), String> {
+        let mut mark = || {
+            let mut now = Vec::new();
+            self.file.seek(SeekFrom::Start(0))?;
+            self.file.read_to_end(&mut now)?;
+            if now != self.read || !files::is_at(&self.file, &self.path)? {
+                return Err(io::Error::other("it changed meanwhile"));
+            }
+            // Over a last line that was cut.
+            self.file.set_len(whole_lines(&now).len() as u64)?;
+            self.file.seek(SeekFrom::End(0))?;
+            self.file.write_all(b"clean\n")?;
+            self.file.sync_data()
+        };
+        mark().map_err(|error| format!("{}: {error}", self.path.display()))
+    }
 }
 
 impl LedgerFile {
@@ -336,11 +405,20 @@ impl LedgerFile {
     /// written: a link, or, on Unix, a file of another user or that others
     /// can write.
     pub fn read(path: &Path) -> Result<LedgerFile, String> {
-        let mut text = String::new();
+        let mut bytes = Vec::new();
         files::open_private(path)?
-            .read_to_string(&mut text)
-            .map_err(|error| format!("{}: {error}", path.display()))?;
-        LedgerFile::parse(&text).map_err(|error| format!("{}: {error}", path.display()))
+            .read_to_end(&mut bytes)
+            .map_err(|error| error.to_string())
+            .and_then(|_| LedgerFile::from_bytes(&bytes))
+            .map_err(|error| format!("{}: {error}", path.display()))
+    }
+
+    /// The ledger of a file: a last line that was cut may end in the middle
+    /// of a character.
+    fn from_bytes(bytes: &[u8]) -> Result<LedgerFile, String> {
+        let text = std::str::from_utf8(whole_lines(bytes))
+            .map_err(|error| format!("not a ledger: {error}"))?;
+        LedgerFile::parse(text)
     }
 
     /// Reads a ledger from its text. A last line without its end was being
@@ -348,7 +426,8 @@ impl LedgerFile {
     /// had not been asked for, or is looked for by its name. Any other line
     /// that is not as a run writes it makes the whole not a ledger.
     pub fn parse(text: &str) -> Result<LedgerFile, String> {
-        let mut lines = whole_lines(text).lines();
+        let whole = whole_lines(text.as_bytes()).len();
+        let mut lines = text[..whole].lines();
         match lines.next() {
             Some(LEDGER_HEADER) => {}
             Some("kmipkit-probe ledger 1") => {
@@ -397,7 +476,7 @@ impl LedgerFile {
                 self.server = rest.to_string();
             }
             "server" => return Err("a second server, or none"),
-            "place" if self.place.is_none() => {
+            "place" => {
                 self.place = Some(read_place(rest).ok_or("not a place")?);
             }
             "name" => {
@@ -405,13 +484,37 @@ impl LedgerFile {
                 if self.names.contains(&name) {
                     return Err("a second time");
                 }
+                if let Some(place) = self.place {
+                    self.places.insert(name.clone(), place);
+                }
                 self.names.push(name);
             }
-            "unused" | "foreign" => {
+            "unused" => {
                 let name = of_the_run(rest)?;
                 self.objects.retain(|made| made.name != name);
-                if word == "unused" {
-                    self.names.retain(|known| *known != name);
+                self.names.retain(|known| *known != name);
+            }
+            "foreign" => {
+                // Without the identifier, as 0.2 wrote it: that of its line
+                // `object`, if there is one.
+                let (name, id) = match rest.split_once(' ') {
+                    Some((name, id)) => (
+                        name,
+                        Some(serde_json::from_str(id).map_err(|_| "not an identifier")?),
+                    ),
+                    None => (rest, None),
+                };
+                let name = of_the_run(name)?;
+                let object = self.objects.iter().position(|made| made.name == name);
+                let object = object.map(|at| self.objects.remove(at).id);
+                if let Some(id) = id.or(object) {
+                    self.foreign.push(Foreign {
+                        name,
+                        id,
+                        why: "the identifier the server answered with for it was another \
+                              object's, which was not touched"
+                            .into(),
+                    });
                 }
             }
             "object" => {
@@ -434,6 +537,7 @@ impl LedgerFile {
                 }
                 self.objects.push(Made {
                     id,
+                    place: self.places.get(&name).copied(),
                     name,
                     what: "listed in the ledger".into(),
                     kind: Some(kind),
@@ -462,16 +566,24 @@ impl LedgerFile {
     /// without the ledger saying so. One of the two is enough; if both are
     /// given, the ledger is of that run.
     pub fn to_clean(path: Option<&Path>, run: Option<&str>) -> Result<LedgerFile, String> {
+        LedgerFile::to_clean_held(path, run).map(|(_, ledger)| ledger)
+    }
+
+    /// The same, and the file, held.
+    pub(crate) fn to_clean_held(
+        path: Option<&Path>,
+        run: Option<&str>,
+    ) -> Result<(Option<Held>, LedgerFile), String> {
         let Some(path) = path else {
             let run = run.ok_or("neither a ledger nor the identifier of a run")?;
             if !is_run_id(run) {
                 return Err(format!("{run}: {RUN_ID_RULE}"));
             }
-            return Ok(LedgerFile::of_run(run));
+            return Ok((None, LedgerFile::of_run(run)));
         };
-        let file = LedgerFile::read(path)?;
+        let (held, file) = Held::open(path)?;
         let Some(run) = run else {
-            return Ok(file);
+            return Ok((Some(held), file));
         };
         if file.run != run {
             return Err(format!(
@@ -484,32 +596,24 @@ impl LedgerFile {
         // The names the ledger has were asked for; the others may have
         // been.
         ledger.possible.retain(|name| !file.names.contains(name));
-        Ok(LedgerFile {
+        let ledger = LedgerFile {
             possible: ledger.possible,
             ..file
-        })
+        };
+        Ok((Some(held), ledger))
     }
 
     /// Writes at the end of the ledger at `path` that nothing of its run is
     /// left.
     pub fn mark_clean(path: &Path) -> Result<(), String> {
-        let mut file = files::open_private(path)?;
-        let mut mark = || {
-            let mut text = String::new();
-            file.read_to_string(&mut text)?;
-            // Over a last line that was cut.
-            file.set_len(whole_lines(&text).len() as u64)?;
-            file.seek(SeekFrom::End(0))?;
-            file.write_all(b"clean\n")?;
-            file.sync_data()
-        };
-        mark().map_err(|error: io::Error| format!("{}: {error}", path.display()))
+        Held::open(path)?.0.mark_clean()
     }
 }
 
 /// `text` up to the end of its last whole line.
-fn whole_lines(text: &str) -> &str {
-    &text[..text.rfind('\n').map_or(0, |end| end + 1)]
+fn whole_lines(text: &[u8]) -> &[u8] {
+    let end = text.iter().rposition(|byte| *byte == b'\n');
+    &text[..end.map_or(0, |end| end + 1)]
 }
 
 /// What the identifier of a run is, as a refusal says it.
@@ -524,6 +628,19 @@ pub(crate) fn is_run_id(run: &str) -> bool {
 /// Whether `name` is one the probe gives: `kmipkit-probe-<run>-<n>`.
 pub fn is_probe_name(name: &str) -> bool {
     probe_name(name).is_some()
+}
+
+/// The type of the object the probe asks for with the name `name`: a run
+/// makes its key first, then, if it measures the items of a vendor, a key
+/// pair, and then certificates.
+pub(crate) fn kind_of(name: &str) -> Option<ObjectType> {
+    let (_, number) = probe_name(name)?;
+    Some(match number {
+        1 => ObjectType::SymmetricKey,
+        2 => ObjectType::PrivateKey,
+        3 => ObjectType::PublicKey,
+        _ => ObjectType::Certificate,
+    })
 }
 
 /// The run and the number of a name the probe gives.
@@ -568,7 +685,126 @@ mod tests {
             name: name.into(),
             what: "a key".into(),
             kind: Some(ObjectType::SymmetricKey),
+            place: Some(place(Channel::TtlvTls)),
         }
+    }
+
+    fn place(channel: Channel) -> Place {
+        Place {
+            channel,
+            version: Version::V2_1,
+            choice: Choice::standard(),
+        }
+    }
+
+    /// A cleanup works from the file it read and no other: not while its run
+    /// goes on, nor if something was written in it, or put in its place,
+    /// meanwhile.
+    #[cfg(unix)]
+    #[test]
+    fn a_ledger_that_changes_under_a_cleanup() {
+        let path = path("held");
+        let mut running = Ledger::new("ab12", SERVER, Some(path.clone())).unwrap();
+        running.reserve(place(Channel::TtlvTls)).unwrap();
+        let error = Held::open(&path).unwrap_err();
+        assert!(error.contains("still going on"), "{error}");
+        drop(running);
+        let text = fs::read_to_string(&path).unwrap();
+
+        let (held, _) = Held::open(&path).unwrap();
+        assert!(Held::open(&path).is_err());
+        fs::write(&path, format!("{text}name kmipkit-probe-ab12-2\n")).unwrap();
+        assert!(held.mark_clean().unwrap_err().contains("changed"));
+
+        let (held, _) = Held::open(&path).unwrap();
+        let other = path.with_extension("new");
+        private(&other, "no end of line");
+        fs::rename(&other, &path).unwrap();
+        assert!(held.mark_clean().unwrap_err().contains("changed"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "no end of line");
+        fs::remove_file(&path).unwrap();
+    }
+
+    /// The process ended in the middle of a character of the last line: the
+    /// lines before it are read, and the mark goes over it.
+    #[test]
+    fn a_last_line_cut_in_a_character() {
+        let path = path("cut");
+        let whole =
+            format!("{LEDGER_HEADER}\nrun ab12\nserver {SERVER}\nname kmipkit-probe-ab12-1\n");
+        private(&path, &whole);
+        let mut bytes = whole.clone().into_bytes();
+        bytes.extend(b"object kmipkit-probe-ab12-1 SymmetricKey \"\xc3");
+        fs::write(&path, bytes).unwrap();
+        assert_eq!(LedgerFile::read(&path).unwrap().names.len(), 1);
+        LedgerFile::mark_clean(&path).unwrap();
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            format!("{whole}clean\n")
+        );
+        fs::remove_file(&path).unwrap();
+    }
+
+    /// Only a failure says that there is no object: not an operation that
+    /// goes on, nor a status KMIP does not have.
+    #[test]
+    fn what_is_not_a_failure_may_have_made_it() {
+        use kmipkit::protocol::Enumerated;
+        for (status, made) in [
+            (ResultStatus::OperationFailed.into(), false),
+            (ResultStatus::OperationPending.into(), true),
+            (Enumerated::Unknown(0x8000_0001), true),
+        ] {
+            let mut ledger = Ledger::new("ab12", SERVER, None).unwrap();
+            let name = ledger.reserve(place(Channel::TtlvTls)).unwrap();
+            let error = kmipkit::Error::Server {
+                status,
+                reason: None,
+                message: None,
+                sent: None,
+            };
+            ledger.not_made(&error, &name);
+            assert_eq!(ledger.unanswered().len(), usize::from(made), "{status}");
+        }
+    }
+
+    /// Each object has the place of its name, and what was another's is known
+    /// by its identifier.
+    #[test]
+    fn places_and_identifiers_of_others() {
+        let path = path("places");
+        let mut ledger = Ledger::new("ab12", SERVER, Some(path.clone())).unwrap();
+        let (tls, https) = (place(Channel::TtlvTls), place(Channel::JsonHttps));
+        let first = ledger.reserve(tls).unwrap();
+        let second = ledger.reserve(https).unwrap();
+        ledger.record(a_key("7", &first)).unwrap();
+        let other = a_key("8", &second);
+        ledger.foreign(&other, "it is another's".into());
+        drop(ledger);
+        let read = LedgerFile::read(&path).unwrap();
+        assert_eq!(read.objects[0].place, Some(tls));
+        assert_eq!(read.places[&second], https);
+        assert_eq!(read.foreign[0].id, "8");
+        fs::remove_file(&path).unwrap();
+    }
+
+    /// The query of a path may be a credential: the ledger has its digest,
+    /// which tells one server from another.
+    #[test]
+    fn the_query_of_the_path_is_not_written() {
+        let of = |path: &str| {
+            server_text(&Address {
+                host: "kms".into(),
+                tls_port: 5696,
+                https_port: 9998,
+                https_path: path.into(),
+                tls: kmipkit::transport::tls::TlsConfig::new(),
+            })
+        };
+        let text = of("/kmip?access_token=hunter2");
+        assert!(!text.contains("hunter2") && text.contains("\"/kmip\""));
+        assert_ne!(text, of("/kmip?access_token=hunter3"));
+        assert_ne!(text, of("/kmip"));
     }
 
     #[test]
@@ -610,7 +846,8 @@ mod tests {
              object kmipkit-probe-ab12-1 PrivateKey \"an id with \\\"spaces\\\"\"\n\
              name kmipkit-probe-ab12-2\nunused kmipkit-probe-ab12-2\n\
              name kmipkit-probe-ab12-4\nobject kmipkit-probe-ab12-4 Certificate \"of another\"\n\
-             foreign kmipkit-probe-ab12-4\nname kmipkit-probe-ab12-3",
+             foreign kmipkit-probe-ab12-4\n\
+             place {\"channel\":\"json-https\",\"version\":\"2.0\",\"settings\":{}}\nname kmipkit-probe-ab12-3",
         )
         .unwrap();
         assert_eq!(file.run, "ab12");
@@ -622,7 +859,9 @@ mod tests {
         };
         assert_eq!(made.id, "an id with \"spaces\"");
         assert_eq!(made.kind, Some(ObjectType::PrivateKey));
-        let place = file.place.unwrap();
+        assert_eq!(file.foreign[0].id, "of another");
+        assert_eq!(file.place.unwrap().version, Version::V2_0);
+        let place = made.place.unwrap();
         assert_eq!(place.channel, Channel::JsonHttps);
         assert_eq!(place.choice.get(Knob::TagNames), Knob::TagNames.values()[1]);
         assert_eq!(read_place(&place_text(place)).unwrap().choice, place.choice);
@@ -686,7 +925,7 @@ mod tests {
         let path = path("ledger");
         let mut ledger = Ledger::new("ab12", SERVER, Some(path.clone())).unwrap();
         let read = || fs::read_to_string(&path).unwrap();
-        let name = ledger.reserve().unwrap();
+        let name = ledger.reserve(place(Channel::TtlvTls)).unwrap();
         assert!(read().ends_with(&format!("name {name}\n")));
         assert!(Ledger::new("ab12", SERVER, Some(path.clone())).is_err());
 
@@ -695,14 +934,12 @@ mod tests {
         let ends = format!("name {name}\nobject {name} SymmetricKey \"7\"\n");
         assert!(read().ends_with(&ends));
         assert_eq!(LedgerFile::read(&path).unwrap().objects[0].id, "7");
-        LedgerFile::mark_clean(&path).unwrap();
-        assert!(LedgerFile::read(&path).unwrap().clean);
 
         fs::write(&path, "").unwrap();
-        assert!(ledger.reserve().is_err());
-        assert_eq!(ledger.names, [name]);
+        assert!(ledger.reserve(place(Channel::TtlvTls)).is_err());
+        assert_eq!(ledger.names, [(name, place(Channel::TtlvTls))]);
         fs::remove_file(&path).unwrap();
-        assert!(ledger.reserve().is_err());
+        assert!(ledger.reserve(place(Channel::TtlvTls)).is_err());
     }
 
     /// A ledger is its owner's alone; one that is a link, or that others can
@@ -740,7 +977,7 @@ mod tests {
         let before = fs::read_to_string(&other).unwrap();
         fs::remove_file(&path).unwrap();
         symlink(&other, &path).unwrap();
-        assert!(ledger.reserve().is_err());
+        assert!(ledger.reserve(place(Channel::TtlvTls)).is_err());
         assert_eq!(fs::read_to_string(&other).unwrap(), before);
         for path in [&path, &link, &other] {
             fs::remove_file(path).unwrap();

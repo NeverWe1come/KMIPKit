@@ -86,7 +86,7 @@ A text that is not there is null.
 | Function | What it gives |
 |---|---|
 | `kmip_probe_result_exit` | `KMIP_PROBE_EXIT_DONE` (0), `KMIP_PROBE_EXIT_FAILED` (1) or `KMIP_PROBE_EXIT_NEEDS_PERSON` (2): [the exit codes of the command](../probe.md#running-it). |
-| `kmip_probe_result_stopped` | Whether it was [told to stop](#stopping-it) before it had measured everything. |
+| `kmip_probe_result_stopped` | Whether it was [told to stop](#stopping-it), while it measured or cleaned up. |
 | `kmip_probe_result_run` | The identifier of the run. |
 | `kmip_probe_result_problem_count`, `kmip_probe_result_problem_at` | Why it did not end with `KMIP_PROBE_EXIT_DONE`. |
 | `kmip_probe_result_vendor_identification`, `kmip_probe_result_server_name`, `kmip_probe_result_product_name`, `kmip_probe_result_server_version` | What the server said of itself. |
@@ -171,7 +171,7 @@ static kmip_status measure(kmip_probe_options *options, kmip_probe_result **resu
 }
 ```
 
-The connection or the request under way is waited for (at most `timeout_ms`),
+The connection or the request under way is waited for (at most `exchange_timeout_ms`),
 the cleanup runs, and `kmip_probe_result_stopped` says it: the result has
 `KMIP_PROBE_EXIT_FAILED`, no profile, and the settings that were not reached as
 `KMIP_PROBE_OUTCOME_NOT_PROBED`. Told to stop before it starts, a run sends
