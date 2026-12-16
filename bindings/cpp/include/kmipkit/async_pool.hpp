@@ -23,6 +23,10 @@
 
 namespace kmipkit {
 
+namespace detail {
+class Arena;
+} // namespace detail
+
 /// Asynchronous KMIP connection pool backed by `kmip_async_pool`.
 ///
 /// Operations return `std::future<Response>` and accept an optional `std::stop_token`
@@ -219,12 +223,17 @@ public:
 
 private:
     friend class Batch;
+    friend class detail::Bound<AsyncPool>;
 
     explicit AsyncPool(std::shared_ptr<detail::AsyncPoolState> state) noexcept;
 
+    /// The payload of a request for C, in an arena. It is made once the request is to be sent, so
+    /// that what is wrong in it is in the future, as any other failure.
+    using ToC = std::function<const void*(detail::Arena&)>;
+
     void submit_c(
         std::uint32_t op,
-        const void* c_request,
+        const ToC& request,
         const CallOptions& call,
         std::stop_token stop,
         std::function<void(const void* raw_response)> on_ok,
@@ -233,7 +242,7 @@ private:
     template <typename Response, typename Parser>
     std::future<Response> send_c(
         std::uint32_t op,
-        const void* c_request,
+        const ToC& request,
         const CallOptions& call,
         std::stop_token stop,
         Parser parser) const {
@@ -241,7 +250,7 @@ private:
         auto future = promise->get_future();
         submit_c(
             op,
-            c_request,
+            request,
             call,
             std::move(stop),
             [promise, parser = std::move(parser)](const void* raw) {
@@ -257,7 +266,7 @@ private:
 
     std::future<Item> send_raw_c(
         std::uint32_t op,
-        const void* c_request,
+        const ToC& request,
         const CallOptions& call,
         std::stop_token stop) const;
 

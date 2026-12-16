@@ -20,7 +20,39 @@
 
 namespace kmipkit {
 
-/// Base CRTP fluent call returned by shortcut methods on `Client` and `AsyncPool`.
+namespace detail {
+
+/// What a `Client` or an `AsyncPool` is open on, for a later call: the object itself may be
+/// destroyed by then, which is then closed, or open on another server. Copies are the same.
+template <typename Owner>
+class Bound {
+public:
+    /// An `Owner` that does not close what it is open on.
+    class Lock {
+    public:
+        explicit Lock(const Bound& bound) : owner_(bound.state_.lock()) {}
+        Lock(const Lock&) = delete;
+        Lock& operator=(const Lock&) = delete;
+        ~Lock() noexcept { owner_.state_.reset(); }
+
+        Owner* operator->() const noexcept { return &owner_; }
+
+    private:
+        mutable Owner owner_;
+    };
+
+    explicit Bound(const Owner& owner) noexcept : state_(owner.state_) {}
+
+    [[nodiscard]] Lock lock() const { return Lock(*this); }
+
+private:
+    typename decltype(Owner::state_)::weak_type state_;
+};
+
+} // namespace detail
+
+/// Base CRTP fluent call returned by shortcut methods on `Client` and `AsyncPool`. It is sent
+/// where that object was open when the call was made, and throws if that is closed by then.
 ///
 /// `Sender` is an internal callable taking `(const Request&, const CallOptions&, std::stop_token)`
 /// and returning either `Response` (for `Client`) or `std::future<Response>` (for `AsyncPool`).
@@ -136,6 +168,7 @@ public:
     [[nodiscard]] Request into_request() { return std::move(request_); }
 
     /// Sends the request and returns the response (or `std::future<Response>` on `AsyncPool`).
+    /// `stop` is looked at before the request is sent: a request already sent is not cancelled.
     Result send(std::stop_token stop = {}) {
         return send_fn_(request_, call_, std::move(stop));
     }

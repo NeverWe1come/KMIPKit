@@ -47,7 +47,8 @@ Log messages never include key material, passwords, or plaintext data. One line
 has the program's own words: the `what()` of an exception that a function of a
 [`Handler`](server-requests.md#configuring-a-handler) threw, with the target
 `kmipkit`. Without a function it goes to the standard error, also when
-`KMIPKIT_LOG_FILE` names a file for the library's lines.
+`KMIPKIT_LOG_FILE` names a file for the library's lines. A handler that fails
+inside the function of the logs writes no line of its own.
 
 ## Tracing exchanges
 

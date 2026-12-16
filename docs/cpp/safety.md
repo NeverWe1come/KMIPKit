@@ -5,10 +5,13 @@ Part of the [C++ guide](../cpp.md). See also [secrets in memory](../secrets.md).
 ## RAII and ownership
 
 Every native handle (`Client`, `Pool`, `AsyncPool`, `Batch`, `Listener`,
-`Connection`, `ProbeStop`, `ScopedLogger`) is a move-only RAII type. Calling
-`.close()` releases the handle early and is idempotent; calling any operation
-on a closed or moved-from handle throws `kmipkit::LibraryError` rather than
-dereferencing null or freed memory.
+`Connection`, `ProbeStop`, `ScopedLogger`) is a move-only RAII type. The
+`close()` of a `Client`, a `Pool`, an `AsyncPool`, a `Listener` or a
+`Connection` releases the handle early and is idempotent; the others are
+released when they are destroyed. An operation on a closed or moved-from handle
+throws `kmipkit::LibraryError` (`Listener::accept`, `ListenerClosedError`)
+rather than dereferencing null or freed memory; what only looks, such as
+`is_open()` or `Listener::port()`, answers false or 0.
 
 Objects may be destroyed in any order: a borrowed `Client` keeps its `Pool`
 alive, and a `Batch` keeps its client or pool. `pool.close()` waits for the

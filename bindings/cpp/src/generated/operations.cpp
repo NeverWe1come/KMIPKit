@@ -108,7 +108,7 @@ ArchiveRequest from_c(const kmip_archive_request& c) {
 kmip_cancel_request* to_c(const CancelRequest& value, Arena& arena) {
     auto* c = arena.alloc<kmip_cancel_request>();
     c->size = sizeof(kmip_cancel_request);
-    c->asynchronous_correlation_value = arena.bytes(value.asynchronous_correlation_value);
+    c->asynchronous_correlation_value = arena.present(value.asynchronous_correlation_value);
     return c;
 }
 
@@ -134,7 +134,7 @@ kmip_certify_request* to_c(const CertifyRequest& value, Arena& arena) {
     c->certificate_request_type = (value.certificate_request_type.has_value() ? static_cast<std::uint32_t>(*value.certificate_request_type) : 0u);
     c->certificate_request_value = arena.optional_bytes(value.certificate_request_value);
     c->attributes = arena.optional_attributes(value.attributes);
-    c->protection_storage_masks = arena.u32_list(value.protection_storage_masks);
+    c->protection_storage_masks = arena.optional_u32_list(value.protection_storage_masks);
     return c;
 }
 
@@ -152,7 +152,7 @@ CertifyRequest from_c(const kmip_certify_request& c) {
     out.certificate_request_type = detail::get_optional_enum<spec::CertificateRequestType>(c.certificate_request_type);
     out.certificate_request_value = detail::get_optional_bytes(c.certificate_request_value);
     out.attributes = detail::get_optional_attributes(c.attributes);
-    out.protection_storage_masks = detail::get_u32_list<spec::ProtectionStorageMask>(c.protection_storage_masks);
+    out.protection_storage_masks = detail::get_optional_u32_list<spec::ProtectionStorageMask>(c.protection_storage_masks);
     return out;
 }
 
@@ -191,7 +191,7 @@ kmip_create_request* to_c(const CreateRequest& value, Arena& arena) {
     c->size = sizeof(kmip_create_request);
     c->object_type = static_cast<std::uint32_t>(value.object_type);
     c->attributes = arena.attributes(value.attributes);
-    c->protection_storage_masks = arena.u32_list(value.protection_storage_masks);
+    c->protection_storage_masks = arena.optional_u32_list(value.protection_storage_masks);
     return c;
 }
 
@@ -208,7 +208,7 @@ CreateRequest from_c(const kmip_create_request& c) {
     CreateRequest out{};
     out.object_type = static_cast<spec::ObjectType>(c.object_type);
     out.attributes = detail::get_attributes(c.attributes);
-    out.protection_storage_masks = detail::get_u32_list<spec::ProtectionStorageMask>(c.protection_storage_masks);
+    out.protection_storage_masks = detail::get_optional_u32_list<spec::ProtectionStorageMask>(c.protection_storage_masks);
     return out;
 }
 
@@ -264,9 +264,9 @@ kmip_create_key_pair_request* to_c(const CreateKeyPairRequest& value, Arena& are
     c->common_attributes = arena.optional_attributes(value.common_attributes);
     c->private_key_attributes = arena.optional_attributes(value.private_key_attributes);
     c->public_key_attributes = arena.optional_attributes(value.public_key_attributes);
-    c->common_protection_storage_masks = arena.u32_list(value.common_protection_storage_masks);
-    c->private_protection_storage_masks = arena.u32_list(value.private_protection_storage_masks);
-    c->public_protection_storage_masks = arena.u32_list(value.public_protection_storage_masks);
+    c->common_protection_storage_masks = arena.optional_u32_list(value.common_protection_storage_masks);
+    c->private_protection_storage_masks = arena.optional_u32_list(value.private_protection_storage_masks);
+    c->public_protection_storage_masks = arena.optional_u32_list(value.public_protection_storage_masks);
     c->seed = arena.optional_secret(value.seed);
     return c;
 }
@@ -285,9 +285,9 @@ CreateKeyPairRequest from_c(const kmip_create_key_pair_request& c) {
     out.common_attributes = detail::get_optional_attributes(c.common_attributes);
     out.private_key_attributes = detail::get_optional_attributes(c.private_key_attributes);
     out.public_key_attributes = detail::get_optional_attributes(c.public_key_attributes);
-    out.common_protection_storage_masks = detail::get_u32_list<spec::ProtectionStorageMask>(c.common_protection_storage_masks);
-    out.private_protection_storage_masks = detail::get_u32_list<spec::ProtectionStorageMask>(c.private_protection_storage_masks);
-    out.public_protection_storage_masks = detail::get_u32_list<spec::ProtectionStorageMask>(c.public_protection_storage_masks);
+    out.common_protection_storage_masks = detail::get_optional_u32_list<spec::ProtectionStorageMask>(c.common_protection_storage_masks);
+    out.private_protection_storage_masks = detail::get_optional_u32_list<spec::ProtectionStorageMask>(c.private_protection_storage_masks);
+    out.public_protection_storage_masks = detail::get_optional_u32_list<spec::ProtectionStorageMask>(c.public_protection_storage_masks);
     out.seed = detail::get_optional_secret(c.seed);
     return out;
 }
@@ -302,7 +302,7 @@ kmip_create_split_key_request* to_c(const CreateSplitKeyRequest& value, Arena& a
     c->split_key_method = static_cast<std::uint32_t>(value.split_key_method);
     c->prime_field_size = arena.optional_bytes(value.prime_field_size);
     c->attributes = arena.attributes(value.attributes);
-    c->protection_storage_masks = arena.u32_list(value.protection_storage_masks);
+    c->protection_storage_masks = arena.optional_u32_list(value.protection_storage_masks);
     return c;
 }
 
@@ -323,7 +323,7 @@ CreateSplitKeyRequest from_c(const kmip_create_split_key_request& c) {
     out.split_key_method = static_cast<spec::SplitKeyMethod>(c.split_key_method);
     out.prime_field_size = detail::get_optional_bytes(c.prime_field_size);
     out.attributes = detail::get_attributes(c.attributes);
-    out.protection_storage_masks = detail::get_u32_list<spec::ProtectionStorageMask>(c.protection_storage_masks);
+    out.protection_storage_masks = detail::get_optional_u32_list<spec::ProtectionStorageMask>(c.protection_storage_masks);
     return out;
 }
 
@@ -378,7 +378,7 @@ kmip_decapsulate_request* to_c(const DecapsulateRequest& value, Arena& arena) {
     c->size = sizeof(kmip_decapsulate_request);
     c->unique_identifier = arena.id(value.unique_identifier);
     c->cryptographic_parameters = arena.optional_item(value.cryptographic_parameters);
-    c->data = arena.secret(value.data);
+    c->data = arena.present(value.data.span());
     c->attributes = arena.optional_attributes(value.attributes);
     return c;
 }
@@ -870,7 +870,7 @@ kmip_join_split_key_request* to_c(const JoinSplitKeyRequest& value, Arena& arena
     c->unique_identifiers = arena.ids(value.unique_identifiers);
     c->secret_data_type = (value.secret_data_type.has_value() ? static_cast<std::uint32_t>(*value.secret_data_type) : 0u);
     c->attributes = arena.optional_attributes(value.attributes);
-    c->protection_storage_masks = arena.u32_list(value.protection_storage_masks);
+    c->protection_storage_masks = arena.optional_u32_list(value.protection_storage_masks);
     return c;
 }
 
@@ -888,7 +888,7 @@ JoinSplitKeyRequest from_c(const kmip_join_split_key_request& c) {
     out.unique_identifiers = detail::get_ids(c.unique_identifiers);
     out.secret_data_type = detail::get_optional_enum<spec::SecretDataType>(c.secret_data_type);
     out.attributes = detail::get_optional_attributes(c.attributes);
-    out.protection_storage_masks = detail::get_u32_list<spec::ProtectionStorageMask>(c.protection_storage_masks);
+    out.protection_storage_masks = detail::get_optional_u32_list<spec::ProtectionStorageMask>(c.protection_storage_masks);
     return out;
 }
 
@@ -1203,7 +1203,7 @@ PKCS11Request from_c(const kmip_pkcs11_request& c) {
 kmip_poll_request* to_c(const PollRequest& value, Arena& arena) {
     auto* c = arena.alloc<kmip_poll_request>();
     c->size = sizeof(kmip_poll_request);
-    c->asynchronous_correlation_value = arena.bytes(value.asynchronous_correlation_value);
+    c->asynchronous_correlation_value = arena.present(value.asynchronous_correlation_value);
     return c;
 }
 
@@ -1224,7 +1224,7 @@ PollRequest from_c(const kmip_poll_request& c) {
 kmip_process_request* to_c(const ProcessRequest& value, Arena& arena) {
     auto* c = arena.alloc<kmip_process_request>();
     c->size = sizeof(kmip_process_request);
-    c->asynchronous_correlation_value = arena.bytes(value.asynchronous_correlation_value);
+    c->asynchronous_correlation_value = arena.present(value.asynchronous_correlation_value);
     return c;
 }
 
@@ -1293,7 +1293,7 @@ QueryResponse from_c(const kmip_query_response& c) {
     out.capability_information = detail::get_items(c.capability_information);
     out.client_registration_methods = detail::get_u32_list<spec::ClientRegistrationMethod>(c.client_registration_methods);
     out.defaults_information = detail::get_optional_item(c.defaults_information);
-    out.protection_storage_masks = detail::get_u32_list<spec::ProtectionStorageMask>(c.protection_storage_masks);
+    out.protection_storage_masks = detail::get_optional_u32_list<spec::ProtectionStorageMask>(c.protection_storage_masks);
     out.credential_information = detail::get_optional_item(c.credential_information);
     out.info = detail::get_response_info(
         c.raw_ttlv, c.raw_json, c.raw_xml, c.extensions, c.unread_attributes);
@@ -1339,7 +1339,7 @@ kmip_re_certify_request* to_c(const ReCertifyRequest& value, Arena& arena) {
     c->certificate_request_value = arena.optional_bytes(value.certificate_request_value);
     c->offset = arena.optional_u32(value.offset);
     c->attributes = arena.optional_attributes(value.attributes);
-    c->protection_storage_masks = arena.u32_list(value.protection_storage_masks);
+    c->protection_storage_masks = arena.optional_u32_list(value.protection_storage_masks);
     return c;
 }
 
@@ -1359,7 +1359,7 @@ ReCertifyRequest from_c(const kmip_re_certify_request& c) {
     out.certificate_request_value = detail::get_optional_bytes(c.certificate_request_value);
     out.offset = detail::get_optional_u32(c.offset);
     out.attributes = detail::get_optional_attributes(c.attributes);
-    out.protection_storage_masks = detail::get_u32_list<spec::ProtectionStorageMask>(c.protection_storage_masks);
+    out.protection_storage_masks = detail::get_optional_u32_list<spec::ProtectionStorageMask>(c.protection_storage_masks);
     return out;
 }
 
@@ -1369,7 +1369,7 @@ kmip_re_key_request* to_c(const ReKeyRequest& value, Arena& arena) {
     c->unique_identifier = arena.optional_id(value.unique_identifier);
     c->offset = arena.optional_u32(value.offset);
     c->attributes = arena.optional_attributes(value.attributes);
-    c->protection_storage_masks = arena.u32_list(value.protection_storage_masks);
+    c->protection_storage_masks = arena.optional_u32_list(value.protection_storage_masks);
     return c;
 }
 
@@ -1386,7 +1386,7 @@ ReKeyRequest from_c(const kmip_re_key_request& c) {
     out.unique_identifier = detail::get_optional_id(c.unique_identifier);
     out.offset = detail::get_optional_u32(c.offset);
     out.attributes = detail::get_optional_attributes(c.attributes);
-    out.protection_storage_masks = detail::get_u32_list<spec::ProtectionStorageMask>(c.protection_storage_masks);
+    out.protection_storage_masks = detail::get_optional_u32_list<spec::ProtectionStorageMask>(c.protection_storage_masks);
     return out;
 }
 
@@ -1398,9 +1398,9 @@ kmip_re_key_key_pair_request* to_c(const ReKeyKeyPairRequest& value, Arena& aren
     c->common_attributes = arena.optional_attributes(value.common_attributes);
     c->private_key_attributes = arena.optional_attributes(value.private_key_attributes);
     c->public_key_attributes = arena.optional_attributes(value.public_key_attributes);
-    c->common_protection_storage_masks = arena.u32_list(value.common_protection_storage_masks);
-    c->private_protection_storage_masks = arena.u32_list(value.private_protection_storage_masks);
-    c->public_protection_storage_masks = arena.u32_list(value.public_protection_storage_masks);
+    c->common_protection_storage_masks = arena.optional_u32_list(value.common_protection_storage_masks);
+    c->private_protection_storage_masks = arena.optional_u32_list(value.private_protection_storage_masks);
+    c->public_protection_storage_masks = arena.optional_u32_list(value.public_protection_storage_masks);
     return c;
 }
 
@@ -1420,9 +1420,9 @@ ReKeyKeyPairRequest from_c(const kmip_re_key_key_pair_request& c) {
     out.common_attributes = detail::get_optional_attributes(c.common_attributes);
     out.private_key_attributes = detail::get_optional_attributes(c.private_key_attributes);
     out.public_key_attributes = detail::get_optional_attributes(c.public_key_attributes);
-    out.common_protection_storage_masks = detail::get_u32_list<spec::ProtectionStorageMask>(c.common_protection_storage_masks);
-    out.private_protection_storage_masks = detail::get_u32_list<spec::ProtectionStorageMask>(c.private_protection_storage_masks);
-    out.public_protection_storage_masks = detail::get_u32_list<spec::ProtectionStorageMask>(c.public_protection_storage_masks);
+    out.common_protection_storage_masks = detail::get_optional_u32_list<spec::ProtectionStorageMask>(c.common_protection_storage_masks);
+    out.private_protection_storage_masks = detail::get_optional_u32_list<spec::ProtectionStorageMask>(c.private_protection_storage_masks);
+    out.public_protection_storage_masks = detail::get_optional_u32_list<spec::ProtectionStorageMask>(c.public_protection_storage_masks);
     return out;
 }
 
@@ -1476,7 +1476,7 @@ kmip_register_request* to_c(const RegisterRequest& value, Arena& arena) {
     c->object_type = static_cast<std::uint32_t>(value.object_type);
     c->attributes = arena.attributes(value.attributes);
     c->object = arena.item(value.object);
-    c->protection_storage_masks = arena.u32_list(value.protection_storage_masks);
+    c->protection_storage_masks = arena.optional_u32_list(value.protection_storage_masks);
     return c;
 }
 
@@ -1493,7 +1493,7 @@ RegisterRequest from_c(const kmip_register_request& c) {
     out.object_type = static_cast<spec::ObjectType>(c.object_type);
     out.attributes = detail::get_attributes(c.attributes);
     out.object = detail::get_item(c.object);
-    out.protection_storage_masks = detail::get_u32_list<spec::ProtectionStorageMask>(c.protection_storage_masks);
+    out.protection_storage_masks = detail::get_optional_u32_list<spec::ProtectionStorageMask>(c.protection_storage_masks);
     return out;
 }
 
@@ -1546,7 +1546,7 @@ RNGRetrieveRequest from_c(const kmip_rng_retrieve_request& c) {
 kmip_rng_seed_request* to_c(const RNGSeedRequest& value, Arena& arena) {
     auto* c = arena.alloc<kmip_rng_seed_request>();
     c->size = sizeof(kmip_rng_seed_request);
-    c->data = arena.secret(value.data);
+    c->data = arena.present(value.data.span());
     return c;
 }
 
@@ -1793,11 +1793,9 @@ std::string Client::preview_request(const ActivateRequest& request, const CallOp
 
 std::future<ActivateResponse> AsyncPool::activate(
     const ActivateRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<ActivateResponse>(
         spec::to_raw(spec::Operation::Activate),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> ActivateResponse {
@@ -1814,9 +1812,11 @@ std::future<ActivateResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const ActivateRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Activate), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Activate),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -1909,11 +1909,9 @@ std::string Client::preview_request(const AddAttributeRequest& request, const Ca
 
 std::future<AddAttributeResponse> AsyncPool::add_attribute(
     const AddAttributeRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<AddAttributeResponse>(
         spec::to_raw(spec::Operation::AddAttribute),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> AddAttributeResponse {
@@ -1930,9 +1928,11 @@ std::future<AddAttributeResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const AddAttributeRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::AddAttribute), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::AddAttribute),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -2028,11 +2028,9 @@ std::string Client::preview_request(const AdjustAttributeRequest& request, const
 
 std::future<AdjustAttributeResponse> AsyncPool::adjust_attribute(
     const AdjustAttributeRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<AdjustAttributeResponse>(
         spec::to_raw(spec::Operation::AdjustAttribute),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> AdjustAttributeResponse {
@@ -2049,9 +2047,11 @@ std::future<AdjustAttributeResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const AdjustAttributeRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::AdjustAttribute), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::AdjustAttribute),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -2143,11 +2143,9 @@ std::string Client::preview_request(const ArchiveRequest& request, const CallOpt
 
 std::future<ArchiveResponse> AsyncPool::archive(
     const ArchiveRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<ArchiveResponse>(
         spec::to_raw(spec::Operation::Archive),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> ArchiveResponse {
@@ -2164,9 +2162,11 @@ std::future<ArchiveResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const ArchiveRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Archive), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Archive),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -2258,11 +2258,9 @@ std::string Client::preview_request(const CancelRequest& request, const CallOpti
 
 std::future<CancelResponse> AsyncPool::cancel(
     const CancelRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<CancelResponse>(
         spec::to_raw(spec::Operation::Cancel),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> CancelResponse {
@@ -2279,9 +2277,11 @@ std::future<CancelResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const CancelRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Cancel), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Cancel),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -2376,11 +2376,9 @@ std::string Client::preview_request(const CertifyRequest& request, const CallOpt
 
 std::future<CertifyResponse> AsyncPool::certify(
     const CertifyRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<CertifyResponse>(
         spec::to_raw(spec::Operation::Certify),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> CertifyResponse {
@@ -2397,9 +2395,11 @@ std::future<CertifyResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const CertifyRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Certify), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Certify),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -2491,11 +2491,9 @@ std::string Client::preview_request(const CheckRequest& request, const CallOptio
 
 std::future<CheckResponse> AsyncPool::check(
     const CheckRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<CheckResponse>(
         spec::to_raw(spec::Operation::Check),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> CheckResponse {
@@ -2512,9 +2510,11 @@ std::future<CheckResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const CheckRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Check), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Check),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -2607,11 +2607,9 @@ std::string Client::preview_request(const CreateRequest& request, const CallOpti
 
 std::future<CreateResponse> AsyncPool::create(
     const CreateRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<CreateResponse>(
         spec::to_raw(spec::Operation::Create),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> CreateResponse {
@@ -2628,9 +2626,11 @@ std::future<CreateResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const CreateRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Create), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Create),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -2724,11 +2724,9 @@ std::string Client::preview_request(const CreateCredentialRequest& request, cons
 
 std::future<CreateCredentialResponse> AsyncPool::create_credential(
     const CreateCredentialRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<CreateCredentialResponse>(
         spec::to_raw(spec::Operation::CreateCredential),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> CreateCredentialResponse {
@@ -2745,9 +2743,11 @@ std::future<CreateCredentialResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const CreateCredentialRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::CreateCredential), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::CreateCredential),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -2840,11 +2840,9 @@ std::string Client::preview_request(const CreateGroupRequest& request, const Cal
 
 std::future<CreateGroupResponse> AsyncPool::create_group(
     const CreateGroupRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<CreateGroupResponse>(
         spec::to_raw(spec::Operation::CreateGroup),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> CreateGroupResponse {
@@ -2861,9 +2859,11 @@ std::future<CreateGroupResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const CreateGroupRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::CreateGroup), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::CreateGroup),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -2967,11 +2967,9 @@ std::string Client::preview_request(const CreateKeyPairRequest& request, const C
 
 std::future<CreateKeyPairResponse> AsyncPool::create_key_pair(
     const CreateKeyPairRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<CreateKeyPairResponse>(
         spec::to_raw(spec::Operation::CreateKeyPair),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> CreateKeyPairResponse {
@@ -2988,9 +2986,11 @@ std::future<CreateKeyPairResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const CreateKeyPairRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::CreateKeyPair), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::CreateKeyPair),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -3083,11 +3083,9 @@ std::string Client::preview_request(const CreateSplitKeyRequest& request, const 
 
 std::future<CreateSplitKeyResponse> AsyncPool::create_split_key(
     const CreateSplitKeyRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<CreateSplitKeyResponse>(
         spec::to_raw(spec::Operation::CreateSplitKey),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> CreateSplitKeyResponse {
@@ -3104,9 +3102,11 @@ std::future<CreateSplitKeyResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const CreateSplitKeyRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::CreateSplitKey), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::CreateSplitKey),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -3199,11 +3199,9 @@ std::string Client::preview_request(const CreateUserRequest& request, const Call
 
 std::future<CreateUserResponse> AsyncPool::create_user(
     const CreateUserRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<CreateUserResponse>(
         spec::to_raw(spec::Operation::CreateUser),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> CreateUserResponse {
@@ -3220,9 +3218,11 @@ std::future<CreateUserResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const CreateUserRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::CreateUser), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::CreateUser),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -3317,11 +3317,9 @@ std::string Client::preview_request(const DeactivateRequest& request, const Call
 
 std::future<DeactivateResponse> AsyncPool::deactivate(
     const DeactivateRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<DeactivateResponse>(
         spec::to_raw(spec::Operation::Deactivate),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> DeactivateResponse {
@@ -3338,9 +3336,11 @@ std::future<DeactivateResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const DeactivateRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Deactivate), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Deactivate),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -3439,11 +3439,9 @@ std::string Client::preview_request(const DecapsulateRequest& request, const Cal
 
 std::future<DecapsulateResponse> AsyncPool::decapsulate(
     const DecapsulateRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<DecapsulateResponse>(
         spec::to_raw(spec::Operation::Decapsulate),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> DecapsulateResponse {
@@ -3460,9 +3458,11 @@ std::future<DecapsulateResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const DecapsulateRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Decapsulate), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Decapsulate),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -3563,11 +3563,9 @@ std::string Client::preview_request(const DecryptRequest& request, const CallOpt
 
 std::future<DecryptResponse> AsyncPool::decrypt(
     const DecryptRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<DecryptResponse>(
         spec::to_raw(spec::Operation::Decrypt),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> DecryptResponse {
@@ -3584,9 +3582,11 @@ std::future<DecryptResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const DecryptRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Decrypt), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Decrypt),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -3686,11 +3686,9 @@ std::string Client::preview_request(const DelegatedLoginRequest& request, const 
 
 std::future<DelegatedLoginResponse> AsyncPool::delegated_login(
     const DelegatedLoginRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<DelegatedLoginResponse>(
         spec::to_raw(spec::Operation::DelegatedLogin),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> DelegatedLoginResponse {
@@ -3707,9 +3705,11 @@ std::future<DelegatedLoginResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const DelegatedLoginRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::DelegatedLogin), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::DelegatedLogin),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -3807,11 +3807,9 @@ std::string Client::preview_request(const DeleteAttributeRequest& request, const
 
 std::future<DeleteAttributeResponse> AsyncPool::delete_attribute(
     const DeleteAttributeRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<DeleteAttributeResponse>(
         spec::to_raw(spec::Operation::DeleteAttribute),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> DeleteAttributeResponse {
@@ -3828,9 +3826,11 @@ std::future<DeleteAttributeResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const DeleteAttributeRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::DeleteAttribute), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::DeleteAttribute),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -3924,11 +3924,9 @@ std::string Client::preview_request(const DeriveKeyRequest& request, const CallO
 
 std::future<DeriveKeyResponse> AsyncPool::derive_key(
     const DeriveKeyRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<DeriveKeyResponse>(
         spec::to_raw(spec::Operation::DeriveKey),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> DeriveKeyResponse {
@@ -3945,9 +3943,11 @@ std::future<DeriveKeyResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const DeriveKeyRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::DeriveKey), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::DeriveKey),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -4039,11 +4039,9 @@ std::string Client::preview_request(const DestroyRequest& request, const CallOpt
 
 std::future<DestroyResponse> AsyncPool::destroy(
     const DestroyRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<DestroyResponse>(
         spec::to_raw(spec::Operation::Destroy),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> DestroyResponse {
@@ -4060,9 +4058,11 @@ std::future<DestroyResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const DestroyRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Destroy), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Destroy),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -4160,11 +4160,9 @@ std::string Client::preview_request(const DiscoverVersionsRequest& request, cons
 
 std::future<DiscoverVersionsResponse> AsyncPool::discover_versions(
     const DiscoverVersionsRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<DiscoverVersionsResponse>(
         spec::to_raw(spec::Operation::DiscoverVersions),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> DiscoverVersionsResponse {
@@ -4181,9 +4179,11 @@ std::future<DiscoverVersionsResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const DiscoverVersionsRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::DiscoverVersions), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::DiscoverVersions),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -4282,11 +4282,9 @@ std::string Client::preview_request(const EncapsulateRequest& request, const Cal
 
 std::future<EncapsulateResponse> AsyncPool::encapsulate(
     const EncapsulateRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<EncapsulateResponse>(
         spec::to_raw(spec::Operation::Encapsulate),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> EncapsulateResponse {
@@ -4303,9 +4301,11 @@ std::future<EncapsulateResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const EncapsulateRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Encapsulate), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Encapsulate),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -4406,11 +4406,9 @@ std::string Client::preview_request(const EncryptRequest& request, const CallOpt
 
 std::future<EncryptResponse> AsyncPool::encrypt(
     const EncryptRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<EncryptResponse>(
         spec::to_raw(spec::Operation::Encrypt),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> EncryptResponse {
@@ -4427,9 +4425,11 @@ std::future<EncryptResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const EncryptRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Encrypt), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Encrypt),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -4526,11 +4526,9 @@ std::string Client::preview_request(const ExportRequest& request, const CallOpti
 
 std::future<ExportResponse> AsyncPool::export_object(
     const ExportRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<ExportResponse>(
         spec::to_raw(spec::Operation::Export),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> ExportResponse {
@@ -4547,9 +4545,11 @@ std::future<ExportResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const ExportRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Export), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Export),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -4645,11 +4645,9 @@ std::string Client::preview_request(const GetRequest& request, const CallOptions
 
 std::future<GetResponse> AsyncPool::get(
     const GetRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<GetResponse>(
         spec::to_raw(spec::Operation::Get),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> GetResponse {
@@ -4666,9 +4664,11 @@ std::future<GetResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const GetRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Get), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Get),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -4763,11 +4763,9 @@ std::string Client::preview_request(const GetAttributeListRequest& request, cons
 
 std::future<GetAttributeListResponse> AsyncPool::get_attribute_list(
     const GetAttributeListRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<GetAttributeListResponse>(
         spec::to_raw(spec::Operation::GetAttributeList),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> GetAttributeListResponse {
@@ -4784,9 +4782,11 @@ std::future<GetAttributeListResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const GetAttributeListRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::GetAttributeList), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::GetAttributeList),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -4882,11 +4882,9 @@ std::string Client::preview_request(const GetAttributesRequest& request, const C
 
 std::future<GetAttributesResponse> AsyncPool::get_attributes(
     const GetAttributesRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<GetAttributesResponse>(
         spec::to_raw(spec::Operation::GetAttributes),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> GetAttributesResponse {
@@ -4903,9 +4901,11 @@ std::future<GetAttributesResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const GetAttributesRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::GetAttributes), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::GetAttributes),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -5000,11 +5000,9 @@ std::string Client::preview_request(const GetConstraintsRequest& request, const 
 
 std::future<GetConstraintsResponse> AsyncPool::get_constraints(
     const GetConstraintsRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<GetConstraintsResponse>(
         spec::to_raw(spec::Operation::GetConstraints),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> GetConstraintsResponse {
@@ -5021,9 +5019,11 @@ std::future<GetConstraintsResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const GetConstraintsRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::GetConstraints), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::GetConstraints),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -5115,11 +5115,9 @@ std::string Client::preview_request(const GetUsageAllocationRequest& request, co
 
 std::future<GetUsageAllocationResponse> AsyncPool::get_usage_allocation(
     const GetUsageAllocationRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<GetUsageAllocationResponse>(
         spec::to_raw(spec::Operation::GetUsageAllocation),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> GetUsageAllocationResponse {
@@ -5136,9 +5134,11 @@ std::future<GetUsageAllocationResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const GetUsageAllocationRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::GetUsageAllocation), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::GetUsageAllocation),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -5237,11 +5237,9 @@ std::string Client::preview_request(const HashRequest& request, const CallOption
 
 std::future<HashResponse> AsyncPool::hash(
     const HashRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<HashResponse>(
         spec::to_raw(spec::Operation::Hash),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> HashResponse {
@@ -5258,9 +5256,11 @@ std::future<HashResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const HashRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Hash), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Hash),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -5354,11 +5354,9 @@ std::string Client::preview_request(const ImportRequest& request, const CallOpti
 
 std::future<ImportResponse> AsyncPool::import_object(
     const ImportRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<ImportResponse>(
         spec::to_raw(spec::Operation::Import),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> ImportResponse {
@@ -5375,9 +5373,11 @@ std::future<ImportResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const ImportRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Import), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Import),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -5469,11 +5469,9 @@ std::string Client::preview_request(const InteropRequest& request, const CallOpt
 
 std::future<InteropResponse> AsyncPool::interop(
     const InteropRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<InteropResponse>(
         spec::to_raw(spec::Operation::Interop),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> InteropResponse {
@@ -5490,9 +5488,11 @@ std::future<InteropResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const InteropRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Interop), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Interop),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -5587,11 +5587,9 @@ std::string Client::preview_request(const JoinSplitKeyRequest& request, const Ca
 
 std::future<JoinSplitKeyResponse> AsyncPool::join_split_key(
     const JoinSplitKeyRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<JoinSplitKeyResponse>(
         spec::to_raw(spec::Operation::JoinSplitKey),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> JoinSplitKeyResponse {
@@ -5608,9 +5606,11 @@ std::future<JoinSplitKeyResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const JoinSplitKeyRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::JoinSplitKey), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::JoinSplitKey),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -5703,11 +5703,9 @@ std::string Client::preview_request(const LocateRequest& request, const CallOpti
 
 std::future<LocateResponse> AsyncPool::locate(
     const LocateRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<LocateResponse>(
         spec::to_raw(spec::Operation::Locate),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> LocateResponse {
@@ -5724,9 +5722,11 @@ std::future<LocateResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const LocateRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Locate), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Locate),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -5818,11 +5818,9 @@ std::string Client::preview_request(const LogRequest& request, const CallOptions
 
 std::future<LogResponse> AsyncPool::log(
     const LogRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<LogResponse>(
         spec::to_raw(spec::Operation::Log),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> LogResponse {
@@ -5839,9 +5837,11 @@ std::future<LogResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const LogRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Log), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Log),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -5940,11 +5940,9 @@ std::string Client::preview_request(const LoginRequest& request, const CallOptio
 
 std::future<LoginResponse> AsyncPool::login(
     const LoginRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<LoginResponse>(
         spec::to_raw(spec::Operation::Login),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> LoginResponse {
@@ -5961,9 +5959,11 @@ std::future<LoginResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const LoginRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Login), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Login),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -6056,11 +6056,9 @@ std::string Client::preview_request(const LogoutRequest& request, const CallOpti
 
 std::future<LogoutResponse> AsyncPool::logout(
     const LogoutRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<LogoutResponse>(
         spec::to_raw(spec::Operation::Logout),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> LogoutResponse {
@@ -6077,9 +6075,11 @@ std::future<LogoutResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const LogoutRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Logout), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Logout),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -6177,11 +6177,9 @@ std::string Client::preview_request(const MACRequest& request, const CallOptions
 
 std::future<MACResponse> AsyncPool::mac(
     const MACRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<MACResponse>(
         spec::to_raw(spec::Operation::MAC),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> MACResponse {
@@ -6198,9 +6196,11 @@ std::future<MACResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const MACRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::MAC), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::MAC),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -6298,11 +6298,9 @@ std::string Client::preview_request(const MACVerifyRequest& request, const CallO
 
 std::future<MACVerifyResponse> AsyncPool::mac_verify(
     const MACVerifyRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<MACVerifyResponse>(
         spec::to_raw(spec::Operation::MACVerify),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> MACVerifyResponse {
@@ -6319,9 +6317,11 @@ std::future<MACVerifyResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const MACVerifyRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::MACVerify), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::MACVerify),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -6417,11 +6417,9 @@ std::string Client::preview_request(const ModifyAttributeRequest& request, const
 
 std::future<ModifyAttributeResponse> AsyncPool::modify_attribute(
     const ModifyAttributeRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<ModifyAttributeResponse>(
         spec::to_raw(spec::Operation::ModifyAttribute),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> ModifyAttributeResponse {
@@ -6438,9 +6436,11 @@ std::future<ModifyAttributeResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const ModifyAttributeRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::ModifyAttribute), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::ModifyAttribute),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -6538,11 +6538,9 @@ std::string Client::preview_request(const NotifyRequest& request, const CallOpti
 
 std::future<NotifyResponse> AsyncPool::notify(
     const NotifyRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<NotifyResponse>(
         spec::to_raw(spec::Operation::Notify),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> NotifyResponse {
@@ -6559,9 +6557,11 @@ std::future<NotifyResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const NotifyRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Notify), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Notify),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -6653,11 +6653,9 @@ std::string Client::preview_request(const ObliterateRequest& request, const Call
 
 std::future<ObliterateResponse> AsyncPool::obliterate(
     const ObliterateRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<ObliterateResponse>(
         spec::to_raw(spec::Operation::Obliterate),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> ObliterateResponse {
@@ -6674,9 +6672,11 @@ std::future<ObliterateResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const ObliterateRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Obliterate), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Obliterate),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -6768,11 +6768,9 @@ std::string Client::preview_request(const ObtainLeaseRequest& request, const Cal
 
 std::future<ObtainLeaseResponse> AsyncPool::obtain_lease(
     const ObtainLeaseRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<ObtainLeaseResponse>(
         spec::to_raw(spec::Operation::ObtainLease),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> ObtainLeaseResponse {
@@ -6789,9 +6787,11 @@ std::future<ObtainLeaseResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const ObtainLeaseRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::ObtainLease), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::ObtainLease),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -6883,11 +6883,9 @@ std::string Client::preview_request(const PingRequest& request, const CallOption
 
 std::future<PingResponse> AsyncPool::ping(
     const PingRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<PingResponse>(
         spec::to_raw(spec::Operation::Ping),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> PingResponse {
@@ -6904,9 +6902,11 @@ std::future<PingResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const PingRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Ping), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Ping),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -7004,11 +7004,9 @@ std::string Client::preview_request(const PKCS11Request& request, const CallOpti
 
 std::future<PKCS11Response> AsyncPool::pkcs11(
     const PKCS11Request& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<PKCS11Response>(
         spec::to_raw(spec::Operation::PKCS11),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> PKCS11Response {
@@ -7025,9 +7023,11 @@ std::future<PKCS11Response> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const PKCS11Request& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::PKCS11), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::PKCS11),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -7122,11 +7122,9 @@ std::string Client::preview_request(const PollRequest& request, const CallOption
 
 std::future<PollResponse> AsyncPool::poll(
     const PollRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<PollResponse>(
         spec::to_raw(spec::Operation::Poll),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> PollResponse {
@@ -7143,9 +7141,11 @@ std::future<PollResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const PollRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Poll), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Poll),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -7237,11 +7237,9 @@ std::string Client::preview_request(const ProcessRequest& request, const CallOpt
 
 std::future<ProcessResponse> AsyncPool::process(
     const ProcessRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<ProcessResponse>(
         spec::to_raw(spec::Operation::Process),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> ProcessResponse {
@@ -7258,9 +7256,11 @@ std::future<ProcessResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const ProcessRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Process), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Process),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -7356,11 +7356,9 @@ std::string Client::preview_request(const PutRequest& request, const CallOptions
 
 std::future<PutResponse> AsyncPool::put(
     const PutRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<PutResponse>(
         spec::to_raw(spec::Operation::Put),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> PutResponse {
@@ -7377,9 +7375,11 @@ std::future<PutResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const PutRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Put), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Put),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -7498,11 +7498,9 @@ std::string Client::preview_request(const QueryRequest& request, const CallOptio
 
 std::future<QueryResponse> AsyncPool::query(
     const QueryRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<QueryResponse>(
         spec::to_raw(spec::Operation::Query),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> QueryResponse {
@@ -7519,9 +7517,11 @@ std::future<QueryResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const QueryRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Query), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Query),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -7622,11 +7622,9 @@ std::string Client::preview_request(const QueryAsynchronousRequestsRequest& requ
 
 std::future<QueryAsynchronousRequestsResponse> AsyncPool::query_asynchronous_requests(
     const QueryAsynchronousRequestsRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<QueryAsynchronousRequestsResponse>(
         spec::to_raw(spec::Operation::QueryAsynchronousRequests),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> QueryAsynchronousRequestsResponse {
@@ -7643,9 +7641,11 @@ std::future<QueryAsynchronousRequestsResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const QueryAsynchronousRequestsRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::QueryAsynchronousRequests), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::QueryAsynchronousRequests),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -7740,11 +7740,9 @@ std::string Client::preview_request(const ReCertifyRequest& request, const CallO
 
 std::future<ReCertifyResponse> AsyncPool::re_certify(
     const ReCertifyRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<ReCertifyResponse>(
         spec::to_raw(spec::Operation::ReCertify),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> ReCertifyResponse {
@@ -7761,9 +7759,11 @@ std::future<ReCertifyResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const ReCertifyRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::ReCertify), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::ReCertify),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -7858,11 +7858,9 @@ std::string Client::preview_request(const ReKeyRequest& request, const CallOptio
 
 std::future<ReKeyResponse> AsyncPool::re_key(
     const ReKeyRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<ReKeyResponse>(
         spec::to_raw(spec::Operation::ReKey),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> ReKeyResponse {
@@ -7879,9 +7877,11 @@ std::future<ReKeyResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const ReKeyRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::ReKey), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::ReKey),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -7982,11 +7982,9 @@ std::string Client::preview_request(const ReKeyKeyPairRequest& request, const Ca
 
 std::future<ReKeyKeyPairResponse> AsyncPool::re_key_key_pair(
     const ReKeyKeyPairRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<ReKeyKeyPairResponse>(
         spec::to_raw(spec::Operation::ReKeyKeyPair),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> ReKeyKeyPairResponse {
@@ -8003,9 +8001,11 @@ std::future<ReKeyKeyPairResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const ReKeyKeyPairRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::ReKeyKeyPair), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::ReKeyKeyPair),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -8103,11 +8103,9 @@ std::string Client::preview_request(const ReProvisionRequest& request, const Cal
 
 std::future<ReProvisionResponse> AsyncPool::re_provision(
     const ReProvisionRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<ReProvisionResponse>(
         spec::to_raw(spec::Operation::ReProvision),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> ReProvisionResponse {
@@ -8124,9 +8122,11 @@ std::future<ReProvisionResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const ReProvisionRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::ReProvision), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::ReProvision),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -8218,11 +8218,9 @@ std::string Client::preview_request(const RecoverRequest& request, const CallOpt
 
 std::future<RecoverResponse> AsyncPool::recover(
     const RecoverRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<RecoverResponse>(
         spec::to_raw(spec::Operation::Recover),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> RecoverResponse {
@@ -8239,9 +8237,11 @@ std::future<RecoverResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const RecoverRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Recover), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Recover),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -8335,11 +8335,9 @@ std::string Client::preview_request(const RegisterRequest& request, const CallOp
 
 std::future<RegisterResponse> AsyncPool::register_object(
     const RegisterRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<RegisterResponse>(
         spec::to_raw(spec::Operation::Register),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> RegisterResponse {
@@ -8356,9 +8354,11 @@ std::future<RegisterResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const RegisterRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Register), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Register),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -8453,11 +8453,9 @@ std::string Client::preview_request(const RevokeRequest& request, const CallOpti
 
 std::future<RevokeResponse> AsyncPool::revoke(
     const RevokeRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<RevokeResponse>(
         spec::to_raw(spec::Operation::Revoke),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> RevokeResponse {
@@ -8474,9 +8472,11 @@ std::future<RevokeResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const RevokeRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Revoke), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Revoke),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -8569,11 +8569,9 @@ std::string Client::preview_request(const RNGRetrieveRequest& request, const Cal
 
 std::future<RNGRetrieveResponse> AsyncPool::rng_retrieve(
     const RNGRetrieveRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<RNGRetrieveResponse>(
         spec::to_raw(spec::Operation::RNGRetrieve),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> RNGRetrieveResponse {
@@ -8590,9 +8588,11 @@ std::future<RNGRetrieveResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const RNGRetrieveRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::RNGRetrieve), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::RNGRetrieve),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -8685,11 +8685,9 @@ std::string Client::preview_request(const RNGSeedRequest& request, const CallOpt
 
 std::future<RNGSeedResponse> AsyncPool::rng_seed(
     const RNGSeedRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<RNGSeedResponse>(
         spec::to_raw(spec::Operation::RNGSeed),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> RNGSeedResponse {
@@ -8706,9 +8704,11 @@ std::future<RNGSeedResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const RNGSeedRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::RNGSeed), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::RNGSeed),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -8801,11 +8801,9 @@ std::string Client::preview_request(const SetAttributeRequest& request, const Ca
 
 std::future<SetAttributeResponse> AsyncPool::set_attribute(
     const SetAttributeRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<SetAttributeResponse>(
         spec::to_raw(spec::Operation::SetAttribute),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> SetAttributeResponse {
@@ -8822,9 +8820,11 @@ std::future<SetAttributeResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const SetAttributeRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::SetAttribute), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::SetAttribute),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -8919,11 +8919,9 @@ std::string Client::preview_request(const SetConstraintsRequest& request, const 
 
 std::future<SetConstraintsResponse> AsyncPool::set_constraints(
     const SetConstraintsRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<SetConstraintsResponse>(
         spec::to_raw(spec::Operation::SetConstraints),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> SetConstraintsResponse {
@@ -8940,9 +8938,11 @@ std::future<SetConstraintsResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const SetConstraintsRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::SetConstraints), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::SetConstraints),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -9037,11 +9037,9 @@ std::string Client::preview_request(const SetDefaultsRequest& request, const Cal
 
 std::future<SetDefaultsResponse> AsyncPool::set_defaults(
     const SetDefaultsRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<SetDefaultsResponse>(
         spec::to_raw(spec::Operation::SetDefaults),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> SetDefaultsResponse {
@@ -9058,9 +9056,11 @@ std::future<SetDefaultsResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const SetDefaultsRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::SetDefaults), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::SetDefaults),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -9152,11 +9152,9 @@ std::string Client::preview_request(const SetEndpointRoleRequest& request, const
 
 std::future<SetEndpointRoleResponse> AsyncPool::set_endpoint_role(
     const SetEndpointRoleRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<SetEndpointRoleResponse>(
         spec::to_raw(spec::Operation::SetEndpointRole),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> SetEndpointRoleResponse {
@@ -9173,9 +9171,11 @@ std::future<SetEndpointRoleResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const SetEndpointRoleRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::SetEndpointRole), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::SetEndpointRole),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -9273,11 +9273,9 @@ std::string Client::preview_request(const SignRequest& request, const CallOption
 
 std::future<SignResponse> AsyncPool::sign(
     const SignRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<SignResponse>(
         spec::to_raw(spec::Operation::Sign),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> SignResponse {
@@ -9294,9 +9292,11 @@ std::future<SignResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const SignRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Sign), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Sign),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -9397,11 +9397,9 @@ std::string Client::preview_request(const SignatureVerifyRequest& request, const
 
 std::future<SignatureVerifyResponse> AsyncPool::signature_verify(
     const SignatureVerifyRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<SignatureVerifyResponse>(
         spec::to_raw(spec::Operation::SignatureVerify),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> SignatureVerifyResponse {
@@ -9418,9 +9416,11 @@ std::future<SignatureVerifyResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const SignatureVerifyRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::SignatureVerify), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::SignatureVerify),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>
@@ -9515,11 +9515,9 @@ std::string Client::preview_request(const ValidateRequest& request, const CallOp
 
 std::future<ValidateResponse> AsyncPool::validate(
     const ValidateRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
     return send_c<ValidateResponse>(
         spec::to_raw(spec::Operation::Validate),
-        c_req,
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
         call,
         std::move(stop),
         [](const void* raw) -> ValidateResponse {
@@ -9536,9 +9534,11 @@ std::future<ValidateResponse> AsyncPool::send(
 template <>
 std::future<Item> AsyncPool::send_raw(
     const ValidateRequest& request, const CallOptions& call, std::stop_token stop) {
-    detail::Arena arena;
-    auto* c_req = detail::to_c(request, arena);
-    return send_raw_c(spec::to_raw(spec::Operation::Validate), c_req, call, std::move(stop));
+    return send_raw_c(
+        spec::to_raw(spec::Operation::Validate),
+        [&](detail::Arena& arena) -> const void* { return detail::to_c(request, arena); },
+        call,
+        std::move(stop));
 }
 
 template <>

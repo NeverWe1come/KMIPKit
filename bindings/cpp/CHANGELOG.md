@@ -21,6 +21,40 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A shortcut that is kept is sent where its client was open when it was made,
+  or throws: it used freed memory if the client had been destroyed, and went to
+  the other server if another had taken its place.
+- The `send` of a shortcut of a `Client` looks at its `std::stop_token`, which
+  it ignored. `nothing_was_sent()` is true of a call cancelled before sending.
+- A `Pool`, an `AsyncPool` or a `Client` may be moved or destroyed by a function
+  that one of its own calls runs, and the options of a probe by its progress.
+  A logger that closes the `Pool` that is closing no longer waits for itself.
+- `set_logger` lets the previous function go without holding its lock: one
+  whose captures change the logs when destroyed waited for itself.
+- A failure inside the function of the logs is not given to that function
+  again, without end.
+- A `Refusal` with no reason (0) is *General Failure*: the server was told that
+  the operation had succeeded.
+- A moved-from `ProbeStop` is refused: the probe ran with nothing to stop it.
+- An `AsyncPool` destroyed when no thread can be made no longer ends the
+  program.
+- What cannot be written of a request of an `AsyncPool` is an error of its
+  future, as every other, not of the call.
+- Bytes that a request must have are sent also when they are empty, and an empty
+  list of masks is not the same as none: the fields that are an optional list of
+  masks are now `std::optional<std::vector<...>>`.
+- `Attributes::unique_identifier` takes the version, for KMIP 3.0.
+- A short password does not stay in the memory of an `Item` assigned to.
+- When memory runs out, no error, attributes or unread answer of the library
+  leaks, `Attributes` stays whole, and a request whose receipt was not given
+  is not in the batch.
+- The text of a server in the error of a trace is as the server wrote it.
+- `<kmipkit/types.hpp>` can be included alone.
+- The installed CMake package and `kmipkit-cpp.pc` hold no path of the machine
+  that built them. CMake 3.21 is needed, not 3.20.
+- The examples check what they show: what is decrypted is what was encrypted,
+  the signature is *Valid*, the rule of `request_hook` lets no key but AES be
+  made, and text of a server is escaped.
 - `AsyncPool::close` was refused in any function the library calls, such as a
   trace of a `Client`. Now only in those an `AsyncPool` calls and in a logger,
   where it could wait for itself.

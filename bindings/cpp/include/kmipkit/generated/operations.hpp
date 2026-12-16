@@ -220,8 +220,8 @@ struct CertifyRequest {
     std::optional<Attributes> attributes{};
     /// *Protection Storage Masks*: the acceptable ways of protecting the
     /// new object in storage, any of which the server may use.
-    /// Empty if absent.
-    std::vector<spec::ProtectionStorageMask> protection_storage_masks{};
+    /// `std::nullopt` if absent, which is not the same as empty.
+    std::optional<std::vector<spec::ProtectionStorageMask>> protection_storage_masks{};
 
     static constexpr spec::Operation operation = spec::Operation::Certify;
 
@@ -314,8 +314,8 @@ struct CreateRequest {
     Attributes attributes{};
     /// *Protection Storage Masks*: the acceptable ways of protecting the
     /// object in storage, any of which the server may use.
-    /// Empty if absent.
-    std::vector<spec::ProtectionStorageMask> protection_storage_masks{};
+    /// `std::nullopt` if absent, which is not the same as empty.
+    std::optional<std::vector<spec::ProtectionStorageMask>> protection_storage_masks{};
 
     static constexpr spec::Operation operation = spec::Operation::Create;
 
@@ -429,14 +429,14 @@ struct CreateKeyPairRequest {
     std::optional<Attributes> public_key_attributes{};
     /// *Common Protection Storage Masks*: acceptable storage protections
     /// for both keys.
-    /// Empty if absent.
-    std::vector<spec::ProtectionStorageMask> common_protection_storage_masks{};
+    /// `std::nullopt` if absent, which is not the same as empty.
+    std::optional<std::vector<spec::ProtectionStorageMask>> common_protection_storage_masks{};
     /// *Private Protection Storage Masks*.
-    /// Empty if absent.
-    std::vector<spec::ProtectionStorageMask> private_protection_storage_masks{};
+    /// `std::nullopt` if absent, which is not the same as empty.
+    std::optional<std::vector<spec::ProtectionStorageMask>> private_protection_storage_masks{};
     /// *Public Protection Storage Masks*.
-    /// Empty if absent.
-    std::vector<spec::ProtectionStorageMask> public_protection_storage_masks{};
+    /// `std::nullopt` if absent, which is not the same as empty.
+    std::optional<std::vector<spec::ProtectionStorageMask>> public_protection_storage_masks{};
     /// *Seed* to generate the keys from, for algorithms that allow it.
     /// KMIP 3.0.
     /// `std::nullopt` if absent.
@@ -492,8 +492,8 @@ struct CreateSplitKeyRequest {
     Attributes attributes{};
     /// *Protection Storage Masks*: the acceptable ways of protecting the
     /// new object in storage, any of which the server may use.
-    /// Empty if absent.
-    std::vector<spec::ProtectionStorageMask> protection_storage_masks{};
+    /// `std::nullopt` if absent, which is not the same as empty.
+    std::optional<std::vector<spec::ProtectionStorageMask>> protection_storage_masks{};
 
     static constexpr spec::Operation operation = spec::Operation::CreateSplitKey;
 
@@ -1418,8 +1418,8 @@ struct JoinSplitKeyRequest {
     std::optional<Attributes> attributes{};
     /// *Protection Storage Masks*: the acceptable ways of protecting the
     /// new object in storage, any of which the server may use.
-    /// Empty if absent.
-    std::vector<spec::ProtectionStorageMask> protection_storage_masks{};
+    /// `std::nullopt` if absent, which is not the same as empty.
+    std::optional<std::vector<spec::ProtectionStorageMask>> protection_storage_masks{};
 
     static constexpr spec::Operation operation = spec::Operation::JoinSplitKey;
 
@@ -2126,8 +2126,8 @@ struct QueryResponse {
     /// An item with tag `Tag::DefaultsInformation`; `std::nullopt` if absent.
     std::optional<Item> defaults_information{};
     /// *Protection Storage Masks* the server supports.
-    /// Empty if absent.
-    std::vector<spec::ProtectionStorageMask> protection_storage_masks{};
+    /// `std::nullopt` if absent, which is not the same as empty.
+    std::optional<std::vector<spec::ProtectionStorageMask>> protection_storage_masks{};
     /// *Credential Information*. KMIP 3.0.
     /// An item with tag `Tag::CredentialInformation`; `std::nullopt` if absent.
     std::optional<Item> credential_information{};
@@ -2211,8 +2211,8 @@ struct ReCertifyRequest {
     std::optional<Attributes> attributes{};
     /// *Protection Storage Masks*: the acceptable ways of protecting the
     /// new object in storage, any of which the server may use.
-    /// Empty if absent.
-    std::vector<spec::ProtectionStorageMask> protection_storage_masks{};
+    /// `std::nullopt` if absent, which is not the same as empty.
+    std::optional<std::vector<spec::ProtectionStorageMask>> protection_storage_masks{};
 
     static constexpr spec::Operation operation = spec::Operation::ReCertify;
 
@@ -2256,8 +2256,8 @@ struct ReKeyRequest {
     std::optional<Attributes> attributes{};
     /// *Protection Storage Masks*: the acceptable ways of protecting the
     /// new object in storage, any of which the server may use.
-    /// Empty if absent.
-    std::vector<spec::ProtectionStorageMask> protection_storage_masks{};
+    /// `std::nullopt` if absent, which is not the same as empty.
+    std::optional<std::vector<spec::ProtectionStorageMask>> protection_storage_masks{};
 
     static constexpr spec::Operation operation = spec::Operation::ReKey;
 
@@ -2307,14 +2307,14 @@ struct ReKeyKeyPairRequest {
     std::optional<Attributes> public_key_attributes{};
     /// *Common Protection Storage Masks*: acceptable storage protections
     /// for both keys.
-    /// Empty if absent.
-    std::vector<spec::ProtectionStorageMask> common_protection_storage_masks{};
+    /// `std::nullopt` if absent, which is not the same as empty.
+    std::optional<std::vector<spec::ProtectionStorageMask>> common_protection_storage_masks{};
     /// *Private Protection Storage Masks*.
-    /// Empty if absent.
-    std::vector<spec::ProtectionStorageMask> private_protection_storage_masks{};
+    /// `std::nullopt` if absent, which is not the same as empty.
+    std::optional<std::vector<spec::ProtectionStorageMask>> private_protection_storage_masks{};
     /// *Public Protection Storage Masks*.
-    /// Empty if absent.
-    std::vector<spec::ProtectionStorageMask> public_protection_storage_masks{};
+    /// `std::nullopt` if absent, which is not the same as empty.
+    std::optional<std::vector<spec::ProtectionStorageMask>> public_protection_storage_masks{};
 
     static constexpr spec::Operation operation = spec::Operation::ReKeyKeyPair;
 
@@ -2427,8 +2427,8 @@ struct RegisterRequest {
     Item object{};
     /// *Protection Storage Masks*: the acceptable ways of protecting the
     /// object in storage, any of which the server may use.
-    /// Empty if absent.
-    std::vector<spec::ProtectionStorageMask> protection_storage_masks{};
+    /// `std::nullopt` if absent, which is not the same as empty.
+    std::optional<std::vector<spec::ProtectionStorageMask>> protection_storage_masks{};
 
     static constexpr spec::Operation operation = spec::Operation::Register;
 

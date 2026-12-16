@@ -289,7 +289,7 @@ fn crossing(rust_type: &str, tag: Option<&str>, names: &Names) -> Result<Crossin
         "Vec<Identifier>" => plain("std::vector<Id>", "arena.ids({v})", "detail::get_ids({c})"),
         "Vec<u8>" => plain(
             "std::vector<std::uint8_t>",
-            "arena.bytes({v})",
+            "arena.present({v})",
             "detail::get_bytes({c})",
         ),
         "Option<Vec<u8>>" => with_note(
@@ -301,7 +301,11 @@ fn crossing(rust_type: &str, tag: Option<&str>, names: &Names) -> Result<Crossin
             Some("`std::nullopt` if absent.".into()),
         ),
         "Secret<Vec<u8>>" => wiped(
-            plain("Secret", "arena.secret({v})", "detail::get_secret({c})"),
+            plain(
+                "Secret",
+                "arena.present({v}.span())",
+                "detail::get_secret({c})",
+            ),
             WipeKind::Member,
         ),
         "Option<Secret<Vec<u8>>>" => wiped(
@@ -459,11 +463,11 @@ fn crossing(rust_type: &str, tag: Option<&str>, names: &Names) -> Result<Crossin
                     let cpp = names.mask(&each)?;
                     return Ok(with_note(
                         plain(
-                            &format!("std::vector<spec::{cpp}>"),
-                            "arena.u32_list({v})",
-                            &format!("detail::get_u32_list<spec::{cpp}>({{c}})"),
+                            &format!("std::optional<std::vector<spec::{cpp}>>"),
+                            "arena.optional_u32_list({v})",
+                            &format!("detail::get_optional_u32_list<spec::{cpp}>({{c}})"),
                         ),
-                        Some("Empty if absent.".into()),
+                        Some("`std::nullopt` if absent, which is not the same as empty.".into()),
                     ));
                 }
             }
@@ -1139,11 +1143,9 @@ fn generate_operations_cpp(
             out,
             "\nstd::future<{res_name}> AsyncPool::{method}(\n\
              \x20   const {req_name}& request, const CallOptions& call, std::stop_token stop) {{\n\
-             \x20   detail::Arena arena;\n\
-             \x20   auto* c_req = detail::to_c(request, arena);\n\
              \x20   return send_c<{res_name}>(\n\
              \x20       spec::to_raw(spec::Operation::{pascal}),\n\
-             \x20       c_req,\n\
+             \x20       [&](detail::Arena& arena) -> const void* {{ return detail::to_c(request, arena); }},\n\
              \x20       call,\n\
              \x20       std::move(stop),\n\
              \x20       [](const void* raw) -> {res_name} {{\n\
@@ -1158,9 +1160,11 @@ fn generate_operations_cpp(
              template <>\n\
              std::future<Item> AsyncPool::send_raw(\n\
              \x20   const {req_name}& request, const CallOptions& call, std::stop_token stop) {{\n\
-             \x20   detail::Arena arena;\n\
-             \x20   auto* c_req = detail::to_c(request, arena);\n\
-             \x20   return send_raw_c(spec::to_raw(spec::Operation::{pascal}), c_req, call, std::move(stop));\n\
+             \x20   return send_raw_c(\n\
+             \x20       spec::to_raw(spec::Operation::{pascal}),\n\
+             \x20       [&](detail::Arena& arena) -> const void* {{ return detail::to_c(request, arena); }},\n\
+             \x20       call,\n\
+             \x20       std::move(stop));\n\
              }}\n\n\
              template <>\n\
              void AsyncPool::validate_request(const {req_name}& request, const CallOptions& call) const {{\n\

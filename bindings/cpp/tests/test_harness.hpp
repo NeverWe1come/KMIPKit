@@ -14,6 +14,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
+#include <fcntl.h>
 #include <signal.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -135,7 +136,11 @@ public:
                 getpid()
 #endif
             ) + "-" + std::to_string(next_id()));
-        std::filesystem::create_directories(s.dir);
+        // `stop` removes it: one that was there, of a process of the same number, is not its own.
+        const std::filesystem::path name = s.dir;
+        for (int again = 1; !std::filesystem::create_directory(s.dir); ++again) {
+            s.dir = name.string() + "-" + std::to_string(again);
+        }
 
         std::vector<std::string> identities = {
             "cosmian|Cosmian KMS|5.30.0",
@@ -181,12 +186,24 @@ public:
 #else
         int out_pipe[2]{-1, -1};
         int in_pipe[2]{-1, -1};
+        const auto failed = [&](const char* what) {
+            for (const int fd : {out_pipe[0], out_pipe[1], in_pipe[0], in_pipe[1]}) {
+                if (fd >= 0) close(fd);
+            }
+            throw std::runtime_error(what);
+        };
+        // With a standard descriptor closed, a pipe would take its number.
+        for (const int fd : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) {
+            if (fcntl(fd, F_GETFD) < 0 && open("/dev/null", O_RDWR) < 0) {
+                throw std::runtime_error("a standard descriptor is closed");
+            }
+        }
         if (pipe(out_pipe) != 0 || pipe(in_pipe) != 0) {
-            throw std::runtime_error("pipe() failed");
+            failed("pipe() failed");
         }
         pid_t pid = fork();
         if (pid < 0) {
-            throw std::runtime_error("fork() failed");
+            failed("fork() failed");
         }
         if (pid == 0) {
             dup2(in_pipe[0], STDIN_FILENO);

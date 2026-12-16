@@ -272,13 +272,14 @@ DetectedProfile Client::detect_profile() {
 }
 
 Batch Client::batch() {
-    const detail::Use use(state_);
+    const auto state = state_;
+    const detail::Use use(state);
     auto* c = use.handle();
     kmip_batch* b = kmip_batch_new(c);
     if (b == nullptr) {
         throw LibraryError(ErrorKind::Internal, "failed to create Batch");
     }
-    return Batch(b, state_, nullptr);
+    return Batch(b, state, nullptr);
 }
 
 DestroyResponse Client::retire(

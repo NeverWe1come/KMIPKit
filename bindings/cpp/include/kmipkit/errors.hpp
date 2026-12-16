@@ -6,6 +6,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "kmipkit/enums.hpp"
@@ -32,7 +33,21 @@ public:
           encoding_(encoding),
           text_(std::move(text)) {}
 
-    UnreadAnswer(const UnreadAnswer&) = default;
+    /// Copies them: what was copied is erased if the rest cannot be.
+    UnreadAnswer(
+        std::span<const std::uint8_t> bytes,
+        std::size_t original_length,
+        Encoding encoding,
+        std::string_view text)
+        : UnreadAnswer() {
+        original_length_ = original_length;
+        encoding_ = encoding;
+        bytes_.assign(bytes.begin(), bytes.end());
+        text_ = text;
+    }
+
+    UnreadAnswer(const UnreadAnswer& other)
+        : UnreadAnswer(other.bytes_, other.original_length_, other.encoding_, other.text_) {}
     UnreadAnswer(UnreadAnswer&&) noexcept = default;
     /// The bytes and text it had are erased with `other`.
     UnreadAnswer& operator=(UnreadAnswer other) noexcept {

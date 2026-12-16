@@ -68,7 +68,7 @@ std::cout << "Created " << res.unique_identifiers.size() << " shares\n";
 | `split_key_method` | `spec::SplitKeyMethod` | **Required.** *Split Key Method*. Values of `SplitKeyMethod`. |
 | `prime_field_size` | `std::optional<std::vector<std::uint8_t>>` | *Prime Field Size*, a big integer, for the methods that use one. |
 | `attributes` | `Attributes` | *Attributes* of the parts. |
-| `protection_storage_masks` | `std::vector<spec::ProtectionStorageMask>` | *Protection Storage Masks*: the acceptable ways of protecting the new object in storage, any of which the server may use. |
+| `protection_storage_masks` | `std::optional<std::vector<spec::ProtectionStorageMask>>` | *Protection Storage Masks*: the acceptable ways of protecting the new object in storage, any of which the server may use. |
 
 ## The response
 
