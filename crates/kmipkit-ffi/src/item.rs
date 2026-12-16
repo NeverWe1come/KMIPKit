@@ -524,8 +524,9 @@ pub unsafe extern "C" fn kmip_item_get_bytes(item: *const kmip_item) -> kmip_byt
 
 /// The item as text for a person: names instead of numbers, one item per
 /// line (a line break in a text is written `\n`, a backslash `\\`), the
-/// bytes of a Byte String or a Big Integer and a password hidden. For the
-/// caller to free with `kmip_string_free`.
+/// bytes of a Byte String or a Big Integer hidden, and so is a password or
+/// what else a credential holds. For the caller to free with
+/// `kmip_string_free`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_describe(item: *const kmip_item) -> *mut c_char {
     guard_pointer(|| Some(memory::owned_text(&codec::describe(borrowed(item)?))))
@@ -894,7 +895,8 @@ pub unsafe extern "C" fn kmip_object_key_bytes(
     use kmipkit::protocol::objects::ManagedObject;
     guard(error, || {
         let version = crate::client::version(version)?;
-        let object = ManagedObject::decode(required(object)?, version)?;
+        let object = ManagedObject::decode(required(object)?, version)
+            .map_err(|error| Failure::argument(error.to_string()))?;
         let bytes = object.key_bytes().ok_or_else(|| no_key_bytes(&object))?;
         if out.is_null() {
             return Err(Failure::argument("out is required"));

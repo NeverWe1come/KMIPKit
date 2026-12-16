@@ -7,7 +7,7 @@ use kmipkit::client::{CallOptions, Settings};
 use kmipkit::protocol::operations::{Operation, Payload, Response};
 use kmipkit::spec::{AsynchronousIndicator, Enumeration};
 use kmipkit::ttlv::Ttlv;
-use kmipkit::{Client, Error, Version, protocol};
+use kmipkit::{Client, Version, protocol};
 
 use crate::client::{SettingNumbers, kmip_client};
 use crate::convert::Context;
@@ -116,14 +116,7 @@ pub(crate) unsafe fn give<Rs: Structure>(
     unsafe { check_response(response) }?;
     let mut owner = Box::new(kmip_owner::default());
     let mut structure = Rs::empty();
-    // What cannot be written here is what a server sent.
-    let written = structure.write(rust, &mut owner, context);
-    written.map_err(|failure| match failure {
-        Failure::Library(Error::InvalidRequest(error)) => {
-            Failure::Library(Error::InvalidResponse(error))
-        }
-        other => other,
-    })?;
+    structure.write(rust, &mut owner, context)?;
     let full = response.cast::<Rs>();
     // SAFETY: every response starts with its size, then its owner; what
     // the fields that do not fit point to is still the owner's.
@@ -640,9 +633,8 @@ pub unsafe extern "C" fn kmip_response_free(response: *mut c_void) {
 
 #[cfg(test)]
 mod tests {
-    use kmipkit::Version;
     use kmipkit::protocol::Identifier;
-    use kmipkit::protocol::attributes::{Attribute, Name};
+    use kmipkit::protocol::attributes::{Attribute, Name, RotateName};
     use kmipkit::protocol::objects::{KeyBlock, ManagedObject};
     use kmipkit::protocol::operations::{
         LocateRequest, LocateResponse, QueryResponse, RegisterRequest, ServerInformation,
@@ -650,6 +642,7 @@ mod tests {
     use kmipkit::spec::{
         CryptographicAlgorithm, ObjectType, Operation as OperationName, StorageStatusMask,
     };
+    use kmipkit::{Error, Version};
 
     use super::*;
     use crate::generated::locate::{kmip_locate_request, kmip_locate_response};
@@ -691,6 +684,23 @@ mod tests {
         let object = ManagedObject::PublicKey(key);
         assert!(object.encode(Version::V2_1).is_err());
         assert!(crate::convert::as_received(Version::V2_1, |v| object.encode(v)).is_ok());
+        // What only the version of the answer defines, newer or older than
+        // the connection's.
+        let rotated = Attribute::RotateName(RotateName::new("r"));
+        assert!(rotated.encode(Version::V2_0).is_err());
+        let other = kmip_attributes::of(std::slice::from_ref(&rotated), Version::V2_0).unwrap();
+        assert_eq!(other.items, [rotated.encode(Version::V3_0).unwrap()]);
+        // What no version has is the fault of who answered.
+        let none = |version| {
+            Err(protocol::Error::NotInVersion {
+                what: "it".into(),
+                version,
+            })
+        };
+        assert!(matches!(
+            crate::convert::as_received(Version::V2_1, none),
+            Err(Failure::Library(Error::InvalidResponse(_)))
+        ));
         // What the caller gives is still checked against the version.
         assert!(list.read(Version::V2_1).is_ok());
         let context = Context {

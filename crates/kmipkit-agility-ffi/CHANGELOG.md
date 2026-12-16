@@ -127,3 +127,7 @@ A change to the library adds a line under **Unreleased** in the same commit.
   `agility_error`.
 - `kmip_agility_connection.profile_version` without `profile_product` is
   `KMIP_STATUS_INVALID_ARGUMENT`. It was ignored.
+- A zero byte in a text of a server, as an identifier, is U+FFFD in C. It was
+  left out, so that the identifier could be that of another object.
+- `kmip_agility_create_key` returns `KMIP_STATUS_INTERNAL` for a kind of
+  request this header does not know. It took it for a key pair.

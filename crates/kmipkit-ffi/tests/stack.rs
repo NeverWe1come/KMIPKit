@@ -428,7 +428,7 @@ unsafe extern "C" fn answered(
 ) {
     unsafe {
         assert_eq!(status, KMIP_STATUS_OK);
-        kmip_response_free(response.cast_mut());
+        assert!(!response.is_null());
         let pool = user.cast::<OnThePool>();
         if (*pool).paint {
             let base = here!();

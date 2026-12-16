@@ -243,7 +243,8 @@ pub unsafe extern "C" fn kmip_batch_set_call(
         let call: kmip_call = unsafe { crate::memory::sized(call) }?;
         if call.extensions.count != 0 || call.values_as_given {
             return Err(Failure::argument(
-                "a batch has no extensions nor values_as_given of its own: give them to the requests",
+                "a batch has no extensions nor values_as_given: send a request that needs them on its \
+                 own, with kmip_send_with or kmip_async_send_with",
             ));
         }
         let settings = operations::settings_of(&call)?;

@@ -108,9 +108,13 @@ impl kmip_buffer {
         len: 0,
     };
 
+    /// No bytes are a null pointer (see [`kmip_bytes::EMPTY`]). Otherwise
     /// `bytes` is copied if it has room to spare: to give that room back may
     /// move what it holds, and leave the first copy behind without erasing it.
     pub(crate) fn new(bytes: Vec<u8>) -> kmip_buffer {
+        if bytes.is_empty() {
+            return kmip_buffer::EMPTY;
+        }
         let bytes = if bytes.len() == bytes.capacity() {
             bytes.into_boxed_slice()
         } else {
@@ -522,6 +526,7 @@ mod tests {
 
     #[test]
     fn a_buffer_has_the_bytes_with_room_to_spare_or_not() {
+        assert!(kmip_buffer::new(Vec::new()).data.is_null());
         for spare in [0, 100] {
             let mut bytes = Vec::with_capacity(3 + spare);
             bytes.extend_from_slice(b"abc");

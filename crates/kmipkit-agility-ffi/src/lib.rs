@@ -73,10 +73,12 @@ pub struct kmip_agility_error {
     found: Option<Box<steps::Found>>,
 }
 
+/// `value` for C. A zero byte, which C cannot hold, is U+FFFD: left out, the
+/// identifier a server gave would name another object.
 fn text(value: impl Into<Vec<u8>>) -> CString {
-    let mut bytes: Vec<u8> = value.into();
-    bytes.retain(|byte| *byte != 0);
-    CString::new(bytes).unwrap_or_default()
+    let value: Vec<u8> = value.into();
+    let parts: Vec<&[u8]> = value.split(|byte| *byte == 0).collect();
+    CString::new(parts.join(char::REPLACEMENT_CHARACTER.to_string().as_bytes())).unwrap_or_default()
 }
 
 /// A failure, as the caller receives it.
@@ -1283,6 +1285,12 @@ mod tests {
 
     use super::store::*;
     use super::*;
+
+    #[test]
+    fn an_identifier_with_a_zero_byte_is_not_that_of_another_object() {
+        assert_eq!(text("pub1").as_c_str(), c"pub1");
+        assert_eq!(text("pub\x001").to_str(), Ok("pub\u{fffd}1"));
+    }
 
     /// Every function of the ABI runs inside `catch_unwind` (and makes the
     /// stack ready, and reads the logs' environment): its body begins with
