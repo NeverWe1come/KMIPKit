@@ -248,6 +248,48 @@ def test_the_trace_of_a_borrower_ends_when_it_gives_the_client_back(
 # ---------------------------------------------------------------------------
 
 
+def test_closing_a_pool_fails_every_get_that_waits(
+    servers: Servers, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pool = Pool(options(servers), 1)
+    lent = pool.get()
+    failures: list[BaseException] = []
+
+    def wait() -> None:
+        try:
+            pool.get()
+        except ValueError as error:
+            failures.append(error)
+
+    threads = [threading.Thread(target=wait, daemon=True) for _ in range(3)]
+    for thread in threads:
+        thread.start()
+    time.sleep(0.1)
+    pool.close()
+    for thread in threads:
+        thread.join(10)
+    assert len(failures) == 3
+    assert lent.closed
+
+    # Closed between having the connection and lending it.
+    pool = Pool(options(servers), 1)
+    closes = threading.Thread(target=pool.close, daemon=True)
+    lend = Client._lent
+
+    def late(*given: Any) -> Client:
+        closes.start()
+        while not pool._life.closed:
+            time.sleep(0.001)
+        time.sleep(0.05)
+        return lend(*given)
+
+    monkeypatch.setattr(Client, "_lent", late)
+    with pytest.raises(ValueError, match="the pool was closed"):
+        pool.get()
+    closes.join(10)
+    assert not closes.is_alive()
+
+
 def test_closing_a_pool_waits_for_a_get_in_progress() -> None:
     output = clean(
         isolated("""
@@ -947,6 +989,11 @@ def test_secrets_are_erased_when_a_later_field_is_wrong(
         with pytest.raises(TypeError, match=r"iv_counter_nonce"):
             client.send(request)
         assert wiped == [True]
+        batch = Batch()
+        batch.add(request)
+        with pytest.raises(TypeError, match=r"iv_counter_nonce"):
+            client.send_batch(batch)
+        assert wiped == [True, True]
     finally:
         client.close()
 

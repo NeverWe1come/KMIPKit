@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 from collections.abc import Sequence
@@ -54,7 +55,6 @@ class CentralServer(Owned):
         TLS handshakes at once, in all and from one address (None: 64 and
         8); `handshake_timeout` (None: 5 seconds); `max_connections`, open
         at once (0: 2048)."""
-        keys = keys_array(signed_by)
         total, per_address = handshakes if handshakes is not None else (0, 0)
         # A negative cap would become a huge one.
         for what, value in (
@@ -66,48 +66,53 @@ class CentralServer(Owned):
                 raise TypeError(f"{what} is a whole number, not {type(value).__name__}")
             if value < 0:
                 raise ValueError(f"{what} is negative: {value}")
-        options = _ffi.CentralOptions(
-            size=sizeof(_ffi.CentralOptions),
-            folder=_c(folder),
-            certificate_file=_c(certificate_file),
-            key_file=_c(key_file),
-            ca_file=_c(ca_file),
-            address=_c(address),
-            every_ms=_ms(every),
-            ping_ms=_ms(ping_every),
-            signed_by=keys,
-            signed_by_count=len(signed_by),
-            clients_file=_c(clients),
-            state_folder=_c(state),
-            handshakes=total,
-            handshakes_per_address=per_address,
-            handshake_timeout_ms=_ms(handshake_timeout),
-            max_connections=max_connections,
-        )
-        super().__init__(
-            made(lib().kmip_agility_central_start, byref(options)), "kmip_agility_central_free"
-        )
+        with keys_array(signed_by) as keys:
+            options = _ffi.CentralOptions(
+                size=sizeof(_ffi.CentralOptions),
+                folder=_c(folder),
+                certificate_file=_c(certificate_file),
+                key_file=_c(key_file),
+                ca_file=_c(ca_file),
+                address=_c(address),
+                every_ms=_ms(every),
+                ping_ms=_ms(ping_every),
+                signed_by=keys,
+                signed_by_count=len(signed_by),
+                clients_file=_c(clients),
+                state_folder=_c(state),
+                handshakes=total,
+                handshakes_per_address=per_address,
+                handshake_timeout_ms=_ms(handshake_timeout),
+                max_connections=max_connections,
+            )
+            super().__init__(
+                made(lib().kmip_agility_central_start, byref(options)), "kmip_agility_central_free"
+            )
 
     @property
     def address(self) -> str:
         """The address it listens on, as `host:port`."""
-        return str(lib().kmip_agility_central_address(self._handle).decode("utf-8"))
+        with self._use() as handle:
+            return str(lib().kmip_agility_central_address(handle).decode("utf-8"))
 
     @property
     def port(self) -> int:
         """The port it listens on."""
-        return int(lib().kmip_agility_central_port(self._handle))
+        with self._use() as handle:
+            return int(lib().kmip_agility_central_port(handle))
 
     def refresh(self) -> list[str]:
         """Reads the folder now, as it does every `every`, and pushes what
         changed: the names of the policies it pushed."""
-        return strings(c_void_p(made(lib().kmip_agility_central_refresh, self._handle)))
+        with self._use() as handle:
+            return strings(c_void_p(made(lib().kmip_agility_central_refresh, handle)))
 
     def status(self) -> dict[str, Any]:
         """What it publishes and who is connected, as `kmip_agility_central_status`
         says it (docs/c/agility.md)."""
         out = c_void_p()
-        check(lambda error: lib().kmip_agility_central_status(self._handle, byref(out), error))
+        with self._use() as handle:
+            check(lambda error: lib().kmip_agility_central_status(handle, byref(out), error))
         result: dict[str, Any] = json.loads(owned_text(out))
         return result
 
@@ -120,15 +125,16 @@ class CentralServer(Owned):
         zero does not wait. One answer for each program, in the order of the
         names. `AgilityError` with `INVALID_POLICY` if the policy is not
         valid."""
-        return answers_of(
-            asked(
-                lib().kmip_agility_central_check,
-                self._handle,
-                _c(policy),
-                _c(cn),
-                wait_ms(wait),
+        with self._use() as handle:
+            return answers_of(
+                asked(
+                    lib().kmip_agility_central_check,
+                    handle,
+                    _c(policy),
+                    _c(cn),
+                    wait_ms(wait),
+                )
             )
-        )
 
     def close(self) -> None:
         """Stops it: it closes its connections and stops reading."""
@@ -147,26 +153,27 @@ def validate(
     folder), and with the server's `state` folder, that no serial goes down.
     One line per mistake, as a compiler writes them; none if it can be
     published."""
-    return strings(
-        c_void_p(
-            made(
-                lib().kmip_agility_validate,
-                _c(folder),
-                _c(clients),
-                keys_array(keys),
-                len(keys),
-                _c(state),
+    with keys_array(keys) as array:
+        return strings(
+            c_void_p(
+                made(
+                    lib().kmip_agility_validate,
+                    _c(folder),
+                    _c(clients),
+                    array,
+                    len(keys),
+                    _c(state),
+                )
             )
         )
-    )
 
 
 def _mark(
     function: str, folder: str | os.PathLike[str], name: str, signing: SigningKey | None
 ) -> Path:
     out = c_void_p()
-    key = None if signing is None else signing._handle
-    check(lambda error: getattr(lib(), function)(_c(folder), _c(name), key, byref(out), error))
+    with contextlib.nullcontext() if signing is None else signing._use() as key:
+        check(lambda error: getattr(lib(), function)(_c(folder), _c(name), key, byref(out), error))
     return Path(owned_text(out))
 
 

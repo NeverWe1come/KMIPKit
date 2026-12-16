@@ -172,7 +172,7 @@ class CryptographicParameters:
         cryptographic_algorithm: *Cryptographic Algorithm*
             (`CryptographicAlgorithm`).
         random_iv: *Random IV*: whether the server generates the IV.
-        iv_length: *IV Length*, in bytes.
+        iv_length: *IV Length*, in bits.
         tag_length: *Tag Length*, in bytes, for authenticated encryption.
         fixed_field_length: *Fixed Field Length*, in bits.
         invocation_field_length: *Invocation Field Length*, in bits.

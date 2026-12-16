@@ -56,6 +56,12 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- Of several requests a newer library asks to send in one message, one whose
+  answer this package cannot read is refused before anything is sent.
+- `close()` waits for the calls in progress on the same object, on any
+  thread: it freed what they were using. From inside its own listener, a
+  guard or a store is not closed (`INVALID_ARGUMENT`), and a store let go
+  there calls nothing that was freed.
 - A guard that refuses because its policies cannot be had went on sending
   once another version was put in force in its store. It refuses until the
   store can read them all again.
