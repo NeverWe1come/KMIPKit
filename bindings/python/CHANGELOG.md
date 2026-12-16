@@ -61,6 +61,9 @@ of the package (docs/releases.md).
   the repr of the dataclass.
 - `Client.set_trace` and `Client.set_request_hook` let the function they
   replace go, instead of keeping every one until the client is freed.
+- **Security**: the `repr` of an `Item` hides what the library hides: everything inside a
+  *Credential Value* but who it is for, and the texts and numbers that stand
+  where a secret goes.
 
 ## [0.4.0] - 2026-12-12
 

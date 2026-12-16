@@ -469,8 +469,8 @@ public sealed class Item : IEquatable<Item>
                     string val = desc[(colon + 2)..];
                     if (TextValue is not null)
                     {
-                        // A password is not shown, as the library's own description hides it in a structure.
-                        if (Tag is Spec.Tag.Password or Spec.Tag.OneTimePassword)
+                        // A password is not shown: the library's own description hides it.
+                        if (val == "(hidden)")
                         {
                             return $"Item({head}=<{TextValue.Length} characters>)";
                         }

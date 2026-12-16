@@ -56,6 +56,10 @@ native library alone is a release of the C library, not of the jar.
   `toString` throws too refuses the request: it was sent.
 - `Item.decode` reads TTLV of any size: it refused more than 16 MiB. What a
   server sends keeps the limit of its connection.
+- **Security**: `Item.toString()` hides what the library hides: everything inside a
+  *Credential Value* but who it is for, and the texts and numbers that stand
+  where a secret goes.
+- `Kmip.objectKeyBytes` returns an empty array, never null, for a key of no bytes.
 
 ## [0.4.0] - 2026-12-12
 

@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 
@@ -808,22 +809,6 @@ public final class Item {
         return 31 * hash + (value instanceof byte[] bytes ? Arrays.hashCode(bytes) : value.hashCode());
     }
 
-    /**
-     * The texts that are secrets, hidden by {@link #toString()}: the same
-     * list as the library's (SECRET_TEXT of crates/kmipkit/src/codec/describe.rs).
-     */
-    private static final int[] SECRET_TEXT = {Tag.PASSWORD, Tag.ONE_TIME_PASSWORD};
-
-    /** Whether a text with this tag is a secret, and never shown. */
-    static boolean isSecretText(int tag) {
-        for (int secret : SECRET_TEXT) {
-            if (secret == tag) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private String label() {
         String name = Kmip.tagName(tag);
         return name != null ? name : String.format("0x%06X", tag);
@@ -878,18 +863,39 @@ public final class Item {
      */
     @Override
     public String toString() {
-        StringBuilder out = new StringBuilder(label());
+        String described;
+        try {
+            described = describe();
+        } catch (KmipException notAnItem) {
+            // The library cannot make it, nor say what it would hide.
+            return label();
+        }
+        StringBuilder out = new StringBuilder();
+        show(out, described.lines().iterator());
+        return out.toString();
+    }
+
+    /**
+     * Writes the item. {@code described} are the lines of {@link #describe()}
+     * from this item on, one for each: what the library hides there, which
+     * may depend on the structure an item is in, is hidden here.
+     */
+    private void show(StringBuilder out, Iterator<String> described) {
+        boolean hidden = described.next().endsWith(": (hidden)");
+        out.append(label());
         switch (value) {
             case List<?> items -> {
                 out.append('{');
                 for (int index = 0; index < items.size(); index++) {
-                    out.append(index == 0 ? "" : ", ").append(items.get(index));
+                    out.append(index == 0 ? "" : ", ");
+                    ((Item) items.get(index)).show(out, described);
                 }
                 out.append('}');
             }
             case byte[] bytes -> out.append("=<").append(bytes.length).append(" bytes>");
-            case String text when isSecretText(tag) -> out.append("=<").append(text.length()).append(" characters>");
+            case String text when hidden -> out.append("=<").append(text.length()).append(" characters>");
             case String text -> out.append('=').append(onOneLine(text));
+            case Object secret when hidden -> out.append("=<hidden>");
             case Integer number when type == ItemType.ENUMERATION -> {
                 String name = Kmip.valueName(tag, number);
                 out.append('=').append(name != null ? name : String.format("0x%08X", number));
@@ -898,6 +904,5 @@ public final class Item {
                 out.append('=').append(Kmip.maskDescribe(tag, number));
             default -> out.append('=').append(value);
         }
-        return out.toString();
     }
 }

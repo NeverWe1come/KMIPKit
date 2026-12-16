@@ -235,7 +235,8 @@ public final class Kmip {
             int status = Native.kmip_object_key_bytes(pointer, version.number(), buffer, error);
             try {
                 KmipException.check(status, error);
-                return Read.buffer(buffer);
+                byte[] bytes = Read.buffer(buffer);
+                return bytes == null ? new byte[0] : bytes;
             } finally {
                 // The key's bytes do not stay in memory the library gave.
                 Read.wipeBuffer(buffer);
