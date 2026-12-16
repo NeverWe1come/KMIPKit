@@ -379,7 +379,9 @@ void the_options_of_a_central_server_arrive() {
     options.signed_by = {TrustedKey::from_pem(kPublic)};
     KMIP_CHECK(!validate(policies, clients, options.signed_by).empty());
     options.state_folder = folder.in("another");
-    KMIP_CHECK(contains(CentralServer::start(options).status(), "the policy is not signed"));
+    const auto unsigned_policy =
+        fails(Status::Configuration, [&] { (void)CentralServer::start(options); });
+    KMIP_CHECK(contains(unsigned_policy.what(), "the policy is not signed"));
 }
 
 void what_cannot_cross_is_refused() {
