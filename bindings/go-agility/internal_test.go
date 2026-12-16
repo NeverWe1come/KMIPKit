@@ -8,12 +8,19 @@ import (
 	"errors"
 	"reflect"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
+
+func TestALibraryOfAnotherABIIsRefused(t *testing.T) {
+	if abiProblem(abi) != "" || !strings.Contains(abiProblem(99), "has ABI 99, and this program was built for ABI 1:") {
+		t.Fatalf("got %q and %q", abiProblem(abi), abiProblem(99))
+	}
+}
 
 func TestAVerdictThisPackageDoesNotKnowRefuses(t *testing.T) {
 	none := func() []byte { t.Fatal("no message to read"); return nil }

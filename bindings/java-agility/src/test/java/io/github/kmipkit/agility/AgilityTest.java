@@ -112,6 +112,13 @@ class AgilityTest {
 
     /** A check of a closed policy sends nothing; one of a policy closed meanwhile ends. */
     @Test
+    void aLibraryOfAnotherAbiIsRefused() {
+        assertEquals(null, Native.abiProblem(Native.ABI));
+        assertTrue(Native.abiProblem(99).startsWith(
+            "the library kmipkit_agility_c has ABI 99, and this jar needs ABI 1: "));
+    }
+
+    @Test
     void aPolicyIsHeldWhileItIsChecked() {
         Policy policy = Policy.fromYaml(POLICY);
         List<Item> sent = new ArrayList<>();

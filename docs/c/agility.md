@@ -21,6 +21,44 @@ the keys. Not yet: a recipe's contents, `Policy::under`, `sign_with` (a
 signer other than a PEM key), and the central server's `policies` and
 `clients` (its status, as JSON, says the same).
 
+## From a release archive
+
+Every release from 1.0.0 on, tagged `c-agility-vX.Y.Z`, has an archive for
+each platform of the core's ([the list](../releases.md#what-a-release-contains)):
+the header, the shared and the static library and, on Linux and macOS, a
+`kmipkit_agility.pc`. It needs the core's archive, of the version its
+`README.txt` names or a newer one of the same ABI. Both can be unpacked
+anywhere (below, `X.Y.Z` is the version of one and `A.B.C` of the other):
+
+```sh
+agility=$PWD/kmipkit_agility_c-X.Y.Z-linux-x86_64
+core=$PWD/kmipkit_c-A.B.C-linux-x86_64
+export PKG_CONFIG_PATH=$agility/lib/pkgconfig:$core/lib/pkgconfig
+cc program.c $(pkg-config --cflags --libs kmipkit_agility) \
+   -Wl,-rpath,$agility/lib -Wl,-rpath,$core/lib
+```
+
+### The ABI
+
+The library has the version of its binary interface, apart from the core's and
+by the same rule ([releases](../releases.md#the-abi-of-the-c-library)):
+`KMIP_AGILITY_ABI_VERSION` in the header, `1`, and
+`kmip_agility_abi_version()` in the library that runs. A program built for one
+number runs with the release its header came from, or a newer one of the same
+number, and can check it before anything else:
+
+```c
+if (kmip_agility_abi_version() != KMIP_AGILITY_ABI_VERSION) {
+    fprintf(stderr, "kmipkit_agility_c has ABI %u, this program was built for %u\n",
+            (unsigned)kmip_agility_abi_version(), (unsigned)KMIP_AGILITY_ABI_VERSION);
+    exit(1);
+}
+```
+
+In an archive the shared library is named for it, which is also its soname:
+`libkmipkit_agility_c.so.1` (macOS: `libkmipkit_agility_c.1.dylib`), with the
+link `libkmipkit_agility_c.so` (`.dylib`) to build with.
+
 ## Building and linking
 
 From the root of the repository:
@@ -35,9 +73,10 @@ The shared libraries and the static ones (`libkmipkit_agility_c.a` with
 `libkmipkit_c.a`, `-lssl -lcrypto -lpthread -ldl -lm`) both link into one
 program; each static one carries its own copy of Rust's standard library,
 and the linker takes one. Both ways are tested on Linux with GCC
-(`crates/kmipkit-agility-ffi/tests/c.rs`); macOS and Windows are not tried
-yet. There is no release of this library yet: it comes from the
-repository.
+(`crates/kmipkit-agility-ffi/tests/c.rs`). On macOS and Windows the release
+tries the shared library of each archive, and not the static one.
+`make -C crates/kmipkit-agility-ffi dist DISTDIR=<directory>` makes the tree
+of a release archive, on Linux and macOS.
 
 ## The pieces
 

@@ -4,10 +4,10 @@ description = "Crypto-agility for KMIPKit: policies kept outside the program say
 readme = "README.md"
 keywords = ["kmip", "key-management", "crypto-agility", "policy"]
 categories = ["cryptography"]
-# Its own version line (decision 0036). Not published until the pull
-# request that first releases it settles its tag and its workflow.
+# Its own version (decision 0036), released as `rust-agility-vX.Y.Z`, and the
+# `kmipkit` it needs is the one next to it (docs/releases.md; `cargo xtask
+# check` holds it). The first publish to crates.io is made by hand.
 version = "0.1.0"
-publish = false
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -33,6 +33,9 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [lints]
 workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
 
 [[test]]
 name = "guard_async"

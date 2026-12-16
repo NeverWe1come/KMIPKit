@@ -64,6 +64,16 @@ public sealed class LayoutTest
         }
     }
 
+    /// <summary>The library of the tests is of the package's ABI; one of another is refused.</summary>
+    [Fact]
+    public void ALibraryOfAnotherAbiIsRefused()
+    {
+        Assert.Contains($"#define KMIP_AGILITY_ABI_VERSION {AgilityNative.Abi}u", Header, StringComparison.Ordinal);
+        Assert.Equal(AgilityNative.Abi, AgilityNative.kmip_agility_abi_version());
+        Assert.Null(AgilityNative.AbiProblem(AgilityNative.Abi));
+        Assert.StartsWith("has ABI 99 of the kmipkit-agility library, and this package needs ABI 1:", AgilityNative.AbiProblem(99), StringComparison.Ordinal);
+    }
+
     /// <summary>Every function of the header is there; but two that Guard.Policies does not need.</summary>
     [Fact]
     public void EveryFunctionIsDeclared()

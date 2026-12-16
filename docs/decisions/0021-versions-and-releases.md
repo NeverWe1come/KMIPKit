@@ -1,6 +1,9 @@
 # 0021. Versions and releases: one line per package, an ABI number, tags made by CI
 
-**Status:** Accepted · 2026-12-09
+**Status:** Accepted · 2026-12-09. Since 2026-12-17 what it says of the ABI of
+`kmipkit_c` also holds for `kmipkit_agility_c`, with a number of its own,
+`KMIP_AGILITY_ABI_VERSION`
+([releases](../releases.md#the-abi-of-the-c-library-of-crypto-agility)).
 
 ## Context
 

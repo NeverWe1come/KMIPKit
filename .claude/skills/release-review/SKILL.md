@@ -12,16 +12,17 @@ what it finds before anything is fixed.
 ## Arguments
 
 The packages being released, as their tag prefixes: `rust`, `c`, `java`,
-`csharp`, `cpp`, `python`, `bindings/go`, `probe` (docs/releases.md). None given: every
+`csharp`, `cpp`, `python`, `bindings/go`, `probe`, and those
+of crypto-agility, `<language>-agility` (docs/releases.md). None given: every
 package with lines under *Unreleased* in its `CHANGELOG.md`.
 
 ## Steps
 
 1. **The range.** For each package, its previous tag:
    `git tag --list '<prefix>-v*' --sort=-v:refname | head -1` (for Go,
-   `bindings/go/v*`). The review covers `<tag>..HEAD`. Several packages:
+   `bindings/go/v*`, and `bindings/go-agility/v*`). The review covers `<tag>..HEAD`. Several packages:
    the oldest of their tags, so the whole change is seen once. A package
-   with no tag yet (C# and C++ until their first release) is reviewed whole:
+   with no tag yet (C#, C++ and crypto-agility until their first release) is reviewed whole:
    `git diff "$(git hash-object -t tree /dev/null)" HEAD -- bindings/<package>`.
 
 2. **The model is still there.** `agy models` must

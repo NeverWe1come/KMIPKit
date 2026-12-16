@@ -31,4 +31,6 @@ moved to what the policy says now, and two signatures). The tests
 and static, under the sanitizers, and run it against the fake server of the
 core's tests. Changes: [CHANGELOG.md](CHANGELOG.md).
 
-Not released yet: it comes from the repository.
+Released as an archive per platform, `kmipkit_agility_c-X.Y.Z-<platform>`,
+tagged `c-agility-vX.Y.Z`
+([how to use it](../../docs/c/agility.md#from-a-release-archive)).

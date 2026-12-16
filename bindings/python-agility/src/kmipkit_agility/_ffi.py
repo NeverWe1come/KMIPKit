@@ -3,7 +3,8 @@ its functions and structures with the types of `kmipkit_agility.h`.
 
 Where it is looked for, in this order: the path given to `load_library`
 before anything else is used; the path in the environment variable
-`KMIPKIT_AGILITY_LIBRARY`; the system's loader
+`KMIPKIT_AGILITY_LIBRARY`; a copy inside the package, in
+`kmipkit_agility/_lib/` (what a wheel carries); the system's loader
 (`ctypes.util.find_library("kmipkit_agility_c")`, then the bare file name).
 """
 
@@ -27,9 +28,13 @@ from ctypes import (
     c_uint64,
     c_void_p,
 )
+from pathlib import Path
 from typing import Any
 
 ENVIRONMENT = "KMIPKIT_AGILITY_LIBRARY"
+
+#: The binary interface this package is written for: KMIP_AGILITY_ABI_VERSION.
+ABI = 1
 
 
 class Finding(Structure):
@@ -218,6 +223,7 @@ _S = c_uint32
 
 #: Every function: its result and its arguments.
 FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
+    "kmip_agility_abi_version": (c_uint32, ()),
     "kmip_agility_error_status": (c_uint32, (_P,)),
     "kmip_agility_error_message": (c_char_p, (_P,)),
     "kmip_agility_error_line": (c_size_t, (_P,)),
@@ -311,9 +317,29 @@ _library: ctypes.CDLL | None = None
 def _file_names() -> list[str]:
     if sys.platform == "win32":
         return ["kmipkit_agility_c.dll"]
+    # And the name an installed library has for its ABI, as the core's.
     if sys.platform == "darwin":
-        return ["libkmipkit_agility_c.dylib"]
-    return ["libkmipkit_agility_c.so"]
+        return ["libkmipkit_agility_c.dylib", f"libkmipkit_agility_c.{ABI}.dylib"]
+    return ["libkmipkit_agility_c.so", f"libkmipkit_agility_c.so.{ABI}"]
+
+
+def _check_abi(library: ctypes.CDLL) -> None:
+    """Refuses a library of another binary interface than the package's."""
+    try:
+        function: Any = library.kmip_agility_abi_version
+    except AttributeError:
+        raise OSError(
+            f"{library._name} has no function kmip_agility_abi_version: it is not the "
+            f"kmipkit-agility library, or one older than this package can use (it needs ABI {ABI})"
+        ) from None
+    function.restype = c_uint32
+    function.argtypes = []
+    found = int(function())
+    if found != ABI:
+        raise OSError(
+            f"{library._name} has ABI {found} of the kmipkit-agility library, and this package "
+            f"needs ABI {ABI}: use a release of kmipkit_agility_c with ABI {ABI} (docs/releases.md)"
+        )
 
 
 def load_library(path: str | os.PathLike[str] | None = None) -> ctypes.CDLL:
@@ -328,7 +354,8 @@ def load_library(path: str | os.PathLike[str] | None = None) -> ctypes.CDLL:
         elif os.environ.get(ENVIRONMENT):
             candidates = [os.environ[ENVIRONMENT]]
         else:
-            candidates = []
+            bundled = Path(__file__).parent / "_lib"
+            candidates = [str(bundled / n) for n in _file_names() if (bundled / n).is_file()]
             found = ctypes.util.find_library("kmipkit_agility_c")
             if found is not None:
                 candidates.append(found)
@@ -349,6 +376,7 @@ def load_library(path: str | os.PathLike[str] | None = None) -> ctypes.CDLL:
                 f"with the environment variable {ENVIRONMENT} or load_library(path) "
                 "(docs/python/agility.md); tried " + "; ".join(problems)
             )
+        _check_abi(library)
         for name, (result, arguments) in FUNCTIONS.items():
             function = getattr(library, name)
             function.restype = result

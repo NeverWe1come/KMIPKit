@@ -6,15 +6,22 @@ keys as the policy's recipes say. What a policy says and how it is applied,
 in every language: [Crypto-agility](../agility.md). The format of a policy:
 [its reference](../agility/policy-format.md).
 
+```sh
+cargo add kmipkit kmipkit-agility
+```
+
+The crate is on crates.io from 1.0.0 on, and asks for the `kmipkit` it was
+released with, or a newer compatible one. For a commit that is not released,
+take both from the same clone, because a `Client` of the crate of crates.io
+is another type:
+
 ```toml
 [dependencies]
 kmipkit = { path = "KMIPKit/crates/kmipkit" }
 kmipkit-agility = { path = "KMIPKit/crates/kmipkit-agility" }
 ```
 
-The crate is not on crates.io yet: until its first release it comes from a clone
-of the repository, and `kmipkit` from the same one, because a `Client` of the
-crate of crates.io is another type. Its feature `tokio` adds `Guard::create_key_async`,
+Its feature `tokio` adds `Guard::create_key_async`,
 `key_async`, `rotate_async`, `rotate_if_due_async` and `inventory_async`,
 for the asynchronous client.
 

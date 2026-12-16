@@ -9,8 +9,8 @@
 //! time this runs, and `--check` (in CI) fails if someone forgot to run it.
 //!
 //! Last, it writes the binary interface the headers describe as a list,
-//! `crates/kmipkit-ffi/abi.txt` (`abi.rs`), and `--since <abi.txt>`
-//! compares the headers with that of an earlier library.
+//! `crates/kmipkit-ffi/abi.txt` (`abi.rs`), as well as that of crypto-agility,
+//! whose header is written by hand; and `--since <abi.txt>` compares the headers with that of an earlier library.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -97,16 +97,19 @@ pub fn run(root: &Path, check: bool) -> Result<(), String> {
     // The ABI as a list, read from the headers just written (or, with
     // `check`, from those on disk, which are then the ones generated).
     if stale.is_empty() {
-        let path = root.join(crate::abi::FILE);
-        let previous = fs::read_to_string(&path).unwrap_or_default();
-        let surface = crate::abi::surface(root)?;
-        if previous != surface {
+        for library in [crate::abi::CORE, crate::abi::AGILITY] {
+            let path = root.join(library.file);
+            let previous = fs::read_to_string(&path).unwrap_or_default();
+            let surface = crate::abi::surface(root, &library)?;
+            if previous == surface {
+                continue;
+            }
             if check {
-                stale.push(crate::abi::FILE);
+                stale.push(library.file);
             } else {
-                crate::abi::warn_if_broken(&previous, &surface);
+                crate::abi::warn_if_broken(&library, &previous, &surface);
                 fs::write(&path, &surface).map_err(|e| format!("{}: {e}", path.display()))?;
-                println!("wrote {}", crate::abi::FILE);
+                println!("wrote {}", library.file);
             }
         }
     }

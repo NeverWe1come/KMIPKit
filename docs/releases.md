@@ -12,7 +12,7 @@ library handles the versions *of KMIP* is another page:
 
 | | Today |
 |---|---|
-| Versions | Each published package has its own, all `0.4.0` but the [profile probe](probe.md), `0.2.0`, and C# and C++, `0.1.0`, not released yet. |
+| Versions | Each published package has its own, all `0.4.0` but the [profile probe](probe.md), `0.2.0`, and C# and C++, `0.1.0`, not released yet. [Crypto-agility](agility.md) has a package of its own in each language, released from 1.0.0 on. |
 | Releases | Built by CI ([`release.yml`](../.github/workflows/release.yml)). Four so far. The first, 0.1.0 of each package (tags `rust-v0.1.0`, `c-v0.1.0`, `java-v0.1.0`, `python-v0.1.0`, `bindings/go/v0.1.0`), was made by hand; the second, 0.2.0 of each (tags `rust-v0.2.0`, `c-v0.2.0`, `java-v0.2.0`, `python-v0.2.0`, `bindings/go/v0.2.0`), the third, 0.3.0 of each (the same tags with `v0.3.0`) and the fourth, 0.4.0 of each (with `v0.4.0`), started by themselves from their release commits, as later ones do. The probe has two: 0.1.0 (`probe-v0.1.0`), started by hand as every first one is, and 0.2.0 (`probe-v0.2.0`), with the fourth. C# and C++ have none yet. |
 | Registries | Published with each release: the crate [`kmipkit`](https://crates.io/crates/kmipkit) on crates.io, `io.github.kmipkit:kmipkit` on Maven Central, [`kmipkit`](https://pypi.org/project/kmipkit/) on PyPI; the Go module is fetched by its tag; the C library is the archives of its GitHub releases (the latest, [`c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0)). |
 | Changelogs | One per package: a section per release, and what is not released yet under *Unreleased*. |
@@ -30,6 +30,13 @@ library handles the versions *of KMIP* is another page:
 | `python` | The package `kmipkit` | [`bindings/python/pyproject.toml`](../bindings/python/pyproject.toml) and `__version__` | `python-vX.Y.Z` | [CHANGELOG](../bindings/python/CHANGELOG.md) |
 | `go` | The module `github.com/garaguv/KMIPKit/bindings/go` | [`bindings/go/version.go`](../bindings/go/version.go) (`ModuleVersion`) | `bindings/go/vX.Y.Z` | [CHANGELOG](../bindings/go/CHANGELOG.md) |
 | `probe` | The [profile probe](probe.md): the crate and the program `kmipkit-probe` | [`crates/kmipkit-probe/Cargo.toml`](../crates/kmipkit-probe/Cargo.toml) | `probe-vX.Y.Z` | [CHANGELOG](../crates/kmipkit-probe/CHANGELOG.md) |
+| `rust-agility` | [Crypto-agility](agility.md): the crate `kmipkit-agility` | [`crates/kmipkit-agility/Cargo.toml`](../crates/kmipkit-agility/Cargo.toml) | `rust-agility-vX.Y.Z` | [CHANGELOG](../crates/kmipkit-agility/CHANGELOG.md) |
+| `c-agility` | Its C library `kmipkit_agility_c`: crate `kmipkit-agility-ffi`, its header, prebuilt libraries | [`crates/kmipkit-agility-ffi/Cargo.toml`](../crates/kmipkit-agility-ffi/Cargo.toml) | `c-agility-vX.Y.Z` | [CHANGELOG](../crates/kmipkit-agility-ffi/CHANGELOG.md) |
+| `java-agility` | The jar `io.github.kmipkit:kmipkit-agility` | [`bindings/java-agility/pom.xml`](../bindings/java-agility/pom.xml) | `java-agility-vX.Y.Z` | [CHANGELOG](../bindings/java-agility/CHANGELOG.md) |
+| `csharp-agility` | The NuGet package `KmipKit.Agility` | [`bindings/csharp-agility/src/KmipKit.Agility/KmipKit.Agility.csproj`](../bindings/csharp-agility/src/KmipKit.Agility/KmipKit.Agility.csproj) | `csharp-agility-vX.Y.Z` | [CHANGELOG](../bindings/csharp-agility/CHANGELOG.md) |
+| `cpp-agility` | The C++20 package `kmipkit-agility-cpp`: CMake source archive | [`bindings/cpp-agility/CMakeLists.txt`](../bindings/cpp-agility/CMakeLists.txt) | `cpp-agility-vX.Y.Z` | [CHANGELOG](../bindings/cpp-agility/CHANGELOG.md) |
+| `python-agility` | The package `kmipkit-agility` | [`bindings/python-agility/pyproject.toml`](../bindings/python-agility/pyproject.toml) | `python-agility-vX.Y.Z` | [CHANGELOG](../bindings/python-agility/CHANGELOG.md) |
+| `go-agility` | The module `github.com/garaguv/KMIPKit/bindings/go-agility` | [`bindings/go-agility/version.go`](../bindings/go-agility/version.go) (`ModuleVersion`) | `bindings/go-agility/vX.Y.Z` | [CHANGELOG](../bindings/go-agility/CHANGELOG.md) |
 
 The Go tag has the module's directory in front because Go requires it of a
 module that is not at the root of its repository:
@@ -48,8 +55,25 @@ with its version.
 has the dated section of the version and `unreleased` when it has not: the
 release workflow releases nothing that is not `ready`. `cargo xtask check`
 fails if Python's two versions differ, if a released package's version has
-no dated section in its changelog, or if the `kmipkit` that `kmipkit-probe`
-asks for is not the version next to it.
+no dated section in its changelog, or if what depends on a package does not
+ask for the version next to it.
+
+### What asks for the version of another
+
+| Package | Asks for | Where |
+|---|---|---|
+| `probe`, `rust-agility` | `kmipkit`, that version or a newer compatible one | `kmipkit = { ..., version = "X.Y.Z"` in its `Cargo.toml` |
+| `java-agility` | `io.github.kmipkit:kmipkit` X.Y.Z | Its `pom.xml` (and `verifications/java/pom.xml`) |
+| `csharp-agility` | `KmipKit`, exactly that version, whose internals it uses | Nothing to write: `dotnet pack` takes it from the project of `KmipKit` |
+| `cpp-agility` | `kmipkit-cpp`, that version or a newer compatible one | `KMIPKIT_CPP_NEEDED` in its `CMakeLists.txt` |
+| `python-agility` | `kmipkit>=X.Y.Z` | `dependencies` in its `pyproject.toml` |
+| `go-agility` | `.../bindings/go vX.Y.Z` | Its `go.mod` (and `verifications/go/go.mod`). The `replace` next to it is for this repository: Go ignores it in a module that a program depends on |
+| `c-agility` | `kmipkit_c`, that version or a newer one of its ABI | Nothing to write: `make dist` puts it in `kmipkit_agility.pc`, from the `Cargo.toml` of `kmipkit-ffi` |
+
+`cargo xtask check` holds each of them to the version in this repository, and
+the release workflow does not release a package of crypto-agility before that
+version of the package of the core has its tag, or in the same run, where the
+core's goes first.
 
 ## What a version number says
 
@@ -131,6 +155,32 @@ To change the ABI: give `KMIP_ABI_VERSION` the next number in
 generators, and say so in the C changelog. Once per release is enough:
 several breaking commits between two releases share one new number.
 
+### The ABI of the C library of crypto-agility
+
+`kmipkit_agility_c` has a number of its own, by the same rule and held the same
+way: `KMIP_AGILITY_ABI_VERSION` in `kmipkit_agility.h`, and
+`kmip_agility_abi_version()` in the library. `cargo xtask ffi` writes its
+interface in `crates/kmipkit-agility-ffi/abi.txt`, with the two types of the
+core it is made of (`kmip_bytes`, `kmip_status`), and
+`cargo xtask ffi --since <old abi.txt> c-agility` compares it; the release
+workflow does it against the last release of `c-agility`. The library of an
+archive is `libkmipkit_agility_c.so.<abi>` (macOS
+`libkmipkit_agility_c.<abi>.dylib`). Each package of crypto-agility checks it,
+and none has a way to turn the check off:
+
+| Package | A library of another ABI |
+|---|---|
+| `java-agility` | `UnsatisfiedLinkError` on every use |
+| `csharp-agility` | `InvalidOperationException` on every use |
+| `cpp-agility` | `AgilityError`, with `Status::Internal`, from the first call |
+| `python-agility` | `OSError` from `load_library()`, or the first use |
+| `go-agility` | The program stops when it starts (a panic in the package's `init`) |
+
+To change it: give the next number to `KMIP_AGILITY_ABI_VERSION`, in
+`crates/kmipkit-agility-ffi/src/lib.rs` and in the header, and to the constant
+of the Java, C# and Python packages (their tests fail until then), run
+`cargo xtask ffi`, and say so in the changelog.
+
 ## Which packages a change releases
 
 A change releases the package it changes, and no other: a fix in the Java
@@ -147,8 +197,15 @@ binding is a PATCH of Java alone. Three cases need a second package:
   release of `probe` is followed by one of `c` and `python` when they should
   have it. A release of the Rust crate raises the `kmipkit` the probe asks
   for (the check above), and the next release of `probe` takes it along.
+- **Crypto-agility.** A release of a package of the core raises the version
+  that its `-agility` package asks for, and the next release of that one takes
+  it along. C# cannot wait: `KmipKit.Agility` asks for exactly one version of
+  `KmipKit`, so a release of `csharp` is followed by one of `csharp-agility`.
+  And its C library and its Python wheels have the code of the Rust crates
+  `kmipkit` and `kmipkit-agility` inside: a fix of either that their users need
+  is a release of `c-agility` and `python-agility` too.
 
-The jar, the NuGet package, the C++ sources and the Go module do not carry the library: a fix of
+The jars, the NuGet packages, the C++ sources and the Go modules do not carry the library: a fix of
 the library alone reaches their users through the C release.
 
 ## What a release contains
@@ -179,8 +236,13 @@ SHA-256, as are `wheel` and `auditwheel`
 | `python` | The sdist (no native library) and a wheel per platform carrying `kmipkit_c` in `kmipkit/_lib/`, the files published to [PyPI](#pypi); the SBOM of that library. |
 | `go` | The tag and the notes: `go get` and the C release, and ABI, it needs, with a link to each archive. Go fetches the module by its tag ([Go](#go)). |
 | `probe` | One archive per platform with the program, `kmipkit-probe-X.Y.Z-<platform>.tar.gz` (`.zip` on Windows), its `README.md`, `CHANGELOG.md` and `LICENSE`; `kmipkit-probe-X.Y.Z.crate`, what [crates.io](#cratesio) serves; two SBOMs, `-system-openssl.cdx.json` (Linux) and `-vendored-openssl.cdx.json` (macOS, Windows). |
+| `rust-agility` | `kmipkit-agility-X.Y.Z.crate` and its SBOM, as `rust`. The program of the central server, `kmipkit-agility-server`, comes with the crate (`cargo install`): there is no archive of it. |
+| `c-agility` | One archive per platform, `kmipkit_agility_c-X.Y.Z-<platform>`, and two SBOMs, as `c`: the header `kmipkit_agility.h`, the libraries (the shared one named for its [ABI](#the-abi-of-the-c-library-of-crypto-agility)), `kmipkit_agility.pc`. It needs the archive of `c`. |
+| `java-agility`, `csharp-agility`, `cpp-agility` | As `java`, `csharp` and `cpp`: `kmipkit-agility-X.Y.Z.jar` and the rest, `KmipKit.Agility.X.Y.Z.nupkg`, `kmipkit-agility-cpp-X.Y.Z.tar.gz`. They need both C libraries. |
+| `python-agility` | The sdist and the five wheels, `kmipkit_agility-X.Y.Z...`, each with `kmipkit_agility_c` in `kmipkit_agility/_lib/`; the SBOM of that library. The `kmipkit` it brings has the other. |
+| `go-agility` | The tag and the notes, as `go`. |
 
-The platforms of the C library, of the wheels and of the program
+The platforms of the C libraries, of the wheels and of the program
 `kmipkit-probe`, which the same jobs build:
 
 | Platform | Built on | Runs on | Wheel tag |
@@ -200,6 +262,11 @@ glibc symbol newer than 2.34, no shared library that manylinux does not
 allow (as `libssl`). The x86-64 wheel for Linux is then installed in a
 fresh virtual environment and imported. The program `kmipkit-probe` plays a
 recorded run back, without a server, and must write its profile and report.
+The library of crypto-agility is tried the same way as the core's, linked with
+it: the program reads a policy. Its x86-64 wheel for Linux is installed with
+`kmipkit` and reads one too; released without the core, with the `kmipkit` of
+PyPI, as its crate is compiled against that of crates.io: if those lack what it
+uses, the release stops before any tag.
 
 ### OpenSSL in the prebuilt libraries
 
@@ -208,15 +275,15 @@ a prebuilt library has to take it from somewhere:
 
 | | OpenSSL | Why | What it costs |
 |---|---|---|---|
-| Linux archives, of `c` and of `probe` | The system's, `libssl.so.3`, linked dynamically | What every library of a Linux system does: the distribution's security updates apply at once, and its FIPS provider and configuration are used. | The system must have OpenSSL 3 (all those in the table above do). |
-| macOS and Windows archives, of `c` and of `probe` | Built into the library or the program (feature `vendored-openssl`, the OpenSSL that `Cargo.lock` pins in `openssl-src`) | Neither system has an OpenSSL a library can link. A library that depends on Homebrew's or on an installer's would not load elsewhere. | A vulnerability of OpenSSL is fixed only by a new release of `kmipkit_c` and of `kmipkit-probe` (a PATCH, built with the fixed `openssl-src`). No FIPS provider. |
-| Python wheels, every platform | Built in | What Python's packaging expects of a wheel (the `manylinux` rules do not allow linking `libssl`), and what other wheels that use OpenSSL do. | The same as above, for the Python package too. |
+| Linux archives, of `c`, `c-agility` and `probe` | The system's, `libssl.so.3`, linked dynamically | What every library of a Linux system does: the distribution's security updates apply at once, and its FIPS provider and configuration are used. | The system must have OpenSSL 3 (all those in the table above do). |
+| macOS and Windows archives, of `c`, `c-agility` and `probe` | Built into the library or the program (feature `vendored-openssl`, the OpenSSL that `Cargo.lock` pins in `openssl-src`) | Neither system has an OpenSSL a library can link. A library that depends on Homebrew's or on an installer's would not load elsewhere. | A vulnerability of OpenSSL is fixed only by a new release of `kmipkit_c`, `kmipkit_agility_c` and `kmipkit-probe` (a PATCH, built with the fixed `openssl-src`). No FIPS provider. |
+| Python wheels, every platform | Built in | What Python's packaging expects of a wheel (the `manylinux` rules do not allow linking `libssl`), and what other wheels that use OpenSSL do. | The same as above, for the Python packages too. |
 
 A library built from source (`make install`, `cargo build`) links the
 system's OpenSSL unless `FEATURES="async probe vendored-openssl"` is given, on
 every system ([C building](c/building.md)). When OpenSSL publishes an
 advisory that affects TLS clients, the maintainer releases a PATCH of the
-C library, of the Python package and of the probe with the fixed version.
+C libraries, of the Python packages and of the probe with the fixed version.
 
 ## Checking a download
 
@@ -257,7 +324,7 @@ its own:
 
 ### A signature from Maven Central
 
-Every file of `io.github.kmipkit:kmipkit` on Maven Central has a signature
+Every file of `io.github.kmipkit:kmipkit` and `kmipkit-agility` on Maven Central has a signature
 next to it (`kmipkit-X.Y.Z.jar.asc`), made with the project's release key:
 
 | | |
@@ -310,8 +377,9 @@ depends on its name:
    changelog moved under `## [X.Y.Z] - YYYY-MM-DD`, with an empty
    *Unreleased* left on top. For the crates, `cargo update --workspace`,
    in the root and in `fuzz/`, writes the new version in each `Cargo.lock`,
-   without which `cargo xtask` and the fuzzers do not run; for Java, the two poms that need the jar ask for that version
-   (`cargo xtask check` names them). For a C release, the ABI number if the
+   without which `cargo xtask` and the fuzzers do not run; what depends on the
+   package asks for that version
+   ([where](#what-asks-for-the-version-of-another); `cargo xtask check` names them). For a C release, the ABI number if the
    interface broke. For the crate and the Python package, the tag in the
    links of the page their registry shows: `rust-vX.Y.Z` in
    `crates/kmipkit/README.md`; `python-vX.Y.Z` in
@@ -345,8 +413,8 @@ decision with each of these cases.
 has never been tagged is skipped, so that nothing is released by
 accident). It is made by hand, from `main` (or a `release/` branch),
 after step 2. That is how 0.1.0 of the first five packages was made; a package
-added later is released the same way (the probe needs two steps more:
-[below](#the-first-release-of-the-probe)):
+added later is released the same way (the probe and crypto-agility need some
+steps more: [below](#the-first-release-of-the-probe)):
 
 ```sh
 # A dry run: builds everything and keeps the files as artifacts of the run.
@@ -401,6 +469,50 @@ It was done so on 2026-12-11:
 
 From then on `kmipkit-probe` is released as the others are.
 
+### The first release of crypto-agility
+
+The seven packages of crypto-agility use what no release of the core up to
+0.4.0 has: they come after its 1.0.0. First, once:
+
+1. **PyPI**: the publisher of `kmipkit`, with the owner `garaguv`, and the
+   pending one of `kmipkit-agility` ([PyPI](#pypi)).
+2. **NuGet**: the account, its trusted publishing policy and the variable
+   `NUGET_USER` ([NuGet](#nuget)).
+3. **Maven Central**: nothing. The namespace `io.github.kmipkit`, the token and
+   the key are the same.
+
+Then, in this order:
+
+1. The release commit on `main`: every package at 1.0.0 with its dated section,
+   and what depends on a package asking for 1.0.0.
+2. The workflow releases by itself the packages released before: `rust`, `c`,
+   `java`, `python`, `go` and `probe`. Approve `pypi` and `maven-central`, and
+   wait until PyPI has `kmipkit` 1.0.0.
+3. `gh workflow run release.yml --ref main -f package=crates -f publish=true`:
+   approve `crates-io`, and `kmipkit` and `kmipkit-probe` go to crates.io.
+4. `gh workflow run release.yml --ref main -f package=all -f publish=true`: it
+   releases what has no tag yet, `csharp`, `cpp` and the seven of
+   crypto-agility. It stops before any tag if steps 2 and 3 are not done: the
+   crate and the wheel are tried against crates.io and PyPI. Approve `pypi`,
+   `maven-central`, `nuget` and `crates-io`. The last publishes nothing: it
+   says that crates.io has no crate `kmipkit-agility` yet.
+5. The first publish of that crate, by hand, with a token of crates.io of the
+   scope `publish-new` and the pattern `kmipkit-agility`, revoked after:
+
+   ```sh
+   git clone --branch rust-agility-v1.0.0 https://github.com/garaguv/KMIPKit && cd KMIPKit
+   cargo publish -p kmipkit-agility --locked --dry-run     # packs it and compiles it
+   sha256sum target/package/kmipkit-agility-1.0.0.crate    # the one in the release's SHA256SUMS
+   cargo login                                             # asks for the token
+   cargo publish -p kmipkit-agility --locked
+   cargo logout
+   ```
+
+6. On crates.io, trusted publishing for `kmipkit-agility`, with the same values
+   as for `kmipkit` ([below](#cratesio)).
+
+From then on they are released as the others are.
+
 ## Registries
 
 When a package is released, the release workflow publishes it to its
@@ -413,11 +525,15 @@ described below ([what is set up](#what-is-set-up)). The reasons are in [decisio
 | `rust` | crates.io | [`kmipkit`](https://crates.io/crates/kmipkit) | `crates-io` | `crates-io` | crates.io's trusted publishing: no secret ([crates.io](#cratesio)) |
 | `python` | PyPI | [`kmipkit`](https://pypi.org/project/kmipkit/) | `pypi` | `pypi` | PyPI's trusted publishing: no secret ([PyPI](#pypi)) |
 | `java` | Maven Central | `io.github.kmipkit:kmipkit` | `maven-central` | `maven-central` | A Central Portal user token and the project's GPG key, as secrets ([Maven Central](#maven-central)) |
-| `csharp` | NuGet | [`KmipKit`](https://www.nuget.org/packages/KmipKit) | `nuget` | `nuget` | `NUGET_API_KEY` secret ([NuGet](#nuget)) |
+| `csharp` | NuGet | [`KmipKit`](https://www.nuget.org/packages/KmipKit) | `nuget` | `nuget` | NuGet's trusted publishing: no secret ([NuGet](#nuget)) |
 | `probe` | crates.io | [`kmipkit-probe`](https://crates.io/crates/kmipkit-probe) | `crates-io` | `crates-io` | As `rust`; the first publish was by hand ([how](#the-first-release-of-the-probe)) |
-| `go` | none: proxy.golang.org reads the tag | `github.com/garaguv/KMIPKit/bindings/go` | `go-proxy` | none | None ([Go](#go)) |
-| `cpp` | none | | | | The GitHub release is the publication |
-| `c` | none | | | | The GitHub release is the publication ([C](#c)) |
+| `rust-agility` | crates.io | `kmipkit-agility` | `crates-io` | `crates-io` | As `rust`; the first publish is by hand ([how](#the-first-release-of-crypto-agility)) |
+| `python-agility` | PyPI | `kmipkit-agility` | `pypi` | `pypi` | As `python` |
+| `java-agility` | Maven Central | `io.github.kmipkit:kmipkit-agility` | `maven-central` | `maven-central` | As `java` |
+| `csharp-agility` | NuGet | `KmipKit.Agility` | `nuget` | `nuget` | As `csharp` |
+| `go`, `go-agility` | none: proxy.golang.org reads the tag | `github.com/garaguv/KMIPKit/bindings/go`, `.../bindings/go-agility` | `go-proxy` | none | None ([Go](#go)) |
+| `cpp`, `cpp-agility` | none | | | | The GitHub release is the publication |
+| `c`, `c-agility` | none | | | | The GitHub release is the publication ([C](#c)) |
 
 Each language's install page says how to install from the registry, and
 from the repository for a commit that is not released. The files of a
@@ -429,13 +545,16 @@ anywhere (cargo takes no `.crate` file from a URL).
 
 ```mermaid
 flowchart LR
-  build["build: rust, c, java, csharp, cpp, python, probe"] --> publish["publish: tags, GitHub releases"]
-  publish -->|rust or probe released| crates["crates-io"]
+  build["build: rust, c, java, csharp, cpp, python, each with its -agility, and probe"] --> publish["publish: tags, GitHub releases"]
+  publish -->|rust, probe or rust-agility released| crates["crates-io"]
   publish -->|python released| pypi["pypi"]
   publish -->|java released| maven["maven-central"]
   publish -->|csharp released| nuget["nuget"]
   publish -->|go released| proxy["go-proxy"]
 ```
+
+(Each registry job but the first runs for the package named or for its
+`-agility`, the core's first when both are released.)
 
 - **After the GitHub release, and only then.** The job `publish` says
   which packages have their release (output `released`); a registry job
@@ -475,7 +594,7 @@ of that environment, after its approval.
 | `crates-io` | None ([crates.io](#cratesio)) |
 | `pypi` | None ([PyPI](#pypi)) |
 | `maven-central` | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` ([Maven Central](#maven-central)) |
-| `nuget` | `NUGET_API_KEY` ([NuGet](#nuget)) |
+| `nuget` | None; one variable, `NUGET_USER` ([NuGet](#nuget)) |
 
 Each has the same protection: *Settings > Environments > (the
 environment)*, *Required reviewers*: the maintainer; *Deployment branches
@@ -491,30 +610,27 @@ any protection.
 
 ### What is set up
 
-As last checked, on 2026-12-12, after the fourth release (0.4.0 of the
+As last checked, on 2026-12-17 (the publications on 2026-12-12, after the fourth release (0.4.0 of the
 first five packages and 0.2.0 of the probe, run
 [48992733955](https://github.com/garaguv/KMIPKit/actions/runs/48992733955),
 and its crates to crates.io, run
-[48996692511](https://github.com/garaguv/KMIPKit/actions/runs/48996692511)):
+[48996692511](https://github.com/garaguv/KMIPKit/actions/runs/48996692511))):
 
 | Registry | Done | Still to do |
 |---|---|---|
-| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) with no secret; the trusted publisher of both crates (`garaguv/KMIPKit`, `release.yml`, environment `crates-io`); `kmipkit` 0.1.0 to 0.4.0 published (0.1.0 to 0.3.0 with a token, deleted and revoked on 2026-12-11; 0.4.0 by trusted publishing); `kmipkit-probe` 0.1.0 (by hand) and 0.2.0 (trusted publishing). | The trusted publisher of both crates was set with the owner `NeverWe1come`: set it again with `garaguv` before the next release. |
-| PyPI | The trusted publisher (project `kmipkit`, `garaguv/KMIPKit`, `release.yml`, environment `pypi`); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`); `kmipkit` 0.1.0 to 0.4.0 published (each a sdist and five wheels). | The trusted publisher was set with the owner `NeverWe1come`: set it again with `garaguv` before the next release. |
+| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) with no secret; the trusted publisher of `kmipkit` and of `kmipkit-probe` (`garaguv/KMIPKit`, `release.yml`, environment `crates-io`); `kmipkit` 0.1.0 to 0.4.0 published (0.1.0 to 0.3.0 with a token, deleted and revoked on 2026-12-11; 0.4.0 by trusted publishing); `kmipkit-probe` 0.1.0 (by hand) and 0.2.0 (trusted publishing). | `kmipkit-agility`: its first publish and then its trusted publisher ([how](#the-first-release-of-crypto-agility)). |
+| PyPI | The trusted publisher (project `kmipkit`, `garaguv/KMIPKit`, `release.yml`, environment `pypi`); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`); `kmipkit` 0.1.0 to 0.4.0 published (each a sdist and five wheels). | The trusted publisher was set with the owner `NeverWe1come`: set it again with `garaguv` before the next release. The pending publisher of `kmipkit-agility`. |
 | Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central), found on keyserver.ubuntu.com on 2026-12-10; the namespace `io.github.kmipkit`, *Verified* through the GitHub organisation `KMIPKit`; `io.github.kmipkit:kmipkit` 0.1.0 to 0.4.0 uploaded and validated, published by Central. | Nothing. |
-| NuGet | Nothing (checked on 2026-12-15). | Before the first release of C#: the environment `nuget`, with its approval and its branches, and its secret `NUGET_API_KEY`. |
+| NuGet | The environment `nuget` (approval; `main`, `release/*`, `hotfix/*`), with no secret. | Before the first release of C#: the account on nuget.org, its trusted publishing policy, and the variable `NUGET_USER` of the environment ([NuGet](#nuget)). |
 | Go | Nothing is needed; proxy.golang.org serves `v0.1.0` to `v0.4.0`. | |
 
-The release tags of the six packages, `probe-v*` included since 2026-12-11,
-are protected: none can be moved or deleted
-([what GitHub enforces](branching.md#what-github-enforces)). The ruleset does
-not name `csharp-v*` and `cpp-v*` yet: they are added to it before the first
-release of C# and of C++.
+The release tags of the fifteen packages are protected: none can be moved or
+deleted ([what GitHub enforces](branching.md#what-github-enforces)).
 
 ### crates.io
 
-One job publishes the two crates, `kmipkit` first and then `kmipkit-probe`,
-which needs it: those of the two that the run released. A crate that
+One job publishes the three crates, `kmipkit` first and then `kmipkit-probe`
+and `kmipkit-agility`, which need it: those that the run released. A crate that
 crates.io does not have at all is not published, and the job says so: the
 first publish of a crate is made by hand, once.
 
@@ -536,7 +652,7 @@ publishes nothing and its summary says to start
 gh workflow run release.yml --ref main -f package=crates -f publish=true
 ```
 
-That run takes `kmipkit` and `kmipkit-probe` as they are tagged, each from
+That run takes `kmipkit`, `kmipkit-probe` and `kmipkit-agility` as they are tagged, each from
 the commit of its tag, whatever `main` has since. It builds nothing else, makes
 no tag or GitHub release (a tag without its release is an error), and publishes
 what crates.io has not got, after the same approval.
@@ -547,7 +663,7 @@ environment when it is set; with crates.io's trusted publishing when it is
 not, as now. The summary says which. The first publish of a crate needs a
 token, because crates.io configures trusted publishing only for a crate that exists. A
 token whose pattern is `kmipkit` does not publish `kmipkit-probe`: either
-its pattern is `kmipkit*`, or both crates use trusted publishing.
+its pattern is `kmipkit*`, or the crates use trusted publishing.
 
 Before the first release of `kmipkit` (done: [what is set up](#what-is-set-up)):
 
@@ -561,7 +677,7 @@ Before the first release of `kmipkit` (done: [what is set up](#what-is-set-up)):
    `crates-io`.
 
 After the first release, the move to trusted publishing (done for
-both on 2026-12-11):
+`kmipkit` and `kmipkit-probe` on 2026-12-11):
 
 1. On crates.io, each crate, *Settings > Trusted Publishing >
    Add*, *GitHub*: *Repository owner* `garaguv`, *Repository name*
@@ -578,21 +694,24 @@ which revokes it when the job ends), and no secret is kept.
 
 ### PyPI
 
-The job uploads the sdist and the five wheels the `python` job made (it
-checks there are those six files and no other) with
+The job uploads the sdist and the five wheels the `python` job made of each
+package released, `kmipkit` and `kmipkit-agility` (it checks there are those
+six files of each and no other), with
 [`pypa/gh-action-pypi-publish`](https://github.com/pypa/gh-action-pypi-publish),
 by PyPI's trusted publishing, and with an attestation of each file
 (PEP 740). The summary lists the files PyPI has for the version, with their
 SHA-256.
 
-Before the first release (both done: [what is set up](#what-is-set-up)):
+Before the first release (both done for `kmipkit`: [what is set up](#what-is-set-up)):
 
 1. On [pypi.org](https://pypi.org), the maintainer's account (PyPI asks for
    two-factor authentication), *Your account > Publishing*: add a pending
    publisher, *GitHub*: *PyPI Project Name* `kmipkit`, *Owner*
    `garaguv`, *Repository name* `KMIPKit`, *Workflow name*
    `release.yml`, *Environment name* `pypi`.
+   For `kmipkit-agility`, the same with that *PyPI Project Name*.
 2. Make the environment `pypi` in GitHub ([above](#environments-and-secrets)).
+   Both packages use it.
 
 A pending publisher does not reserve the name: if someone else registers
 `kmipkit` on PyPI first, it is void. The
@@ -603,7 +722,9 @@ publisher. No password or token exists at any point.
 
 Coordinates: **`io.github.kmipkit:kmipkit:X.Y.Z`**. The jar has no native
 library: it is the same jar as the release's, and the library comes from a
-C release ([Java install](java/install.md)).
+C release ([Java install](java/install.md)). What follows is the same for
+**`io.github.kmipkit:kmipkit-agility:X.Y.Z`**, from `bindings/java-agility`,
+which the same job publishes after the core's.
 
 The job checks out the tagged commit and builds the jars again (`mvn
 package`: they are reproducible, from `project.build.outputTimestamp`),
@@ -704,8 +825,10 @@ coordinates, so that Maven and Gradle point their users at the new ones
 
 ### NuGet
 
-Package ID: **`KmipKit`** (`bindings/csharp/src/KmipKit/KmipKit.csproj`), tagged
-`csharp-vX.Y.Z`. The `.nupkg` carries `KmipKit.dll` (targeting `net8.0`,
+Package IDs: **`KmipKit`** (`bindings/csharp/src/KmipKit/KmipKit.csproj`), tagged
+`csharp-vX.Y.Z`, and **`KmipKit.Agility`**
+(`bindings/csharp-agility/src/KmipKit.Agility/KmipKit.Agility.csproj`), tagged
+`csharp-agility-vX.Y.Z`, made and published the same way after it. The `.nupkg` carries `KmipKit.dll` (targeting `net8.0`,
 `IsAotCompatible=true`), XML documentation (`KmipKit.xml`), README and licence,
 and no native library: `kmipkit_c` comes from a C release archive or a build
 ([C# install](csharp/install.md)).
@@ -713,22 +836,35 @@ and no native library: `kmipkit_c` comes from a C release archive or a build
 The `csharp` job packs the package deterministically with
 `dotnet pack bindings/csharp/src/KmipKit/KmipKit.csproj -c Release -p:ContinuousIntegrationBuild=true`
 and attaches `KmipKit.X.Y.Z.nupkg` to the GitHub release. After approval in the
-`nuget` environment, the `nuget` job runs:
+`nuget` environment, the `nuget` job logs in with NuGet's
+[trusted publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing)
+(the action `NuGet/login`), which gives it a key that lasts about an hour, kept
+nowhere, and runs with it:
 
 ```sh
-dotnet nuget push "dist/KmipKit.$VERSION.nupkg" \
+dotnet nuget push "released/csharp/KmipKit.$version.nupkg" \
   --source https://api.nuget.org/v3/index.json \
-  --api-key "$NUGET_API_KEY" \
+  --api-key <the key of this run> \
   --skip-duplicate
 ```
 
-`--skip-duplicate` makes re-running the job idempotent. Configure the `nuget`
-GitHub environment with the secret `NUGET_API_KEY` (an API key scoped to push
-`KmipKit` on nuget.org) before the first release.
+`--skip-duplicate` makes re-running the job idempotent. Before the first
+release:
+
+1. On [nuget.org](https://www.nuget.org), sign in (the first time, that makes
+   the account), and in *Trusted Publishing*, from the menu of the user name,
+   add a policy: *Package Owner*, the maintainer's account; *Repository Owner*
+   `garaguv`; *Repository* `KMIPKit`; *Workflow File* `release.yml` (the name
+   only); *Environment* `nuget`. It is for every package of that owner: one
+   policy does for both ids, also before they exist.
+2. In GitHub, *Settings > Environments > nuget > Environment variables > Add
+   environment variable*: `NUGET_USER`, the user name on nuget.org (not the
+   email address). Without it the job stops and says so.
 
 ### Go
 
-Nothing to upload: the tag `bindings/go/vX.Y.Z` is the release, and
+Nothing to upload: the tag `bindings/go/vX.Y.Z` (`bindings/go-agility/vX.Y.Z`
+for crypto-agility) is the release, and
 proxy.golang.org reads the module from the repository when it is asked for
 it. The job `go-proxy` asks it at once
 (`GOPROXY=https://proxy.golang.org go list -m github.com/garaguv/KMIPKit/bindings/go@vX.Y.Z`),
@@ -738,7 +874,7 @@ Nothing to set up.
 
 ### C
 
-The GitHub release is where the C library is published: the archives,
+The GitHub release is where the C library, and that of crypto-agility, is published: the archives,
 their checksums and SBOMs. No system package (deb, rpm, Homebrew) and no
 C package manager (Conan, vcpkg) has it.
 

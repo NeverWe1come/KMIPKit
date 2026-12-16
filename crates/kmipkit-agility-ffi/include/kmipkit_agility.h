@@ -34,6 +34,24 @@
 extern "C" {
 #endif
 
+/* ---- the version of the binary interface ---- */
+
+/**
+ * The version of the binary interface this header describes, as
+ * KMIP_ABI_VERSION is the core's, and by the same rule
+ * (docs/decisions/0021-versions-and-releases.md). A program compares it with
+ * kmip_agility_abi_version() before anything else; the bindings refuse a
+ * library of another one.
+ */
+#define KMIP_AGILITY_ABI_VERSION 1u
+
+/**
+ * The version of the binary interface of the library that is running: what
+ * KMIP_AGILITY_ABI_VERSION was when it was built. A program compiled against
+ * a header with another number must not use it.
+ */
+uint32_t kmip_agility_abi_version(void);
+
 /* ---- statuses ---- */
 
 /*

@@ -20,6 +20,9 @@ internal static unsafe partial class AgilityNative
     /// <summary>The environment variable that names the file of the library.</summary>
     internal const string EnvironmentVariable = "KMIPKIT_AGILITY_LIBRARY";
 
+    /// <summary>The binary interface this package is written for: <c>KMIP_AGILITY_ABI_VERSION</c>.</summary>
+    internal const uint Abi = 1;
+
     // PublicationOnly: a failure is not kept, and the next call looks again.
     private static readonly Lazy<nint> Loaded = new(Load, LazyThreadSafetyMode.PublicationOnly);
 
@@ -37,6 +40,7 @@ internal static unsafe partial class AgilityNative
         {
             if (NativeLibrary.TryLoad(candidate, out nint found))
             {
+                CheckAbi(found, candidate);
                 return found;
             }
             tried.Add(candidate);
@@ -44,6 +48,7 @@ internal static unsafe partial class AgilityNative
         if (!Library.IsNamed(null, EnvironmentVariable)
             && NativeLibrary.TryLoad(LibraryName, typeof(AgilityNative).Assembly, null, out nint system))
         {
+            CheckAbi(system, LibraryName);
             return system;
         }
         throw new DllNotFoundException(
@@ -51,6 +56,25 @@ internal static unsafe partial class AgilityNative
             + "`cargo build -p kmipkit-agility-ffi` and set " + EnvironmentVariable
             + " (docs/csharp/agility.md). Tried: " + string.Join("; ", tried));
     }
+
+    /// <summary>Refuses a library of another binary interface than the package's.</summary>
+    private static void CheckAbi(nint loaded, string source)
+    {
+        string? problem = NativeLibrary.TryGetExport(loaded, "kmip_agility_abi_version", out nint function)
+            ? AbiProblem(((delegate* unmanaged[Cdecl]<uint>)function)())
+            : "is not a kmipkit-agility library this package can use: it has no kmip_agility_abi_version";
+        if (problem is not null)
+        {
+            NativeLibrary.Free(loaded);
+            throw new InvalidOperationException($"{source} {problem}");
+        }
+    }
+
+    /// <summary>Why a library of ABI <paramref name="found"/> cannot be used, or null if it can.</summary>
+    internal static string? AbiProblem(uint found) => found == Abi
+        ? null
+        : $"has ABI {found} of the kmipkit-agility library, and this package needs ABI {Abi}: "
+            + $"use a release of kmipkit_agility_c with ABI {Abi} (docs/releases.md)";
 
     // ---- what it lends
 
@@ -111,6 +135,9 @@ internal static unsafe partial class AgilityNative
         Upcalls.Guarded(() => (Upcalls.Get(user) as Action<Change>)?.Invoke(Change.Read(change)));
 
     // ---- the functions
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_agility_abi_version();
 
     [LibraryImport(LibraryName)]
     internal static partial uint kmip_agility_error_status(nint error);

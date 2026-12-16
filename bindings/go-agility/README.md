@@ -12,7 +12,14 @@ It is a module of its own, next to the core's
 crypto-agility neither builds nor links. It runs on the C library of
 crypto-agility, `kmipkit_agility_c`
 ([`crates/kmipkit-agility-ffi`](../../crates/kmipkit-agility-ffi/README.md)),
-through cgo, as the core runs on `kmipkit_c`.
+through cgo, as the core runs on `kmipkit_c`. Both come as archives, one per
+platform, of the releases `c-vX.Y.Z` and `c-agility-vX.Y.Z`.
+
+```sh
+go get github.com/garaguv/KMIPKit/bindings/go-agility@latest
+```
+
+From a clone of the repository:
 
 ```sh
 make -C bindings/go-agility
@@ -33,5 +40,3 @@ another length, its data encrypted again, and two signatures). The tests run the
 package and the examples against the fake server of the core's tests, and
 check that the guide shows what the package has. Changes:
 [CHANGELOG.md](CHANGELOG.md).
-
-Not released yet: it comes from the repository.

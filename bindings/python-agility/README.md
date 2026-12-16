@@ -12,8 +12,15 @@ It is a package of its own, next to the core's
 which a program that does not use crypto-agility does not need. It runs on
 the C library of crypto-agility, `kmipkit_agility_c`
 ([`crates/kmipkit-agility-ffi`](https://github.com/garaguv/KMIPKit/blob/main/crates/kmipkit-agility-ffi/README.md)),
-through `ctypes`, as `kmipkit` runs on `kmipkit_c`; the environment
-variable `KMIPKIT_AGILITY_LIBRARY` names its file.
+through `ctypes`, as `kmipkit` runs on `kmipkit_c`. The wheels, for Linux,
+macOS and Windows, carry it:
+
+```sh
+pip install kmipkit-agility
+```
+
+From a clone of the repository, or with a library of your own, the
+environment variable `KMIPKIT_AGILITY_LIBRARY` names its file:
 
 ```sh
 cargo build -p kmipkit-ffi -p kmipkit-agility-ffi
@@ -22,8 +29,8 @@ export KMIPKIT_LIBRARY=$PWD/target/debug/libkmipkit_c.so
 export KMIPKIT_AGILITY_LIBRARY=$PWD/target/debug/libkmipkit_agility_c.so
 ```
 
-Both packages from the same checkout: this one uses what no release of
-`kmipkit` has yet.
+Both packages from the same checkout: what is not released yet of this one
+may use what is not released yet of the other.
 
 The guide:
 [Crypto-agility in Python](https://github.com/garaguv/KMIPKit/blob/main/docs/python/agility.md).
@@ -37,5 +44,3 @@ data encrypted again, and two signatures). The tests run the package and the exa
 against the fake server of the core's tests, and check that the guide
 shows what the package has. Changes:
 [CHANGELOG.md](https://github.com/garaguv/KMIPKit/blob/main/bindings/python-agility/CHANGELOG.md).
-
-Not released yet: it comes from the repository.

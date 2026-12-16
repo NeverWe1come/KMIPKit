@@ -12,12 +12,14 @@ set(KMIPKIT_C_INCLUDE_DIR "" CACHE PATH "Path to kmipkit.h (crates/kmipkit-ffi/i
 set(KMIPKIT_AGILITY_C_INCLUDE_DIR "" CACHE PATH "Path to kmipkit_agility.h (crates/kmipkit-agility-ffi/include)")
 set(KMIPKIT_AGILITY_C_LIBRARY "" CACHE FILEPATH "Path to libkmipkit_agility_c (.so/.dylib/.dll.lib)")
 
-# The binding of the core: the one of the repository first, then the installed one.
+# The binding of the core: the one of the repository first, then the installed one,
+# at least of this version, the one next to it (`cargo xtask check` holds it).
+set(KMIPKIT_CPP_NEEDED 0.1.0)
 if(NOT TARGET kmipkit::cpp)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../cpp/CMakeLists.txt")
         add_subdirectory(../cpp kmipkit-cpp)
     else()
-        find_package(kmipkit-cpp CONFIG REQUIRED)
+        find_package(kmipkit-cpp ${KMIPKIT_CPP_NEEDED} CONFIG REQUIRED)
     endif()
 endif()
 
@@ -142,10 +144,10 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/kmipkit-agility-cpp.pc"
 
 # Here, for the tests that run them.
 set(KMIPKIT_AGILITY_CPP_EXAMPLES policy store central policy_check policy_rotate policy_migrate)
-if(KMIPKIT_AGILITY_CPP_BUILD_EXAMPLES)
+if(KMIPKIT_AGILITY_CPP_BUILD_EXAMPLES AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/CMakeLists.txt")
     add_subdirectory(examples)
 endif()
-if(KMIPKIT_AGILITY_CPP_BUILD_TESTS)
+if(KMIPKIT_AGILITY_CPP_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
     enable_testing()
     add_subdirectory(tests)
 endif()

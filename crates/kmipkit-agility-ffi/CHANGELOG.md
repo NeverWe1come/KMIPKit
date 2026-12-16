@@ -12,6 +12,16 @@ A change to the library adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- The version of the binary interface, as the core's: `KMIP_AGILITY_ABI_VERSION`
+  in the header, 1, and `kmip_agility_abi_version()` in the library. A released
+  shared library is named for it, `libkmipkit_agility_c.so.1` (macOS:
+  `libkmipkit_agility_c.1.dylib`), with a link without the number.
+- Archives of each release for Linux (x86-64, arm64), macOS (arm64, x86-64)
+  and Windows (x86-64), with the header, the shared and the static library and
+  `kmipkit_agility.pc`, which asks for `kmipkit` of the version it was
+  released with or a newer one; `make dist` makes the same tree. The feature
+  `vendored-openssl` builds OpenSSL into the library, as that of
+  `kmipkit-ffi`.
 - Migration, re-encryption and two signatures (decision 0040), with the
   program's client: `kmip_agility_migrate`, `kmip_agility_reencrypt`,
   `kmip_agility_sign_dual` and `kmip_agility_verify_dual`, with the

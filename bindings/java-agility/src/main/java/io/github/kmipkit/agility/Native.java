@@ -32,7 +32,8 @@ import java.util.List;
  * {@value #VARIABLE} names; by its name ({@code libkmipkit_agility_c.so},
  * {@code libkmipkit_agility_c.dylib}, {@code kmipkit_agility_c.dll}) where the
  * system's loader looks for libraries; in the directories of
- * {@code java.library.path}. A library that cannot be loaded does not fail
+ * {@code java.library.path}. One that cannot be loaded, or of another
+ * binary interface ({@link #ABI}), does not fail
  * the loading of the classes: every call throws an
  * {@link UnsatisfiedLinkError} that says why.
  */
@@ -49,6 +50,9 @@ final class Native {
     /** The name of the library, without what each system adds to it. */
     static final String NAME = "kmipkit_agility_c";
 
+    /** The binary interface this jar is written for: {@code KMIP_AGILITY_ABI_VERSION}. */
+    static final int ABI = 1;
+
     private static final Linker LINKER = Linker.nativeLinker();
 
     private static final SymbolLookup LOOKUP;
@@ -60,6 +64,10 @@ final class Native {
         String failure = null;
         try {
             lookup = lookup();
+            failure = abiProblem(lookup);
+            if (failure != null) {
+                lookup = null;
+            }
         } catch (UnsatisfiedLinkError | IllegalArgumentException refused) {
             failure = refused.getMessage();
         } catch (IllegalCallerException denied) {
@@ -68,6 +76,29 @@ final class Native {
         }
         LOOKUP = lookup;
         FAILURE = failure;
+    }
+
+    /** Why the library is not of the ABI of the jar, or null. */
+    private static String abiProblem(SymbolLookup lookup) {
+        MemorySegment function = lookup.find("kmip_agility_abi_version").orElse(null);
+        if (function == null) {
+            return "the library kmipkit_agility_c has no function kmip_agility_abi_version: it is "
+                + "not the kmipkit-agility library, or one older than this jar can use (it needs "
+                + "ABI " + ABI + ")";
+        }
+        try {
+            return abiProblem((int) LINKER
+                .downcallHandle(function, FunctionDescriptor.of(JAVA_INT)).invokeExact());
+        } catch (Throwable failure) {
+            throw new AssertionError(failure);
+        }
+    }
+
+    /** Why a library of ABI {@code found} cannot be used, or null if it can. */
+    static String abiProblem(int found) {
+        return found == ABI ? null : "the library kmipkit_agility_c has ABI " + found
+            + ", and this jar needs ABI " + ABI + ": use a release of kmipkit_agility_c with ABI "
+            + ABI + " (docs/releases.md)";
     }
 
     private static SymbolLookup lookup() {

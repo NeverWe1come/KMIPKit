@@ -28,6 +28,22 @@
     </license>
   </licenses>
 
+  <!-- Maven Central asks for a developer; the maintainer, by the GitHub
+       account (docs/evaluating/governance.md). -->
+  <developers>
+    <developer>
+      <id>garaguv</id>
+      <name>garaguv</name>
+      <url>https://github.com/garaguv</url>
+    </developer>
+  </developers>
+
+  <scm>
+    <url>https://github.com/garaguv/KMIPKit</url>
+    <connection>scm:git:https://github.com/garaguv/KMIPKit.git</connection>
+    <developerConnection>scm:git:ssh://git@github.com/garaguv/KMIPKit.git</developerConnection>
+  </scm>
+
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>22</maven.compiler.release>
@@ -57,7 +73,74 @@
   </dependencies>
 
   <build>
+    <resources>
+      <!-- The licence text in the jar and the sources jar, as Apache-2.0
+           asks of a redistribution: META-INF/LICENSE, copied below from
+           the repository's LICENSE (the sources jar takes resources only
+           from inside the project). -->
+      <resource>
+        <directory>${project.build.directory}/licence</directory>
+      </resource>
+    </resources>
     <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-resources-plugin</artifactId>
+        <version>3.5.0</version>
+        <executions>
+          <execution>
+            <id>licence</id>
+            <phase>generate-resources</phase>
+            <goals>
+              <goal>copy-resources</goal>
+            </goals>
+            <configuration>
+              <outputDirectory>${project.build.directory}/licence/META-INF</outputDirectory>
+              <resources>
+                <resource>
+                  <directory>${project.basedir}/../..</directory>
+                  <includes>
+                    <include>LICENSE</include>
+                  </includes>
+                </resource>
+              </resources>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <!-- The pom that is installed and published is a flattened copy
+           (target/kmipkit-agility-VERSION.pom): what a user of the jar needs, and
+           what Maven Central asks for (name, description, url, licenses,
+           developers, scm, the dependencies), without how this repository
+           builds and tests it: no build section, no properties (the path
+           of the library the tests load), no profiles. -->
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>flatten-maven-plugin</artifactId>
+        <version>1.10.1</version>
+        <configuration>
+          <flattenMode>ossrh</flattenMode>
+          <updatePomFile>true</updatePomFile>
+          <outputDirectory>${project.build.directory}</outputDirectory>
+          <flattenedPomFilename>kmipkit-agility-${project.version}.pom</flattenedPomFilename>
+        </configuration>
+        <executions>
+          <execution>
+            <id>flatten</id>
+            <phase>process-resources</phase>
+            <goals>
+              <goal>flatten</goal>
+            </goals>
+          </execution>
+          <execution>
+            <id>flatten-clean</id>
+            <phase>clean</phase>
+            <goals>
+              <goal>clean</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-compiler-plugin</artifactId>
@@ -94,10 +177,85 @@
           </archive>
         </configuration>
       </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-source-plugin</artifactId>
+        <version>3.4.0</version>
+        <executions>
+          <execution>
+            <id>sources</id>
+            <goals>
+              <goal>jar-no-fork</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-javadoc-plugin</artifactId>
+        <version>3.12.0</version>
+        <configuration>
+          <doclint>all,-missing</doclint>
+          <quiet>true</quiet>
+          <!-- The default bottom line says "All rights reserved", which the
+               licence does not. -->
+          <bottom>KMIPKit agility ${project.version}, Apache-2.0.</bottom>
+        </configuration>
+        <executions>
+          <execution>
+            <id>javadoc</id>
+            <goals>
+              <goal>jar</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
     </plugins>
   </build>
 
   <profiles>
+    <!-- Publishing to Maven Central, as the core's pom does, which says how
+         (`mvn -P release deploy`). -->
+    <profile>
+      <id>release</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-gpg-plugin</artifactId>
+            <version>3.2.8</version>
+            <executions>
+              <execution>
+                <id>sign</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>sign</goal>
+                </goals>
+                <configuration>
+                  <signer>bc</signer>
+                  <!-- The passphrase from the environment, never from a
+                       property or settings.xml; no gpg-agent on a runner. -->
+                  <bestPractices>true</bestPractices>
+                  <useAgent>false</useAgent>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.sonatype.central</groupId>
+            <artifactId>central-publishing-maven-plugin</artifactId>
+            <version>0.12.0</version>
+            <extensions>true</extensions>
+            <configuration>
+              <publishingServerId>central</publishingServerId>
+              <deploymentName>kmipkit-agility ${project.version}</deploymentName>
+              <autoPublish>true</autoPublish>
+              <waitUntil>validated</waitUntil>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
     <profile>
       <id>macos</id>
       <activation>
