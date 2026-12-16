@@ -122,8 +122,12 @@ class Policy(Owned):
         (docs/agility.md#can-the-kms-do-it). The *Query* passes the client's
         hook, as any other request. If it fails, raises the client's own
         exception, and `AgilityError` if its answer cannot be read."""
-        payload = client.send_raw(QueryRequest(query_functions=_CHECK_ASKS)).encode()
+        # A copy, taken before the Query: nothing is sent for a closed policy,
+        # and the client's hook may close this one without waiting for itself.
         with self._use() as handle:
+            copy = Policy._copy(handle)
+        with copy, copy._use() as handle:
+            payload = client.send_raw(QueryRequest(query_functions=_CHECK_ASKS)).encode()
             return report_of(
                 asked(
                     lib().kmip_agility_policy_report,

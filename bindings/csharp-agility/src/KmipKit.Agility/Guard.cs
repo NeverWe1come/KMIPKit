@@ -353,7 +353,9 @@ public sealed unsafe class Guard : NativeObject
     /// <see cref="PublicSuffix"/>), with <paramref name="client"/>, whose hook this guard should be.
     /// </summary>
     /// <exception cref="AgilityException">
-    /// <see cref="AgilityStatus.Refused"/> if no policy in force has the recipe, before anything is sent.
+    /// <see cref="AgilityStatus.Refused"/> if no policy in force has the recipe, before anything is sent;
+    /// <see cref="AgilityStatus.Internal"/> if the server answered without the text of an identifier: it may have made
+    /// the key.
     /// </exception>
     public Created CreateKey(Client client, string recipe, string name)
     {
@@ -361,11 +363,15 @@ public sealed unsafe class Guard : NativeObject
         KeyRequest request = KeyRequest(recipe, name, client.Version);
         if (request is KeyRequest.Key key)
         {
-            return new Created(client.Send(key.Create).UniqueIdentifier!.Text!, null);
+            return new Created(Made(client.Send(key.Create).UniqueIdentifier), null);
         }
         CreateKeyPairResponse two = client.Send(((KeyRequest.Pair)request).CreateKeyPair);
-        return new Created(two.PrivateKeyUniqueIdentifier!.Text!, two.PublicKeyUniqueIdentifier!.Text!);
+        return new Created(Made(two.PrivateKeyUniqueIdentifier), Made(two.PublicKeyUniqueIdentifier));
     }
+
+    /// <summary>The text of the identifier of a key made; a placeholder or an index, which only a request has, is refused.</summary>
+    private static string Made(Id? id) => id?.Text ?? throw new AgilityException(
+        AgilityStatus.Internal, $"kmipkit-agility: the server named the key it made with {id}, which is no identifier");
 
     /// <summary>
     /// The <i>Unique Identifier</i> of the <i>Active</i> key named <paramref name="name"/>; of a pair, the private key's,

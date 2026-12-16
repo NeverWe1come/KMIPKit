@@ -165,7 +165,8 @@ public:
     /// Makes the key the recipe `recipe` of a policy in force says, named `name` (a pair: the
     /// private key `name`, the public key `name` + `kPublicSuffix`). This guard should be the hook
     /// of `client`. Throws `Status::Refused` if no policy in force has the recipe, before anything
-    /// is sent.
+    /// is sent, and `Status::Internal` if the server answered without the text of an identifier: it
+    /// may have made the key.
     Created create_key(Client& client, std::string_view recipe, std::string_view name) const;
 
     /// The *Unique Identifier* of the *Active* key named `name`; of a pair, the private key's, and

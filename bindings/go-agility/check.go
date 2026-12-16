@@ -215,6 +215,15 @@ func (p *Policy) Check(ctx context.Context, client *kmipkit.Client) (*KMSReport,
 	if client == nil {
 		return nil, argument("the client is nil")
 	}
+	// A copy, taken before the Query: nothing is sent for a closed policy, and
+	// the client's hook may close this one without waiting for itself.
+	pointer, err := p.get()
+	if err != nil {
+		return nil, err
+	}
+	policy := copyOf(pointer)
+	p.done()
+	defer policy.close()
 	answer, err := client.SendRaw(ctx, &kmipkit.QueryRequest{QueryFunctions: []kmipkit.QueryFunction{
 		kmipkit.QueryFunctionQueryOperations, kmipkit.QueryFunctionQueryObjects,
 		kmipkit.QueryFunctionQueryServerInformation,
@@ -226,13 +235,8 @@ func (p *Policy) Check(ctx context.Context, client *kmipkit.Client) (*KMSReport,
 	if err != nil {
 		return nil, err
 	}
-	pointer, err := p.get()
-	if err != nil {
-		return nil, err
-	}
-	defer p.done()
 	return checked[*KMSReport](func(out **C.char, e **C.kmip_agility_error) C.kmip_status {
-		return C.kmip_agility_policy_report(pointer, C.uint32_t(client.Version()),
+		return C.kmip_agility_policy_report(policy.pointer, C.uint32_t(client.Version()),
 			(*C.uint8_t)(unsafe.SliceData(payload)), C.size_t(len(payload)), out, e)
 	})
 }

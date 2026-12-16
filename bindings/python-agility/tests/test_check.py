@@ -8,7 +8,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from kmipkit import Client, Refuse, Refused
+from kmipkit import Client, Item, Refuse, Refused, Send
 from kmipkit.constants import Version
 
 import kmipkit_agility as agility
@@ -51,6 +51,22 @@ def test_whether_a_kms_can_make_the_keys(tmp_path: Path, server: Server) -> None
         client.set_request_hook(lambda message: Refuse("not now"))
         with pytest.raises(Refused, match="not now"):
             policy.check(client)
+
+    # A policy closed meanwhile is checked to the end; a closed one sends nothing.
+    closed = Policy.from_yaml(ASKED)
+    sent: list[Item] = []
+
+    def closes(message: Item) -> Send:
+        sent.append(message)
+        closed.close()
+        return Send()
+
+    with Client(options(server)) as client:
+        client.set_request_hook(closes)
+        check_report(closed.check(client))
+        with pytest.raises(ValueError, match="closed"):
+            closed.check(client)
+        assert len(sent) == 1
 
     with central_and_store(tmp_path, server) as (central, store), store.guard():
         # The program listens a moment after its first guard is made.

@@ -58,6 +58,18 @@ func TestOnlyTheFieldsThatFitAreRead(t *testing.T) {
 	}
 }
 
+func TestAKeyMadeHasAnIdentifier(t *testing.T) {
+	if text, err := made(kmipkit.TextID("k1")); text != "k1" || err != nil {
+		t.Fatalf("a text: %q, %v", text, err)
+	}
+	for _, id := range []kmipkit.ID{kmipkit.PlaceholderID(kmipkit.UniqueIdentifierIDPlaceholder), kmipkit.IndexID(1)} {
+		var failed *Error
+		if _, err := made(id); !errors.As(err, &failed) || failed.Kind != StatusInternal {
+			t.Fatalf("%v: %v", id, err)
+		}
+	}
+}
+
 func TestNeitherAKeyNorAPairIsAnError(t *testing.T) {
 	if key, err := isKey(1); !key || err != nil {
 		t.Fatal("kind 1")

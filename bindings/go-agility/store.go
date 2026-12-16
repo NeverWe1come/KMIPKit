@@ -245,13 +245,16 @@ type Store struct {
 	listener *slot
 }
 
-// NewStore is a store of source, which it takes; options nil: the defaults.
+// NewStore is a store of source, which it takes, even if this fails; options
+// nil: the defaults.
 // Nothing is read yet: the first Guard is an *Error of StatusUnavailable if
 // the source cannot give its policies.
 func NewStore(source *Source, options *StoreOptions) (*Store, error) {
 	if source == nil {
 		return nil, argument("the source is nil")
 	}
+	// Closing the source does nothing once the library has it.
+	defer source.close()
 	if options == nil {
 		options = &StoreOptions{}
 	}

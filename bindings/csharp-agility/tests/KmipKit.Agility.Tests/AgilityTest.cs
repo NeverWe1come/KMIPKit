@@ -416,6 +416,34 @@ public sealed class AgilityTest
         }
     }
 
+    /// <summary>A server that names the key it made with no identifier.</summary>
+    [Fact]
+    public void AKeyWithoutAnIdentifierIsAnError()
+    {
+        byte[] answer = Item.Structure(Tag.ResponseMessage,
+            Item.Structure(Tag.ResponseHeader,
+                Item.Structure(Tag.ProtocolVersion,
+                    Item.Integer(Tag.ProtocolVersionMajor, 2), Item.Integer(Tag.ProtocolVersionMinor, 1)),
+                Item.DateTime(Tag.TimeStamp, 1_700_000_000),
+                Item.Integer(Tag.BatchCount, 1)),
+            Item.Structure(Tag.BatchItem,
+                Item.Enumeration(Tag.Operation, Operation.Create),
+                Item.Enumeration(Tag.ResultStatus, 0),
+                Item.Structure(Tag.ResponsePayload,
+                    Item.Enumeration(Tag.ObjectType, ObjectType.SymmetricKey),
+                    Item.Enumeration(Tag.UniqueIdentifier, UniqueIdentifier.IdPlaceholder)))).Encode(Encoding.Ttlv);
+        using Policy policy = Policy.FromYaml(Yaml);
+        using var guard = new Guard(policy, Mode.Enforce);
+        using Client client = Client.Over(new Answering(answer), KmipVersion.V2_1);
+        var refused = Assert.Throws<AgilityException>(() => guard.CreateKey(client, "payments-dek", "csharp-unnamed"));
+        Assert.Equal(AgilityStatus.Internal, refused.Status);
+    }
+
+    private sealed class Answering(byte[] answer) : ITransport
+    {
+        public byte[] Exchange(byte[] request) => answer;
+    }
+
     private static CentralOptions Central(TestServer server, Folder folder, int max = 0, int handshakes = 0, int seconds = 0) =>
         new(folder.Path, server.File("server.pem"), server.File("server.key"), server.File("ca.pem"))
         {

@@ -56,6 +56,12 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- `Policy.check` of a closed policy sent the *Query* before it failed, and the
+  policy closed meanwhile made it fail: nothing is sent, and it ends.
+- `Guard.create_key` raises `AgilityError` (`INTERNAL`) if the server answers with a
+  placeholder or an index instead of an identifier: it returned
+  an empty one.
+- `Store(source)` takes the source, as it says, also if an option is refused.
 - Of several requests a newer library asks to send in one message, one whose
   answer this package cannot read is refused before anything is sent.
 - `close()` waits for the calls in progress on the same object, on any

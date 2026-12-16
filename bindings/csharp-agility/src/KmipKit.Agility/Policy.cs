@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using KmipKit.Spec;
 
 namespace KmipKit.Agility;
@@ -103,11 +104,15 @@ public sealed class Policy : NativeObject
             QueryFunctions =
                 [QueryFunction.QueryOperations, QueryFunction.QueryObjects, QueryFunction.QueryServerInformation],
         };
+        // Held from before the Query: nothing is sent for a policy that is closed.
+        using var holds = new Holds();
+        SafeHandle policy = Handle;
+        holds.Pointer(this);
         using var arena = new MarshalArena();
         KmipBytes payload = arena.WriteBytes(client.SendRaw(query).Encode(Encoding.Ttlv));
         AgilityException.Check(
             AgilityNative.kmip_agility_policy_report(
-                Handle, (uint)client.Version, payload.Data, payload.Len, out nint json, out nint error),
+                policy, (uint)client.Version, payload.Data, payload.Len, out nint json, out nint error),
             error);
         return Json.Read(AgilityNative.Owned(json), KmsReport.Of);
     }
