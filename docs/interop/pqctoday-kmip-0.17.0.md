@@ -762,6 +762,34 @@ not passes:
 - *Rotate Latest*, *not true on the key that was replaced*: the replaced key
   has no *Rotate Latest*, but neither has its replacement (P12).
 
+**Second note of 2026-12-16.** More checks are stricter since that day, in the
+Rust verification, and this run was not repeated. The results above are those
+of the run. The passes of these checks do not prove all the row says, and do
+not count until it is:
+
+- *Login* and *Credential*, the ticket: it was used in a *Query*, which a
+  server may answer to anybody.
+- *Re-key* with an *Offset*: the *Activation Date* was not compared. *Re-key
+  Key Pair*: that the public key is another was not compared.
+- *Validate* of a certificate in the request: no certificate that is not valid
+  was sent.
+- *Locate* by several attributes: of the wrong values, only another length was
+  tried, not another type or algorithm.
+- *Modify Attribute* of one instance: the object had only one.
+- The batches, table 2: *ID Placeholder* did not read the state of the key,
+  *Stop* did not look for the key that must not be made, and *Continue* did
+  not read the first of the two that must.
+- *Asynchronous Indicator* and *Process*: the answer of *Poll* was not read as
+  that of the *Create*.
+- *Encapsulate* and *Decapsulate* of ML-KEM-768: the type and the size of the
+  secret, and that the two are different objects, were not looked at.
+- *NIST 800-108-C* and *NIST 800-108-DPI*: only the length of the derived key
+  was looked at.
+- *Symmetric Key* in its transparent structure: the server chose the format of
+  the first *Get*.
+- *Create Split Key*: that the parts are different objects was not compared.
+- Private keys, table 7: only the public part was compared.
+
 <!-- The list below is copied from the report by `cargo xtask server-pages`. -->
 
 ## Every check
