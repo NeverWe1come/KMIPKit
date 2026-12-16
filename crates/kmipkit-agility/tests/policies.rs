@@ -917,6 +917,12 @@ fn a_field_of_no_known_type_takes_values_of_one_type_and_no_range() {
     assert!(matches!(guard.decide(&request), Verdict::Refuse(_)));
     let request = message(vec![create(vec![information("12345")])]);
     assert_eq!(guard.decide(&request), Verdict::Send);
+    // As it is written: with its zeros.
+    let guard = rules("  - rule: data\n    field: Application Data\n    allow: [\"007\", 8]\n");
+    for (data, allowed) in [("007", true), ("7", false), ("8", true)] {
+        let request = message(vec![create(vec![information(data)])]);
+        assert_eq!(guard.decide(&request) == Verdict::Send, allowed, "{data}");
+    }
 
     let mistakes = [
         (
@@ -977,7 +983,9 @@ fn a_fill_for_one_key_of_a_pair_goes_in_that_key_s_attributes() {
 }
 
 #[test]
-fn a_policy_has_a_name() {
+fn a_policy_has_a_name_and_so_does_a_recipe() {
+    let recipe = "format: 1\nname: x\nrecipes:\n  \"\":\n    object_type: Symmetric Key\n";
+    assert!(invalid(recipe).contains("a recipe has a name"));
     assert!(invalid("format: 1\nname: \"\"\n").contains("a policy has a name"));
 }
 
@@ -1047,4 +1055,74 @@ fn a_file_over_the_limit_is_too_long_even_if_it_cuts_a_character() {
             other => panic!("{other:?}"),
         }
     }
+}
+
+/// A request of one field, for the rules that look at it.
+fn asking(version: Version, operation: Operation, field: Ttlv) -> RequestMessage {
+    RequestMessage::new(version, vec![RequestBatchItem::new(operation, vec![field])])
+}
+
+#[test]
+fn a_rule_on_an_identifier_takes_texts_and_the_names_of_its_enumeration() {
+    let of = |field: &str| {
+        rules(&format!(
+            "  - rule: r\n    field: {field}\n    deny: [root-*, ID Placeholder]\n"
+        ))
+    };
+    let root = |text: &str| Value::Identifier(text.into());
+    for (field, tag) in [
+        ("Unique Identifier", Tag::UniqueIdentifier),
+        ("Public Key Link", Tag::PublicKeyLink),
+    ] {
+        let decide = |value| {
+            let request = asking(Version::V3_0, Operation::Get, Ttlv::new(tag, value));
+            of(field).decide(&request)
+        };
+        assert!(refusal(decide(root("root-1"))).contains("root-1 is denied"));
+        let placeholder = refusal(decide(Value::Enumeration(1)));
+        assert!(placeholder.contains("ID Placeholder"), "{placeholder}");
+        assert_eq!(decide(root("key-1")), Verdict::Send);
+    }
+    let text = Ttlv::new(Tag::UniqueIdentifier, Value::TextString("root-1".into()));
+    let request = asking(Version::V2_1, Operation::Get, text);
+    refusal(of("Unique Identifier").decide(&request));
+}
+
+#[test]
+fn a_rule_on_an_attribute_reference_takes_the_names_of_the_attributes() {
+    let reference = |tag: Tag| {
+        let field = enumeration(Tag::AttributeReference, tag.value());
+        asking(Version::V2_1, Operation::DeleteAttribute, field)
+    };
+    let deny = rules("  - rule: r\n    field: Attribute Reference\n    deny: [Name]\n");
+    assert!(refusal(deny.decide(&reference(Tag::Name))).contains("Attribute Reference Name"));
+    assert_eq!(deny.decide(&reference(Tag::Comment)), Verdict::Send);
+    let allow = rules("  - rule: r\n    field: Attribute Reference\n    allow: [Name]\n");
+    assert_eq!(allow.decide(&reference(Tag::Name)), Verdict::Send);
+}
+
+/// A structure up to KMIP 2.1 and a text in 3.0.
+#[test]
+fn a_rotate_name_is_set_and_filled_in_as_the_version_writes_it() {
+    let recipe = "format: 1\nname: x\nrecipes:\n  k:\n    object_type: Symmetric Key\n    attributes: {Cryptographic Algorithm: AES, Rotate Name: payments}\n";
+    let guard = guard(Policy::from_yaml(recipe).unwrap(), Mode::Enforce);
+    for version in [Version::V2_1, Version::V3_0] {
+        let request = guard.key_request("k", "a", version).unwrap();
+        let kmipkit_agility::KeyRequest::Object(request) = request else {
+            panic!("{request:?}")
+        };
+        let name = kmipkit::protocol::attributes::RotateName::new("payments");
+        let name = kmipkit::protocol::attributes::Attribute::RotateName(name);
+        assert!(request.attributes.contains(&name));
+        let filling = rules("  - rule: r\n    field: Rotate Name\n    fill: payments\n");
+        filling.set_tag(kmipkit_agility::PolicyTag::Off);
+        let filled = create_in(version, vec![name.encode(version).unwrap()]);
+        assert_eq!(
+            filling.decide(&create_in(version, vec![])),
+            Verdict::Fill(filled)
+        );
+    }
+    assert!(guard.key_request("k", "a", Version::V2_0).is_err());
+    // Object Group is not in 3.0, and 2.1 has both.
+    Policy::from_yaml(&recipe.replace("Rotate", "Object Group: g, Rotate")).unwrap();
 }

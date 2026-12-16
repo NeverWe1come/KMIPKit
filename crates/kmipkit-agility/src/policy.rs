@@ -36,7 +36,7 @@ pub struct Policy {
 
 /// How a kind of key is made: the object type and the attributes of a
 /// *Create* or, for a key pair, of a *Create Key Pair*.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Recipe {
     /// The name of the policy it is written in.
     pub(crate) owner: String,
@@ -93,7 +93,7 @@ impl Recipe {
 }
 
 /// One rule: where it applies, the field it looks at, and what it does.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Rule {
     /// The name of the policy it is written in.
     pub(crate) owner: String,
@@ -109,7 +109,7 @@ pub(crate) struct Rule {
 }
 
 /// What a rule does with the values of its field.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Effect {
     /// Every value must be one of these.
     Allow(Values),
@@ -625,6 +625,9 @@ fn parse(text: &str) -> Result<Policy, Problem> {
 }
 
 fn read_recipe(name: String, at: Position, node: Node) -> Result<Recipe, Problem> {
+    if name.is_empty() {
+        return Err(problem(at, "recipes", "a recipe has a name"));
+    }
     let key = format!("recipes.{name}");
     let mut fields = Fields::new(node, &key, "a recipe")?;
     let (made, made_at) = fields.required_text("object_type")?;
@@ -995,11 +998,10 @@ fn read_values(field: Tag, node: Node, key: &str) -> Result<Values, Problem> {
 }
 
 /// The type `field`'s values are compared as: the type `kmipkit` reads
-/// it with ([`names::scalar`]); for a field it cannot tell the type of, the
-/// type all of `texts` are written in. A list of mixed types is refused:
-/// one type would compare the others as never matching. A number or a
-/// boolean so read is also compared with a text by how it is written
-/// (`engine::among`), since the field may be a text after all.
+/// it with ([`names::scalar`]); for a field it cannot tell the type of, a
+/// text, which a number or a boolean is compared with by how it is written
+/// (`engine::among`). A list of mixed types is refused even then: it is a
+/// mistake whatever the type.
 fn scalar_of(field: Tag, texts: &[(String, Position)], key: &str) -> Result<Scalar, Problem> {
     if let Some(scalar) = names::scalar(field) {
         return Ok(scalar);
@@ -1024,7 +1026,7 @@ fn scalar_of(field: Tag, texts: &[(String, Position)], key: &str) -> Result<Scal
                 field.name()
             ),
         )),
-        None => Ok(first),
+        None => Ok(Scalar::Text),
     }
 }
 

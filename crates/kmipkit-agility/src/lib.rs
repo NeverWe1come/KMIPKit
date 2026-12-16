@@ -682,7 +682,9 @@ impl Created {
 /// connection's version: an attribute that version does not have fails
 /// here, before anything is sent.
 fn attribute(item: &Ttlv, version: Version) -> Result<Attribute, Error> {
-    Attribute::decode(item, version).map_err(Error::InvalidRequest)
+    names::attribute_for(item, version)
+        .and_then(|item| Attribute::decode(&item, version))
+        .map_err(Error::InvalidRequest)
 }
 
 /// Logs `finding`, and tells `listener`.

@@ -185,6 +185,12 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 Found in review before the first release:
 
+- A rule on an identifier (*Unique Identifier*, the links of KMIP 3.0) takes
+  texts; one on an *Attribute Reference* takes the names of the attributes, and
+  is no longer passed over; a text of a field of no known type is compared as
+  it is written (`"007"`).
+- A *Rotate Name* in a recipe or a `fill` works in KMIP 2.1 too.
+- A recipe named `""` is refused.
 - A guard that refuses because its policies cannot be had
   (`WhenUnavailable::Refuse`) went on sending once another version was put in force
   in its store. It refuses until the store can read them all again.
