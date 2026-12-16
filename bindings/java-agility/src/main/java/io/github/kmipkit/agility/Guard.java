@@ -20,7 +20,6 @@ import io.github.kmipkit.Verdict;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.MemorySegment;
-import java.lang.ref.Reference;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.time.Duration;
@@ -37,9 +36,9 @@ import java.util.function.Supplier;
 /**
  * Policies applied to every request of the clients it is the request hook
  * of ({@link #hook()}), and keys made by recipe ({@link #createKey}). Its
- * methods may be called from any thread, but {@link #close()} must not run
- * while another call on it does, nor while a client may still send through
- * it; closed, it refuses every request. A guard of a store keeps the store
+ * methods may be called from any thread. Closed, it refuses every request a
+ * client still sends through it; a call under way in another thread ends
+ * first, and then it is freed. A guard of a store keeps the store
  * alive, so that it keeps following it.
  *
  * <pre>{@code
@@ -153,11 +152,7 @@ public final class Guard extends Owned {
      * @return the mode
      */
     public Mode mode() {
-        try {
-            return Mode.of((int) Native.get(Native.GUARD_MODE, pointer()));
-        } finally {
-            Reference.reachabilityFence(this);
-        }
+        return holding(() -> Mode.of((int) Native.get(Native.GUARD_MODE, pointer())));
     }
 
     /**
@@ -179,11 +174,7 @@ public final class Guard extends Owned {
      * @return where
      */
     public PolicyTag tag() {
-        try {
-            return PolicyTag.of((int) Native.get(Native.GUARD_TAG, pointer()));
-        } finally {
-            Reference.reachabilityFence(this);
-        }
+        return holding(() -> PolicyTag.of((int) Native.get(Native.GUARD_TAG, pointer())));
     }
 
     /**
@@ -213,7 +204,7 @@ public final class Guard extends Owned {
     /**
      * Calls {@code listener} with every finding from now on, on the thread
      * that sends the request, before it is sent; null stops it, and once
-     * that returns, or once the guard is closed, the old listener is called
+     * that returns, or once the guard is freed, the old listener is called
      * no more. It must be quick and must not block; what it throws is
      * ignored. It may use its guard (a request of its own is decided, and
      * its findings told, on the same thread), but not change its own
@@ -226,21 +217,25 @@ public final class Guard extends Owned {
         // that waits there for this listener to end.
         Own.refuseInside(inside);
         long number = listener == null ? 0 : NEXT.getAndIncrement();
-        // One change at a time: the number the library has is the one kept.
-        synchronized (this.listener) {
-            if (listener != null) {
-                LISTENERS.put(number, Own.marking(inside, listener));
+        // Held to the end: closed meanwhile, it forgets the listener after this.
+        holding(() -> {
+            // One change at a time: the number the library has is the one kept.
+            synchronized (this.listener) {
+                if (listener != null) {
+                    LISTENERS.put(number, Own.marking(inside, listener));
+                }
+                try (Arena arena = Arena.ofConfined()) {
+                    MemorySegment function = listener == null ? MemorySegment.NULL : UPCALL;
+                    Native.check(arena, error -> (int) Native.GUARD_ON_FINDING.invokeExact(
+                        pointer(), function, MemorySegment.ofAddress(number), error), this);
+                } catch (RuntimeException | Error failed) {
+                    LISTENERS.remove(number);
+                    throw failed;
+                }
+                LISTENERS.remove(this.listener.getAndSet(number));
             }
-            try (Arena arena = Arena.ofConfined()) {
-                MemorySegment function = listener == null ? MemorySegment.NULL : UPCALL;
-                Native.check(arena, error -> (int) Native.GUARD_ON_FINDING.invokeExact(
-                    pointer(), function, MemorySegment.ofAddress(number), error), this);
-            } catch (RuntimeException | Error failed) {
-                LISTENERS.remove(number);
-                throw failed;
-            }
-            LISTENERS.remove(this.listener.getAndSet(number));
-        }
+            return null;
+        });
     }
 
     /** The upcall: a finding for the listener {@code user}. */
@@ -341,8 +336,8 @@ public final class Guard extends Owned {
     /**
      * The request hook of this guard, for {@code ClientOptions.requestHook}
      * or {@code Client.setRequestHook}. A message the guard cannot read is
-     * refused, not sent: the policies are always followed. The guard must
-     * not be closed while a client may still send through it.
+     * refused, not sent: the policies are always followed. Close the client
+     * first: once the guard is closed, every request is refused.
      *
      * @return the hook
      */
@@ -694,5 +689,17 @@ public final class Guard extends Owned {
         long at = Native.offset(Native.TASK, name);
         task.set(ADDRESS, at, pointers.get(0));
         task.set(ADDRESS, at + ADDRESS.byteSize(), pointers.get(1));
+    }
+
+    /**
+     * Frees it, and with it its listener, once the calls with it that run in
+     * other threads end. Closing it again does nothing.
+     *
+     * @throws IllegalStateException if its own listener calls it
+     */
+    @Override
+    public void close() {
+        Own.refuseClose(inside, "guard");
+        super.close();
     }
 }

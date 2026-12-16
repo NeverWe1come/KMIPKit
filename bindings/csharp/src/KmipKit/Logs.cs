@@ -25,8 +25,13 @@ internal static class Logs
     private static readonly TimeSpan LastLines = TimeSpan.FromSeconds(2);
 
     private static readonly object Sync = new();
+
+    /// <summary>Whether this thread is in <see cref="Deliver"/>.</summary>
+    [ThreadStatic]
+    private static bool _inLine;
+
     private static volatile LogSink? _sink;
-    private static volatile bool _hooked;
+    private static int _hooked;
     private static volatile bool _ended;
 
     internal static void Enable(LogLevel level, LogSink? sink = null)
@@ -38,21 +43,22 @@ internal static class Logs
         }
         RunGuarded(() =>
         {
-            if (!_hooked && !_ended)
+            if (!_ended && Interlocked.Exchange(ref _hooked, 1) == 0)
             {
                 AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
-                _hooked = true;
             }
             if (_ended)
             {
                 return;
             }
-            var before = _sink;
-            _sink = sink ?? DefaultSink;
+            LogSink? before = _sink;
+            LogSink given = sink ?? DefaultSink;
+            _sink = given;
             uint status = Native.kmip_log_set((uint)level, Upcalls.LogPtr, 0);
             if (status != 0)
             {
-                _sink = before;
+                // Unless a sink, which does not wait here, set another meanwhile.
+                Interlocked.CompareExchange(ref _sink, before, given);
                 throw KmipException.OfBinding(ErrorKindExtensions.FromStatus(status), "the library refused the log level");
             }
             if (_ended)
@@ -82,7 +88,16 @@ internal static class Logs
         }
         string mappedTarget = MapTarget(target);
         string mappedText = TranslateLine(level, text);
-        sink((LogLevel)level, mappedTarget, mappedText);
+        // The library drops the lines a sink causes: never one in another.
+        _inLine = true;
+        try
+        {
+            sink((LogLevel)level, mappedTarget, mappedText);
+        }
+        finally
+        {
+            _inLine = false;
+        }
     }
 
     internal static string MapTarget(string? target)
@@ -122,7 +137,8 @@ internal static class Logs
 
     private static void RunGuarded(Action action)
     {
-        if (Upcalls.IsInside)
+        // A sink does not wait: whoever has the lock may be waiting for that sink.
+        if (_inLine)
         {
             action();
             return;

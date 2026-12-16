@@ -433,4 +433,26 @@ class RotationTest {
             assertNull(((io.github.kmipkit.LocateRequest) Steps.request(step)).maximumItems());
         }
     }
+
+    /** Of several requests in one message only Encrypt and Decrypt are known: with another, nothing is sent. */
+    @Test
+    void aRequestThisPackageDoesNotKnowInAMessageOfSeveral() {
+        List<Item> messages = new ArrayList<>();
+        try (Arena arena = Arena.ofConfined();
+             Client client = Client.connect(TestServer.get().options().requestHook(message -> {
+                 messages.add(message);
+                 return io.github.kmipkit.Verdict.send();
+             }))) {
+            messages.clear();
+            byte[] none = Item.structure(Tag.ATTRIBUTES).encode(io.github.kmipkit.Encoding.TTLV);
+            MemorySegment step = arena.allocate(Native.STEP);
+            step.set(ValueLayout.JAVA_INT, Native.offset(Native.STEP, "operation"), Operation.ACTIVATE);
+            set(arena, step, "items", none);
+            set(arena, step, "fields", none);
+            step.set(ValueLayout.ADDRESS, Native.offset(Native.STEP, "unique_identifier"), arena.allocateFrom("k"));
+            fails(AgilityException.INTERNAL,
+                () -> Steps.together(step, client::batch, new ArrayList<>(), new ArrayList<>()));
+            assertEquals(List.of(), messages);
+        }
+    }
 }

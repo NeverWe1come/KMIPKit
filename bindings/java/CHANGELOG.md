@@ -52,6 +52,22 @@ native library alone is a release of the C library, not of the jar.
 
 ### Fixed
 
+- `Pool.close()` waited for ever if a thread waited in `get()` for a client
+  the pool had lent. Now that `get()` throws `IllegalStateException`.
+- A negative `maxMessageSize` or `maxDepth` (`ClientOptions`,
+  `ListenerOptions`) or size of a `Pool` or an `AsyncPool` was taken as a huge
+  number, and a version of a `Vendor` over 65535 as another one: each is an
+  `IllegalArgumentException`.
+- `Item.link` refuses an identifier with a NUL character: it changed it.
+- A `Handler` changed while it serves goes on with the functions it had: one
+  taken out failed the request.
+- An `Error` while a request of an `AsyncPool`, an `Item` or an `Attributes` is
+  written leaves nothing behind: what had been made was never freed. The
+  asynchronous call throws it.
+- The garbage collector cannot free a client, a pool, a listener or a
+  connection while its last call runs.
+- The logs turned on or off in a trace, a request hook or a handler wait for
+  another thread that does the same.
 - A request hook that fails with an exception whose `getMessage` or
   `toString` throws too refuses the request: it was sent.
 - `Item.decode` reads TTLV of any size: it refused more than 16 MiB. What a

@@ -318,13 +318,14 @@ public final class Item {
      * @param linkedObject the identifier of the object it points to
      * @param version the version of KMIP
      * @return the attribute
-     * @throws KmipException for a type 3.0 does not have
+     * @throws KmipException for a type 3.0 does not have, or an identifier with a NUL
      */
     public static Item link(int linkType, String linkedObject, KmipVersion version) {
         java.util.Objects.requireNonNull(linkedObject, "linkedObject");
         java.util.Objects.requireNonNull(version, "version");
         try (Marshal marshal = new Marshal()) {
-            MemorySegment made = Native.kmip_item_link(linkType, marshal.cText(linkedObject), version.number());
+            MemorySegment made = Native.kmip_item_link(linkType, marshal.cText(linkedObject, "linkedObject"),
+                version.number());
             if (made.equals(MemorySegment.NULL)) {
                 throw KmipException.ofBinding(ErrorKind.INVALID_ARGUMENT, String.format(
                     "no attribute is a link of type 0x%08X in %s", linkType, version));
@@ -668,7 +669,7 @@ public final class Item {
                     MemorySegment made;
                     try {
                         made = child.toNative();
-                    } catch (RuntimeException failure) {
+                    } catch (Throwable failure) {
                         Native.kmip_item_free(pointer);
                         throw failure;
                     }

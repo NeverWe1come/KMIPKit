@@ -208,9 +208,12 @@ public final class Store extends Owned {
                     Native.c(arena, rememberSerials));
                 options.set(JAVA_INT, Native.offset(Native.STORE_OPTIONS, "when_unavailable"),
                     whenUnavailable.ordinal());
-                MemorySegment taken = source.giveAway();
                 MemorySegment out = arena.allocate(ADDRESS);
-                Native.check(arena, error -> (int) Native.STORE_NEW.invokeExact(taken, options, out, error), this);
+                List<Owned> used = new ArrayList<>(signedBy);
+                used.add(floor);
+                Native.check(arena, error -> (int) Native.STORE_NEW.invokeExact(
+                    source.giveAway(), options, out, error),
+                    used.toArray(Owned[]::new));
                 return new Store(out.get(ADDRESS, 0));
             }
         }
@@ -318,7 +321,7 @@ public final class Store extends Owned {
      * that read the policy: the store's, the program's ({@link #refresh},
      * the first {@link #guard}), or the connection to a central server,
      * maybe two at once. Null stops it; once this returns, or once the store
-     * is closed, the old listener is called no more. It may use its store
+     * is freed, the old listener is called no more. It may use its store
      * (a refresh tells its changes on the same thread), but not change its
      * own listener ({@link AgilityException#INVALID_ARGUMENT}) nor close
      * the store; what it throws is ignored.
@@ -330,21 +333,25 @@ public final class Store extends Owned {
         // that waits there for this listener to end.
         Own.refuseInside(inside);
         long number = listener == null ? 0 : NEXT.getAndIncrement();
-        // One change at a time: the number the library has is the one kept.
-        synchronized (this.listener) {
-            if (listener != null) {
-                LISTENERS.put(number, Own.marking(inside, listener));
+        // Held to the end: closed meanwhile, it forgets the listener after this.
+        holding(() -> {
+            // One change at a time: the number the library has is the one kept.
+            synchronized (this.listener) {
+                if (listener != null) {
+                    LISTENERS.put(number, Own.marking(inside, listener));
+                }
+                try (Arena arena = Arena.ofConfined()) {
+                    MemorySegment function = listener == null ? MemorySegment.NULL : UPCALL;
+                    Native.check(arena, error -> (int) Native.STORE_ON_CHANGE.invokeExact(
+                        pointer(), function, MemorySegment.ofAddress(number), error), this);
+                } catch (RuntimeException | Error failed) {
+                    LISTENERS.remove(number);
+                    throw failed;
+                }
+                LISTENERS.remove(this.listener.getAndSet(number));
             }
-            try (Arena arena = Arena.ofConfined()) {
-                MemorySegment function = listener == null ? MemorySegment.NULL : UPCALL;
-                Native.check(arena, error -> (int) Native.STORE_ON_CHANGE.invokeExact(
-                    pointer(), function, MemorySegment.ofAddress(number), error), this);
-            } catch (RuntimeException | Error failed) {
-                LISTENERS.remove(number);
-                throw failed;
-            }
-            LISTENERS.remove(this.listener.getAndSet(number));
-        }
+            return null;
+        });
     }
 
     private static void told(MemorySegment user, MemorySegment pointer) {
@@ -358,9 +365,16 @@ public final class Store extends Owned {
         }
     }
 
-    /** Stops its thread (once a refresh in progress ends); its guards keep the policies they have. */
+    /**
+     * Stops its thread (once a refresh in progress ends); its guards keep the
+     * policies they have. A call with it that runs in another thread ends
+     * first. Closing it again does nothing.
+     *
+     * @throws IllegalStateException if its own listener calls it
+     */
     @Override
     public void close() {
+        Own.refuseClose(inside, "store");
         super.close();
     }
 }

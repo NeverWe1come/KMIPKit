@@ -3,6 +3,7 @@ package io.github.kmipkit;
 import static java.lang.foreign.ValueLayout.ADDRESS;
 
 import java.lang.foreign.MemorySegment;
+import java.lang.ref.Reference;
 import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
@@ -163,6 +164,8 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
             return body.get();
         } finally {
             lock.unlock();
+            // Until here the cleaner must not free what the call uses.
+            Reference.reachabilityFence(this);
         }
     }
 

@@ -557,7 +557,7 @@ class AgilityTest {
     }
 
     @Test
-    void aListenerUsesItsOwnGuardOrStoreButDoesNotChangeItself(@TempDir Path folder) throws Exception {
+    void aListenerUsesItsOwnGuardOrStoreButDoesNotChangeNorCloseItself(@TempDir Path folder) throws Exception {
         TestServer server = TestServer.get();
         List<Object> said = Collections.synchronizedList(new ArrayList<>());
         try (Policy policy = Policy.fromYaml(POLICY);
@@ -566,11 +566,14 @@ class AgilityTest {
             guard.onFinding(finding -> {
                 said.add(guard.policies().size());
                 said.add(assertThrows(AgilityException.class, () -> guard.onFinding(null)).status());
+                said.add(assertThrows(IllegalStateException.class, guard::close).getMessage());
             });
             client.send(aes(128));
             client.send(aes(128));
         }
-        assertEquals(List.of(1, AgilityException.INVALID_ARGUMENT, 1, AgilityException.INVALID_ARGUMENT), said);
+        String refused = "the guard cannot be closed by its own listener";
+        assertEquals(List.of(1, AgilityException.INVALID_ARGUMENT, refused,
+            1, AgilityException.INVALID_ARGUMENT, refused), said);
 
         said.clear();
         Files.writeString(folder.resolve("payments.yaml"), POLICY);
@@ -578,10 +581,64 @@ class AgilityTest {
             store.onChange(change -> {
                 said.add(store.refresh().size());
                 said.add(assertThrows(AgilityException.class, () -> store.onChange(null)).status());
+                said.add(assertThrows(IllegalStateException.class, store::close).getMessage());
             });
             store.guard(Mode.ENFORCE).close();
         }
-        assertEquals(List.of(0, AgilityException.INVALID_ARGUMENT), said);
+        assertEquals(List.of(0, AgilityException.INVALID_ARGUMENT,
+            "the store cannot be closed by its own listener"), said);
+    }
+
+    /** Closed by another thread while a call with it runs, it is freed when that one ends, and takes no new one. */
+    @Test
+    void aGuardIsClosedWhileItsListenerRuns() throws Exception {
+        Item message = Item.decode(Encoding.TTLV, sent());
+        Policy policy = Policy.fromYaml(POLICY);
+        Guard guard = Guard.of(policy, Mode.WARN);
+        List<Object> said = Collections.synchronizedList(new ArrayList<>());
+        guard.onFinding(finding -> {
+            Thread other = Thread.ofPlatform().daemon().start(() -> {
+                guard.close();
+                policy.close();
+            });
+            try {
+                other.join(10_000);
+            } catch (InterruptedException interrupted) {
+                said.add(interrupted);
+            }
+            said.add(other.isAlive());
+            said.add(assertThrows(IllegalStateException.class, guard::policies).getMessage());
+        });
+        assertInstanceOf(Verdict.Send.class, guard.decide(message));
+        assertEquals(List.of(false, "Guard is closed"), said);
+        assertThrows(IllegalStateException.class, () -> guard.decide(message));
+        assertThrows(IllegalStateException.class, () -> guard.setPolicy(policy));
+        guard.close();
+    }
+
+    /** A request a client sends, as its hook sees it. */
+    private static byte[] sent() {
+        AtomicReference<byte[]> sent = new AtomicReference<>();
+        try (Client client = Client.connect(TestServer.get().options().requestHook(message -> {
+            sent.set(message.encode(Encoding.TTLV));
+            return Verdict.send();
+        }))) {
+            client.send(aes(128));
+        }
+        return sent.get();
+    }
+
+    /** Each call that fails for want of the library has an error of its own, with its own stack trace. */
+    @Test
+    void aFunctionThatIsMissingThrowsANewErrorEachTime() {
+        java.lang.invoke.MethodHandle missing = Native.failing(
+            java.lang.foreign.FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS), "it is not there");
+        UnsatisfiedLinkError first = assertThrows(UnsatisfiedLinkError.class,
+            () -> Native.get(missing, MemorySegment.NULL));
+        UnsatisfiedLinkError second = assertThrows(UnsatisfiedLinkError.class,
+            () -> Native.get(missing, MemorySegment.NULL));
+        assertEquals("it is not there", first.getMessage());
+        assertFalse(first == second);
     }
 
     @Test

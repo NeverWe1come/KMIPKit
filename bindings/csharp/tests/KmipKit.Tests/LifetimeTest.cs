@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -84,13 +85,18 @@ public sealed class LifetimeTest
     {
         var pool = Pool.Open(TestServer.Get().Options().WithPoolWait(Limit), 1);
         Client lent = pool.Get();
-        // This one waits for the client lent, which closing the pool gives back.
-        var waiting = Task.Run(() => pool.Get());
-        await Task.Delay(100);
+        // These wait for the client lent, which closing the pool gives back: each ends, though nobody disposes what the
+        // one before was given.
+        var waiting = Enumerable.Range(0, 3).Select(_ => Task.Factory.StartNew(
+            pool.Get, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
+        await Task.Delay(300);
         await InTime(pool.Dispose);
         Assert.True(pool.IsClosed);
         Assert.True(lent.IsClosed);
-        Assert.True((await waiting.WaitAsync(Limit)).IsClosed);
+        foreach (Task<Client> one in waiting)
+        {
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => one.WaitAsync(Limit));
+        }
         Assert.Throws<ObjectDisposedException>(() => lent.Ping(new PingRequest()));
         Assert.Throws<ObjectDisposedException>(() => pool.Get());
         lent.Dispose();

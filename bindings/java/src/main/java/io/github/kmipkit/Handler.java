@@ -132,15 +132,17 @@ public final class Handler {
      * until it returns.
      */
     <T> T with(Use<T> use) {
-        Session session = new Session(this);
+        // The functions it has now: one changed while it serves is not used.
+        Handler set = new Handler().onPut(onPut).onNotify(onNotify).onQuery(onQuery).onMessage(onMessage);
+        Session session = new Session(set);
         MemorySegment user = Upcalls.register(session);
         try (Marshal marshal = new Marshal()) {
             MemorySegment handler = marshal.sized(Structs.KMIP_HANDLER);
             handler.set(ADDRESS, USER, user);
-            handler.set(ADDRESS, ON_PUT, onPut == null ? MemorySegment.NULL : Upcalls.Handlers.PUT);
-            handler.set(ADDRESS, ON_NOTIFY, onNotify == null ? MemorySegment.NULL : Upcalls.Handlers.NOTIFY);
-            handler.set(ADDRESS, ON_QUERY, onQuery == null ? MemorySegment.NULL : Upcalls.Handlers.QUERY);
-            handler.set(ADDRESS, ON_MESSAGE, onMessage == null ? MemorySegment.NULL : Upcalls.Handlers.MESSAGE);
+            handler.set(ADDRESS, ON_PUT, set.onPut == null ? MemorySegment.NULL : Upcalls.Handlers.PUT);
+            handler.set(ADDRESS, ON_NOTIFY, set.onNotify == null ? MemorySegment.NULL : Upcalls.Handlers.NOTIFY);
+            handler.set(ADDRESS, ON_QUERY, set.onQuery == null ? MemorySegment.NULL : Upcalls.Handlers.QUERY);
+            handler.set(ADDRESS, ON_MESSAGE, set.onMessage == null ? MemorySegment.NULL : Upcalls.Handlers.MESSAGE);
             return use.run(marshal, handler);
         } finally {
             Upcalls.unregister(user);

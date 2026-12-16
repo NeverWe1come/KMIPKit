@@ -157,6 +157,26 @@ public sealed class ServeAndDiagnosticsTest
         Assert.Contains("the client failed to handle the request", boomEx.ResultMessage ?? boomEx.Message);
     }
 
+    /// <summary>What serves has the functions the handler had when it began.</summary>
+    [Fact]
+    public void AHandlerChangedWhileItServesIsNotNoticed()
+    {
+        string? given = null;
+        var handler = new Handler().OnPut(put => given = put.UniqueIdentifier?.Text);
+        handler.OnMessage(_ => handler.OnPut(null));
+        using var loopback = Client.Over(new RespondTransport(handler), KmipVersion.V2_1);
+        PutRequest put = new PutRequest()
+            .WithUniqueIdentifier("k")
+            .WithPutFunction(PutFunction.New)
+            .WithObject(Structures.SymmetricKey(Structures.KeyBlock(
+                KeyFormatType.Raw, new byte[16], CryptographicAlgorithm.Aes, 128)));
+        loopback.Put(put);
+        Assert.Equal("k", given);
+        Assert.Equal(
+            ResultReason.OperationNotSupported,
+            Assert.Throws<KmipServerException>(() => loopback.Put(put)).ResultReason);
+    }
+
     private sealed class RespondTransport(Handler handler) : ITransport
     {
         public byte[] Exchange(byte[] request) => Kmip.Respond(handler, request).Bytes;

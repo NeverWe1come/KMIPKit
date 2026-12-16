@@ -6,6 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace KmipKit.Tests;
@@ -36,7 +37,15 @@ public sealed class ExamplesTest
         Assert.Equal(Lines(shown.Groups[1].Value), Lines(Run(exampleName)));
     }
 
-    private static string Run(string exampleName)
+    /// <summary>The probe example takes KMIP_PORT and KMIP_TRACE, which the connection of a probe cannot.</summary>
+    [Fact]
+    public void RunsTheProbeExample()
+    {
+        string[] ports = TestServer.Get().Ask("probe cosmian").Split(' ');
+        Run("ProbeExample", ("KMIP_PORT", ports[1]), ("KMIP_HTTPS_PORT", ports[2]), ("KMIP_TRACE", "1"));
+    }
+
+    private static string Run(string exampleName, params (string Name, string Value)[] more)
     {
         var server = TestServer.Get();
         string examplesDll = LocateExamplesAssembly();
@@ -57,9 +66,16 @@ public sealed class ExamplesTest
         psi.Environment["KMIP_CERT"] = server.FilePath("client.pem");
         psi.Environment["KMIP_KEY"] = server.FilePath("client.key");
 
+        foreach ((string name, string value) in more)
+        {
+            psi.Environment[name] = value;
+        }
+
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException("failed to start example");
+        // Both at once: a full pipe would stop the example.
+        Task<string> errors = proc.StandardError.ReadToEndAsync();
         string stdout = proc.StandardOutput.ReadToEnd();
-        string stderr = proc.StandardError.ReadToEnd();
+        string stderr = errors.GetAwaiter().GetResult();
         Assert.True(proc.WaitForExit(30_000), $"example {exampleName} timed out");
         Assert.True(proc.ExitCode == 0, $"example {exampleName} exited with {proc.ExitCode}\nstdout:\n{stdout}\nstderr:\n{stderr}");
         return stdout;

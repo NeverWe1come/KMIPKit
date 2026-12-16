@@ -3,6 +3,7 @@ package io.github.kmipkit;
 import static java.lang.foreign.ValueLayout.ADDRESS;
 
 import java.lang.foreign.MemorySegment;
+import java.lang.ref.Reference;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Function;
 
@@ -88,6 +89,8 @@ public final class Listener implements AutoCloseable {
             return body.apply(handle.get("listener"));
         } finally {
             lock.readLock().unlock();
+            // Until here the cleaner must not free what the call uses.
+            Reference.reachabilityFence(this);
         }
     }
 
@@ -116,6 +119,8 @@ public final class Listener implements AutoCloseable {
             }
         } finally {
             lock.readLock().unlock();
+            // Until here the cleaner must not free what the call uses.
+            Reference.reachabilityFence(this);
         }
     }
 
@@ -155,6 +160,7 @@ public final class Listener implements AutoCloseable {
             handle.close();
         } finally {
             lock.writeLock().unlock();
+            Reference.reachabilityFence(this);
         }
     }
 

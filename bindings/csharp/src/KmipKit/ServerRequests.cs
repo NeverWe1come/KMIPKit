@@ -53,7 +53,9 @@ public sealed class Handler
 
     internal unsafe T WithNative<T>(Func<MarshalArena, nint, T> action)
     {
-        using var state = new HandlerState(this);
+        // The functions it has now: one changed while it serves is not used.
+        var set = (Handler)MemberwiseClone();
+        using var state = new HandlerState(set);
         nint user = Upcalls.Register(state);
         try
         {
@@ -61,10 +63,10 @@ public sealed class Handler
             var h = (KmipHandler*)arena.Alloc((nuint)sizeof(KmipHandler));
             h->Size = (nuint)sizeof(KmipHandler);
             h->User = user;
-            h->OnPut = PutHandler is null ? 0 : Upcalls.OnPutPtr;
-            h->OnNotify = NotifyHandler is null ? 0 : Upcalls.OnNotifyPtr;
-            h->OnQuery = QueryHandler is null ? 0 : Upcalls.OnQueryPtr;
-            h->OnMessage = MessageHandler is null ? 0 : Upcalls.OnMessagePtr;
+            h->OnPut = set.PutHandler is null ? 0 : Upcalls.OnPutPtr;
+            h->OnNotify = set.NotifyHandler is null ? 0 : Upcalls.OnNotifyPtr;
+            h->OnQuery = set.QueryHandler is null ? 0 : Upcalls.OnQueryPtr;
+            h->OnMessage = set.MessageHandler is null ? 0 : Upcalls.OnMessagePtr;
             return action(arena, (nint)h);
         }
         finally

@@ -253,9 +253,10 @@ public final class ListenerOptions {
      *
      * @param bytes the size
      * @return these options
+     * @throws IllegalArgumentException if it is negative
      */
     public ListenerOptions maxMessageSize(long bytes) {
-        this.maxMessageSize = bytes;
+        this.maxMessageSize = Marshal.size(bytes, "maxMessageSize");
         return this;
     }
 
@@ -265,9 +266,10 @@ public final class ListenerOptions {
      *
      * @param depth the depth
      * @return these options
+     * @throws IllegalArgumentException if it is negative
      */
     public ListenerOptions maxDepth(long depth) {
-        this.maxDepth = depth;
+        this.maxDepth = Marshal.size(depth, "maxDepth");
         return this;
     }
 

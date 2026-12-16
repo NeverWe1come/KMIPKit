@@ -74,6 +74,20 @@ public sealed class ItemsStructuresSafetyTest
     }
 
     [Fact]
+    public void AWaitOfARetryIsNotNegativeAndAShortLongestOneIsNotTheDefault()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => Retry.Of(1, TimeSpan.FromSeconds(-5)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Retry.Times(1).MaxDelay(TimeSpan.FromMilliseconds(-0.5)));
+        Assert.Equal(1ul, Retry.Times(1).MaxDelay(TimeSpan.Zero).MaxDelayMs);
+        Assert.Equal(1ul, Retry.Times(1).MaxDelay(TimeSpan.FromMicroseconds(500)).MaxDelayMs);
+        Assert.Equal(1500ul, Retry.Of(1, TimeSpan.FromSeconds(1.5)).DelayMs);
+    }
+
+    [Fact]
+    public void DataThatIsAnOutputShowsOfWhat() =>
+        Assert.Equal("OperationData.OutputOf(1)", OperationData.OutputOf(1).ToString());
+
+    [Fact]
     public void StructuresAndCosmianAttributesBuildValidItems()
     {
         TestServer.EnsureLibraryLoaded();

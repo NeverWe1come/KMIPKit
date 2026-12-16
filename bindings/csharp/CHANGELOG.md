@@ -71,6 +71,20 @@ the binary interface it was generated for (`Abi.AbiVersion`).
 
 ### Fixed
 
+- `Pool.Dispose()` waited for ever if several threads waited in `Get()` for a
+  client the pool had lent. Now each `Get()` throws `ObjectDisposedException`.
+- An `AsyncPool` disposed while `SetTrace` or `SetRequestHook` ran in another
+  thread could keep the new function for the life of the process.
+- A `Handler` changed while it serves goes on with the functions it had: one
+  taken out failed the request.
+- `Retry.MaxDelay` of zero, or of less than a millisecond, is 1 ms: it was the
+  default, 30 seconds. A negative `Delay` or `MaxDelay` is an
+  `ArgumentOutOfRangeException`.
+- The memory for a list of a huge number of elements is measured without
+  overflow.
+- The logs turned on or off in a trace, a request hook or a handler wait for
+  another thread that does the same.
+- `OperationData.ToString()` says of which output it is.
 - **Security**: `Item.ToString()` hides what the library hides: everything inside a
   *Credential Value* but who it is for, and the texts and numbers that stand
   where a secret goes.

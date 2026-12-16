@@ -5,7 +5,6 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
-import java.lang.ref.Reference;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -190,7 +189,8 @@ public final class CentralServer extends Owned {
                 set(options, "handshake_timeout_ms", Native.millis(handshakeTimeout, "the handshake timeout"));
                 set(options, "max_connections", maxConnections);
                 MemorySegment out = arena.allocate(ADDRESS);
-                Native.check(arena, error -> (int) Native.CENTRAL_START.invokeExact(options, out, error), this);
+                Native.check(arena, error -> (int) Native.CENTRAL_START.invokeExact(options, out, error),
+                    signedBy.toArray(Owned[]::new));
                 return new CentralServer(out.get(ADDRESS, 0));
             }
         }
@@ -219,11 +219,7 @@ public final class CentralServer extends Owned {
      * @return the port
      */
     public int port() {
-        try {
-            return Short.toUnsignedInt((short) Native.get(Native.CENTRAL_PORT, pointer()));
-        } finally {
-            Reference.reachabilityFence(this);
-        }
+        return holding(() -> Short.toUnsignedInt((short) Native.get(Native.CENTRAL_PORT, pointer())));
     }
 
     /**
@@ -277,7 +273,10 @@ public final class CentralServer extends Owned {
         }
     }
 
-    /** Stops it: the port is released, the connections that listen are closed. */
+    /**
+     * Stops it: the port is released, the connections that listen are closed;
+     * if a call with it runs in another thread, when that one ends.
+     */
     @Override
     public void close() {
         super.close();

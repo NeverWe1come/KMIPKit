@@ -89,7 +89,8 @@ public final class Policy extends Owned {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = arena.allocate(ADDRESS);
             Native.check(arena, error -> (int) Native.POLICY_FROM_SIGNED_YAML.invokeExact(
-                Native.c(arena, text), Native.pointers(arena, keys), (long) keys.size(), out, error), keys);
+                Native.c(arena, text), Native.pointers(arena, keys), (long) keys.size(), out, error),
+                keys.toArray(Owned[]::new));
             return new Policy(out.get(ADDRESS, 0));
         }
     }

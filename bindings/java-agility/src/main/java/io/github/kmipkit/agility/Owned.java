@@ -3,19 +3,81 @@ package io.github.kmipkit.agility;
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandle;
 import java.lang.ref.Cleaner;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 /**
  * An object of the C library, freed by {@link #close()} or, if it is never
- * closed, when it is no longer reachable.
+ * closed, when it is no longer reachable. Its methods may be called from any
+ * thread. Closed while a call with it runs, it takes no new one, and is freed
+ * when that one ends.
  */
 abstract sealed class Owned implements AutoCloseable, Native.Handle
     permits Policy, SigningKey, TrustedKey, Guard, Source, Store, CentralServer {
 
     private static final Cleaner CLEANER = Cleaner.create();
 
-    /** The pointer, until it is freed or given away. */
-    private final AtomicReference<MemorySegment> pointer;
+    /** What is freed once: it must not refer to the owner, for the cleaner to run it. */
+    private static final class Held implements Runnable {
+        private final MethodHandle free;
+        private final Runnable also;
+        private final MemorySegment pointer;
+        private int calls;
+        private boolean closed;
+
+        Held(MemorySegment pointer, MethodHandle free, Runnable also) {
+            this.pointer = pointer;
+            this.free = free;
+            this.also = also;
+        }
+
+        synchronized boolean isClosed() {
+            return closed;
+        }
+
+        /** Closes it without freeing it; false if it was closed. */
+        synchronized boolean close() {
+            boolean was = closed;
+            closed = true;
+            return !was;
+        }
+
+        /** A call begins; false if it is closed. */
+        synchronized boolean hold() {
+            if (!closed) {
+                calls++;
+            }
+            return !closed;
+        }
+
+        /** A call ends: the last one frees what was closed meanwhile. */
+        void release() {
+            synchronized (this) {
+                calls--;
+                if (!closed || calls > 0) {
+                    return;
+                }
+            }
+            free();
+        }
+
+        /** Closes it, and frees it unless a call has it. */
+        @Override
+        public void run() {
+            synchronized (this) {
+                if (!close() || calls > 0) {
+                    return;
+                }
+            }
+            free();
+        }
+
+        private void free() {
+            Native.run(free, pointer);
+            also.run();
+        }
+    }
+
+    private final Held held;
     private final Cleaner.Cleanable cleanable;
 
     Owned(MemorySegment pointer, MethodHandle free) {
@@ -24,38 +86,57 @@ abstract sealed class Owned implements AutoCloseable, Native.Handle
 
     /** With {@code also} run once it is freed, closed or collected; it must not refer to this. */
     Owned(MemorySegment pointer, MethodHandle free, Runnable also) {
-        AtomicReference<MemorySegment> held = new AtomicReference<>(pointer);
-        this.pointer = held;
-        this.cleanable = CLEANER.register(this, () -> {
-            MemorySegment left = held.getAndSet(null);
-            if (left != null) {
-                Native.run(free, left);
-            }
-            also.run();
-        });
+        this.held = new Held(pointer, free, also);
+        this.cleanable = CLEANER.register(this, held);
     }
 
-    /** The pointer; throws once it is closed. */
+    private IllegalStateException closed() {
+        return new IllegalStateException(getClass().getSimpleName() + " is closed");
+    }
+
+    /** Keeps it from being freed until {@link #release}; throws once it is closed. */
+    final void hold() {
+        if (!held.hold()) {
+            throw closed();
+        }
+    }
+
+    final void release() {
+        held.release();
+    }
+
+    /** What {@code body} gives, with this kept from being freed until it ends. */
+    final <T> T holding(Supplier<T> body) {
+        hold();
+        try {
+            return body.get();
+        } finally {
+            release();
+        }
+    }
+
+    /** The pointer, to be used while this is held; throws once it is closed. */
     @Override
     public MemorySegment pointer() {
-        MemorySegment held = pointer.get();
-        if (held == null) {
-            throw new IllegalStateException(getClass().getSimpleName() + " is closed");
+        if (held.isClosed()) {
+            throw closed();
         }
-        return held;
+        return held.pointer;
     }
 
     /** The pointer, which the caller now owns: closing this no longer frees it. */
     MemorySegment giveAway() {
-        MemorySegment held = pointer.getAndSet(null);
-        if (held == null) {
-            throw new IllegalStateException(getClass().getSimpleName() + " is closed");
+        if (!held.close()) {
+            throw closed();
         }
         cleanable.clean();
-        return held;
+        return held.pointer;
     }
 
-    /** Frees it. Closing it again does nothing. */
+    /**
+     * Frees it, or has the calls with it that run free it when they end.
+     * Closing it again does nothing.
+     */
     @Override
     public void close() {
         cleanable.clean();
