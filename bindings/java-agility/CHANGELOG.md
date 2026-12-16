@@ -59,6 +59,15 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- **Security**: closing a `Guard`, a `Store` or another object of the library
+  while a call with it ran in another thread freed the memory that call used.
+  Now it takes no new call, and is freed when that one ends.
+- A `Guard` or a `Store` closed by its own listener was freed under the call
+  that told it: it is refused with `IllegalStateException`.
+- A message of several requests with one this package does not know is refused
+  before it is sent.
+- Without the native library, each call throws an `UnsatisfiedLinkError` of its
+  own, with its own stack trace.
 - A guard that refuses because its policies cannot be had went on sending
   once another version was put in force in its store. It refuses until the
   store can read them all again.
