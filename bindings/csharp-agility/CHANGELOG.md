@@ -54,3 +54,10 @@ A change to the package adds a line under **Unreleased** in the same commit.
 - A `Guard` or a `Store` nobody disposed was never freed if its listener referred
   to it. What is lost is freed on the thread pool: the finalizers waited for a
   listener that was running.
+- **Security**: a library named by `KMIPKIT_AGILITY_LIBRARY` that cannot be
+  loaded is an error: the system's was loaded in its place. The `target` folders
+  above the program are no longer searched.
+- A key made, or the key of an `Encrypted`, that the server names with a *Name*
+  or a *Reference* (KMIP 3.0) is an error: its text was taken for an identifier.
+- The encoded cryptographic parameters and the data of a step are not left in
+  memory in copies of the library's own.

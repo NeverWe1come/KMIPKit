@@ -677,4 +677,16 @@ public sealed class AgilityTest
         Write(folder.Path, Version(8, "DES"));
         inside.Wait(10_000);
     }
+
+    /// <summary>A name or a reference, as KMIP 3.0 has, is not an identifier the server gave, though it is a text.</summary>
+    [Fact]
+    public void ANameOrAReferenceIsNotAnIdentifier()
+    {
+        Assert.Equal("k", Guard.Assigned(Id.Of("k")));
+        foreach (Id? id in new[] { null, Id.Of(""), Id.Name("k"), Id.Reference("k"), Id.Placeholder(), Id.Index(0) })
+        {
+            Assert.Null(Guard.Assigned(id));
+            Assert.Throws<ArgumentException>(() => Encrypted.Of(new EncryptResponse(id, new byte[1], null, null, null)));
+        }
+    }
 }

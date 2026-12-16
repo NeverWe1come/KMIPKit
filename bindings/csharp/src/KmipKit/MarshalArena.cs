@@ -14,6 +14,9 @@ namespace KmipKit;
 /// </summary>
 internal sealed unsafe class MarshalArena : IDisposable
 {
+    /// <summary>UTF-8 that replaces nothing: another text could name another object.</summary>
+    private static readonly System.Text.UTF8Encoding Strict = new(false, throwOnInvalidBytes: true);
+
     private readonly List<(nint Ptr, nuint Size)> _blocks = new();
     private readonly List<nint> _items = new();
     private readonly List<nint> _attributes = new();
@@ -46,22 +49,33 @@ internal sealed unsafe class MarshalArena : IDisposable
                 ErrorKind.InvalidArgument,
                 $"{field}: contains a NUL byte, which C strings cannot carry");
         }
-        return WriteTextUnchecked(text);
+        try
+        {
+            return WriteTextUnchecked(text, Strict);
+        }
+        catch (System.Text.EncoderFallbackException)
+        {
+            // Not as the inner one, which says which characters they are.
+            throw KmipException.OfBinding(
+                ErrorKind.InvalidArgument,
+                $"{field}: contains half of a surrogate pair, which is no character");
+        }
     }
 
+    /// <summary>A text only to be read by people: what cannot be written in it is replaced.</summary>
     internal nint WriteMessage(string text)
     {
         string safe = text.IndexOf('\0') >= 0 ? text.Replace('\0', (char)0xFFFD) : text;
-        return WriteTextUnchecked(safe);
+        return WriteTextUnchecked(safe, System.Text.Encoding.UTF8);
     }
 
-    private nint WriteTextUnchecked(string text)
+    private nint WriteTextUnchecked(string text, System.Text.Encoding utf8)
     {
-        int byteCount = System.Text.Encoding.UTF8.GetByteCount(text);
+        int byteCount = utf8.GetByteCount(text);
         nint ptr = Alloc((nuint)(byteCount + 1));
         if (byteCount > 0)
         {
-            System.Text.Encoding.UTF8.GetBytes(text, new Span<byte>((void*)ptr, byteCount));
+            utf8.GetBytes(text, new Span<byte>((void*)ptr, byteCount));
         }
         ((byte*)ptr)[byteCount] = 0;
         return ptr;
@@ -178,7 +192,7 @@ internal sealed unsafe class MarshalArena : IDisposable
         {
             return default;
         }
-        var bytes = WriteBytes(data.Bytes);
+        var bytes = WriteBytes(data.Own);
         return new KmipData
         {
             Kind = (uint)data.Kind,

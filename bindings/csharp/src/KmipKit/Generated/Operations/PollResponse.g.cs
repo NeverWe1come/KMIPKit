@@ -31,7 +31,7 @@ public sealed class PollResponse : Response, IEquatable<PollResponse>
 
     /// <summary>
     /// The fields of the payload, except those with a vendor's tag.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<Item>? Fields { get; }
 
@@ -67,14 +67,14 @@ public sealed class PollResponse : Response, IEquatable<PollResponse>
     }
 
     /// <summary>Returns a copy of this response with <see cref="Fields"/> replaced.</summary>
-    public PollResponse WithFields(IReadOnlyList<Item>? value) => new(value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public PollResponse WithFields(IReadOnlyList<Item>? value) => new(value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(PollResponse? other) => other is not null
         && Show.Same(Fields, other.Fields)
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -82,7 +82,7 @@ public sealed class PollResponse : Response, IEquatable<PollResponse>
     public override bool Equals(object? obj) => obj is PollResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(Fields, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(Fields, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("PollResponse", "Fields", Fields);

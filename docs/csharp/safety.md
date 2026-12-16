@@ -143,7 +143,8 @@ is what happens on the .NET side:
 | Request `byte[]` passed to `ITransport.Exchange` | Wiped with `CryptographicOperations.ZeroMemory` in a `finally` block as soon as `Exchange` returns or throws. |
 | Request `byte[]` passed to `IAsyncTransport.ExchangeAsync` | The same, when its task ends, when it throws, or when the transport is closed. |
 | `UnreadAnswer` | Internal `_bytes` and `_textBytes` arrays are wiped with `CryptographicOperations.ZeroMemory` when you call `error.UnreadAnswer.Erase()`. |
-| Managed `byte[]` returned by `Client.KeyBytes`, `DecryptResponse.Data`, `Response.RawTtlv` | Lives on the .NET GC heap. Wipe arrays you hold with `CryptographicOperations.ZeroMemory(bytes)` when done; note that `Response` and `Item` keep their own copies until garbage collected. |
+| Managed `byte[]` returned by `Client.KeyBytes`, `DecryptResponse.Data`, `Response.RawTtlv` | Lives on the .NET GC heap. Wipe arrays you hold with `CryptographicOperations.ZeroMemory(bytes)` when done. `DecryptResponse.Data`, as every array of a response but the `Raw*` ones, is the response's own: wiping it wipes the response's. The `Raw*` ones are copies, and the response and an `Item` keep theirs until garbage collected. |
+| `KeyPem` and `Pkcs12` of `ClientOptions` and `ListenerOptions` | The options keep a copy, erased when you set another or null; the getter gives a copy, which is yours to wipe. |
 | Managed `string` values (`Password`, `KeyPassphrase`, `Pkcs12Password`, `UnreadAnswer.Text()`) | Immutable in .NET and cannot be erased until collected. |
 
 To avoid keeping key bytes on the managed heap at all, perform cryptographic

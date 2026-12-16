@@ -51,7 +51,8 @@ using any of the supported locations
 ([finding the native library](install.md#finding-the-native-library)):
 
 1. Call `Kmip.LoadLibrary("/path/to/libkmipkit_c.so")` before any KMIP call.
-2. Set `KMIPKIT_LIBRARY=/path/to/libkmipkit_c.so` (the **file** path, not the directory).
+2. Set `KMIPKIT_LIBRARY=/path/to/libkmipkit_c.so` (the **file** path, not the directory), also to
+   run a program in a clone of the repository: its `target` folder is not searched.
 3. Place the library next to your application binary or under
    `runtimes/<rid>/native/` (`linux-x64`, `linux-arm64`, `osx-arm64`, `osx-x64`,
    `win-x64`).

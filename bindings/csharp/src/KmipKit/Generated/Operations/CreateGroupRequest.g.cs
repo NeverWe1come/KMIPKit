@@ -60,7 +60,7 @@ public sealed class CreateGroupRequest : Request<CreateGroupResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(CreateGroupResponse.NativeStruct);
 
-    internal override CreateGroupResponse ReadResponse(nint pointer) => CreateGroupResponse.Read(pointer);
+    internal override Func<nint, CreateGroupResponse> ReadResponse => CreateGroupResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("CreateGroupRequest", "Attributes", Attributes);

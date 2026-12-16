@@ -413,4 +413,29 @@ public sealed class LifetimeTest
         Assert.False(pool.IsClosed);
         await InTime(pool.Dispose);
     }
+
+    /// <summary>The results of a batch are kept for long: not so what its requests had.</summary>
+    [Fact]
+    public void TheResultsOfABatchDoNotKeepItsRequests()
+    {
+        using Client client = Client.Connect(TestServer.Get().Options());
+        (BatchResults results, Receipt receipt, WeakReference request, WeakReference batch) = SendABatch(client);
+        for (int i = 0; i < 100 && (request.IsAlive || batch.IsAlive); i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        Assert.False(request.IsAlive);
+        Assert.False(batch.IsAlive);
+        Assert.True(results.Succeeded(receipt));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (BatchResults, Receipt, WeakReference, WeakReference) SendABatch(Client client)
+    {
+        using Batch batch = client.Batch();
+        var request = new QueryRequest();
+        Receipt receipt = batch.Add(request);
+        return (batch.Send(), receipt, new WeakReference(request), new WeakReference(batch));
+    }
 }

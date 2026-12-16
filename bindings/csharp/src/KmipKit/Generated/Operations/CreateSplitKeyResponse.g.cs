@@ -30,7 +30,7 @@ public sealed class CreateSplitKeyResponse : Response, IEquatable<CreateSplitKey
 
     /// <summary>
     /// *Unique Identifier* of each part created.
-    /// Null if absent, which is not the same as empty.
+    /// Null if absent.
     /// </summary>
     public IReadOnlyList<Id>? UniqueIdentifiers { get; }
 
@@ -66,14 +66,14 @@ public sealed class CreateSplitKeyResponse : Response, IEquatable<CreateSplitKey
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifiers"/> replaced.</summary>
-    public CreateSplitKeyResponse WithUniqueIdentifiers(IReadOnlyList<Id>? value) => new(value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public CreateSplitKeyResponse WithUniqueIdentifiers(IReadOnlyList<Id>? value) => new(value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(CreateSplitKeyResponse? other) => other is not null
         && Show.Same(UniqueIdentifiers, other.UniqueIdentifiers)
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -81,7 +81,7 @@ public sealed class CreateSplitKeyResponse : Response, IEquatable<CreateSplitKey
     public override bool Equals(object? obj) => obj is CreateSplitKeyResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(UniqueIdentifiers, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(UniqueIdentifiers, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("CreateSplitKeyResponse", "UniqueIdentifiers", UniqueIdentifiers);

@@ -117,7 +117,7 @@ public sealed class RevokeRequest : Request<RevokeResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(RevokeResponse.NativeStruct);
 
-    internal override RevokeResponse ReadResponse(nint pointer) => RevokeResponse.Read(pointer);
+    internal override Func<nint, RevokeResponse> ReadResponse => RevokeResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("RevokeRequest", "UniqueIdentifier", UniqueIdentifier, "RevocationReason", RevocationReason, "CompromiseOccurrenceDate", CompromiseOccurrenceDate);

@@ -58,7 +58,7 @@ public sealed class RngRetrieveRequest : Request<RngRetrieveResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(RngRetrieveResponse.NativeStruct);
 
-    internal override RngRetrieveResponse ReadResponse(nint pointer) => RngRetrieveResponse.Read(pointer);
+    internal override Func<nint, RngRetrieveResponse> ReadResponse => RngRetrieveResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("RngRetrieveRequest", "DataLength", DataLength);

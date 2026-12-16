@@ -210,7 +210,7 @@ public sealed class ReKeyKeyPairRequest : Request<ReKeyKeyPairResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(ReKeyKeyPairResponse.NativeStruct);
 
-    internal override ReKeyKeyPairResponse ReadResponse(nint pointer) => ReKeyKeyPairResponse.Read(pointer);
+    internal override Func<nint, ReKeyKeyPairResponse> ReadResponse => ReKeyKeyPairResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("ReKeyKeyPairRequest", "PrivateKeyUniqueIdentifier", PrivateKeyUniqueIdentifier, "Offset", Offset, "CommonAttributes", CommonAttributes, "PrivateKeyAttributes", PrivateKeyAttributes, "PublicKeyAttributes", PublicKeyAttributes, "CommonProtectionStorageMasks", CommonProtectionStorageMasks, "PrivateProtectionStorageMasks", PrivateProtectionStorageMasks, "PublicProtectionStorageMasks", PublicProtectionStorageMasks);

@@ -230,7 +230,7 @@ public sealed class EncryptRequest : Request<EncryptResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(EncryptResponse.NativeStruct);
 
-    internal override EncryptResponse ReadResponse(nint pointer) => EncryptResponse.Read(pointer);
+    internal override Func<nint, EncryptResponse> ReadResponse => EncryptResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("EncryptRequest", "UniqueIdentifier", UniqueIdentifier, "CryptographicParameters", CryptographicParameters, "Data", Data, "IvCounterNonce", IvCounterNonce, "CorrelationValue", CorrelationValue, "InitIndicator", InitIndicator, "FinalIndicator", FinalIndicator, "AuthenticatedEncryptionAdditionalData", AuthenticatedEncryptionAdditionalData);

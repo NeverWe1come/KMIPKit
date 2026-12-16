@@ -147,4 +147,15 @@ public sealed class CNamesTest
         .Where(one => one.Name == type)
         .SelectMany(one => one.GetInterfaces().Append(one))
         .Any(one => one.GetMember(member).Length > 0);
+
+    /// <summary>A reason the program gives may be long: what is made to translate it grows as it does.</summary>
+    [Fact]
+    public void ALongTextIsTranslatedInItsMeasure()
+    {
+        string text = string.Concat(Enumerable.Repeat("KMIP_TAG_DATA ", 10_000));
+        CNames.Translate("KMIP_TAG_DATA");
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.StartsWith("Tag.Data Tag.Data ", CNames.Translate(text));
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 100_000_000);
+    }
 }

@@ -9,21 +9,18 @@ namespace KmipKit;
 /// <summary>Base handle identifying an operation added to a <see cref="Batch"/>.</summary>
 public abstract class Receipt
 {
-    internal Receipt(Batch owner, nuint number, Request request)
+    /// <summary>It does not refer to the request, which may have secrets, nor to the batch: results are kept for long.</summary>
+    internal Receipt(nuint number, uint operation)
     {
-        Owner = owner;
         Number = number;
-        Request = request;
+        Operation = operation;
     }
-
-    internal Batch Owner { get; }
-    internal Request Request { get; }
 
     /// <summary>Zero-based position of this request in the batch.</summary>
     public nuint Number { get; }
 
     /// <summary>The KMIP Operation code (<see cref="Spec.Operation"/>).</summary>
-    public uint Operation => Request.Operation;
+    public uint Operation { get; }
 
     internal abstract object ReadOutcome(nint resultsPtr);
 
@@ -34,12 +31,14 @@ public abstract class Receipt
 /// <summary>Typed receipt returned by <see cref="Batch.Add{TResponse}"/> to retrieve <typeparamref name="TResponse"/>.</summary>
 public sealed class Receipt<TResponse> : Receipt where TResponse : Response
 {
-    private readonly Request<TResponse> _typedRequest;
+    private readonly nuint _size;
+    private readonly Func<nint, TResponse> _read;
 
-    internal Receipt(Batch owner, nuint number, Request<TResponse> request)
-        : base(owner, number, request)
+    internal Receipt(nuint number, Request<TResponse> request)
+        : base(number, request.Operation)
     {
-        _typedRequest = request;
+        _size = request.ResponseSize;
+        _read = request.ReadResponse;
     }
 
     internal override unsafe object ReadOutcome(nint resultsPtr)
@@ -47,14 +46,14 @@ public sealed class Receipt<TResponse> : Receipt where TResponse : Response
         try
         {
             using var arena = new MarshalArena();
-            nint respPtr = arena.Alloc(_typedRequest.ResponseSize);
-            *(nuint*)respPtr = _typedRequest.ResponseSize;
+            nint respPtr = arena.Alloc(_size);
+            *(nuint*)respPtr = _size;
             nint errPtr = arena.AllocPointer();
-            uint status = Native.kmip_batch_get(resultsPtr, Number, _typedRequest.Operation, respPtr, errPtr);
+            uint status = Native.kmip_batch_get(resultsPtr, Number, Operation, respPtr, errPtr);
             try
             {
                 KmipException.Check(status, errPtr);
-                return _typedRequest.ReadResponse(respPtr);
+                return _read(respPtr);
             }
             finally
             {
@@ -178,7 +177,7 @@ public sealed class Batch : IDisposable
             KmipException.Check(
                 Native.kmip_batch_add(h, request.Operation, request.Write(arena), receiptPtr, errPtr),
                 errPtr);
-            var added = new Receipt<TResponse>(this, *(nuint*)receiptPtr, request);
+            var added = new Receipt<TResponse>(*(nuint*)receiptPtr, request);
             _waiting.Add(added);
             return added;
         });

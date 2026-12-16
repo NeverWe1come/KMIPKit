@@ -131,7 +131,7 @@ public sealed class DecapsulateRequest : Request<DecapsulateResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(DecapsulateResponse.NativeStruct);
 
-    internal override DecapsulateResponse ReadResponse(nint pointer) => DecapsulateResponse.Read(pointer);
+    internal override Func<nint, DecapsulateResponse> ReadResponse => DecapsulateResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("DecapsulateRequest", "UniqueIdentifier", UniqueIdentifier, "CryptographicParameters", CryptographicParameters, "Data", Data, "Attributes", Attributes);

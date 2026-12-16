@@ -171,7 +171,7 @@ public sealed class ImportRequest : Request<ImportResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(ImportResponse.NativeStruct);
 
-    internal override ImportResponse ReadResponse(nint pointer) => ImportResponse.Read(pointer);
+    internal override Func<nint, ImportResponse> ReadResponse => ImportResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("ImportRequest", "UniqueIdentifier", UniqueIdentifier, "ObjectType", ObjectType, "ReplaceExisting", ReplaceExisting, "KeyWrapType", KeyWrapType, "Attributes", Attributes, "Object", Object);

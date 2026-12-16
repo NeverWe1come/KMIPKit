@@ -10,8 +10,9 @@ namespace KmipKit.Examples;
 
 /// <summary>
 /// One rule for every key the program makes, in one place: a function that sees each request before it leaves
-/// (ClientOptions.RequestHook). This one refuses to make a key of any algorithm but AES, and puts every new key in
-/// a group when the program did not name one.
+/// (ClientOptions.RequestHook). This one refuses a Create that names any algorithm but AES, and puts every key it
+/// makes in a group when the program did not name one. It looks at no other operation: a rule for all the keys of a
+/// program would also look at Create Key Pair, Register, Import and the rest.
 /// </summary>
 internal static class RequestHookExample
 {

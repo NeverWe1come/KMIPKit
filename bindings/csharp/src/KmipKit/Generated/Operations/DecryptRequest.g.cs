@@ -249,7 +249,7 @@ public sealed class DecryptRequest : Request<DecryptResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(DecryptResponse.NativeStruct);
 
-    internal override DecryptResponse ReadResponse(nint pointer) => DecryptResponse.Read(pointer);
+    internal override Func<nint, DecryptResponse> ReadResponse => DecryptResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("DecryptRequest", "UniqueIdentifier", UniqueIdentifier, "CryptographicParameters", CryptographicParameters, "Data", Data, "IvCounterNonce", IvCounterNonce, "CorrelationValue", CorrelationValue, "InitIndicator", InitIndicator, "FinalIndicator", FinalIndicator, "AuthenticatedEncryptionAdditionalData", AuthenticatedEncryptionAdditionalData, "AuthenticatedEncryptionTag", AuthenticatedEncryptionTag);

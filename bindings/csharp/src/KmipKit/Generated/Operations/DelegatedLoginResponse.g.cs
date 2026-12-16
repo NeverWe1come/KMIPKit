@@ -67,14 +67,14 @@ public sealed class DelegatedLoginResponse : Response, IEquatable<DelegatedLogin
     }
 
     /// <summary>Returns a copy of this response with <see cref="Ticket"/> replaced.</summary>
-    public DelegatedLoginResponse WithTicket(Item? value) => new(value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public DelegatedLoginResponse WithTicket(Item? value) => new(value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(DelegatedLoginResponse? other) => other is not null
         && Show.Same(Ticket, other.Ticket)
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -82,7 +82,7 @@ public sealed class DelegatedLoginResponse : Response, IEquatable<DelegatedLogin
     public override bool Equals(object? obj) => obj is DelegatedLoginResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(Ticket, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(Ticket, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("DelegatedLoginResponse", "Ticket", Ticket);

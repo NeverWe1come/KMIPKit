@@ -404,8 +404,8 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
 
     /// <summary>
     /// Sets the function asked about every request message from now on (<see cref="ClientOptions.RequestHook"/>), by
-    /// <see cref="ValidateRequest"/> and <see cref="PreviewRequest"/> too; null stops asking. It runs on the library's
-    /// thread, which every answer needs: it must not block, and must not close the pool. No request is sent unjudged
+    /// <see cref="ValidateRequest"/> and <see cref="PreviewRequest"/> too; null stops asking. For those two it
+    /// runs on the thread that calls them, for the rest on the library's, which every answer needs: it must not block, and must not close the pool. No request is sent unjudged
     /// because of the change: one already on a connection is judged by the old function, which is let go once the
     /// requests sent before are answered.
     /// </summary>
