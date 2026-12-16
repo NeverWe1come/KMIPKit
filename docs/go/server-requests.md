@@ -206,6 +206,9 @@ panic, on the default `log/slog` logger at `Error`: the message
 says where that goes. A function that wants the server to read a reason
 returns a `Refusal` of its own.
 
+`Serve` and `Respond` use the functions the `Handler` has when they start: a
+change of them is for the next call.
+
 The request a function receives (`*kmipkit.PutRequest`,
 `*kmipkit.NotifyRequest`) is Go memory: it stays valid after the function
 returns. An object that arrives in a *Put* is key material, now in Go's

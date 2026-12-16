@@ -214,11 +214,17 @@ func milliseconds(d time.Duration) C.uint64_t {
 }
 
 // owned is a pointer P of the library: freed by Close, or once the Go value
-// that holds it is no longer reachable.
+// that holds it is no longer reachable. It counts the calls that use it, for
+// close to wait for them. Not a sync.RWMutex: a listener uses its guard or
+// store inside one of those calls, where a second RLock would wait for a
+// Lock that waits for the first.
 type owned[P any] struct {
 	mu      sync.Mutex
 	pointer P
 	held    bool
+	calls   int
+	// Closed by the last call, for the close that waits for it.
+	idle    chan struct{}
 	cleanup runtime.Cleanup
 	free    func(P)
 }
@@ -229,6 +235,7 @@ func own[H, P any](holder *H, o *owned[P], pointer P, free func(P)) {
 	o.cleanup = runtime.AddCleanup(holder, free, pointer)
 }
 
+// get is the pointer, not freed until done is called: once, if there is no error.
 func (o *owned[P]) get() (P, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -236,20 +243,39 @@ func (o *owned[P]) get() (P, error) {
 		var none P
 		return none, ErrClosed
 	}
+	o.calls++
 	return o.pointer, nil
 }
 
-// take is the pointer, which the caller now owns.
-func (o *owned[P]) take() (P, error) {
+// done ends the use of what get gave. Deferred, it also keeps the holder reachable.
+func (o *owned[P]) done() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	o.calls--
+	if o.calls == 0 && o.idle != nil {
+		close(o.idle)
+	}
+}
+
+// take is the pointer, which the caller now owns, once no call uses it.
+func (o *owned[P]) take() (P, error) {
+	o.mu.Lock()
 	var none P
 	if !o.held {
+		o.mu.Unlock()
 		return none, ErrClosed
 	}
 	pointer := o.pointer
 	o.pointer, o.held = none, false
 	o.cleanup.Stop()
+	if o.calls > 0 {
+		o.idle = make(chan struct{})
+	}
+	idle := o.idle
+	o.mu.Unlock()
+	if idle != nil {
+		<-idle
+	}
 	return pointer, nil
 }
 
@@ -257,6 +283,17 @@ func (o *owned[P]) close() {
 	if pointer, err := o.take(); err == nil {
 		o.free(pointer)
 	}
+}
+
+// closeListened closes o, whose listener unset takes away. From inside that
+// listener, which runs in a call of o, it is refused, as the library refuses
+// unset there: it would wait for itself.
+func (o *owned[P]) closeListened(unset error) error {
+	if unset != nil && !errors.Is(unset, ErrClosed) {
+		return unset
+	}
+	o.close()
+	return nil
 }
 
 // pointers is a C array of keys, allocated with malloc: C may not be given

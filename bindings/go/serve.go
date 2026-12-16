@@ -20,7 +20,8 @@ import (
 // client's own connection after exchanging roles (Client.Serve). Each
 // function returns nil to accept the request, or the Refusal to answer
 // with; a nil function refuses Put and Notify as not supported, and gives
-// the library's answer to Query.
+// the library's answer to Query. Serving uses the functions it has when it
+// starts: a change of them is for the next time.
 type Handler struct {
 	// OnPut is told of an object the server gives.
 	OnPut func(request *PutRequest) *Refusal
@@ -108,6 +109,9 @@ func serving(h *Handler, f func(handler *C.kmip_handler) error) error {
 	if h == nil {
 		return argumentError("no handler")
 	}
+	// The functions it has now: one changed while it serves is for the next time.
+	set := *h
+	h = &set
 	state := &handlerState{handler: h}
 	handle := cgo.NewHandle(state)
 	defer handle.Delete()

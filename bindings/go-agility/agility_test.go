@@ -698,6 +698,9 @@ func TestAListenerUsesItsOwnGuardOrStoreButDoesNotChangeItself(t *testing.T) {
 		if err := guard.OnFinding(nil); kindOf(err) != agility.StatusInvalidArgument {
 			t.Errorf("its own listener: %v", err)
 		}
+		if err := guard.Close(); kindOf(err) != agility.StatusInvalidArgument {
+			t.Errorf("closed by its own listener: %v", err)
+		}
 	}))
 	for range 2 {
 		check(t, client.Send(context.Background(), aes(128), &kmipkit.CreateResponse{}))
@@ -718,6 +721,9 @@ func TestAListenerUsesItsOwnGuardOrStoreButDoesNotChangeItself(t *testing.T) {
 		}
 		if err := store.OnChange(nil); kindOf(err) != agility.StatusInvalidArgument {
 			t.Errorf("its own listener: %v", err)
+		}
+		if err := store.Close(); kindOf(err) != agility.StatusInvalidArgument {
+			t.Errorf("closed by its own listener: %v", err)
 		}
 	}))
 	check(t, must(store.Guard(agility.ModeEnforce)).Close())
