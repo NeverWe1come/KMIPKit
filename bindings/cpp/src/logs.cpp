@@ -3,8 +3,10 @@
 #include "detail/convert.hpp"
 #include "detail/state.hpp"
 
+#include <iostream>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <utility>
 
 #include "kmipkit.h"
@@ -18,6 +20,13 @@ std::mutex g_setting;
 // Held only to read or change the callback, never during a call: kmip_log_set waits for them.
 std::mutex g_callback_mutex;
 std::shared_ptr<const LogCallback> g_callback;
+// Held while the callback has a line of the binding's own, for which kmip_log_set does not wait.
+std::shared_mutex g_own_line;
+
+std::shared_ptr<const LogCallback> current_callback() {
+    const std::lock_guard<std::mutex> lock(g_callback_mutex);
+    return g_callback;
+}
 
 /// A line with the names of C++. Only the hint of an error is the library's own text: the
 /// rest may quote the server.
@@ -32,12 +41,7 @@ std::string in_cpp(std::uint32_t level, std::string_view line) {
 void log_trampoline(void* /*user*/, std::uint32_t level, const char* target, const char* message) {
     const detail::Inside inside(&detail::kCallback);
     try {
-        std::shared_ptr<const LogCallback> callback;
-        {
-            const std::lock_guard<std::mutex> lock(g_callback_mutex);
-            callback = g_callback;
-        }
-        if (callback) {
+        if (const auto callback = current_callback()) {
             (*callback)(LogRecord{
                 static_cast<LogLevel>(level),
                 detail::get_text(target),
@@ -80,6 +84,9 @@ void set_logger(LogLevel level, LogCallback callback) {
         swap();
         detail::throw_error(st, nullptr);
     }
+    if (setting.owns_lock()) {
+        const std::lock_guard<std::shared_mutex> no_line_in_progress(g_own_line);
+    }
 }
 
 LogLevel log_level() noexcept {
@@ -112,6 +119,26 @@ ScopedLogger::~ScopedLogger() noexcept {
 }
 
 namespace detail {
+
+void log_failure(const char* message, const char* what) noexcept {
+    try {
+        std::shared_lock<std::shared_mutex> line(g_own_line, std::defer_lock);
+        // A logger may itself answer a request, in the middle of a line.
+        if (!Inside::of(&g_own_line)) {
+            line.lock();
+        }
+        const Inside own(&g_own_line);
+        const Inside inside(&kCallback);
+        const LogRecord record{LogLevel::Error, "kmipkit", std::string(message) + ": " + what};
+        if (const auto callback = current_callback()) {
+            (*callback)(record);
+        } else if (log_level() != LogLevel::Off) {
+            std::cerr << "ERROR " + record.target + ": " + record.message + "\n";
+        }
+    } catch (...) {
+        // Not even from a logger does an exception cross into the library.
+    }
+}
 
 void trace_trampoline(void* user, const kmip_event* ev) {
     const auto& callback = *static_cast<const TraceCallback*>(user);

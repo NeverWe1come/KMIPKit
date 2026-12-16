@@ -130,6 +130,10 @@ to it, and kept, and why: with signatures, only a signed deprecation
 takes a policy away; or its line is gone and it can no longer read its
 policies), or `pending` (no answer for the version published yet).
 
+A signed policy taken from a program while it is not connected is kept
+there, and the program says so (`on_change`), but `status.json` does not:
+the server only asks for a policy back on a connection where it sent it.
+
 ### Asking what the KMSs can do
 
 `check` asks before a policy is published. The file need not be in the

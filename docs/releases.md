@@ -12,8 +12,8 @@ library handles the versions *of KMIP* is another page:
 
 | | Today |
 |---|---|
-| Versions | Each published package has its own, all `0.4.0` but the [profile probe](probe.md), `0.2.0`, and C# and C++, `0.1.0`. |
-| Releases | Built by CI ([`release.yml`](../.github/workflows/release.yml)). Four so far. The first, 0.1.0 of each package (tags `rust-v0.1.0`, `c-v0.1.0`, `java-v0.1.0`, `python-v0.1.0`, `bindings/go/v0.1.0`), was made by hand; the second, 0.2.0 of each (tags `rust-v0.2.0`, `c-v0.2.0`, `java-v0.2.0`, `python-v0.2.0`, `bindings/go/v0.2.0`), the third, 0.3.0 of each (the same tags with `v0.3.0`) and the fourth, 0.4.0 of each (with `v0.4.0`), started by themselves from their release commits, as later ones do. The probe has two: 0.1.0 (`probe-v0.1.0`), started by hand as every first one is, and 0.2.0 (`probe-v0.2.0`), with the fourth. |
+| Versions | Each published package has its own, all `0.4.0` but the [profile probe](probe.md), `0.2.0`, and C# and C++, `0.1.0`, not released yet. |
+| Releases | Built by CI ([`release.yml`](../.github/workflows/release.yml)). Four so far. The first, 0.1.0 of each package (tags `rust-v0.1.0`, `c-v0.1.0`, `java-v0.1.0`, `python-v0.1.0`, `bindings/go/v0.1.0`), was made by hand; the second, 0.2.0 of each (tags `rust-v0.2.0`, `c-v0.2.0`, `java-v0.2.0`, `python-v0.2.0`, `bindings/go/v0.2.0`), the third, 0.3.0 of each (the same tags with `v0.3.0`) and the fourth, 0.4.0 of each (with `v0.4.0`), started by themselves from their release commits, as later ones do. The probe has two: 0.1.0 (`probe-v0.1.0`), started by hand as every first one is, and 0.2.0 (`probe-v0.2.0`), with the fourth. C# and C++ have none yet. |
 | Registries | Published with each release: the crate [`kmipkit`](https://crates.io/crates/kmipkit) on crates.io, `io.github.kmipkit:kmipkit` on Maven Central, [`kmipkit`](https://pypi.org/project/kmipkit/) on PyPI; the Go module is fetched by its tag; the C library is the archives of its GitHub releases (the latest, [`c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0)). |
 | Changelogs | One per package: a section per release, and what is not released yet under *Unreleased*. |
 | ABI of the C library | `1` (`KMIP_ABI_VERSION`). |
@@ -141,19 +141,19 @@ binding is a PATCH of Java alone. Three cases need a second package:
 - **A new ABI**: the bindings are generated for one ABI. A C release with
   a new ABI is followed by a release of each binding generated for it.
 - **A change of the probe** reaches the users of Python through the wheels,
-  and those of Java, Go and C through the C library, which carry it: so a
+  and those of C, Java, C#, C++ and Go through the C library, which carry it: so a
   release of `probe` is followed by one of `c` and `python` when they should
   have it. A release of the Rust crate raises the `kmipkit` the probe asks
   for (the check above), and the next release of `probe` takes it along.
 
-The jar, the NuGet package and the Go module carry no native code: a fix of
+The jar, the NuGet package, the C++ sources and the Go module do not carry the library: a fix of
 the library alone reaches their users through the C release.
 
 ## What a release contains
 
 Every release has notes, `SHA256SUMS` over its files, and a [build provenance
 attestation](#checking-a-download) of each file. The notes start with
-how to install that release (the registry's command, and for Java and Go
+how to install that release (the registry's command, and for Java, C#, C++ and Go
 a link to each archive of the C library they load, of the release the
 table names) and a table of the other languages' releases, the ones made
 with it or else the last of each (`cargo xtask release head`); then comes the section of its
@@ -430,7 +430,7 @@ flowchart LR
   which packages have their release (output `released`); a registry job
   runs for its package only if it is there. A dry run (`publish=false`)
   makes no release, so no registry job runs.
-- **With an approval.** The jobs of crates.io, PyPI and Maven Central run
+- **With an approval.** The jobs of crates.io, PyPI, Maven Central and NuGet run
   in a GitHub environment of their name, which waits for the maintainer to
   approve it (the run's page, *Review deployments*) and accepts only
   `main`, `release/*` and `hotfix/*`. `go-proxy` uploads nothing and has
@@ -488,11 +488,14 @@ and its crates to crates.io, run
 | crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) with no secret; the trusted publisher of both crates (`garaguv/KMIPKit`, `release.yml`, environment `crates-io`); `kmipkit` 0.1.0 to 0.4.0 published (0.1.0 to 0.3.0 with a token, deleted and revoked on 2026-12-11; 0.4.0 by trusted publishing); `kmipkit-probe` 0.1.0 (by hand) and 0.2.0 (trusted publishing). | The trusted publisher of both crates was set with the owner `NeverWe1come`: set it again with `garaguv` before the next release. |
 | PyPI | The trusted publisher (project `kmipkit`, `garaguv/KMIPKit`, `release.yml`, environment `pypi`); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`); `kmipkit` 0.1.0 to 0.4.0 published (each a sdist and five wheels). | The trusted publisher was set with the owner `NeverWe1come`: set it again with `garaguv` before the next release. |
 | Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central), found on keyserver.ubuntu.com on 2026-12-10; the namespace `io.github.kmipkit`, *Verified* through the GitHub organisation `KMIPKit`; `io.github.kmipkit:kmipkit` 0.1.0 to 0.4.0 uploaded and validated, published by Central. | Nothing. |
+| NuGet | Nothing (checked on 2026-12-15). | Before the first release of C#: the environment `nuget`, with its approval and its branches, and its secret `NUGET_API_KEY`. |
 | Go | Nothing is needed; proxy.golang.org serves `v0.1.0` to `v0.4.0`. | |
 
 The release tags of the six packages, `probe-v*` included since 2026-12-11,
 are protected: none can be moved or deleted
-([what GitHub enforces](branching.md#what-github-enforces)).
+([what GitHub enforces](branching.md#what-github-enforces)). The ruleset does
+not name `csharp-v*` and `cpp-v*` yet: they are added to it before the first
+release of C# and of C++.
 
 ### crates.io
 

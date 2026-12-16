@@ -12,8 +12,8 @@ whole, with what they print, and its tests run them and compare:
 `batch.py` in [batches](../../../docs/python/batches.md), `listener.py` in
 [answering the server](../../../docs/python/server-requests.md) and
 `profiles.py` in [connecting](../../../docs/python/connecting.md). `profiles.py` is
-`profiles.rs`, `profiles.c`, `Profiles.java` and `examples/profiles` in the
-other languages ([profiles.md](../../../docs/profiles.md#in-each-language)).
+`profiles.rs`, `profiles.c`, `Profiles.java`, `Profiles.cs`, `profiles.cpp` and
+`examples/profiles` in the other languages ([profiles.md](../../../docs/profiles.md#in-each-language)).
 
 | Example | What it shows |
 |---|---|

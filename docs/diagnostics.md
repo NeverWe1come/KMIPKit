@@ -335,6 +335,8 @@ and nothing else of the line.
 | Rust | Any logger of the `log` facade: `env_logger`, `tracing` with `tracing-log`... (`RUST_LOG=kmipkit=debug` with `env_logger`). The crate never installs one. | Its logger's own (`RUST_LOG`). `kmipkit::logging::env_level()` reads `KMIPKIT_LOG` for a program that wants to honour it too. |
 | C | `kmip_log_set(KMIP_LOG_DEBUG, function, context)`; a null function writes to the standard error. | `KMIPKIT_LOG=debug`, and `KMIPKIT_LOG_FILE=<path>` for a file. |
 | Java | `Kmip.enableLogging(System.Logger.Level.DEBUG)`: to the `System.Logger` named `io.github.kmipkit`. | `KMIPKIT_LOG=debug`; `KMIPKIT_LOG_FILE`. Or `-Dkmipkit.log=debug`, for one JVM: it wins over both variables and always writes to the standard error. |
+| C# | `Kmip.EnableLogging(LogLevel.Debug, (level, target, message) => ...)`; without a function, to `System.Diagnostics.Trace`. | `KMIPKIT_LOG=debug`; `KMIPKIT_LOG_FILE`. |
+| C++ | `kmipkit::set_logger(LogLevel::Debug, function)`, or a `ScopedLogger`, which turns them off when it ends; without a function, to the standard error. | `KMIPKIT_LOG=debug`; `KMIPKIT_LOG_FILE`. |
 | Python | `kmipkit.enable_logging(logging.DEBUG)`: to the logger `kmipkit` and its children (`kmipkit.client`...). | `KMIPKIT_LOG=debug`; `KMIPKIT_LOG_FILE`. |
 | Go | `kmipkit.EnableLogging(slog.LevelDebug, logger)`: to a `*slog.Logger`. | `KMIPKIT_LOG=debug`; `KMIPKIT_LOG_FILE`. |
 | The programs [`kmipkit-probe`](probe.md) and [`kmipkit-verify`](../verifications/rust/README.md) | | `KMIPKIT_LOG=debug`; `KMIPKIT_LOG_FILE`. |
@@ -359,8 +361,10 @@ change them while it is given a line, also when several threads do it at
 once: the change is made, and the lines other threads are writing are not
 waited for. The library holds no lock of its own while it calls a function
 of the program: a logger, a trace, a transport, a handler, the progress of
-a probe. At the end of the process the logs of Java and Python end before
-the language does, and cannot be turned on again; C and Go need nothing.
+a probe. At the end of the process the logs of Java, C# and Python end before
+the language does, and cannot be turned on again; C and Go need nothing. A
+C++ program turns its logger off (or lets its `ScopedLogger` end) before what
+its function uses is destroyed.
 
 **What a line never carries**: keys, passwords, plaintext, ciphertext, or
 any other Byte String or Big Integer; the messages are written as a trace

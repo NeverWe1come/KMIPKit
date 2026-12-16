@@ -134,6 +134,9 @@ var told = new Handler()
     });
 ```
 
+It has nothing to refuse: what it throws is written to
+`System.Diagnostics.Trace`, and the message is answered.
+
 Callbacks run synchronously on the thread calling `Serve` or `Kmip.Respond`
 ([what they may do](safety.md#functions-the-library-calls)).
 

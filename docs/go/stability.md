@@ -48,7 +48,7 @@ Everything else, in a MINOR release while the version is 0.x: the names of types
 the fields of a request or a response, what a function returns, the kinds
 of error. The shape (a request struct per operation, a method per
 operation, a response struct, one `*Error` with a kind) is what the
-examples and the other four languages are built on; that is a reason to
+examples and the other six languages are built on; that is a reason to
 expect it to stay, not a promise.
 
 The generated structs follow the C header. A field added to an operation

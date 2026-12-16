@@ -18,7 +18,7 @@ destroyed or closed:
 ```cpp
 using namespace kmipkit;
 
-auto pool = Pool::open(client_options, /*size=*/8);
+auto pool = Pool::open(opts, /*size=*/8);
 
 {
     auto client = pool.get();
@@ -43,7 +43,7 @@ operation and all 24 fluent shortcuts returning `std::future<Response>`:
 ```cpp
 using namespace kmipkit;
 
-auto async_pool = AsyncPool::open(client_options, /*size=*/8);
+auto async_pool = AsyncPool::open(opts, /*size=*/8);
 
 auto f1 = async_pool.rng_retrieve(RNGRetrieveRequest{.data_length = 32});
 auto f2 = async_pool.rng_retrieve(RNGRetrieveRequest{.data_length = 32});
@@ -113,7 +113,10 @@ private:
     Send send_;
 };
 
-auto pool = kmipkit::AsyncPool::over(std::make_unique<Tunnel>(send));
+auto pool = kmipkit::AsyncPool::over(std::make_unique<Tunnel>(
+    [](kmipkit::Secret message, Tunnel::Done done) {
+        done(kmipkit::respond(kmipkit::Handler{}, message.span()).response);
+    }));
 ```
 
 - The pool has one connection: `exchange` is called for one request at a time,

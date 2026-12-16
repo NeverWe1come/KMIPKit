@@ -39,7 +39,8 @@ exception, concurrency, troubleshooting. The examples, one per task, are in
 ## Installing
 
 Add the NuGet package `KmipKit` (released as `csharp-vX.Y.Z`:
-[releases](../../docs/releases.md#nuget)):
+[releases](../../docs/releases.md#nuget)). It has no release yet: until the first,
+[build it from source](../../docs/csharp/install.md#building-from-source).
 
 ```bash
 dotnet add package KmipKit

@@ -97,8 +97,8 @@ file that cannot be read. Each attempt is an `Event::Retrying` of the
 trace. A handshake refused for a certificate fails the same way every
 time, so a long `connect_retry` only delays that error: that is why it is
 not on by default. Every binding has it: `kmip_options.connect_retry` in
-C, `ClientOptions.connectRetry` in Java, `Options.connect_retry` in
-Python, `Options.ConnectRetry` in Go.
+C, `ClientOptions.connectRetry` in Java, `ClientOptions.ConnectRetry` in C#,
+`ClientOptions::connect_retry` in C++, `Options.connect_retry` in Python, `Options.ConnectRetry` in Go.
 
 ## Closing
 
@@ -162,11 +162,13 @@ also of `TlsConfig`, and the builder's count
 ([Rust settings](rust/settings.md#tls-settings-and-the-builder)). In the
 bindings they are one setting each: C `timeout_ms`, `connect_timeout_ms`
 and `exchange_timeout_ms` of `kmip_options`, Java `ClientOptions.timeout`,
-`connectTimeout` and `exchangeTimeout`, Python `Options.timeout_ms`,
+`connectTimeout` and `exchangeTimeout`, C# `ClientOptions.Timeout`,
+`ConnectTimeout` and `ExchangeTimeout`, C++ `ClientOptions::timeout`,
+`connect_timeout` and `exchange_timeout`, Python `Options.timeout_ms`,
 `connect_timeout_ms` and `exchange_timeout_ms`, Go `Options.Timeout`,
 `ConnectTimeout` and `ExchangeTimeout`. In C, Python and Go, 0 is the
-default and a negative value is no bound; in Java, null is the default and
-a negative duration no bound.
+default and a negative value is no bound; in Java and C#, null
+(in C++, an empty `std::optional`) is the default and a negative duration no bound.
 
 A request that times out, `exchange_timeout` included, is a connection
 failure like any other (kind `Timeout`): the connection is discarded, and

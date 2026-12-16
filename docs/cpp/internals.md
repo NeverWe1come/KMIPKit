@@ -36,11 +36,15 @@ grows.
 
 ## Testing
 
-- **CTest integration suite** (`bindings/cpp/tests/`): 9 test executables
+- **CTest integration suite** (`bindings/cpp/tests/`): 10 tests: 9 executables
   (`test_client`, `test_async_pool`, `test_async_changes`, `test_shortcuts`, `test_profiles_probe`,
   `test_serve_diagnostics`, `test_items_safety`, `test_request_hook`, and `test_windows_macros`, which
   only compiles the headers after the macros of `windows.h`) compiled with `-Wall -Wextra
-  -Wpedantic -Werror` (`/W4 /WX` on MSVC) and run against `kmipkit-test-server`.
+  -Wpedantic -Werror` (`/W4 /WX` on MSVC) and run against `kmipkit-test-server`, and `guide`, which
+  compiles every block of C++ of the guide (`docs/cpp.md`, `docs/cpp/`) and of the binding's
+  README against its headers. `guide_blocks.cpp` takes them out of the pages, and
+  `guide_given.hpp` declares what a fragment takes as given; an error names the page and its
+  line. A block after `<!-- cpp-example: path -->` is that file, to the letter.
 - **Runnable examples** (`bindings/cpp/examples/`): all 16 example binaries are
   built as part of the CMake build.
 - **Verification battery** (`verifications/cpp/`): the full multi-transport,

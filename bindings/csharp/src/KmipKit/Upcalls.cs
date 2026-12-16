@@ -526,7 +526,14 @@ internal static unsafe class Upcalls
         {
             if (Get(user) is HandlerState state)
             {
-                state.Handler.MessageHandler?.Invoke(KmipVersionExtensions.FromNumber(version));
+                try
+                {
+                    state.Handler.MessageHandler?.Invoke(KmipVersionExtensions.FromNumber(version));
+                }
+                catch (Exception failure)
+                {
+                    System.Diagnostics.Trace.WriteLine($"[Error] KmipKit: OnMessage failed: {failure}");
+                }
             }
         });
     }

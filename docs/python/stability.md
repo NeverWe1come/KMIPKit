@@ -68,7 +68,7 @@ classes, methods and keyword arguments, what an argument takes, the fields
 of a response, the exception classes. The shape (a request and a response
 dataclass per operation, a method per operation with the fields as keyword
 arguments, the shortcuts named as the Rust client's calls, one `KmipError`
-with a kind) is what the examples and the other four languages are built
+with a kind) is what the examples and the other six languages are built
 on; that is a reason to expect it to stay, not a promise.
 
 The generated classes follow the C header. A field added to an operation

@@ -1,7 +1,7 @@
 # Examples in C#
 
 Complete, runnable examples, one per task, that run against any KMIP server.
-Each file is self-contained and mirrors the Rust, C, Java, Python, and Go
+Each file is self-contained and mirrors the Rust, C, Java, C++, Python, and Go
 examples. The full guide is [`docs/csharp.md`](../../../docs/csharp.md).
 
 | Example | What it shows |

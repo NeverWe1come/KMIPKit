@@ -25,3 +25,23 @@ add_kmipkit_cpp_test(test_serve_diagnostics test_serve_diagnostics.cpp)
 add_kmipkit_cpp_test(test_items_safety test_items_safety.cpp)
 add_kmipkit_cpp_test(test_request_hook test_request_hook.cpp)
 add_kmipkit_cpp_test(test_windows_macros test_windows_macros.cpp)
+
+# The blocks of C++ of the guide compile. The test builds them, so that one that does not is a test
+# that fails, not a build that does.
+add_executable(guide_blocks guide_blocks.cpp)
+target_compile_features(guide_blocks PRIVATE cxx_std_20)
+set(_guide "${CMAKE_CURRENT_BINARY_DIR}/guide.cpp")
+add_custom_target(guide_source
+    COMMAND guide_blocks "${CMAKE_CURRENT_SOURCE_DIR}/../../.." "${_guide}"
+    BYPRODUCTS "${_guide}"
+    VERBATIM
+)
+add_library(guide OBJECT EXCLUDE_FROM_ALL "${_guide}")
+add_dependencies(guide guide_source)
+target_link_libraries(guide PRIVATE kmipkit::cpp)
+if(MSVC)
+    target_compile_options(guide PRIVATE /utf-8 /bigobj)
+endif()
+add_test(NAME guide
+    COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target guide --config $<CONFIG>
+)

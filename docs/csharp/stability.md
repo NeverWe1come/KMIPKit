@@ -9,7 +9,7 @@ policies are in [releases](../releases.md) and
 
 | | Today |
 |---|---|
-| Version | `0.1.0` in `bindings/csharp/src/KmipKit/KmipKit.csproj`, independent of the C library's version ([releases](../releases.md#each-package-has-its-own-version)). |
+| Version | `0.1.0`, not released yet, in `bindings/csharp/src/KmipKit/KmipKit.csproj`, independent of the C library's version ([releases](../releases.md#each-package-has-its-own-version)). |
 | Release line | Tagged `csharp-vX.Y.Z` (`csharp-v0.1.0` for the initial release). The release workflow builds `KmipKit.X.Y.Z.nupkg` (`dotnet pack -c Release -p:ContinuousIntegrationBuild=true`), attaches it to the GitHub release, and publishes it to NuGet ([releases](../releases.md#nuget)). |
 | Changelog | [`bindings/csharp/CHANGELOG.md`](../../bindings/csharp/CHANGELOG.md): Keep a Changelog format, with unreleased work under *Unreleased*. |
 | Compatibility promise | Semantic Versioning by compatibility. While `0.x`, a PATCH release never breaks compatibility; a MINOR release may break and documents migration in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). |

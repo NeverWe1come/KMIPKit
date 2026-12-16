@@ -141,7 +141,7 @@ Of the 5, two only run in the compiler (`thiserror-impl` and `syn` 3);
 profiles are generated into the library from the same files by
 `cargo xtask codegen`, with the same module, and need none of them.
 
-### The native library of C, Java, Python and Go
+### The native library of the other languages
 
 `kmipkit-ffi` (the library `kmipkit_c`) depends on `kmipkit` with the
 asynchronous client and profile files, and on `tokio` and `zeroize`, which
@@ -193,7 +193,7 @@ crates.io. More than the trees above, because it also holds:
   program that does not use them gets neither;
 - **what only other systems use**: `windows-sys`, `wasi`;
 - **what only the build with OpenSSL inside uses**: `openssl-src`
-  ([above](#the-native-library-of-c-java-python-and-go)).
+  ([above](#the-native-library-of-the-other-languages)).
 
 None of these but `openssl-src` is a dependency of a program that uses
 KMIPKit, and that one only through a library built with OpenSSL inside.
@@ -229,7 +229,7 @@ and every Python wheel, carry OpenSSL built into it instead
 |---|---|
 | OpenSSL, built from source and in the Linux archives of a release | Linked dynamically: `ldd target/debug/libkmipkit_c.so` shows `libssl.so.3` and `libcrypto.so.3` of the system. Its patches are your system's, not KMIPKit's to ship. |
 | OpenSSL, in the macOS and Windows archives of a release and in every Python wheel | Built into the library: the feature `vendored-openssl` of `kmipkit-ffi` turns on the `vendored` option of the `openssl` crate, which compiles the OpenSSL of `openssl-src` (3.6.3 in `Cargo.lock`). Its patches are KMIPKit's to ship, as a new release ([what is supported](../releases.md#what-is-supported)); the SBOM of those files is the `-vendored-openssl` one. |
-| C in this repository | No C is compiled into the library. The C here is examples, tests and the verification program; the Go binding has about a hundred lines of C glue that cgo compiles (`bindings/go/shim.c`). |
+| C in this repository | No C is compiled into the library. The C here is examples, tests and the verification program; the Go binding has some C glue that cgo compiles (`bindings/go/shim.c`), and the C++ binding is a static library of C++ that a program compiles and links (`bindings/cpp`). |
 | The headers | `crates/kmipkit-ffi/include/*.h` are generated from the Rust source, and CI fails if they are not what it generates (`cargo xtask ffi --check`). |
 
 ## The policy, and who enforces it
@@ -254,7 +254,7 @@ The workflows themselves follow rules too: every action is named by its
 commit, not by a tag that can move; jobs have the least permissions they
 need; cargo always runs with `--locked`
 ([security](security.md#what-ci-checks)). No workflow that checks a change
-uses a secret. The release workflow uses five, all in its registry jobs,
+uses a secret. The release workflow uses six, all in its registry jobs,
 each kept in a GitHub environment that gives it only to a job of that
 environment, after the maintainer approves the job, and only on `main`,
 `release/*` and `hotfix/*`. That protection is a setting of each
@@ -265,6 +265,7 @@ environment, not of a file
 |---|---|
 | `crates-io` | None: crates.io's trusted publishing |
 | `maven-central` | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` |
+| `nuget` (not made yet: before the first release of C#) | `NUGET_API_KEY` |
 
 PyPI needs none: its job uses trusted publishing.
 
@@ -285,7 +286,7 @@ and that build backend the same way, as wheels only: from
 Not pinned in `release.yml`: the packages `dnf` installs in the Linux
 container (`gcc`, `perl`, `openssl-devel`...), whatever AlmaLinux 9 has
 that day; Java, by its
-major version (25) only; the Maven of the runner image (the plugins are
+major version (25) only; the .NET SDK, by its version 8.0 only; the Maven of the runner image (the plugins are
 pinned in the pom); the Perl of the Windows runner, which builds the
 vendored OpenSSL; and the Go of the job that asks proxy.golang.org for the
 module (`stable`), which builds nothing.
@@ -301,7 +302,7 @@ the site only: nothing of either is in a package.
 
 [Dependabot](../../.github/dependabot.yml) proposes the updates, one pull
 request a week per ecosystem: the Rust workspace and the fuzzers (cargo),
-the actions of the workflows, Maven (the Java binding and its battery),
+the actions of the workflows, Maven (the Java binding and its battery), NuGet (the tests of the C# binding),
 pip (the Python binding's `requirements-*.txt` and `pyproject.toml`, and
 its battery's) and the Go module. A new version waits seven days before it
 is proposed. Each pull request runs every check of a change, and nothing

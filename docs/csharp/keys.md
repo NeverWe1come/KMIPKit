@@ -166,7 +166,7 @@ foreach (Item attribute in read)
 // Which attributes exist on the object, without their values (request form).
 var has = client.GetAttributeList(new GetAttributeListRequest()
     .WithUniqueIdentifier(key)).AttributeReferences;
-Console.WriteLine($"{has.Count} attributes");
+Console.WriteLine($"{has?.Count ?? 0} attributes");
 ```
 
 **Links.** A link to another object is a *Link* structure in KMIP 2.0 and 2.1
@@ -220,7 +220,7 @@ case they appear in `response.UnreadAttributes`
 *Locate* returns the identifiers of objects matching all given attributes:
 
 ```csharp
-foreach (Id found in client.Locate().WithName("backups-2026").Send().UniqueIdentifiers)
+foreach (Id found in client.Locate().WithName("backups-2026").Send().UniqueIdentifiers ?? [])
 {
     Console.WriteLine(found.Text);
 }
@@ -233,7 +233,7 @@ LocateResponse page = client.Locate()
     .WithMaximumItems(50)
     .WithOffsetItems(100)
     .Send();
-Console.WriteLine($"{page.UniqueIdentifiers.Count} of {page.LocatedItems}");
+Console.WriteLine($"{page.UniqueIdentifiers?.Count ?? 0} of {page.LocatedItems}");
 ```
 
 Without attributes, *Locate* returns every object visible to the client.
