@@ -553,7 +553,7 @@ fn head(
              {c_archives}.\n"
         )),
         "cpp" => out.push_str(&format!(
-            "Download `kmipkit-cpp-{version}.tar.gz` below (CMake 3.20+ source package with \
+            "Download `kmipkit-cpp-{version}.tar.gz` below (CMake 3.21+ source package with \
              `find_package(kmipkit-cpp)` and `pkg-config` support), build and install it with \
              CMake against `kmipkit_c` of ABI {abi}, {c_archives}.\n"
         )),

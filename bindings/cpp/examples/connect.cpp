@@ -25,7 +25,7 @@ int main() {
     auto info = client.query(q);
     std::cout << "Operations reported: " << info.operations.size() << '\n';
     if (info.vendor_identification) {
-        std::cout << "Vendor: " << *info.vendor_identification << '\n';
+        std::cout << "Vendor: " << examples::escaped(*info.vendor_identification) << '\n';
     }
     return 0;
 }

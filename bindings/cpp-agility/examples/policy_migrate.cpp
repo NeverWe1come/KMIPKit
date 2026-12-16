@@ -37,9 +37,11 @@ static std::string make(
     const std::string& name, std::vector<std::string>& mine) {
     const auto made = guard.create_key(client, recipe, name);
     mine.push_back(made.unique_identifier);
-    client.activate(made.unique_identifier).send();
     if (made.public_key) {
         mine.push_back(*made.public_key);
+    }
+    client.activate(made.unique_identifier).send();
+    if (made.public_key) {
         client.activate(*made.public_key).send();
     }
     return made.unique_identifier;
