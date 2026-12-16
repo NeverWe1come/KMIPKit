@@ -281,18 +281,36 @@ internal static unsafe class Steps
         }
         Item? Take(uint tag) => fields.Remove(tag, out Item? field) ? field : null;
         Attributes? List(uint tag) => Take(tag) is { } list ? new Attributes(list.Children) : null;
-        // Bytes, or what an earlier request of the message gives.
-        OperationData? Data() => Take(Tag.Data) switch
+        // One of another type is left, and so is not known.
+        byte[]? Bytes(uint tag)
         {
-            null => null,
-            { EnumerationValue: { } of } => OperationData.OutputOf(of),
-            { } bytes => bytes.BytesValue,
-        };
+            byte[]? value = fields.GetValueOrDefault(tag)?.BytesValue;
+            if (value is not null)
+            {
+                fields.Remove(tag);
+            }
+            return value;
+        }
+        // Bytes, or what an earlier request of the message gives.
+        OperationData? Data()
+        {
+            if (fields.GetValueOrDefault(Tag.Data)?.EnumerationValue is { } of)
+            {
+                fields.Remove(Tag.Data);
+                return OperationData.OutputOf(of);
+            }
+            byte[]? bytes = Bytes(Tag.Data);
+            if (bytes is null)
+            {
+                return null;
+            }
+            return bytes;
+        }
         Request? request = step.Operation switch
         {
             Operation.Locate => new LocateRequest
             {
-                MaximumItems = step.MaximumItems,
+                MaximumItems = step.MaximumItems == 0 ? null : step.MaximumItems,
                 OffsetItems = step.OffsetItems == 0 ? null : step.OffsetItems,
                 Attributes = new Attributes(items),
             },
@@ -322,17 +340,17 @@ internal static unsafe class Steps
                 UniqueIdentifier = key,
                 CryptographicParameters = Take(Tag.CryptographicParameters),
                 Data = Data(),
-                IvCounterNonce = Take(Tag.IvCounterNonce)?.BytesValue,
-                AuthenticatedEncryptionAdditionalData = Take(Tag.AuthenticatedEncryptionAdditionalData)?.BytesValue,
+                IvCounterNonce = Bytes(Tag.IvCounterNonce),
+                AuthenticatedEncryptionAdditionalData = Bytes(Tag.AuthenticatedEncryptionAdditionalData),
             },
             Operation.Decrypt => new DecryptRequest
             {
                 UniqueIdentifier = key,
                 CryptographicParameters = Take(Tag.CryptographicParameters),
                 Data = Data(),
-                IvCounterNonce = Take(Tag.IvCounterNonce)?.BytesValue,
-                AuthenticatedEncryptionAdditionalData = Take(Tag.AuthenticatedEncryptionAdditionalData)?.BytesValue,
-                AuthenticatedEncryptionTag = Take(Tag.AuthenticatedEncryptionTag)?.BytesValue,
+                IvCounterNonce = Bytes(Tag.IvCounterNonce),
+                AuthenticatedEncryptionAdditionalData = Bytes(Tag.AuthenticatedEncryptionAdditionalData),
+                AuthenticatedEncryptionTag = Bytes(Tag.AuthenticatedEncryptionTag),
             },
             Operation.Sign => new SignRequest
             {
@@ -345,7 +363,7 @@ internal static unsafe class Steps
                 UniqueIdentifier = key,
                 CryptographicParameters = Take(Tag.CryptographicParameters),
                 Data = Data(),
-                SignatureData = Take(Tag.SignatureData)?.BytesValue,
+                SignatureData = Bytes(Tag.SignatureData),
             },
             _ => null,
         };

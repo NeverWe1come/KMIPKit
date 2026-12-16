@@ -1643,13 +1643,13 @@ pub(crate) unsafe fn tls_of(options: &kmip_options) -> Result<TlsConfig, Failure
 pub(crate) unsafe fn credential_of(options: &kmip_options) -> Result<Option<Credential>, Failure> {
     // SAFETY: the caller's promise.
     let text = |pointer| unsafe { memory::text(pointer) };
-    match (text(options.username)?, text(options.password)?) {
-        (Some(username), password) => Ok(Some(Credential::UsernameAndPassword {
+    match text(options.username)? {
+        Some(username) => Ok(Some(Credential::UsernameAndPassword {
             username,
-            password: password.map(Secret::new),
+            password: text(options.password)?.map(Secret::new),
         })),
-        (None, Some(_)) => Err(Failure::argument("password needs username")),
-        (None, None) => Ok(None),
+        None if options.password.is_null() => Ok(None),
+        None => Err(Failure::argument("password needs username")),
     }
 }
 
@@ -2159,6 +2159,9 @@ pub unsafe extern "C" fn kmip_pool_free(pool: *mut kmip_pool) {
 
 // --- A transport of the caller ----------------------------------------------------
 
+/// Why an exchange failed, if its function does not say.
+const NO_RESPONSE: &str = "the transport gave no response";
+
 /// Where a transport of the caller leaves the answer to a request. The
 /// answer can carry a key: a copy given and then replaced, or left over
 /// after a failure, is erased.
@@ -2168,30 +2171,32 @@ pub struct kmip_reply {
     failure: Option<String>,
 }
 
-/// Gives the answer: one whole response message, in TTLV.
+/// Gives the answer: one whole response message, in TTLV. Without bytes
+/// (`data` null) there is no answer, also if one was given before, and the
+/// exchange fails.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_reply_set(reply: *mut kmip_reply, data: *const u8, len: usize) {
     guard_void(|| {
         // SAFETY: the reply given to the function of the transport; bytes of
         // the caller (kmipkit.h).
-        if let (Some(reply), Some(message)) = (unsafe { reply.as_mut() }, unsafe {
-            (kmip_bytes { data, len }).secret()
-        }) {
+        if let Some(reply) = unsafe { reply.as_mut() } {
             // An answer given before is erased as it is replaced.
-            reply.message = Some(message);
+            // SAFETY: as above.
+            reply.message = unsafe { (kmip_bytes { data, len }).secret() };
         }
     })
 }
 
-/// Says why there is no answer.
+/// Says why there is no answer: the exchange fails, also if an answer was
+/// given. `message` is copied, and may be null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_reply_fail(reply: *mut kmip_reply, message: *const c_char) {
     guard_void(|| {
         // SAFETY: the reply given to the function of the transport; C text.
-        if let (Some(reply), Ok(Some(message))) =
-            (unsafe { reply.as_mut() }, unsafe { memory::text(message) })
-        {
-            reply.failure = Some(message);
+        if let Some(reply) = unsafe { reply.as_mut() } {
+            // SAFETY: as above.
+            let message = unsafe { memory::reason(message) };
+            reply.failure = Some(message.unwrap_or_else(|| NO_RESPONSE.to_string()));
         }
     })
 }
@@ -2242,7 +2247,7 @@ impl Transport for Foreign {
             // Moved out without a copy; the client erases it once read.
             (Some(mut message), None) => Ok(std::mem::take(&mut *message)),
             (_, failure) => Err(transport::Error::Io(io::Error::other(
-                failure.unwrap_or_else(|| "the transport gave no response".into()),
+                failure.unwrap_or_else(|| NO_RESPONSE.to_string()),
             ))),
         }
     }
@@ -2381,6 +2386,54 @@ mod tests {
     use super::*;
 
     static TOLD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    /// A transport that gives an answer and then says that it failed, or
+    /// gives none after all, did not answer.
+    #[test]
+    fn an_answer_taken_back_is_a_failure() {
+        type Then = unsafe fn(*mut kmip_reply);
+        unsafe extern "C" fn exchange(
+            then: *mut c_void,
+            _: *const u8,
+            _: usize,
+            reply: *mut kmip_reply,
+        ) {
+            // SAFETY: the reply of this exchange, and the `user` given below.
+            unsafe {
+                kmip_reply_set(reply, b"old".as_ptr(), 3);
+                (*then.cast::<Then>())(reply);
+            }
+        }
+        // SAFETY (of the four): the reply of the exchange above.
+        let cases: [(Then, &str); 4] = [
+            (
+                |reply| unsafe { kmip_reply_fail(reply, ptr::null()) },
+                NO_RESPONSE,
+            ),
+            (
+                |reply| unsafe { kmip_reply_fail(reply, c"why".as_ptr()) },
+                "why",
+            ),
+            (
+                |reply| unsafe { kmip_reply_fail(reply, c"r\xe9seau".as_ptr()) },
+                "r\u{fffd}seau",
+            ),
+            (
+                |reply| unsafe { kmip_reply_set(reply, ptr::null(), 0) },
+                NO_RESPONSE,
+            ),
+        ];
+        for (mut then, why) in cases {
+            let mut transport = Foreign(kmip_transport {
+                size: size_of::<kmip_transport>(),
+                user: ptr::from_mut(&mut then).cast(),
+                exchange: Some(exchange),
+                close: None,
+            });
+            let failure = transport.exchange(b"request").unwrap_err().to_string();
+            assert!(failure.contains(why), "{failure}");
+        }
+    }
 
     /// The texts of a profile's entries, and those of `static_text`, stay
     /// where they are for as long as the program runs: also once the texts

@@ -954,7 +954,7 @@ typedef struct kmip_agility_step {
      * Decrypt, Sign or Signature Verify.
      */
     uint32_t operation;
-    /** Maximum Items, of a Locate. */
+    /** Maximum Items, of a Locate; 0: absent. */
     int32_t maximum_items;
     /** Offset Items, of a Locate; 0: absent. */
     int32_t offset_items;
@@ -1129,13 +1129,19 @@ static inline kmip_status kmip_agility_send_(
         kmip_item_child(fields, KMIP_TAG_AUTHENTICATED_ENCRYPTION_ADDITIONAL_DATA);
     const kmip_item *const signature = kmip_item_child(fields, KMIP_TAG_SIGNATURE_DATA);
     const kmip_bytes bytes = kmip_item_get_bytes(input);
+    const kmip_bytes iv_bytes = kmip_item_get_bytes(iv);
+    const kmip_bytes tag_bytes = kmip_item_get_bytes(tag);
+    const kmip_bytes additional_bytes = kmip_item_get_bytes(additional);
+    const kmip_bytes signature_bytes = kmip_item_get_bytes(signature);
     kmip_data data = {bytes.data, bytes.len, KMIP_DATA_BYTES, 0};
     uint32_t of = 0;
     if (kmip_item_get_enumeration(input, &of)) {
         data.kind = KMIP_DATA_OUTPUT_OF;
         data.number = (int32_t)of;
     }
-    size_t known = (parameters != NULL) + (size_t)(input != NULL);
+    /* Those that could be read: one of another type is not known. */
+    size_t known = (parameters != NULL) +
+                   (size_t)(bytes.data != NULL || data.kind == KMIP_DATA_OUTPUT_OF);
 
     kmip_id id = {step->unique_identifier, KMIP_ID_TEXT, 0};
     const uint32_t *offset = step->has_offset ? &step->offset : NULL;
@@ -1143,7 +1149,7 @@ static inline kmip_status kmip_agility_send_(
     case KMIP_OPERATION_LOCATE: {
         kmip_attributes *attributes = kmip_agility_listed_(items);
         kmip_locate_request request = KMIP_LOCATE_REQUEST_INIT;
-        request.maximum_items = &step->maximum_items;
+        request.maximum_items = step->maximum_items != 0 ? &step->maximum_items : NULL;
         request.offset_items = step->offset_items != 0 ? &step->offset_items : NULL;
         request.attributes = attributes;
         kmip_status status = kmip_agility_go_(way, step, &request, error);
@@ -1244,9 +1250,9 @@ static inline kmip_status kmip_agility_send_(
         request.unique_identifier = id;
         request.cryptographic_parameters = parameters;
         request.data = data;
-        request.iv_counter_nonce = kmip_item_get_bytes(iv);
-        request.authenticated_encryption_additional_data = kmip_item_get_bytes(additional);
-        known += (size_t)(iv != NULL) + (additional != NULL);
+        request.iv_counter_nonce = iv_bytes;
+        request.authenticated_encryption_additional_data = additional_bytes;
+        known += (size_t)(iv_bytes.data != NULL) + (additional_bytes.data != NULL);
         if (known != kmip_item_count(fields)) {
             break;
         }
@@ -1257,10 +1263,11 @@ static inline kmip_status kmip_agility_send_(
         request.unique_identifier = id;
         request.cryptographic_parameters = parameters;
         request.data = data;
-        request.iv_counter_nonce = kmip_item_get_bytes(iv);
-        request.authenticated_encryption_additional_data = kmip_item_get_bytes(additional);
-        request.authenticated_encryption_tag = kmip_item_get_bytes(tag);
-        known += (size_t)(iv != NULL) + (additional != NULL) + (tag != NULL);
+        request.iv_counter_nonce = iv_bytes;
+        request.authenticated_encryption_additional_data = additional_bytes;
+        request.authenticated_encryption_tag = tag_bytes;
+        known += (size_t)(iv_bytes.data != NULL) + (additional_bytes.data != NULL) +
+                 (tag_bytes.data != NULL);
         if (known != kmip_item_count(fields)) {
             break;
         }
@@ -1281,8 +1288,8 @@ static inline kmip_status kmip_agility_send_(
         request.unique_identifier = id;
         request.cryptographic_parameters = parameters;
         request.data = data;
-        request.signature_data = kmip_item_get_bytes(signature);
-        known += (size_t)(signature != NULL);
+        request.signature_data = signature_bytes;
+        known += (size_t)(signature_bytes.data != NULL);
         if (known != kmip_item_count(fields)) {
             break;
         }
@@ -1441,18 +1448,19 @@ static inline void kmip_agility_empty_(kmip_agility_step *step)
 /**
  * Does `task` with `client`, and fills `done`, to be freed with
  * kmip_agility_step_free; it starts as KMIP_AGILITY_STEP_INIT. Each request
- * passes the hook of the client once, as any other. On failure one of the
- * two errors is set: `error` if sending failed, with its status, and
- * otherwise `agility_error` (KMIP_AGILITY_STATUS_NOT_FOUND and those after
- * it; KMIP_STATUS_REFUSED if no policy in force has the recipe). Either may
- * be null. KMIP_STATUS_INTERNAL with neither set: out of memory. If a
- * rotation or a migration fails, no key was made, unless it was the request
- * that makes it that failed, and not because the server or the hook refused
- * it: without an answer that can be read (KMIP_STATUS_CONNECTION, _TIMEOUT,
- * _INVALID_RESPONSE, _PENDING and any other) the server may have made the
- * key. Before trying a rotation again, ask for the key by name; a migration
- * finds the key itself. Once the request is answered it succeeds, and what
- * failed after it is in `problems`.
+ * passes the hook of the client once, as any other. On failure one of the two
+ * errors is set: `error` if sending failed, with its status, and otherwise
+ * `agility_error` (KMIP_AGILITY_STATUS_NOT_FOUND and those after it;
+ * KMIP_STATUS_REFUSED if no policy in force has the recipe). Either may be
+ * null. KMIP_STATUS_INTERNAL with neither set: out of memory, or a request of
+ * a library later than this header, which does not know it. If a rotation or a
+ * migration fails, no key was made, unless it was the request that makes it
+ * that failed, and not because the server or the hook refused it: without an
+ * answer that can be read (KMIP_STATUS_CONNECTION, _TIMEOUT,
+ * _INVALID_RESPONSE, _PENDING and any other) the server may have made the key.
+ * Before trying a rotation again, ask for the key by name; a migration finds
+ * the key itself. Once the request is answered it succeeds, and what failed
+ * after it is in `problems`.
  */
 static inline kmip_status kmip_agility_run(
     kmip_client *client,
@@ -1500,7 +1508,8 @@ static inline kmip_status kmip_agility_run(
  * private key. `unique_identifier` receives it, to be freed with
  * kmip_agility_string_free. It asks the server each time: keep it as long
  * as a rotation may take to be noticed. No recipe is needed. Fails as
- * kmip_agility_run.
+ * kmip_agility_run; a null `unique_identifier` is
+ * KMIP_STATUS_INVALID_ARGUMENT, with neither error set.
  */
 static inline kmip_status kmip_agility_key(
     kmip_client *client,
@@ -1579,7 +1588,8 @@ static inline kmip_status kmip_agility_rotate_if_due(
  * kmip_agility_string_free. `page_size` is how many keys each Locate asks
  * for; 0: 500. Nothing is changed on the server. Fails as kmip_agility_run,
  * and only if the keys cannot be listed: a key that cannot be read has its
- * "error".
+ * "error". A null `json` is KMIP_STATUS_INVALID_ARGUMENT, with neither error
+ * set.
  */
 static inline kmip_status kmip_agility_inventory(
     kmip_client *client,
@@ -2003,7 +2013,8 @@ static inline kmip_status kmip_agility_policy_check(
                                     KMIP_QUERY_FUNCTION_QUERY_OBJECTS,
                                     KMIP_QUERY_FUNCTION_QUERY_SERVER_INFORMATION};
     if (policy == NULL || json == NULL) {
-        return KMIP_STATUS_INVALID_ARGUMENT;
+        /* Refused, with its error, before anything is sent. */
+        return kmip_agility_policy_report(policy, KMIP_VERSION_2_1, NULL, 0, json, agility_error);
     }
     kmip_query_request request = KMIP_QUERY_REQUEST_INIT;
     request.query_functions.items = asks;

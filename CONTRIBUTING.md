@@ -86,8 +86,9 @@ be accepted.
   enforce it for everything else.
 - **No generated code edited by hand.** Change the extracted tables in
   `spec/` or the generator in `crates/xtask`, then regenerate.
-- **No `unsafe`** in the library (`unsafe_code` is forbidden). The C ABI,
-  `crates/kmipkit-ffi`, is the only crate that allows it.
+- **No `unsafe`** in the library (`unsafe_code` is forbidden). Only
+  the two C ABIs, `crates/kmipkit-ffi` and `crates/kmipkit-agility-ffi`, allow
+  it.
 - **Every public item is documented.**
 - **The library's own words are ASCII.** Messages, hints, details and log
   lines, in Rust and in every binding, are printed on consoles of every

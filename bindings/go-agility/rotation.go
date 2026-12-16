@@ -511,9 +511,10 @@ func (a asked) request(held []*kmipkit.Item) (kmipkit.Request, error) {
 		delete(fields, tag)
 		return field
 	}
+	// One of another type is left, and so is not known.
 	bytes := func(tag kmipkit.Tag) []byte {
-		if field := take(tag); field != nil {
-			return field.Bytes
+		if field := fields[tag]; field != nil && field.Type == kmipkit.ItemTypeByteString {
+			return take(tag).Bytes
 		}
 		return nil
 	}
@@ -524,19 +525,19 @@ func (a asked) request(held []*kmipkit.Item) (kmipkit.Request, error) {
 		return nil
 	}
 	data := func() kmipkit.OperationData {
-		field := take(kmipkit.TagData)
-		if field == nil {
-			return kmipkit.OperationData{}
-		}
-		if of, ok := field.AsEnumeration(); ok {
+		if of, ok := fields[kmipkit.TagData].AsEnumeration(); ok {
+			take(kmipkit.TagData)
 			return kmipkit.DataOutputOf(kmipkit.Data(of))
 		}
-		return kmipkit.DataBytes(field.Bytes)
+		return kmipkit.DataBytes(bytes(kmipkit.TagData))
 	}
 	var request kmipkit.Request
 	switch a.operation {
 	case kmipkit.OperationLocate:
-		locate := &kmipkit.LocateRequest{MaximumItems: &a.most, Attributes: kmipkit.NewAttributes().Add(items...)}
+		locate := &kmipkit.LocateRequest{Attributes: kmipkit.NewAttributes().Add(items...)}
+		if a.most != 0 {
+			locate.MaximumItems = &a.most
+		}
 		if a.past != 0 {
 			locate.OffsetItems = &a.past
 		}

@@ -49,19 +49,28 @@ impl kmip_bytes {
         }
     }
 
+    /// The bytes where they are, not copied; `None` if the pointer is null.
+    ///
+    /// # Safety
+    /// `data` is null or points to `len` readable bytes, which outlive `'a`.
+    pub(crate) unsafe fn lent<'a>(&self) -> Option<&'a [u8]> {
+        if self.data.is_null() {
+            None
+        } else if self.len == 0 {
+            Some(&[])
+        } else {
+            // SAFETY: the caller's promise.
+            Some(unsafe { std::slice::from_raw_parts(self.data, self.len) })
+        }
+    }
+
     /// A copy of the bytes; `None` if the pointer is null.
     ///
     /// # Safety
     /// `data` is null or points to `len` readable bytes.
     pub(crate) unsafe fn read(&self) -> Option<Vec<u8>> {
-        if self.data.is_null() {
-            None
-        } else if self.len == 0 {
-            Some(Vec::new())
-        } else {
-            // SAFETY: the caller's promise.
-            Some(unsafe { std::slice::from_raw_parts(self.data, self.len) }.to_vec())
-        }
+        // SAFETY: the caller's promise.
+        unsafe { self.lent() }.map(<[u8]>::to_vec)
     }
 
     /// A copy of bytes that may be secret (a private key, a request that
@@ -99,8 +108,15 @@ impl kmip_buffer {
         len: 0,
     };
 
+    /// `bytes` is copied if it has room to spare: to give that room back may
+    /// move what it holds, and leave the first copy behind without erasing it.
     pub(crate) fn new(bytes: Vec<u8>) -> kmip_buffer {
-        let bytes = Box::into_raw(bytes.into_boxed_slice());
+        let bytes = if bytes.len() == bytes.capacity() {
+            bytes.into_boxed_slice()
+        } else {
+            Box::from(Zeroizing::new(bytes).as_slice())
+        };
+        let bytes = Box::into_raw(bytes);
         kmip_buffer {
             size: size_of::<kmip_buffer>(),
             data: bytes.cast(),
@@ -222,6 +238,20 @@ pub(crate) unsafe fn text(text: *const c_char) -> Result<Option<String>, Failure
     }
 }
 
+/// A reason in C text, whatever its encoding: what is not UTF-8 is replaced,
+/// so that the reason is not lost. `None` if the pointer is null.
+///
+/// # Safety
+/// As [`text`].
+pub(crate) unsafe fn reason(text: *const c_char) -> Option<String> {
+    // SAFETY: the caller's promise.
+    (!text.is_null()).then(|| {
+        unsafe { CStr::from_ptr(text) }
+            .to_string_lossy()
+            .into_owned()
+    })
+}
+
 /// Reads C text that must be there.
 ///
 /// # Safety
@@ -285,9 +315,10 @@ pub struct kmip_owner {
 impl kmip_owner {
     /// Keeps `value` until the owner is freed and says where it is.
     pub(crate) fn keep<T: 'static>(&mut self, value: T) -> *const T {
-        let value = Box::new(value);
-        let pointer: *const T = &*value;
-        self.kept.push(value);
+        // In a Vec: to move a Box would invalidate the pointers to what it has.
+        let value = vec![value];
+        let pointer = value.as_ptr();
+        self.kept.push(Box::new(value));
         pointer
     }
 
@@ -465,5 +496,42 @@ pub(crate) unsafe fn sized<T>(pointer: *const T) -> Result<T, Failure> {
             size.min(size_of::<T>()),
         );
         Ok(value.assume_init())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Under Miri (`cargo +nightly miri test -p kmipkit-ffi --lib kept`), also
+    /// that nothing that owns a value moved after its pointer was taken.
+    #[test]
+    fn what_is_kept_stays_where_it_is() {
+        let mut owner = kmip_owner::default();
+        let numbers: Vec<_> = (0..100u32).map(|number| owner.keep(number)).collect();
+        let text = owner.text("text");
+        let owner = Box::new(owner);
+        for (number, pointer) in numbers.into_iter().enumerate() {
+            // SAFETY: the owner is alive.
+            assert_eq!(unsafe { *pointer }, number as u32);
+        }
+        // SAFETY: as above.
+        assert_eq!(unsafe { CStr::from_ptr(text) }, c"text");
+        drop(owner);
+    }
+
+    #[test]
+    fn a_buffer_has_the_bytes_with_room_to_spare_or_not() {
+        for spare in [0, 100] {
+            let mut bytes = Vec::with_capacity(3 + spare);
+            bytes.extend_from_slice(b"abc");
+            let mut buffer = kmip_buffer::new(bytes);
+            // SAFETY: the buffer just made, freed once.
+            unsafe {
+                assert_eq!(std::slice::from_raw_parts(buffer.data, buffer.len), b"abc");
+                kmip_buffer_free(&mut buffer);
+            }
+            assert!(buffer.data.is_null());
+        }
     }
 }

@@ -41,9 +41,9 @@ pub struct kmip_agility_connection {
     /// A PEM file with the authority that signed the server's certificate;
     /// null for the system's.
     pub ca_file: *const c_char,
-    /// PEM files with the client's certificate and its key; null for none.
+    /// A PEM file with the client's certificate. Required: mutual TLS.
     pub certificate_file: *const c_char,
-    /// The client's key.
+    /// A PEM file with its key. Required.
     pub key_file: *const c_char,
     /// The KMIP version, `KMIP_VERSION_*`; 0 for the library's default.
     pub version: u32,
@@ -116,6 +116,11 @@ unsafe fn connector(
         ),
     };
     let profile = match product {
+        None if product_version.is_some() => {
+            return Err(Failure::argument(
+                "connection.profile_version needs connection.profile_product",
+            ));
+        }
         None => None,
         Some(product) => Some(
             kmipkit::profiles::find(product, product_version.unwrap_or(""))

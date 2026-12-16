@@ -430,8 +430,9 @@ fn c_note(rust_type: &str, crossing: &Crossing, tag: Option<&str>) -> Option<Str
         "object" => "the item of the object (Symmetric Key, Certificate...)".to_string(),
         "attribute" | "optional_attribute" => "the item of one attribute".to_string(),
         "optional_masks" => "`items` null if absent".to_string(),
-        "optional_bytes" | "optional_secret" | "optional_data" => "`data` null if absent".into(),
-        "optional_id" => "`text` null if absent".into(),
+        "optional_bytes" | "optional_secret" => "`data` null if absent".into(),
+        "optional_data" => "`kind` KMIP_DATA_BYTES and `data` null if absent".into(),
+        "optional_id" => "`kind` KMIP_ID_TEXT and `text` null if absent".into(),
         "optional_text" | "optional_attributes" => "null if absent".into(),
         _ => return None,
     };

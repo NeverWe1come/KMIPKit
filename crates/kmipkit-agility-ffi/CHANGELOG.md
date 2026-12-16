@@ -117,3 +117,13 @@ A change to the library adds a line under **Unreleased** in the same commit.
   fails with `KMIP_STATUS_INVALID_ARGUMENT`.
 - `kmip_agility_create_key` returns `KMIP_STATUS_INTERNAL`, not OK with a
   null identifier, when it cannot copy the identifiers.
+- The header refuses a request of a later library whose fields have a type it
+  does not know, which it sent without them, and sends no *Maximum Items* if
+  `maximum_items` is 0.
+- `kmip_agility_step.next` says its own size, not that of the caller's step,
+  which may be larger; an empty `kmip_bytes` points to something real; and
+  `check_whys` was undefined behaviour for Rust.
+- `kmip_agility_policy_check` with a null `policy` or `json` sets
+  `agility_error`.
+- `kmip_agility_connection.profile_version` without `profile_product` is
+  `KMIP_STATUS_INVALID_ARGUMENT`. It was ignored.

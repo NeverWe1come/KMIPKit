@@ -1592,6 +1592,15 @@ mod tests {
         );
     }
 
+    /// A version without its product is a mistake, not standard KMIP.
+    #[test]
+    fn half_a_profile_is_refused() {
+        let names = [c"payments".as_ptr()];
+        let (status, _, message) = source_kmip(|c| c.profile_version = c"5.30.0".as_ptr(), &names);
+        assert_eq!(status, INVALID_ARGUMENT);
+        assert!(message.contains("profile_product"), "{message}");
+    }
+
     /// A KMS with no policy named: the first guard says why, and nothing
     /// is read.
     #[test]

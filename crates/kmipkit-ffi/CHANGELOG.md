@@ -74,6 +74,25 @@ says so, and the heading of the release gives the new number.
 - The other fixes of the core under *Unreleased* in its
   [changelog](../kmipkit/CHANGELOG.md): the limits, HTTP, and the identifiers
   a request hook adds.
+- The library no longer leaves copies of secrets in freed memory: the bytes
+  given to `kmip_item_decode` are read where they are, and those of
+  `kmip_buffer`, `kmip_item_encode`, `kmip_item_key_block`, the data of a
+  request and the password of `kmip_options` are not copied before a mistake
+  is refused, nor moved without erasing.
+- Pointers of a response, and an asynchronous pool used while it is freed,
+  were undefined behaviour for Rust, which could have optimised by it.
+- `kmip_async_batch_send` refuses a batch made for a client, or for a pool of
+  another version of KMIP. It sent it.
+- `kmip_reply_fail` fails the exchange also with a null message or one that
+  is not UTF-8, which is kept as far as it can be read (in
+  `kmip_async_reply_fail` too), and `kmip_reply_set` without bytes takes back
+  the answer. An answer given before was used.
+- `kmip_async_pool_new` and `kmip_async_pool_over` fail with
+  `KMIP_STATUS_INTERNAL`, not `_INVALID_ARGUMENT`, if the system gives no
+  thread or the library panics.
+- `kmip_log_set` with a level that is none does not start the logs of the
+  environment.
+- `kmip_connection_peer_certificate` leaves a buffer too small as it was.
 
 ## [0.4.0] - 2026-12-12
 

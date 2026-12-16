@@ -376,6 +376,7 @@ pub unsafe extern "C" fn kmip_item_key_block(
     cryptographic_length: i32,
 ) -> *mut kmip_item {
     guard_pointer(|| {
+        let key_format_type = optional(key_format_type)?;
         // SAFETY: the caller's promise.
         let material = unsafe {
             read(kmip_bytes {
@@ -384,7 +385,7 @@ pub unsafe extern "C" fn kmip_item_key_block(
             })
         }?;
         KeyBlock {
-            key_format_type: optional(key_format_type)?,
+            key_format_type,
             key_compression_type: None,
             key_value: Some(KeyValue::Plain {
                 key_material: KeyMaterial::Bytes(material.into()),
