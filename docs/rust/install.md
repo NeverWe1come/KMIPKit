@@ -131,7 +131,7 @@ For the asynchronous client, `kmipkit::aio`, add `features = ["tokio"]`
 to the dependency, whichever form it has:
 
 ```toml
-kmipkit = { version = "0.3", features = ["tokio"] }
+kmipkit = { version = "0.4", features = ["tokio"] }
 ```
 
 It brings in `tokio` and `tokio-openssl`; without it the crate has no
@@ -148,7 +148,7 @@ For loading server profiles from files at run time
 `features = ["profile-files"]`:
 
 ```toml
-kmipkit = { version = "0.3", features = ["profile-files"] }
+kmipkit = { version = "0.4", features = ["profile-files"] }
 ```
 
 It brings in the YAML parser `saphyr-parser` and what it uses

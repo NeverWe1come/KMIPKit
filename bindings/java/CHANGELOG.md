@@ -41,6 +41,15 @@ native library alone is a release of the C library, not of the jar.
   handshake may take. Unset, the listener's `timeout` now bounds it, not
   only each read and write of it.
 
+### Changed
+
+- A batch of requests of a server stops at the first that fails, as KMIP
+  says, unless it says *Continue*; *Undo* is refused (*Feature Not
+  Supported*). Before, the rest was always performed.
+- A client's whole TLS handshake is bounded by its `timeout`, not only each
+  read and write of it. `Client.serve` is refused at once on a client that
+  opens a connection per request or uses HTTPS.
+
 ### Fixed
 
 - A request hook that fails with an exception whose `getMessage` or

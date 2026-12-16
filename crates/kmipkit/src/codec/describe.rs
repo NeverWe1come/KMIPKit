@@ -7,7 +7,7 @@ use std::fmt::{self, Write as _};
 
 use super::{Naming, Syntax, tag_label, value_text};
 use crate::spec::Tag;
-use crate::ttlv::{Ttlv, Value};
+use crate::ttlv::{TagId, Ttlv, Value};
 
 /// The text tags whose value is a secret. Byte Strings and Big Integers
 /// are always hidden, whatever their tag.
@@ -62,16 +62,17 @@ pub fn describe_naming(item: &Ttlv, names: &Naming) -> String {
     out
 }
 
+/// Whether the text of an item with `tag` is a secret.
+pub(super) fn is_secret_text(tag: TagId) -> bool {
+    tag.known().is_some_and(|tag| SECRET_TEXT.contains(&tag))
+}
+
 fn write_item(out: &mut String, item: &Ttlv, depth: usize, names: &Naming) {
     let label = match names.vendors.iter().find_map(|vendor| vendor.tag(item.tag)) {
         Some(entry) => entry.name.to_string(),
         None => tag_label(item.tag),
     };
     let indent = depth * 2;
-    let secret_text = item
-        .tag
-        .known()
-        .is_some_and(|tag| SECRET_TEXT.contains(&tag));
     match &item.value {
         Value::Structure(children) => {
             writeln!(out, "{:indent$}{label}", "").unwrap();
@@ -88,7 +89,7 @@ fn write_item(out: &mut String, item: &Ttlv, depth: usize, names: &Naming) {
             )
             .unwrap();
         }
-        _ if secret_text => writeln!(out, "{:indent$}{label}: (hidden)", "").unwrap(),
+        _ if is_secret_text(item.tag) => writeln!(out, "{:indent$}{label}: (hidden)", "").unwrap(),
         value => {
             let text = value_text(item.tag, value, Syntax::Xml, names);
             let text = on_one_line(&text);

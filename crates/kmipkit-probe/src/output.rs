@@ -349,13 +349,13 @@ fn evidence(run: &str, date: &str, numbers: &[usize]) -> String {
     text
 }
 
-/// Whether `text` is `major.minor.patch`.
+/// Whether `text` is `major.minor.patch`, as a profile takes it.
 fn is_version(text: &str) -> bool {
     let parts: Vec<&str> = text.split('.').collect();
     parts.len() == 3
-        && parts.iter().all(|part| {
-            !part.is_empty() && part.len() <= 9 && part.chars().all(|c| c.is_ascii_digit())
-        })
+        && parts
+            .iter()
+            .all(|part| part.chars().all(|c| c.is_ascii_digit()) && part.parse::<u16>().is_ok())
 }
 
 /// Whether `c` breaks a line, or changes how the rest of a text is shown:
@@ -917,6 +917,15 @@ pub(crate) fn refused_cleanup_report(run: &str, why: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A version the reader of profiles would refuse is said at the start.
+    #[test]
+    fn a_version_is_what_a_profile_takes() {
+        assert!(is_version("5.30.0") && is_version("1.0.65535"));
+        for bad in ["1.0.100000", "1.0", "1.0.0.0", "1..0", "1.+2.0"] {
+            assert!(!is_version(bad), "{bad}");
+        }
+    }
 
     /// A text of the server acts neither on a terminal nor on a line of the
     /// profile or the report.

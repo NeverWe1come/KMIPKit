@@ -226,8 +226,10 @@ fn what_a_client_does_not_perform_is_refused() {
     assert!(handler.puts.is_empty());
 }
 
-#[test]
-fn every_item_of_a_batch_is_answered_in_order() {
+/// What becomes of three objects, the second of them refused, in a batch
+/// that says `on_error`: which are answered, whether well, and which are
+/// stored.
+fn batch(on_error: Option<BatchErrorContinuationOption>) -> (Vec<(Vec<u8>, bool)>, Vec<String>) {
     let version = Version::V2_1;
     let mut handler = Recorder::default();
     let mut items = vec![
@@ -238,9 +240,12 @@ fn every_item_of_a_batch_is_answered_in_order() {
     for (index, item) in items.iter_mut().enumerate() {
         item.unique_batch_item_id = Some(vec![index as u8]);
     }
-    let reply = respond(&mut handler, &message(version, items), NOW);
+    let mut request = RequestMessage::new(version, items);
+    request.header.batch_error_continuation_option = on_error.map(Into::into);
+    let request = ttlv::encode(&request.encode().unwrap()).unwrap();
+    let reply = respond(&mut handler, &request, NOW);
     let response = ResponseMessage::decode(&ttlv::decode(&reply.message).unwrap()).unwrap();
-    let results: Vec<_> = response
+    let results = response
         .batch_items
         .iter()
         .map(|item| {
@@ -250,16 +255,37 @@ fn every_item_of_a_batch_is_answered_in_order() {
             )
         })
         .collect();
-    assert_eq!(
-        results,
-        [(vec![0], true), (vec![1], false), (vec![2], true)]
-    );
-    let stored: Vec<_> = handler
+    let stored = handler
         .puts
         .iter()
         .map(|put| put.unique_identifier.to_string())
         .collect();
+    (results, stored)
+}
+
+#[test]
+fn a_batch_stops_at_a_failure_unless_told_to_continue() {
+    use BatchErrorContinuationOption as OnError;
+    let (results, stored) = batch(Some(OnError::Continue));
+    assert_eq!(
+        results,
+        [(vec![0], true), (vec![1], false), (vec![2], true)]
+    );
     assert_eq!(stored, ["a", "b"]);
+
+    for stop in [None, Some(OnError::Stop)] {
+        let (results, stored) = batch(stop);
+        assert_eq!(results, [(vec![0], true), (vec![1], false)]);
+        assert_eq!(stored, ["a"]);
+    }
+
+    // What cannot be undone is not begun.
+    let (results, stored) = batch(Some(OnError::Undo));
+    assert_eq!(
+        results,
+        [(vec![0], false), (vec![1], false), (vec![2], false)]
+    );
+    assert!(stored.is_empty());
 }
 
 #[test]

@@ -46,6 +46,12 @@ of the package (docs/releases.md).
 - `timeout_ms` of a listener bounds a server's whole TLS handshake too,
   not only each read and write of it, unless `handshake_timeout_ms`
   (new) says otherwise.
+- A batch of requests of a server stops at the first that fails, as KMIP
+  says, unless it says *Continue*; *Undo* is refused (*Feature Not
+  Supported*). Before, the rest was always performed.
+- A client's whole TLS handshake is bounded by its `timeout_ms`, not only
+  each read and write of it. `Client.serve` is refused at once on a client
+  that opens a connection per request or uses HTTPS.
 
 ### Fixed
 

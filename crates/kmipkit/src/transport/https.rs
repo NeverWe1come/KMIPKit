@@ -192,7 +192,7 @@ impl HttpsTransport {
             .unwrap_or(self.config.time_for_exchange());
         let names = naming.unwrap_or(&self.names);
         let limits = self.config.response_limits();
-        let body = self.encoding.write(request, &limits, names)?;
+        let body = self.encoding.write(request, names)?;
         let head = self.head(body.len())?;
         let mut stream = match self.stream.take() {
             Some(stream) => stream,
@@ -276,6 +276,9 @@ impl Response {
                 head.header(&line)?;
             }
         };
+        if !has_body(status) {
+            return Ok(Response::without_body(status, reason));
+        }
         let rest = Rest::read(&mut reader, &version, true, limits)?;
         Ok(Response {
             status,
@@ -283,6 +286,17 @@ impl Response {
             body: rest.body,
             keep_alive: rest.keep_alive,
         })
+    }
+
+    /// A response whose status has no body ([`has_body`]): it is not a
+    /// message, and the connection is not used again.
+    pub(super) fn without_body(status: u16, reason: String) -> Response {
+        Response {
+            status,
+            reason,
+            body: Zeroizing::default(),
+            keep_alive: false,
+        }
     }
 
     /// The KMIP message of the response, or why it has none.
@@ -302,6 +316,13 @@ impl Response {
 /// is no longer HTTP.
 pub(super) fn is_interim(status: u16) -> bool {
     (100..200).contains(&status) && status != 101
+}
+
+/// Whether a response with `status` can have a body: `101`, `204` and `304`
+/// end with their headers, whatever these say (RFC 9112 §6.3). Waiting for
+/// one would last until the server closes or the time runs out.
+pub(super) fn has_body(status: u16) -> bool {
+    !matches!(status, 101 | 204 | 304)
 }
 
 /// Counts one more interim answer, of which at most [`MAX_INTERIM`] are
@@ -338,11 +359,12 @@ pub(super) struct Head {
     /// The value of `Content-Type`.
     pub(super) content_type: String,
     length: Option<usize>,
+    /// Whether there was a `Transfer-Encoding`: `chunked`, the only one read.
     chunked: bool,
-    /// Whether there was a `Transfer-Encoding` at all.
-    transfer_encoding: bool,
     /// Whether the sender keeps the connection open for another message.
     pub(super) keep_alive: bool,
+    /// Whether a `Connection` header said `close`, which wins.
+    close: bool,
     /// How many header and trailer lines were read.
     headers: usize,
 }
@@ -367,8 +389,8 @@ impl Head {
             content_type: String::new(),
             length: None,
             chunked: false,
-            transfer_encoding: false,
             keep_alive: version != "HTTP/1.0",
+            close: false,
             headers: 0,
         }
     }
@@ -379,9 +401,8 @@ impl Head {
         match name.to_ascii_lowercase().as_str() {
             "content-type" => self.content_type = value.to_string(),
             "content-length" => {
-                let parsed = value
-                    .parse::<usize>()
-                    .map_err(|_| Error::Http(format!("invalid Content-Length {value:?}")))?;
+                let parsed = number(value, 10)
+                    .ok_or_else(|| Error::Http(format!("invalid Content-Length {value:?}")))?;
                 // Which one to believe is what a smuggled message relies on
                 // (RFC 9112 §6.3): neither.
                 if self.length.is_some_and(|length| length != parsed) {
@@ -390,14 +411,24 @@ impl Head {
                 self.length = Some(parsed);
             }
             "transfer-encoding" => {
-                self.transfer_encoding = true;
-                self.chunked = value.to_ascii_lowercase().contains("chunked");
+                // Any other coding would leave the body unread or undecoded.
+                if self.chunked || !value.eq_ignore_ascii_case("chunked") {
+                    return Err(Error::Http(format!(
+                        "a Transfer-Encoding that is not chunked, once: {value:?}"
+                    )));
+                }
+                self.chunked = true;
             }
-            "connection" => match value.to_ascii_lowercase().as_str() {
-                "close" => self.keep_alive = false,
-                "keep-alive" => self.keep_alive = true,
-                _ => {}
-            },
+            "connection" => {
+                for option in value.split(',').map(str::trim) {
+                    if option.eq_ignore_ascii_case("close") {
+                        self.close = true;
+                    } else if option.eq_ignore_ascii_case("keep-alive") {
+                        self.keep_alive = true;
+                    }
+                }
+                self.keep_alive &= !self.close;
+            }
             _ => {}
         }
         Ok(())
@@ -431,7 +462,7 @@ impl Head {
     /// refused: RFC 9112 §6.3 says it "ought to be handled as an error",
     /// since the two ends may not agree on where it ends.
     pub(super) fn body(&mut self, to_the_end: bool, limits: &Limits) -> Result<Body, Error> {
-        if self.transfer_encoding && self.length.is_some() {
+        if self.chunked && self.length.is_some() {
             return Err(Error::Http(
                 "both a Content-Length and a Transfer-Encoding".into(),
             ));
@@ -451,12 +482,21 @@ impl Head {
     }
 }
 
+/// A length as HTTP writes it: digits alone, without the sign the standard
+/// library takes.
+fn number(text: &str, radix: u32) -> Option<usize> {
+    if text.starts_with('+') {
+        return None;
+    }
+    usize::from_str_radix(text, radix).ok()
+}
+
 /// The size of the chunk a chunk line announces, for a body that has
 /// `read` bytes already.
 pub(super) fn chunk_size(line: &str, read: usize, limits: &Limits) -> Result<usize, Error> {
     let size = line.split(';').next().unwrap_or_default().trim();
-    let size = usize::from_str_radix(size, 16)
-        .map_err(|_| Error::Http(format!("invalid chunk size {line:?}")))?;
+    let size =
+        number(size, 16).ok_or_else(|| Error::Http(format!("invalid chunk size {line:?}")))?;
     if size > limits.max_message_size - read {
         return Err(too_large(limits));
     }
@@ -619,6 +659,38 @@ mod tests {
         );
         let kept = read("HTTP/1.0 200 OK\r\nConnection: Keep-Alive\r\nContent-Length: 0\r\n\r\n");
         assert!(kept.unwrap().keep_alive);
+        // It is a list, in one header or several, where `close` wins.
+        for options in ["X-Id, Close", "close\r\nConnection: keep-alive"] {
+            let closing = read(&format!(
+                "HTTP/1.1 200 OK\r\nConnection: {options}\r\nContent-Length: 0\r\n\r\n"
+            ));
+            assert!(!closing.unwrap().keep_alive, "{options:?}");
+        }
+    }
+
+    /// Without a length they would be read until the server closes.
+    #[test]
+    fn a_status_without_a_body_ends_with_its_headers() {
+        for head in [
+            "204 No Content\r\n",
+            "304 Not Modified\r\nContent-Length: 9\r\n",
+        ] {
+            let head = format!("HTTP/1.1 {head}\r\n");
+            // Reading on is an error here, as a timeout is on a connection.
+            let mut stream = head.as_bytes().chain(Silent);
+            let response = Response::read(&mut stream, &Limits::default()).unwrap();
+            assert!(!response.keep_alive);
+            assert!(matches!(response.message(), Err(Error::Http(_))));
+        }
+    }
+
+    /// A server that keeps the connection open and says nothing more.
+    struct Silent;
+
+    impl Read for Silent {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::TimedOut.into())
+        }
     }
 
     #[test]
@@ -755,6 +827,22 @@ mod tests {
             (
                 "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nbodyGARBAGE\r\n0\r\n\r\n",
                 "longer than its size",
+            ),
+            (
+                "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n",
+                "not chunked",
+            ),
+            (
+                "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: identity\r\n\r\n",
+                "not chunked",
+            ),
+            (
+                "HTTP/1.1 200 OK\r\nContent-Length: +4\r\n\r\nbody",
+                "invalid Content-Length",
+            ),
+            (
+                "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n+4\r\nbody\r\n0\r\n\r\n",
+                "invalid chunk",
             ),
         ] {
             assert!(http(response).contains(reason), "{response:?}");

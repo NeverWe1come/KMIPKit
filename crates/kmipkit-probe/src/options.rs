@@ -7,9 +7,9 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use kmipkit::Version;
 use kmipkit::protocol::credential::Credential;
 use kmipkit::transport::tls::TlsConfig;
+use kmipkit::{Secret, Version};
 
 use crate::ledger::{RUN_ID_RULE, is_run_id};
 use crate::{Channel, Options};
@@ -91,7 +91,7 @@ pub const FLAGS: &[Flag] = &[
     flag(
         "timeout",
         "SECONDS",
-        "How long to wait for the server in each read and write. Default: 30.",
+        "How long to wait for the server in each read and write, at least 1. Default: 30.",
     ),
     flag(
         "username",
@@ -208,14 +208,15 @@ pub fn parse(
     arguments: impl IntoIterator<Item = String>,
     environment: impl Fn(&str) -> Option<String>,
 ) -> Result<Command, String> {
-    let mut given: Vec<(&'static str, String)> = Vec::new();
-    let mut arguments = arguments.into_iter();
+    // Erased when dropped, as the arguments are: one may be a password.
+    let mut given: Vec<(&'static str, Secret<String>)> = Vec::new();
+    let mut arguments = arguments.into_iter().map(Secret::new);
     while let Some(argument) = arguments.next() {
         let Some(body) = argument.strip_prefix("--") else {
-            return Err(format!("{argument}: options start with --"));
+            return Err(format!("{}: options start with --", *argument));
         };
         let (name, inline) = match body.split_once('=') {
-            Some((name, value)) => (name, Some(value.to_string())),
+            Some((name, value)) => (name, Some(Secret::from(value))),
             None => (body, None),
         };
         let Some(flag) = FLAGS.iter().find(|flag| flag.name == name) else {
@@ -225,7 +226,7 @@ pub fn parse(
             if inline.is_some() {
                 return Err(format!("--{name} takes no value"));
             }
-            "yes".to_string()
+            Secret::from("yes")
         } else {
             inline
                 .or_else(|| arguments.next())
@@ -234,7 +235,7 @@ pub fn parse(
         given.retain(|(known, _)| *known != flag.name);
         given.push((flag.name, value));
     }
-    let option = |name: &str| -> Option<String> {
+    let secret = |name: &str| -> Option<Secret<String>> {
         given
             .iter()
             .find(|(known, _)| *known == name)
@@ -244,9 +245,11 @@ pub fn parse(
                     "KMIPKIT_PROBE_{}",
                     name.replace('-', "_").to_uppercase()
                 ))
+                .map(Secret::new)
             })
             .filter(|value| !value.is_empty())
     };
+    let option = |name: &str| secret(name).map(|value| value.to_string());
     // A flag says yes; a variable says which. An empty one is not set.
     let switch = |name: &str| -> Result<bool, String> {
         let Some(value) = option(name) else {
@@ -317,7 +320,9 @@ pub fn parse(
     let seconds = match option("timeout") {
         Some(text) => text
             .parse::<u64>()
-            .map_err(|_| format!("--timeout {text}: a number of seconds"))?,
+            .ok()
+            .filter(|seconds| *seconds != 0)
+            .ok_or_else(|| format!("--timeout {text}: a number of seconds, at least 1"))?,
         None => 30,
     };
     let mut tls = TlsConfig::new().timeout(Some(Duration::from_secs(seconds)));
@@ -332,7 +337,10 @@ pub fn parse(
     if let Some(archive) = option("pkcs12") {
         let bytes =
             std::fs::read(&archive).map_err(|error| format!("--pkcs12 {archive}: {error}"))?;
-        tls = tls.identity_pkcs12(bytes, option("pkcs12-password").unwrap_or_default());
+        tls = tls.identity_pkcs12(
+            bytes,
+            secret("pkcs12-password").unwrap_or_default().as_str(),
+        );
     }
     if let Some(name) = option("server-name") {
         tls = tls.server_name(name);
@@ -347,7 +355,7 @@ pub fn parse(
     if let Some(username) = option("username") {
         options.credential = Some(Credential::UsernameAndPassword {
             username,
-            password: option("password").map(|password| password.as_str().into()),
+            password: secret("password"),
         });
     }
     if let Some(vendor) = option("vendor") {
@@ -519,6 +527,16 @@ mod tests {
             panic!("a probe");
         };
         cli.options.tls
+    }
+
+    /// Nothing connects in no time: it is said before anything is tried.
+    #[test]
+    fn a_timeout_is_at_least_a_second() {
+        let with = |seconds| parse(args(&format!("--host kms --timeout {seconds}")), |_| None);
+        assert!(with("1").is_ok());
+        for bad in ["0", "-1", "soon"] {
+            assert!(with(bad).unwrap_err().contains("at least 1"), "{bad}");
+        }
     }
 
     #[test]

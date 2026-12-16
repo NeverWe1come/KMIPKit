@@ -15,6 +15,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use certificates::Certificates;
+use kmipkit::codec::Naming;
 use kmipkit::protocol::attributes::Attribute;
 use kmipkit::protocol::message::{
     RequestMessage, ResponseBatchItem, ResponseHeader, ResponseMessage,
@@ -29,9 +30,10 @@ use kmipkit::spec::{
 };
 use kmipkit::transport::listener::{self, Listener, ListenerConfig};
 use kmipkit::transport::tls::TlsConfig;
-use kmipkit::transport::{self, Encoding, Transport};
+use kmipkit::transport::{self, Encoding, Responder, Transport};
+use kmipkit::vendors::cosmian;
 use kmipkit::{Client, Error, ErrorKind, Version, ttlv};
-use openssl::ssl::{SslStream, SslVersion};
+use openssl::ssl::{SslConnector, SslMethod, SslStream, SslVerifyMode, SslVersion};
 
 /// Records what the server sent, in order; refuses the object `"refused"`.
 #[derive(Clone, Default)]
@@ -134,30 +136,35 @@ impl Accepted {
 
     /// Reads a *Set Endpoint Role* request and accepts it.
     fn accept_role(&self, expected: EndpointRole) {
-        let request = RequestMessage::decode(&ttlv::decode(&self.read()).unwrap()).unwrap();
-        let version = request.header.version;
-        let item = &request.batch_items[0];
-        assert_eq!(item.operation, Operation::SetEndpointRole);
-        let asked = SetEndpointRoleRequest::decode(&item.payload, version).unwrap();
-        assert_eq!(asked.endpoint_role, expected);
-        let accepted = SetEndpointRoleResponse {
-            endpoint_role: asked.endpoint_role,
-            raw_ttlv: Default::default(),
-            raw_json: Default::default(),
-            raw_xml: Default::default(),
-            extensions: Vec::new(),
-            unread_attributes: Vec::new(),
-        };
-        let payload = accepted.encode(version).unwrap();
-        let response = ResponseMessage {
-            header: ResponseHeader::new(version, 0),
-            batch_items: vec![ResponseBatchItem::success(
-                Operation::SetEndpointRole,
-                payload,
-            )],
-        };
-        self.write(&ttlv::encode(&response.encode().unwrap()).unwrap());
+        self.write(&role_accepted(&self.read(), expected));
     }
+}
+
+/// The answer that accepts `request`, a *Set Endpoint Role*.
+fn role_accepted(request: &[u8], expected: EndpointRole) -> Vec<u8> {
+    let request = RequestMessage::decode(&ttlv::decode(request).unwrap()).unwrap();
+    let version = request.header.version;
+    let item = &request.batch_items[0];
+    assert_eq!(item.operation, Operation::SetEndpointRole);
+    let asked = SetEndpointRoleRequest::decode(&item.payload, version).unwrap();
+    assert_eq!(asked.endpoint_role, expected);
+    let accepted = SetEndpointRoleResponse {
+        endpoint_role: asked.endpoint_role,
+        raw_ttlv: Default::default(),
+        raw_json: Default::default(),
+        raw_xml: Default::default(),
+        extensions: Vec::new(),
+        unread_attributes: Vec::new(),
+    };
+    let payload = accepted.encode(version).unwrap();
+    let response = ResponseMessage {
+        header: ResponseHeader::new(version, 0),
+        batch_items: vec![ResponseBatchItem::success(
+            Operation::SetEndpointRole,
+            payload,
+        )],
+    };
+    ttlv::encode(&response.encode().unwrap()).unwrap()
 }
 
 impl Transport for Accepted {
@@ -200,6 +207,47 @@ fn the_server_sends_requests_on_the_clients_connection() {
     assert_eq!(handler.seen(), SEEN);
     assert_eq!(client.serve(&mut handler).unwrap(), End::Closed);
     server.join().unwrap();
+}
+
+/// A connection that fails, or closes, with the roles exchanged is not used
+/// for a request; and what the client was told of a vendor since it
+/// connected is told to the end that answers.
+#[test]
+fn a_connection_that_stops_serving_is_let_go() {
+    struct Lost(bool, mpsc::Sender<Option<Naming>>);
+    impl Transport for Lost {
+        fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, transport::Error> {
+            Ok(role_accepted(request, EndpointRole::Server))
+        }
+        fn responder(&mut self) -> Option<&mut dyn Responder> {
+            Some(self)
+        }
+    }
+    impl Responder for Lost {
+        fn receive(&mut self) -> Result<Option<Vec<u8>>, transport::Error> {
+            match self.0 {
+                true => Ok(None),
+                false => Err(std::io::Error::from(std::io::ErrorKind::TimedOut).into()),
+            }
+        }
+        fn reply(&mut self, _: &[u8]) -> Result<(), transport::Error> {
+            unreachable!()
+        }
+        fn set_naming(&mut self, naming: Option<Naming>) {
+            self.1.send(naming).unwrap();
+        }
+    }
+    for closes in [true, false] {
+        let (told, naming) = mpsc::channel();
+        let mut client = Client::over(Lost(closes, told), Version::V3_0);
+        client.add_vendor(&cosmian::VENDOR);
+        let end = client.serve(&mut Recorder::default());
+        assert_eq!(end.is_ok(), closes, "{end:?}");
+        assert_eq!(naming.recv().unwrap().unwrap().vendors.len(), 1);
+        // `Lost` would panic if it were asked.
+        let error = client.ping().send().unwrap_err();
+        assert!(error.nothing_was_sent(), "{error:?}");
+    }
 }
 
 #[test]
@@ -455,6 +503,35 @@ fn accept_can_give_up_after_a_time_and_accept_again() {
     assert!(debug.contains("accept_timeout: Some(300s)"), "{debug}");
     let debug = format!("{:?}", listener_config(&certificates).accept_timeout(None));
     assert!(debug.contains("accept_timeout: None"), "{debug}");
+}
+
+/// The bytes after a request of another protocol would be read as the next
+/// one.
+#[test]
+fn what_is_not_http_1_is_refused() {
+    let certificates = Certificates::new();
+    let config = ListenerConfig::new()
+        .identity_pem(
+            certificates.server.certificate_pem(),
+            certificates.server.key_pem(),
+        )
+        .insecure_accept_anyone()
+        .https();
+    let listener = Listener::bind("127.0.0.1:0", &config).unwrap();
+    let address = listener.local_addr().unwrap();
+    let receiving = thread::spawn(move || listener.accept().unwrap().receive());
+    let mut tls = SslConnector::builder(SslMethod::tls_client()).unwrap();
+    tls.set_verify(SslVerifyMode::NONE);
+    let tcp = TcpStream::connect(address).unwrap();
+    let mut stream = tls.build().connect("localhost", tcp).unwrap();
+    stream
+        .write_all(b"POST /kmip GARBAGE\r\nContent-Length: 0\r\n\r\n")
+        .unwrap();
+    let received = receiving.join().unwrap();
+    assert!(
+        matches!(&received, Err(transport::Error::Http(_))),
+        "{received:?}"
+    );
 }
 
 /// Something connects and says nothing: not the timeout of `accept`, and not

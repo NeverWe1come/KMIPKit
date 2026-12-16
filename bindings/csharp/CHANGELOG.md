@@ -59,3 +59,12 @@ the binary interface it was generated for (`Abi.AbiVersion`).
   the other functions of a `Handler` throw.
 - `ListenerOptions.HandshakeTimeout`: how long a server's whole TLS handshake may
   take. Unset, the listener's `Timeout` bounds it.
+
+### Changed
+
+- A batch of requests of a server stops at the first that fails, as KMIP
+  says, unless it says *Continue*; *Undo* is refused (*Feature Not
+  Supported*). Before, the rest was always performed.
+- A client's whole TLS handshake is bounded by its `Timeout`, not only each
+  read and write of it. `Client.Serve` is refused at once on a client that
+  opens a connection per request or uses HTTPS.

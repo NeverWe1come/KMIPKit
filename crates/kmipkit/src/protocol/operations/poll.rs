@@ -6,6 +6,8 @@
 //! operation polled, so its payload is kept as it came and read with
 //! [`PollResponse::payload`] once the caller says which one it is.
 
+use std::fmt;
+
 use super::{Payload, Raw, RawMessages, Response};
 use crate::Version;
 use crate::protocol::fields::Result;
@@ -24,7 +26,7 @@ operation!(PollRequest, Poll, PollResponse);
 
 /// The response payload of *Poll*: the response payload of the operation
 /// polled, not yet read.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Clone, PartialEq, Eq, Default)]
 pub struct PollResponse {
     /// The fields of the payload, except those with a vendor's tag.
     pub fields: Vec<Ttlv>,
@@ -40,6 +42,15 @@ pub struct PollResponse {
     /// The attributes the server sent that could not be read, as they
     /// arrived, if the client was told to keep them instead of failing.
     pub unread_attributes: Vec<Ttlv>,
+}
+
+impl fmt::Debug for PollResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut shown = f.debug_struct("PollResponse");
+        shown.field("fields", &crate::codec::Hidden(&self.fields));
+        payload! { @debug_extensions ResponsePayload self shown }
+        shown.finish()
+    }
 }
 
 impl PollResponse {

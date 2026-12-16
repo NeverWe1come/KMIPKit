@@ -1290,9 +1290,17 @@ pub fn new_run_id() -> String {
     format!("{:08x}", hasher.finish() as u32)
 }
 
-/// Whether `date` is written `YYYY-MM-DD`.
+/// Whether `date` is written `YYYY-MM-DD`, with a month and a day that can
+/// be: what a profile takes.
 pub(crate) fn is_date(date: &str) -> bool {
+    let within = |at, most| {
+        date.get(at)
+            .and_then(|part: &str| part.parse::<u32>().ok())
+            .is_some_and(|number| (1..=most).contains(&number))
+    };
     date.len() == 10
+        && within(5..7, 12)
+        && within(8..10, 31)
         && date.char_indices().all(|(at, c)| {
             if at == 4 || at == 7 {
                 c == '-'
@@ -1324,6 +1332,20 @@ fn today() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_date_is_one_a_profile_takes() {
+        assert!(is_date("2026-12-31"));
+        for bad in [
+            "2026-13-01",
+            "2026-00-10",
+            "2026-12-32",
+            "2026-1-101",
+            "26-12-2026",
+        ] {
+            assert!(!is_date(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn the_names_of_the_probe_are_recognised() {

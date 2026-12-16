@@ -1,5 +1,7 @@
 use super::*;
+use crate::codec::{Naming, xml};
 use crate::spec::Enumeration;
+use crate::ttlv::Limits;
 
 /// Invariants every generated vendor must satisfy.
 pub(crate) fn check_vendor(vendor: &'static Vendor) {
@@ -188,4 +190,29 @@ fn vendor_values_go_where_the_standard_ones_do() {
         ]
     );
     assert_eq!(generated::ALL[0].product, "Cosmian KMS");
+}
+
+/// A name of seven characters that starts with `x` is not a tag in
+/// hexadecimal unless the others are digits of one.
+#[test]
+fn a_name_that_starts_with_x_is_read() {
+    static TAGS: [TagEntry; 1] = [TagEntry {
+        value: *crate::spec::EXTENSION_TAGS.start() + 1,
+        name: "X509 Key",
+        wire_name: "X509Key",
+        item_type: ItemType::TextString,
+        life: life(ProductVersion::new(1, 0, 0), Since::Introduced, None),
+    }];
+    static VENDOR: Vendor = Vendor {
+        product: "X KMS",
+        tags: &TAGS,
+        values: &[],
+    };
+    let names = Naming {
+        vendors: vec![&VENDOR],
+        ..Naming::default()
+    };
+    let text = r#"<X509Key type="TextString" value="k"/>"#;
+    let read = xml::decode_naming(text, &Limits::default(), &names).unwrap();
+    assert_eq!(read.tag, TAGS[0].id());
 }

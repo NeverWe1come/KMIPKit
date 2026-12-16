@@ -632,7 +632,7 @@ impl Connection {
             }
             let request_line = read_line(&mut reader)?;
             let parts: Vec<&str> = request_line.split(' ').collect();
-            let &[method, target, version] = parts.as_slice() else {
+            let &[method, target, version @ ("HTTP/1.0" | "HTTP/1.1")] = parts.as_slice() else {
                 return Err(Error::Http(format!(
                     "not an HTTP request: {request_line:?}"
                 )));
@@ -708,12 +708,12 @@ impl Responder for Connection {
     fn reply(&mut self, response: &[u8]) -> Result<(), Error> {
         match (&self.framing, self.pending.take()) {
             (Framing::Tls(encoding), _) => {
-                let response = encoding.write(response, &self.limits, &self.names)?;
+                let response = encoding.write(response, &self.names)?;
                 self.stream.write_all(&response)?;
                 Ok(self.stream.flush()?)
             }
             (Framing::Https(_), Some((encoding, keep_alive))) => {
-                let body = encoding.write(response, &self.limits, &self.names)?;
+                let body = encoding.write(response, &self.names)?;
                 self.write_http("200 OK", encoding.content_type(), &body, keep_alive)
             }
             (Framing::Https(_), None) => Err(Error::Http("there is no request to answer".into())),

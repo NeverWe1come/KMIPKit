@@ -320,7 +320,8 @@ fn response_layout_in_each_version() {
             id: vec![1],
             value: vec![2],
         });
-        message.header.server_hashed_password = Some(vec![3]);
+        message.header.server_hashed_password = Some(vec![3].into());
+        assert!(format!("{message:?}").contains("server_hashed_password: Some(<redacted>)"));
         message.header.attestation_types = vec![AttestationType::TpmQuote.into()];
         message.header.client_correlation_value = Some("c".into());
         message.header.server_correlation_value = Some("s".into());
@@ -1575,6 +1576,54 @@ mod operations {
             ..request
         };
         assert_eq!(round_trip(&plain, Version::V2_1).len(), 2);
+    }
+
+    #[test]
+    fn a_placeholder_of_3_0_is_not_written_in_2_x() {
+        let placeholder = Identifier::Placeholder(UniqueIdentifier::CreateUser.into());
+        assert!(
+            placeholder
+                .encode(Tag::UniqueIdentifier, Version::V3_0)
+                .is_ok()
+        );
+        let refused = placeholder.encode(Tag::UniqueIdentifier, Version::V2_1);
+        assert!(matches!(refused, Err(Error::NotInVersion { .. })));
+    }
+
+    /// The raw trees of a response show no value that may be a secret.
+    #[test]
+    fn a_response_hides_the_bytes_of_its_raw_trees() {
+        use crate::protocol::attributes::CryptographicParameters;
+        use crate::protocol::operations::PollResponse;
+        let key = Ttlv::structure(
+            Tag::KeyBlock,
+            vec![Ttlv::new(
+                Tag::KeyMaterial,
+                Value::ByteString(vec![0xAB; 16]),
+            )],
+        );
+        let polled = PollResponse {
+            fields: vec![key.clone()],
+            ..PollResponse::default()
+        };
+        let created = CreateResponse {
+            object_type: ObjectType::SymmetricKey.into(),
+            unique_identifier: "1".into(),
+            raw_ttlv: Default::default(),
+            raw_json: Default::default(),
+            raw_xml: Default::default(),
+            extensions: vec![key.clone()],
+            unread_attributes: vec![key],
+        };
+        for shown in [format!("{polled:?}"), format!("{created:?}")] {
+            assert!(!shown.contains("ABAB"), "{shown}");
+            let hidden = "KeyBlock: {KeyMaterial: (16 bytes, hidden)}";
+            assert!(shown.contains(hidden), "{shown}");
+        }
+        let parameters = CryptographicParameters::new()
+            .input_key_material([0xAB; 4])
+            .random([0xAB; 4]);
+        assert_eq!(format!("{parameters:?}").matches("<redacted>").count(), 2);
     }
 
     #[test]

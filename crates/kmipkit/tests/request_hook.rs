@@ -11,11 +11,12 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use certificates::Certificates;
-use fake::Shared;
+use fake::{AboutAnotherObject, Shared};
 use kmipkit::client::{ClientBuilder, Verdict};
 use kmipkit::protocol::Identifier;
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::message::RequestMessage;
+use kmipkit::protocol::operations::GetRequest;
 use kmipkit::spec::{Operation, Tag};
 use kmipkit::ttlv::{Ttlv, Value};
 use kmipkit::{Client, Error, ErrorKind, Version};
@@ -141,6 +142,44 @@ fn a_filled_request_is_sent_with_the_fields_added_and_shown_so_by_preview() {
     client.clear_request_hook();
     client.create_aes_key(256).send().unwrap();
     assert!(!last_create_is_grouped(&shared));
+}
+
+/// The answer is compared with the request that was sent, not with the one
+/// before the hook added its identifier.
+#[test]
+fn an_identifier_the_hook_adds_is_the_one_answered() {
+    let version = Version::V2_1;
+    let shared = Shared::new(&[version]);
+    let mut client = Client::over(shared.clone(), version);
+    let key = client.create_aes_key(128).send().unwrap().unique_identifier;
+    let named = key.encode(Tag::UniqueIdentifier, version).unwrap();
+    let fill = move |message: &RequestMessage| {
+        let mut filled = message.clone();
+        for item in &mut filled.batch_items {
+            if item.operation == Operation::Get {
+                item.payload.insert(0, named.clone());
+            }
+        }
+        Verdict::Fill(filled)
+    };
+
+    // In a batch, where no identifier means the object made before.
+    client.set_request_hook(fill.clone());
+    let create = client.create_aes_key(128).into_request();
+    let mut batch = client.batch();
+    batch.add(&create).unwrap();
+    let got = batch.add(&GetRequest::default()).unwrap();
+    let results = batch.send().unwrap();
+    assert_eq!(results.get(&got).unwrap().unique_identifier, key);
+
+    // Alone, where no identifier means nothing to compare with.
+    let mut client = Client::over(AboutAnotherObject(shared), version);
+    client.set_request_hook(fill);
+    let error = client.send(&GetRequest::default()).unwrap_err();
+    assert!(
+        matches!(error, Error::IdentifierMismatch { .. }),
+        "{error:?}"
+    );
 }
 
 #[test]

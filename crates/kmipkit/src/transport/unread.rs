@@ -70,7 +70,7 @@ impl UnreadAnswer {
     /// The same answer with no more than `limit` bytes kept, or `None` if
     /// `limit` is 0. What is let go is erased.
     pub(crate) fn within(self, limit: usize) -> Option<UnreadAnswer> {
-        if limit >= self.bytes.len() {
+        if limit > 0 && limit >= self.bytes.len() {
             return Some(self);
         }
         UnreadAnswer::keep(self.encoding, &self.bytes[..limit], limit).map(|kept| UnreadAnswer {
@@ -200,6 +200,8 @@ mod tests {
         let fewer = start.within(2).unwrap();
         assert_eq!((fewer.bytes(), fewer.length()), (&b"{\""[..], 14));
         assert!(fewer.within(0).is_none());
+        let empty = UnreadAnswer::new(Encoding::Json, b"");
+        assert!(empty.within(0).is_none());
     }
 
     #[test]

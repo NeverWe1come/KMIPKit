@@ -561,3 +561,29 @@ fn oversized_responses_are_refused() {
         "{result:?}"
     );
 }
+
+/// A server that sends a byte now and then, each within the timeout of a
+/// read, does not hold the client in the handshake.
+#[test]
+fn the_handshake_has_a_deadline_however_its_bytes_are_spread() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        let (mut tcp, _) = listener.accept().unwrap();
+        // The start of a TLS record, a byte every 100 ms, for 3 seconds.
+        for byte in [0x16u8, 0x03, 0x03, 0x40, 0x00].iter().cycle().take(30) {
+            if tcp.write_all(&[*byte]).is_err() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    });
+    let config = Certificates::new()
+        .config()
+        .timeout(Some(Duration::from_millis(400)));
+    let started = Instant::now();
+    let error = TlsTransport::connect("localhost", port, &config).unwrap_err();
+    let took = started.elapsed();
+    assert!(matches!(&error, transport::Error::Io(_)), "{error:?}");
+    assert!(took < Duration::from_millis(1500), "{took:?}");
+}

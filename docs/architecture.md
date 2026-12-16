@@ -325,7 +325,8 @@ Versions*, *Query* and *Set Endpoint Role* are answered by the library.
 - `s2c::respond(handler, request bytes, now) -> Reply` is the whole logic and
   does no I/O: it decodes the request message, answers every batch item (a
   refusal of the handler, an operation a client does not perform or a payload
-  that cannot be read become failed batch items) and encodes the response. A
+  that cannot be read become failed batch items, and the batch stops at the first unless it says
+  to continue) and encodes the response. A
   request that cannot be read at all is still answered, with *Invalid
   Message*.
 - `s2c::serve(connection, handler)` loops over a `transport::Responder` (a

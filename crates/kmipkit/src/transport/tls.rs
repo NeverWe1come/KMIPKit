@@ -425,13 +425,18 @@ impl TlsConfig {
         settings.set_verify_hostname(self.verify);
         let name = self.peer_name(host);
         lines::handshaking(host, port, name, self.verify);
-        let stream =
-            settings.connect(name, Socket::new(tcp)).map_err(|e| {
-                match handshake_timed_out(&e) {
+        // As a whole, not for each read: a server that sends a byte now and
+        // then does not hold the connection open.
+        let mut socket = Socket::new(tcp);
+        socket.set_deadline(deadline(self.timeout))?;
+        let mut stream =
+            settings
+                .connect(name, socket)
+                .map_err(|e| match handshake_timed_out(&e) {
                     true => super::opening(host, port, no_handshake_in_time()),
                     false => Error::Handshake(handshake_failure(&e)),
-                }
-            })?;
+                })?;
+        stream.get_mut().set_deadline(None)?;
         lines::handshaken(host, port, stream.ssl());
         Ok(stream)
     }
@@ -981,6 +986,9 @@ pub struct TlsTransport {
     stream: SslStream<Socket>,
     encoding: Encoding,
     names: Naming,
+    /// [`Responder::set_naming`]: instead of `names`, for what the server
+    /// asks.
+    serving: Option<Naming>,
     limits: Limits,
     /// [`TlsConfig::exchange_timeout`].
     exchange_timeout: Option<Duration>,
@@ -995,6 +1003,7 @@ impl TlsTransport {
             stream: config.open(host, port)?,
             encoding: Encoding::Ttlv,
             names: Naming::default(),
+            serving: None,
             limits: config.limits,
             exchange_timeout: config.exchange_timeout,
             next_limit: None,
@@ -1426,7 +1435,7 @@ impl TlsTransport {
         // Taken first: it is for this exchange, whatever happens to it.
         let limit = self.next_limit.take().unwrap_or(self.exchange_timeout);
         let names = naming.unwrap_or(&self.names);
-        let request = self.encoding.write(request, &self.limits, names)?;
+        let request = self.encoding.write(request, names)?;
         self.stream.get_mut().set_deadline(deadline(limit))?;
         self.stream.write_all(&request)?;
         self.stream.flush()?;
@@ -1477,15 +1486,21 @@ impl Responder for TlsTransport {
         let request = self
             .encoding
             .read_from_or_end(&mut self.stream, &self.limits)?;
+        let names = self.serving.as_ref().unwrap_or(&self.names);
         request
-            .map(|request| self.encoding.read(request, &self.limits, &self.names))
+            .map(|request| self.encoding.read(request, &self.limits, names))
             .transpose()
     }
 
     fn reply(&mut self, response: &[u8]) -> Result<(), Error> {
-        let response = self.encoding.write(response, &self.limits, &self.names)?;
+        let names = self.serving.as_ref().unwrap_or(&self.names);
+        let response = self.encoding.write(response, names)?;
         self.stream.write_all(&response)?;
         Ok(self.stream.flush()?)
+    }
+
+    fn set_naming(&mut self, naming: Option<Naming>) {
+        self.serving = naming;
     }
 
     fn limits(&self) -> Limits {

@@ -13,6 +13,11 @@ operations in which the server initiates the request and the client answers:
 
 Any other operation sent by the server is refused with *Operation Not Supported*.
 
+A batch of the server stops at the first request that fails, as KMIP says,
+unless it asks to continue (*Batch Error Continuation Option*); one that asks
+to undo is refused whole (*Feature Not Supported*), because what a handler
+did cannot be undone.
+
 A `Handler` defines how to answer them, and works in three modes: inbound
 connections accepted by a `Listener`, role reversal on a `Client`
 (`client.Serve`), or message-by-message (`Kmip.Respond`).

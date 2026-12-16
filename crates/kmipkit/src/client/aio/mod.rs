@@ -23,7 +23,7 @@ use crate::protocol::message::{RequestMessage, ResponseMessage};
 use crate::protocol::operations::{Operation, RawMessages};
 use crate::transport::aio::{AsyncHttpsTransport, AsyncTlsTransport, AsyncTransport};
 use crate::transport::{self, Received};
-use crate::ttlv::Ttlv;
+use crate::ttlv::{Limits, Ttlv};
 use crate::vendors::Product;
 
 /// A connection to a KMIP server that does not block a thread while it
@@ -95,6 +95,7 @@ impl Client {
             &Version::ALL,
             Negotiation::default(),
             None,
+            Limits::default(),
             Calls::new(),
         )
         .await
@@ -107,9 +108,11 @@ impl Client {
         allowed: &[Version],
         negotiation: Negotiation,
         keep_unread_answer: Option<usize>,
+        limits: Limits,
         calls: Calls,
     ) -> Result<Client, Error> {
         let mut client = Client::over_with(transport, Version::LATEST, calls);
+        client.core.limits = limits;
         // What the builder says of an answer that cannot be read holds for
         // the first one too.
         let mut options = CallOptions::new();
@@ -279,9 +282,9 @@ impl Client {
         request: &O,
         options: &CallOptions,
     ) -> Result<Ttlv, Error> {
-        let message = self.core.message(request, true, options)?;
+        let mut message = self.core.message(request, true, options)?;
         let (response, _raw) = self
-            .round_trip(&message, &options.settings, options.timeout)
+            .round_trip(&mut message, &options.settings, options.timeout)
             .await?;
         self.core
             .payload::<O>(&message, &response, &options.settings)
@@ -327,9 +330,9 @@ impl Client {
         authenticated: bool,
         options: &CallOptions,
     ) -> Result<O::Response, Error> {
-        let message = self.core.message(request, authenticated, options)?;
+        let mut message = self.core.message(request, authenticated, options)?;
         let (response, raw) = self
-            .round_trip(&message, &options.settings, options.timeout)
+            .round_trip(&mut message, &options.settings, options.timeout)
             .await?;
         self.core
             .answer::<O>(&message, &response, &raw, &options.settings)
@@ -340,7 +343,7 @@ impl Client {
     /// `settings` are those of the call.
     async fn round_trip(
         &mut self,
-        message: &RequestMessage,
+        message: &mut RequestMessage,
         settings: &Settings,
         limit: Option<Option<Duration>>,
     ) -> Result<(ResponseMessage, RawMessages), Error> {
@@ -490,12 +493,12 @@ impl Batch<'_, Client> {
     pub async fn send(self) -> Result<BatchResults, Error> {
         let (client, mut sealed) = self.seal();
         sealed.message.header.credentials = client.core.credentials.clone();
-        let response = client
-            .round_trip(&sealed.message, &sealed.settings, sealed.timeout)
+        let answer = client
+            .round_trip(&mut sealed.message, &sealed.settings, sealed.timeout)
             .await;
-        let (response, raw) = client.core.traced(response, &sealed.settings)?;
         let reading = client.core.reading(&sealed.settings);
-        sealed.results(response, raw, reading)
+        let results = answer.and_then(|(response, raw)| sealed.results(response, raw, reading));
+        client.core.traced(results, &sealed.settings)
     }
 }
 
@@ -562,7 +565,8 @@ impl ClientBuilder {
                 let negotiation = self.connection_negotiation();
                 let keep = self.connection_settings().keep_unread_answer;
                 let allowed = self.allowed_versions();
-                Client::negotiate_among(transport, &allowed, negotiation, keep, calls)
+                let limits = self.tls_settings().response_limits();
+                Client::negotiate_among(transport, &allowed, negotiation, keep, limits, calls)
                     .await
                     .inspect_err(|error| self.log_not_connected(ids, error))?
             }
