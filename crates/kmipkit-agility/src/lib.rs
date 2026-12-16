@@ -230,19 +230,6 @@ struct State {
     unavailable: Option<String>,
 }
 
-impl State {
-    fn put(
-        &mut self,
-        members: Vec<Arc<Policy>>,
-        combined: Arc<Policy>,
-        deprecated: Vec<Arc<Policy>>,
-    ) {
-        self.policy = combined;
-        self.members = members;
-        self.deprecated = deprecated;
-    }
-}
-
 /// Policies applied to the requests of the clients it is given to: one,
 /// or the set a [`Store`] has in force, every one of them at once.
 ///
@@ -335,9 +322,9 @@ impl Guard {
     /// [`Store`] gets its policies from the store, which sets them again at
     /// its next change.
     pub fn set_policy(&self, policy: Policy) {
-        let (members, combined, deprecated) = alone(policy);
+        let set = alone(policy);
         let mut state = self.write();
-        state.put(members, combined, deprecated);
+        (state.members, state.policy, state.deprecated) = set;
         state.unavailable = None;
     }
 
@@ -349,7 +336,8 @@ impl Guard {
         combined: Arc<Policy>,
         deprecated: Vec<Arc<Policy>>,
     ) {
-        self.write().put(members, combined, deprecated);
+        let mut state = self.write();
+        (state.members, state.policy, state.deprecated) = (members, combined, deprecated);
     }
 
     /// Whether anything but the store holds this guard: a clone, or the

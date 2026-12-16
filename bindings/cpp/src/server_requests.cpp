@@ -232,13 +232,10 @@ Connection Listener::accept() const {
     kmip_connection* conn = nullptr;
     kmip_error* err = nullptr;
     const kmip_status st = kmip_listener_accept(listener.handle(), &conn, &err);
+    state->handle = conn;
     if (st != KMIP_STATUS_OK) {
-        if (conn != nullptr) {
-            kmip_connection_free(conn);
-        }
         detail::throw_error(st, err);
     }
-    state->handle = conn;
     return Connection(std::move(state));
 }
 

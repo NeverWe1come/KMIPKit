@@ -295,7 +295,7 @@ public static class Probe
         using var running = new RunningProbe(cancellationToken);
         using var arena = new MarshalArena();
         int count = arguments.Length;
-        nint* texts = (nint*)arena.Alloc(checked((nuint)Math.Max(count, 1) * (nuint)sizeof(nint)));
+        nint* texts = arena.AllocArray<nint>(Math.Max(count, 1));
         for (int i = 0; i < count; i++)
         {
             texts[i] = arena.WriteText(arguments[i] ?? string.Empty, "argument");
