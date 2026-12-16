@@ -490,7 +490,7 @@ command says so and does nothing.
 | `--versions LIST` | `2.0`, `2.1`, `3.0`. Default: all. |
 | `--tls-port`, `--https-port`, `--https-path` | Default: 5696, 9998 and `/kmip`. |
 | `--ca`, `--cert`, `--key`, `--pkcs12`, `--pkcs12-password`, `--server-name`, `--cipher-list`, `--insecure` | TLS: how the server is verified and who the client is. |
-| `--timeout SECONDS` | How long to wait in each read and write. Default: 30. |
+| `--timeout SECONDS` | How long to wait in each read and write, at least 1. Default: 30. |
 | `--username`, `--password` | A *Username and Password* credential in every request. |
 | `--vendor NAME` | The product's [vendor tables](vendors.md), if KMIPKit has them (`cosmian`): the profile then has `vendor`, and `extension_names` is measured. |
 | `--product NAME`, `--product-version X.Y.Z`, `--product-vendor NAME` | What the profile says the product is, instead of what the server says. Required when [the server does not say it](#what-the-server-says-it-is). |
@@ -546,9 +546,9 @@ to `kmipkit`:
 
 ```toml
 [dependencies]
-kmipkit = "0.3"
+kmipkit = "0.4"
 # Without the feature `command`: the library alone, which catches no signal.
-kmipkit-probe = { version = "0.1", default-features = false }
+kmipkit-probe = { version = "0.2", default-features = false }
 ```
 
 ```rust,ignore

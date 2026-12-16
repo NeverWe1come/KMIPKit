@@ -46,23 +46,28 @@ pub(crate) fn create_numbered(
             .any(|(end, _)| path(number, end).symlink_metadata().is_ok())
     };
     let mut number = 1;
-    loop {
+    'number: loop {
         while there(number) {
             number += 1;
         }
-        let written: Vec<_> = texts
-            .iter()
-            .filter_map(|(end, text)| {
-                let path = path(number, end);
-                let result = create(&path, (*text)?);
-                Some((path, result))
-            })
-            .collect();
-        // Another run made the first of them meanwhile: the next number.
-        match &written[..] {
-            [(_, Err(error)), ..] if error.kind() == io::ErrorKind::AlreadyExists => {}
-            _ => return written,
+        let mut written: Vec<(PathBuf, io::Result<()>)> = Vec::new();
+        for (end, text) in texts {
+            let Some(text) = text else { continue };
+            let path = path(number, end);
+            let result = create(&path, text);
+            if matches!(&result, Err(error) if error.kind() == io::ErrorKind::AlreadyExists) {
+                // Another run made it meanwhile: the next number, without
+                // leaving those this one made with the other's.
+                for (path, result) in written {
+                    if result.is_ok() {
+                        let _ = fs::remove_file(path);
+                    }
+                }
+                continue 'number;
+            }
+            written.push((path, result));
         }
+        return written;
     }
 }
 
@@ -152,4 +157,34 @@ pub(crate) fn sync_directory(path: &Path) -> io::Result<()> {
         File::open(directory)?.sync_all()?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two runs that end at once each have their files, with one number.
+    #[test]
+    fn two_runs_at_once_do_not_mix_their_files() {
+        let directory = std::env::temp_dir().join(format!("kmipkit-files-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir(&directory).unwrap();
+        let texts = [("-profile.yaml", Some("p")), ("-report.md", Some("r"))];
+        let write = || {
+            for _ in 0..50 {
+                let written = create_numbered(&directory, "kms", &texts);
+                assert!(
+                    written.iter().all(|(_, result)| result.is_ok()),
+                    "{written:?}"
+                );
+            }
+        };
+        std::thread::scope(|scope| {
+            scope.spawn(write);
+            scope.spawn(write);
+        });
+        let files = fs::read_dir(&directory).unwrap().count();
+        fs::remove_dir_all(&directory).unwrap();
+        assert_eq!(files, 200);
+    }
 }
