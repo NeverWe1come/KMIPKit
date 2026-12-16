@@ -72,6 +72,13 @@ class Keep:
         self.alive.append(encoded)
         return encoded
 
+    def item(self, value: Item | Attributes) -> int:
+        """The handle of a copy of `value`: another thread may change it while
+        the library, which runs without the GIL, reads it."""
+        copy = value.clone() if isinstance(value, Item) else value._clone()
+        self.alive.append(copy)
+        return copy._handle
+
     def array(self, kind: Any, values: Sequence[Any]) -> Any:
         array = (kind * max(len(values), 1))(*values)
         self.alive.append(array)
@@ -111,10 +118,7 @@ def _handle(value: Any, kind: type[Any], keep: Keep, what: str) -> int | None:
         return None
     if not isinstance(value, kind):
         raise TypeError(f"{what} is {kind.__name__}, not {type(value).__name__}")
-    # The C structure holds the handle: the object lives as long as it.
-    keep.alive.append(value)
-    handle: int = value._handle
-    return handle
+    return keep.item(value)
 
 
 def _list(structure: Any, items: Any, count: int) -> Any:
@@ -226,6 +230,7 @@ def response_to_c(response: Response, c: Any, keep: Keep) -> None:
     handler gives to *Query*); its `owner` is left as it is. `keep` holds
     what it points to, the items included."""
     fields_to_c(response, c, tuple(name for name, _ in response._FIELDS), keep)
+    _extensions_to_c(response, c, keep)
 
 
 def fields_to_c(response: Response, c: Any, names: tuple[str, ...], keep: Keep) -> None:
@@ -251,13 +256,17 @@ def call_to_c(call: Call | None, keep: Keep) -> Any:
     for name in CALL_SETTINGS:
         set_field(c, name, getattr(call, name), f"Call.{name}")
     set_field(c, "exchange_timeout_ms", call.exchange_timeout_ms, "Call.exchange_timeout_ms")
-    if call.extensions:
-        what = "Call.extensions"
-        handles = [_handle(item, Item, keep, what) for item in _sequence(call.extensions, what)]
-        array = keep.array(c_void_p, handles)
-        c.extensions = _list(_ffi.kmip_item_list, array, len(handles))
+    _extensions_to_c(call, c, keep)
     keep.alive.append(c)
     return byref(c)
+
+
+def _extensions_to_c(value: Call | Response, c: Any, keep: Keep) -> None:
+    """The vendor extensions: none also takes away those `c` had."""
+    what = f"{type(value).__name__}.extensions"
+    handles = [_handle(item, Item, keep, what) for item in _sequence(value.extensions or (), what)]
+    array = keep.array(c_void_p, handles) if handles else None
+    c.extensions = _list(_ffi.kmip_item_list, array, len(handles))
 
 
 # ---------------------------------------------------------------------------
@@ -341,15 +350,19 @@ def from_c_field(c: Any, name: str, kind: str) -> Any:
 _P = TypeVar("_P")
 
 
-def payload_from_c(cls: type[_P], c: Any) -> _P:
-    """A request or response of class `cls` from its C structure."""
+def payload_from_c(
+    cls: type[_P], c: Any, raw: tuple[bytes | None, bytes | None, bytes | None] | None = None
+) -> _P:
+    """A request or response of class `cls` from its C structure; `raw`, the
+    message a response came in (TTLV, JSON, XML) if it was copied already."""
     values = {name: from_c_field(c, name, kind) for name, kind in cls._FIELDS}  # type: ignore[attr-defined]
     if issubclass(cls, Response):
         # ABI: the encodings a response did not arrive in come as empty bytes
         # with a pointer, where the header says null: both are "not this one".
-        values["raw_ttlv"] = _read_bytes(c.raw_ttlv) or None
-        values["raw_json"] = _read_bytes(c.raw_json) or None
-        values["raw_xml"] = _read_bytes(c.raw_xml) or None
+        if raw is None:
+            ttlv, json, xml = (_read_bytes(each) for each in (c.raw_ttlv, c.raw_json, c.raw_xml))
+            raw = (ttlv or None, json or None, xml or None)
+        values["raw_ttlv"], values["raw_json"], values["raw_xml"] = raw
         values["extensions"] = _items(c.extensions)
         values["unread_attributes"] = _items(c.unread_attributes)
     return cls(**values)

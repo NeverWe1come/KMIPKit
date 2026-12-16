@@ -562,6 +562,47 @@ def test_close_on_the_loop_of_the_transport_is_refused() -> None:
     asyncio.run(main())
 
 
+def test_an_exchange_does_not_close_its_pool() -> None:
+    """Nor a task it starts: it would wait for itself."""
+    refused: list[str] = []
+
+    class Closing(InMemory):
+        pool: AsyncPool
+
+        async def wait(self) -> None:
+            for close in (self.pool.aclose, lambda: asyncio.create_task(self.pool.aclose())):
+                try:
+                    await asyncio.wait_for(close(), 10)
+                except RuntimeError as error:
+                    refused.append(str(error))
+
+    async def main() -> None:
+        transport = Closing()
+        async with await AsyncPool.over(transport, Version.V2_1) as pool:
+            transport.pool = pool
+            assert await pool.query()
+
+    asyncio.run(main())
+    assert len(refused) == 2 and all("an exchange of its transport" in text for text in refused)
+
+
+def test_the_transport_of_a_loop_that_is_stopped_is_closed() -> None:
+    """The loop runs nothing more: what is left to it would not be done."""
+
+    class Closed(InMemory):
+        def close(self) -> None:
+            self.closed += 1
+
+    loop = asyncio.new_event_loop()
+    try:
+        transport = Closed()
+        pool = loop.run_until_complete(AsyncPool.over(transport, Version.V2_1))
+        pool.close()
+        assert transport.closed == 1
+    finally:
+        loop.close()
+
+
 def test_a_pool_whose_loop_is_gone(servers: Servers) -> None:
     """Its requests fail at once, its transport is closed once, and nothing
     is said on the standard error."""

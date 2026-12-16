@@ -802,3 +802,15 @@ def test_what_an_answer_to_query_leaves_out_is_not_sent(nothing: tuple[int, ...]
         answer = client.query(query_functions=[QueryFunction.QUERY_OPERATIONS])
     assert not answer.operations
     assert answer.vendor_identification == "test_server.py"
+
+
+def test_the_extensions_of_an_answer_to_query_are_sent() -> None:
+    class Ours(Handler):
+        def on_query(
+            self, request: QueryRequest, version: int, response: QueryResponse
+        ) -> QueryResponse | None:
+            return dataclasses.replace(response, extensions=(Item.text(0x540001, "ours"),))
+
+    with Client.over(LoopBack(Ours()), Version.V2_1) as client:
+        answer = client.query(query_functions=[QueryFunction.QUERY_OPERATIONS])
+    assert [(item.tag, item.get_text()) for item in answer.extensions] == [(0x540001, "ours")]

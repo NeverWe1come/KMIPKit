@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Sequence
+from ctypes import c_int32
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, TypeAlias, TypeVar
 
+from ._values import number
 from .constants import (
     DataKind,
     EnumerationNames,
@@ -52,8 +54,9 @@ class Id:
         Placeholder, the object of the previous operation of a batch."""
         from .constants import UniqueIdentifier
 
-        number = UniqueIdentifier.ID_PLACEHOLDER if value is None else value
-        return cls(IdKind.PLACEHOLDER, None, int(number))
+        if value is None:
+            value = UniqueIdentifier.ID_PLACEHOLDER
+        return cls(IdKind.PLACEHOLDER, None, number(value, c_int32, "a placeholder"))
 
     @classmethod
     def index(cls, index: int) -> Id:
@@ -87,7 +90,7 @@ class DataSource:
     def output_of(cls, value: int) -> DataSource:
         """The output of an earlier operation: a value of the *Data*
         enumeration (`constants.Data`)."""
-        return cls(DataKind.OUTPUT_OF, int(value))
+        return cls(DataKind.OUTPUT_OF, number(value, c_int32, "a value of Data"))
 
     @classmethod
     def index(cls, index: int) -> DataSource:
@@ -297,6 +300,12 @@ class Request(Generic[_R]):
     _C: ClassVar[Any]
     _FIELDS: ClassVar[tuple[tuple[str, str], ...]]
 
+    def __setattr__(self, name: str, value: object) -> None:
+        # They go together: C reads the structure as that of the operation.
+        if name in ("OPERATION", "_RESPONSE", "_C", "_FIELDS"):
+            raise AttributeError(f"{name} is of the class of the request, and does not change")
+        super().__setattr__(name, value)
+
 
 @dataclass(frozen=True, kw_only=True)
 class Response:
@@ -330,3 +339,5 @@ class Receipt(Generic[_R]):
 
     index: int
     request: Request[_R] = field(repr=False)
+    # The token of the batch it was added to.
+    _batch: object = field(default=None, repr=False, compare=False)
