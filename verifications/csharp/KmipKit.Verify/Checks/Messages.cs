@@ -169,11 +169,18 @@ public static class Messages
         int count = results.Count;
         Session.Ensure(count == 3, () => $"{count} answers for 3 requests");
         Answer first = AnswerOf(results, firstReceipt);
+        Answer second = AnswerOf(results, secondReceipt);
+        foreach (Answer created in new[] { first, second })
+        {
+            if (created.Answered)
+            {
+                s.Track(created.As<CreateResponse>().UniqueIdentifier);
+            }
+        }
         if (!first.Answered)
         {
             throw FailAnswer("Create (1st)", first);
         }
-        Answer second = AnswerOf(results, secondReceipt);
         if (!second.Answered)
         {
             throw FailAnswer("Create (2nd)", second);
@@ -185,8 +192,6 @@ public static class Messages
         }
         string firstId = Kit.TextOf(first.As<CreateResponse>().UniqueIdentifier)!;
         string secondId = Kit.TextOf(second.As<CreateResponse>().UniqueIdentifier)!;
-        s.Track(firstId);
-        s.Track(secondId);
         IReadOnlyList<uint>? operations = queried.As<QueryResponse>().Operations;
         Session.Ensure(operations is not null && operations.Count > 0, "Query returned no operations");
         byte[] key = Kit.GetBytes(s, firstId);
@@ -259,9 +264,15 @@ public static class Messages
         Session.Ensure(returned == id, () => $"Get returned {returned} after creating {id}");
         byte[]? bytes = Kit.KeyBytes(s, key.Object);
         Session.Ensure(bytes is not null && bytes.Length == 32, () => $"Get returned {Kit.Describe(key.Object)}");
+        Kit.ExpectState(s, id, State.Active);
     }
 
-    private sealed record WithAFailure(Answer First, Answer Failed, Answer Last)
+    /// <summary>
+    /// The three requests of the checks of the Batch Error Continuation
+    /// Option: Create, Get of an object that does not exist, and Create with
+    /// the Name <paramref name="LastName"/>.
+    /// </summary>
+    private sealed record WithAFailure(Answer First, Answer Failed, Answer Last, string LastName)
     {
         public string FirstId => Kit.TextOf(First.As<CreateResponse>().UniqueIdentifier)!;
         public string LastId => Kit.TextOf(Last.As<CreateResponse>().UniqueIdentifier)!;
@@ -281,7 +292,7 @@ public static class Messages
         Receipt<CreateResponse> lastReceipt = Add(batch, Create(256, secondName, 0));
         BatchResults results = Send(s, "Batch", batch);
         return new WithAFailure(AnswerOf(results, firstReceipt), AnswerOf(results, missingReceipt),
-            AnswerOf(results, lastReceipt));
+            AnswerOf(results, lastReceipt), secondName);
     }
 
     private static void Stop(Session s, uint option)
@@ -299,7 +310,14 @@ public static class Messages
         Session.Ensure(sent.Failed.Refused,
             () => $"Get of an object that does not exist: {Describe(sent.Failed)}");
         s.Note("the request after the failure: " + Describe(sent.Last));
-        Session.Ensure(!sent.Last.Answered, "the server performed the request after the one that failed");
+        Session.Ensure(sent.Last.Refused || sent.Last.Error?.Kind == ErrorKind.NotPerformed,
+            "the server did not stop at the request that failed");
+        IReadOnlyList<Id> found = Operations.Locate(s, new KmipAttributes().AddName(sent.LastName));
+        foreach (Id id in found)
+        {
+            s.Track(id);
+        }
+        Session.Ensure(found.Count == 0, "the server performed the request after the one that failed");
         Session.Ensure(Exists(s, sent.FirstId), "the object created before the failure does not exist");
     }
 
@@ -324,7 +342,11 @@ public static class Messages
         {
             throw FailAnswer("Create (after the failure)", sent.Last);
         }
-        Session.Ensure(Exists(s, sent.LastId), "the object created after the failure does not exist");
+        Session.Ensure(sent.FirstId != sent.LastId, "both Create answer with the same Unique Identifier");
+        foreach (string id in new[] { sent.FirstId, sent.LastId })
+        {
+            Session.Ensure(Exists(s, id), () => $"{id} was created and does not exist");
+        }
     }
 
     private static void Undo(Session s)
@@ -362,20 +384,24 @@ public static class Messages
             SeveralOperations);
 
         s.Check(TableArea, "Batch: ID Placeholder", "written as the Unique Identifier Enumeration value ID Placeholder",
-            "One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder",
+            "One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder; then Get Attributes "
+                + "(State)",
             x => IdPlaceholder(x, false));
         s.Check(TableArea, "Batch: ID Placeholder", "by leaving the Unique Identifier out",
-            "One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder",
+            "One message with Create (AES-256), Activate and Get, the last two on the ID Placeholder; then Get Attributes "
+                + "(State)",
             x => IdPlaceholder(x, true));
 
+        const string stopped = "One message with Create, Get of an object that does not exist, and Create; then Get "
+            + "Attributes of the first key and Locate (the Name of the second, which must find nothing)";
         s.Check(TableArea, "Batch Error Continuation Option: Stop (and the default)", "no Batch Error Continuation Option",
-            "One message with Create, Get of an object that does not exist, and Create", x => Stop(x, 0));
+            stopped, x => Stop(x, 0));
         s.Check(TableArea, "Batch Error Continuation Option: Stop (and the default)", "Stop",
-            "One message with Create, Get of an object that does not exist, and Create",
-            x => Stop(x, BatchErrorContinuationOption.Stop));
+            stopped, x => Stop(x, BatchErrorContinuationOption.Stop));
 
         s.Check(TableArea, "Batch Error Continuation Option: Continue", "a failure in the middle",
-            "One message (Continue) with Create, Get of an object that does not exist, and Create",
+            "One message (Continue) with Create, Get of an object that does not exist, and Create; then Get "
+                + "Attributes of both keys",
             ContinueAfterAFailure);
 
         s.Check(TableArea, "Batch Error Continuation Option: Undo", "a failure after a Create",
@@ -453,8 +479,8 @@ public static class Messages
         {
             uint ind = indicator;
             s.Check(TableArea, row, "on a Create",
-                "Create (AES-256) with the Asynchronous Indicator in the header; Poll, if the answer is Operation "
-                    + "Pending",
+                "Create (AES-256) with the Asynchronous Indicator in the header; if the answer is Operation Pending, "
+                    + "Poll, whose answer must be that of the Create, and Locate (the Name)",
                 x => AsynchronousCreate(x, ind));
         }
     }

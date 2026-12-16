@@ -5,6 +5,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -1533,8 +1534,41 @@ public static class Local
                 y = x;
             }
         }
-        throw Failed("the RSA numbers n, e and d do not belong together");
+        throw Fail.Wrong("the private key does not belong to its public key");
     }
+
+    /// <summary>
+    /// Whether the private part of an RSA or EC key is the one of its public
+    /// part, which is all that comparing public keys looks at: what
+    /// RSA_check_key and EC_KEY_check_key of OpenSSL say.
+    /// </summary>
+    public static bool Works(LocalPrivateKey key)
+    {
+        if (key is Ec.Private ec)
+        {
+            return new Ec.Private(ec.Curve, ec.D).PublicKey.Equals(ec.PublicKey);
+        }
+        if (key is RsaPrivateKey k)
+        {
+            BigInteger p = k.PrimeP;
+            BigInteger q = k.PrimeQ;
+            BigInteger d = k.PrivateExponent;
+            if (!IsProbablePrime(p) || !IsProbablePrime(q) || p == q || p * q != k.Modulus)
+            {
+                return false;
+            }
+            BigInteger p1 = p - BigInteger.One;
+            BigInteger q1 = q - BigInteger.One;
+            BigInteger product = d * k.PublicExponent;
+            return (product % p1).IsOne && (product % q1).IsOne && k.PrimeExponentP == d % p1
+                && k.PrimeExponentQ == d % q1 && k.CrtCoefficient == Ec.ModInverse(q, p);
+        }
+        return true;
+    }
+
+    /// <summary>The test of Fermat, which a number that is wrong by mistake does not pass.</summary>
+    private static bool IsProbablePrime(BigInteger number) =>
+        number > 7 && new[] { 2, 3, 5, 7 }.All(b => BigInteger.ModPow(b, number - BigInteger.One, number).IsOne);
 
     private static BigInteger Big(byte[] unsigned) =>
         new(unsigned, isUnsigned: true, isBigEndian: true);
@@ -1565,7 +1599,26 @@ public static class Local
         _ => null,
     };
 
-    /// <summary>A public key from its SubjectPublicKeyInfo in DER, or from an RSA public key of PKCS#1.</summary>
+    /// <summary>An RSA public key from the RSAPublicKey of PKCS#1 in DER.</summary>
+    public static LocalPublicKey RsaPublicFromPkcs1(byte[] der)
+    {
+        try
+        {
+            Der.Node top = Der.Parse(der);
+            List<Der.Node> parts = top.Children();
+            if (top.Tag != Der.SequenceTag || parts.Count != 2)
+            {
+                throw Failed("not an RSAPublicKey");
+            }
+            return new RsaPublicKey(parts[0].AsInteger(), parts[1].AsInteger());
+        }
+        catch (ArgumentException e)
+        {
+            throw Failed(e);
+        }
+    }
+
+    /// <summary>A public key from its SubjectPublicKeyInfo in DER.</summary>
     public static LocalPublicKey PublicKeyFromDer(byte[] der)
     {
         try
@@ -1604,11 +1657,7 @@ public static class Local
                 }
                 return new EncodedPublicKey(name, parts[1].Bits(), der);
             }
-            if (parts.Count == 2 && parts[0].Tag == Der.IntegerTag)
-            {
-                return new RsaPublicKey(parts[0].AsInteger(), parts[1].AsInteger());
-            }
-            throw Failed("not a SubjectPublicKeyInfo nor an RSA public key");
+            throw Failed("not a SubjectPublicKeyInfo");
         }
         catch (Fail)
         {
@@ -1620,14 +1669,21 @@ public static class Local
         }
     }
 
-    /// <summary>A private key from DER: PKCS#8, PKCS#1 RSA, SEC 1 EC, or traditional DSA.</summary>
-    public static LocalPrivateKey PrivateKeyFromDer(byte[] der)
+    /// <summary>
+    /// A private key from DER, read as its Key Format Type says: PKCS#8,
+    /// PKCS#1 or ECPrivateKey (SEC 1). With any other format, whichever of
+    /// those it is, or the form OpenSSL has for DSA.
+    /// </summary>
+    public static LocalPrivateKey PrivateKeyFromDer(byte[] der, uint format)
     {
+        bool any = format != KeyFormatType.Pkcs8 && format != KeyFormatType.Pkcs1
+            && format != KeyFormatType.ECPrivateKey;
         try
         {
             Der.Node top = Der.Parse(der);
             List<Der.Node> parts = top.Children();
-            if (parts.Count >= 3 && parts[1].Tag == Der.SequenceTag && parts[2].Tag == Der.OctetStringTag)
+            if ((any || format == KeyFormatType.Pkcs8) && parts.Count >= 3 && parts[1].Tag == Der.SequenceTag
+                && parts[2].Tag == Der.OctetStringTag)
             {
                 List<Der.Node> algorithm = parts[1].Children();
                 string oid = algorithm[0].AsOid();
@@ -1654,16 +1710,17 @@ public static class Local
                 }
                 return new EncodedPrivateKey(name, der);
             }
-            if (parts.Count == 9 && parts[0].Tag == Der.IntegerTag)
+            if ((any || format == KeyFormatType.Pkcs1) && parts.Count == 9 && parts[0].Tag == Der.IntegerTag)
             {
                 return ReadRsaPkcs1(parts);
             }
-            if (parts.Count == 6 && parts[0].Tag == Der.IntegerTag)
+            if (any && parts.Count == 6 && parts[0].Tag == Der.IntegerTag)
             {
                 return new DsaPrivateKey(parts[1].AsInteger(), parts[2].AsInteger(), parts[3].AsInteger(),
                     parts[5].AsInteger());
             }
-            if (parts.Count >= 2 && parts[1].Tag == Der.OctetStringTag)
+            if ((any || format == KeyFormatType.ECPrivateKey) && parts.Count >= 2
+                && parts[1].Tag == Der.OctetStringTag)
             {
                 return Sec1(top, null);
             }
@@ -1706,7 +1763,9 @@ public static class Local
         {
             throw Failed("an EC key on a curve this suite does not know");
         }
-        return new Ec.Private(named, Big(parts[1].Octets()));
+        Der.Node? point = parts.Find(part => part.Tag == 0xA1);
+        return new Ec.Private(named, Big(parts[1].Octets()),
+            point is null ? null : Ec.PublicKeyFromPoint(named, point.Inner().Bits()));
     }
 
     public static byte[] PublicKeyToDer(LocalPublicKey key) => key.GetEncoded();
@@ -1841,7 +1900,8 @@ public static class Local
         }
         int hLen = mHash.Length;
         BigInteger s = Big(signature);
-        if (s >= key.Modulus)
+        // As many bytes as the modulus has, zeros in front included.
+        if (signature.Length != (key.Modulus.GetBitLength() + 7) / 8 || s >= key.Modulus)
         {
             return false;
         }
@@ -2281,6 +2341,20 @@ public static class Local
             throw;
         }
         catch (Exception e) when (e is CryptographicException or ArgumentException)
+        {
+            throw Failed(e);
+        }
+    }
+
+    /// <summary>The certificate of an archive <see cref="Pkcs12"/> made, in DER.</summary>
+    public static byte[] Pkcs12Certificate(byte[] archive, string password)
+    {
+        try
+        {
+            using var certificate = new X509Certificate2(archive, password);
+            return certificate.RawData;
+        }
+        catch (CryptographicException e)
         {
             throw Failed(e);
         }
