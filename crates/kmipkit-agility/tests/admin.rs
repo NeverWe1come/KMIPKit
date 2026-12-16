@@ -468,6 +468,50 @@ fn the_program_validates_and_says_so_with_its_exit_code() {
         Some(2),
         "no status.json yet"
     );
+    // A word it does not take is not passed over.
+    for command in ["validate", "status"] {
+        let output = run(&[command, "elsewhere"]);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("elsewhere"));
+    }
+}
+
+#[test]
+fn what_is_not_a_file_is_said_and_never_waited_for() {
+    let folder = folder("not-files");
+    write(&folder, "pay", &policy("payments", 1, "DES"));
+    everyone(&folder, "payments");
+    std::fs::create_dir(folder.join("sub.yaml")).unwrap();
+    let long = format!("format: 1\nname: long\n#{}", "\u{f1}".repeat(1024 * 1024));
+    write(&folder, "long", &long);
+    let mistakes = validate(&folder, None, &[], None);
+    let said = |file: &str, what: &str| {
+        mistakes
+            .iter()
+            .any(|one| one.contains(file) && one.contains(what))
+    };
+    assert!(said("sub.yaml", "not a file"), "{mistakes:?}");
+    assert!(said("long.yaml", "at most"), "{mistakes:?}");
+
+    std::fs::remove_file(folder.join("clients.yaml")).unwrap();
+    let made = Command::new("mkfifo")
+        .arg(folder.join("clients.yaml"))
+        .status();
+    if made.is_ok_and(|status| status.success()) {
+        let mistakes = validate(&folder, None, &[], None);
+        let said = |one: &String| one.contains("clients.yaml") && one.contains("not a file");
+        assert!(mistakes.iter().any(said), "{mistakes:?}");
+    }
+}
+
+#[test]
+fn what_a_program_says_does_not_reach_the_terminal_as_it_came() {
+    let text = r#"{"policies": [], "clients": [{"number": 1, "identity": "CN=x", "cn": "x\u001b[2J", "line": 1, "connected": true, "since": 0, "policies": [{"policy": "payments", "state": "refused", "why": "no\n\u001b[31mapplied"}]}], "problems": []}"#;
+    let shown = kmipkit_agility::Status::from_json(text)
+        .unwrap()
+        .to_string();
+    assert!(!shown.contains('\u{1b}'), "{shown:?}");
+    assert!(!shown.contains("no\n"), "{shown:?}");
 }
 
 #[test]

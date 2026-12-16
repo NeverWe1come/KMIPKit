@@ -44,3 +44,5 @@ A change to the package adds a line under **Unreleased** in the same commit.
 - A policy with a rule without a name, or with a `fill` of nothing or of what
   the server sets, is refused, and so is `clients.yaml` with a policy twice in
   a line. A signed text is not looked at if it is over the limit of size.
+- The central server publishes nothing if it cannot start, and refuses whole a
+  batch that asks to be undone (*Feature Not Supported*).

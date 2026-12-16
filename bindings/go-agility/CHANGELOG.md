@@ -68,6 +68,8 @@ A change to the module adds a line under **Unreleased** in the same commit.
 - A policy with a rule without a name, or with a `fill` of nothing or of what
   the server sets, is refused, and so is `clients.yaml` with a policy twice in
   a line. A signed text is not looked at if it is over the limit of size.
+- The central server publishes nothing if it cannot start, and refuses whole a
+  batch that asks to be undone (*Feature Not Supported*).
 - `Guard.OnFinding` and `Store.OnChange`: a listener that tried to
   change itself while another thread was changing it waited for ever, and
   that thread too. It is refused, as it is otherwise.

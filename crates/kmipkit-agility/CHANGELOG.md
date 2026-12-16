@@ -208,6 +208,14 @@ Found in review before the first release:
   and writes its file whole, as the central server does its own.
 - `Policy::check` finds the algorithm and the length written for one key of a
   pair only.
+- The central server publishes nothing if it cannot start, and refuses whole a
+  batch that asks to be undone (*Feature Not Supported*).
+- `deprecate` and `restore` sign again with the digest the signature named.
+- `validate` says why a file cannot be read, and that it is too long rather
+  than not text; what is not a file (a pipe) is an error, never waited for; the
+  commands `validate` and `status` refuse a word they do not take.
+- What a program answers is cut to 500 characters, and shown by `status`
+  without control characters.
 - A version of a policy refused for another policy of the set (both have a
   recipe of one name, or a rule of one refuses a recipe of the other) is
   tried again when the set changes. It stayed out until a restart, or a

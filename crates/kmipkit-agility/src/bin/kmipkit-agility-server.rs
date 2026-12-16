@@ -2,6 +2,7 @@
 //! [`kmipkit_agility::CentralServer`] with its settings on the command line.
 //! The documentation is `docs/agility/central-server.md`.
 
+use std::io::Read as _;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -257,6 +258,9 @@ fn command(name: &str, arguments: &[String]) -> Result<bool, String> {
     {
         return Err(format!("{flag}: not an option of {name}"));
     }
+    if let ("validate" | "status", [word, ..]) = (name, &words[..]) {
+        return Err(format!("{word:?}: {name} takes only options"));
+    }
     let folder = get("--folder");
     let state = || match (get("--state"), folder) {
         (Some(state), _) => Ok(std::path::PathBuf::from(state)),
@@ -325,9 +329,12 @@ fn command(name: &str, arguments: &[String]) -> Result<bool, String> {
             };
             let state = state()?;
             // Read and checked here first: a mistake in it is told at once.
-            kmipkit_agility::Policy::from_file(file).map_err(|why| format!("{file}: {why}"))?;
-            let policy =
-                std::fs::read_to_string(file).map_err(|error| format!("{file}: {error}"))?;
+            // More than any policy has is not read.
+            let mut policy = String::new();
+            std::fs::File::open(file)
+                .and_then(|file| file.take(1024 * 1024).read_to_string(&mut policy))
+                .map_err(|error| format!("{file}: {error}"))?;
+            kmipkit_agility::Policy::from_yaml(&policy).map_err(|why| format!("{file}: {why}"))?;
             match kmipkit_agility::check_with_server(state, &policy, cn, wait) {
                 Ok(answers) => {
                     if answers.is_empty() {

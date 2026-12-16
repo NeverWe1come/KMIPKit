@@ -416,6 +416,18 @@ fn a_server_without_valid_assignments_does_not_start() {
             .contains("names policies no file says: billing"),
         "{error}"
     );
+    // Nor one whose port is taken. None of them published anything.
+    everyone(&folder, &["payments"]);
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = taken.local_addr().unwrap().to_string();
+    let start = || builder(&certificates, &folder).address(&address).start();
+    start().unwrap_err();
+    let state = folder.join(".state");
+    assert!(!state.join("history").join("payments").exists());
+    let journal = std::fs::read_to_string(state.join("journal.jsonl")).unwrap_or_default();
+    assert_eq!(journal, "");
+    drop(taken);
+    start().unwrap();
 }
 
 #[test]
@@ -774,6 +786,18 @@ fn batches_are_answered_as_kmip_says() {
     );
     let response = exchange(&mut transport, &message);
     assert_eq!(failed(&response, 0), Some(ResultReason::InvalidField));
+
+    // What cannot be undone is not begun, and is refused whole.
+    let find = locate(&mut client, "payments", None);
+    let mut message = RequestMessage::new(Version::V2_1, vec![find.clone(), find]);
+    message.header.batch_error_continuation_option =
+        Some(kmipkit::spec::BatchErrorContinuationOption::Undo.into());
+    let response = exchange(&mut transport, &message);
+    assert_eq!(response.batch_items.len(), 2);
+    for index in 0..2 {
+        let reason = failed(&response, index);
+        assert_eq!(reason, Some(ResultReason::FeatureNotSupported));
+    }
 
     // Server then Client: the roles stay; the connection still answers.
     let role = |client: &mut Client, role| {

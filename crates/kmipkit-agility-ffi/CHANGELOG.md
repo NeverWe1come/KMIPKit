@@ -92,6 +92,8 @@ A change to the library adds a line under **Unreleased** in the same commit.
 - A policy with a rule without a name, or with a `fill` of nothing or of what
   the server sets, is refused, and so is `clients.yaml` with a policy twice in
   a line. A signed text is not looked at if it is over the limit of size.
+- The central server publishes nothing if it cannot start, and refuses whole a
+  batch that asks to be undone (*Feature Not Supported*).
 - A version of a policy refused for another policy of the set (both have a
   recipe of one name, or a rule of one refuses a recipe of the other) is
   tried again when the set changes. It stayed out until a restart, or a

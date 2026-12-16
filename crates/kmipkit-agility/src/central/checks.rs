@@ -103,7 +103,7 @@ impl CheckAnswer {
 
 /// Text of a program or of a KMS, without what would break a line or the
 /// terminal.
-fn shown(text: &str) -> String {
+pub(super) fn shown(text: &str) -> String {
     text.chars()
         .flat_map(|c| match c {
             '"' | '\'' | '\\' => vec![c],
