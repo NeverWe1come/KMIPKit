@@ -157,6 +157,10 @@ Fail Fail::not_in_version(const std::string& what) {
         {});
 }
 
+Fail Fail::unreadable(const std::string& step, const std::string& what) {
+    return Fail(::unreadable(step.c_str(), what.c_str()), {});
+}
+
 Fail Fail::refused(
     const std::string& step, std::optional<ResultReason> reason, const std::string& message) {
     failure f{};
@@ -347,6 +351,23 @@ kmip_status connection_destroy(void* client, const char* id) {
         return KMIP_STATUS_OK;
     } catch (const Error& error) {
         return static_cast<kmip_status>(error.kind());
+    }
+}
+
+bool connection_exists(void* client, const char* id) {
+    Client& c = *static_cast<Client*>(client);
+    try {
+        const Attributes found = c.get_attributes(id).attribute(Tag::State).send().attributes;
+        for (const Item& each : found.items()) {
+            if (each.tag() == Tag::State &&
+                (each.as_enumeration() == to_raw(spec::State::Destroyed) ||
+                 each.as_enumeration() == to_raw(spec::State::DestroyedCompromised))) {
+                return false;
+            }
+        }
+        return true;
+    } catch (const Error&) {
+        return false;
     }
 }
 

@@ -32,11 +32,11 @@ std::string validity_text(std::optional<ValidityIndicator> indicator) {
     }
     switch (*indicator) {
     case ValidityIndicator::Valid:
-        return "Some(Known(Valid))";
+        return "Some(Valid)";
     case ValidityIndicator::Invalid:
-        return "Some(Known(Invalid))";
+        return "Some(Invalid)";
     case ValidityIndicator::Unknown:
-        return "Some(Known(Unknown))";
+        return "Some(Unknown)";
     default:
         return std::format("Some(Unknown({}))", to_raw(*indicator));
     }
@@ -103,11 +103,9 @@ void create_and_get(Session& s, const GeneratedKey& wanted) {
     s.track(id);
 
     const auto key = kit::get_bytes(s, id);
-    // A 3DES key has a parity bit in every byte, which its Cryptographic
-    // Length does not count.
-    const auto bytes = static_cast<std::size_t>(
-        wanted.bits / (wanted.algorithm == CryptographicAlgorithm::TripleDES ? 7 : 8));
-    ensure(key.size() == bytes, [&] { return std::format("the key has {} bits", key.size() * 8); });
+    ensure(kit::key_bits(wanted.algorithm, key.size()) == wanted.bits, [&] {
+        return std::format("the key has {} bits", key.size() * 8);
+    });
     const std::vector<Item> found =
         kit::attributes(s, id, {Tag::CryptographicAlgorithm, Tag::CryptographicLength});
     const Item algorithm = Item::enumeration(Tag::CryptographicAlgorithm, wanted.algorithm);
@@ -139,9 +137,32 @@ enum class PairKind {
     Ec,
     /// `expected` is the OpenSSL identifier of the key type.
     Other,
-    /// An algorithm this suite does not look into.
-    Unchecked,
+    /// `expected` is the number of bits.
+    Dsa,
+    /// `expected` is the number of bits.
+    Dh,
+    /// An algorithm this OpenSSL may not have: `expected` is its place in SPKIS.
+    Spki,
 };
+
+/// How a SubjectPublicKeyInfo starts, up to the key, and the bytes of the key.
+struct Spki {
+    Bytes start;
+    std::size_t key_bytes;
+};
+
+/// FIPS 203, 204 and 205, with the object identifiers NIST gives them.
+enum SpkiPlace { SPKI_ML_KEM_768, SPKI_ML_DSA_65, SPKI_SLH_DSA_SHA2_128S };
+const std::vector<Spki> SPKIS = {
+    {{0x30, 0x82, 0x04, 0xB2, 0x30, 0x0B, 0x06, 0x09, 0x60, 0x86, 0x48,
+      0x01, 0x65, 0x03, 0x04, 0x04, 0x02, 0x03, 0x82, 0x04, 0xA1, 0x00},
+     1184},
+    {{0x30, 0x82, 0x07, 0xB2, 0x30, 0x0B, 0x06, 0x09, 0x60, 0x86, 0x48,
+      0x01, 0x65, 0x03, 0x04, 0x03, 0x12, 0x03, 0x82, 0x07, 0xA1, 0x00},
+     1952},
+    {{0x30, 0x30, 0x30, 0x0B, 0x06, 0x09, 0x60, 0x86, 0x48,
+      0x01, 0x65, 0x03, 0x04, 0x03, 0x14, 0x03, 0x21, 0x00},
+     32}};
 
 /// An OpenSSL key type as the Rust verifier prints it.
 std::string key_type_text(std::int32_t type) {
@@ -216,66 +237,114 @@ const std::vector<KeyPairCase> KEY_PAIRS = {
      {},
      PairKind::Other,
      EVP_PKEY_ED448},
-    {"DSA-2048", "DSA", CryptographicAlgorithm::DSA, false, 2048, {}, PairKind::Unchecked, 0},
-    {"DH-2048", "DH", CryptographicAlgorithm::DH, false, 2048, {}, PairKind::Unchecked, 0},
+    {"DSA-2048", "DSA", CryptographicAlgorithm::DSA, false, 2048, {}, PairKind::Dsa, 2048},
+    {"DH-2048", "DH", CryptographicAlgorithm::DH, false, 2048, {}, PairKind::Dh, 2048},
     {"ML-KEM-768",
      "by name",
      CryptographicAlgorithm::MLKEM768,
      false,
      0,
      {},
-     PairKind::Unchecked,
-     0},
-    {"ML-KEM-768", BY_VALUE, CryptographicAlgorithm::MLKEM768, true, 0, {}, PairKind::Unchecked, 0},
-    {"ML-DSA-65", "by name", CryptographicAlgorithm::MLDSA65, false, 0, {}, PairKind::Unchecked, 0},
-    {"ML-DSA-65", BY_VALUE, CryptographicAlgorithm::MLDSA65, true, 0, {}, PairKind::Unchecked, 0},
+     PairKind::Spki,
+     SPKI_ML_KEM_768},
+    {"ML-KEM-768",
+     BY_VALUE,
+     CryptographicAlgorithm::MLKEM768,
+     true,
+     0,
+     {},
+     PairKind::Spki,
+     SPKI_ML_KEM_768},
+    {"ML-DSA-65",
+     "by name",
+     CryptographicAlgorithm::MLDSA65,
+     false,
+     0,
+     {},
+     PairKind::Spki,
+     SPKI_ML_DSA_65},
+    {"ML-DSA-65",
+     BY_VALUE,
+     CryptographicAlgorithm::MLDSA65,
+     true,
+     0,
+     {},
+     PairKind::Spki,
+     SPKI_ML_DSA_65},
     {"SLH-DSA-SHA2-128s",
      "by name",
      CryptographicAlgorithm::SLHDSASHA2_128s,
      false,
      0,
      {},
-     PairKind::Unchecked,
-     0},
+     PairKind::Spki,
+     SPKI_SLH_DSA_SHA2_128S},
     {"SLH-DSA-SHA2-128s",
      BY_VALUE,
      CryptographicAlgorithm::SLHDSASHA2_128s,
      true,
      0,
      {},
-     PairKind::Unchecked,
-     0}};
+     PairKind::Spki,
+     SPKI_SLH_DSA_SHA2_128S}};
 
 void create_key_pair(Session& s, const KeyPairCase& pair) {
-    const bool agreement = pair.kind == PairKind::Other &&
-        (pair.expected == EVP_PKEY_X25519 || pair.expected == EVP_PKEY_X448);
+    CryptographicUsageMask private_usage = SIGN;
+    CryptographicUsageMask public_usage = VERIFY;
+    if (pair.kind == PairKind::Other &&
+        (pair.expected == EVP_PKEY_X25519 || pair.expected == EVP_PKEY_X448)) {
+        private_usage = CryptographicUsageMask::Decrypt;
+        public_usage = CryptographicUsageMask::Encrypt;
+    } else if (pair.kind == PairKind::Dh) {
+        private_usage = public_usage = CryptographicUsageMask::KeyAgreement;
+    } else if (pair.kind == PairKind::Spki && pair.expected == SPKI_ML_KEM_768) {
+        private_usage = kem_private_usage;
+        public_usage = kem_public_usage;
+    }
     const kit::Pair created = kit::create_key_pair(
         s,
         {.algorithm = pair.algorithm,
          .bits = pair.bits,
          .curve = pair.curve,
-         .private_usage = agreement ? CryptographicUsageMask::Decrypt : SIGN,
-         .public_usage = agreement ? CryptographicUsageMask::Encrypt : VERIFY,
+         .private_usage = private_usage,
+         .public_usage = public_usage,
          .by_value = pair.by_value});
     expect_link(s, created.private_id, LinkType::PublicKeyLink, created.public_id);
     expect_link(s, created.public_id, LinkType::PrivateKeyLink, created.private_id);
     const Bytes der = kit::block_bytes(kit::get_block(s, created.public_id, KeyFormatType::PKCS8));
+    if (pair.kind == PairKind::Spki) {
+        const Spki& wanted = SPKIS[static_cast<std::size_t>(pair.expected)];
+        ensure(
+            der.size() == wanted.start.size() + wanted.key_bytes &&
+                std::equal(wanted.start.begin(), wanted.start.end(), der.begin()),
+            [&] {
+                return std::format(
+                    "the public key is not a SubjectPublicKeyInfo of {}: {}", pair.row,
+                    kit::hex(der));
+            });
+        return;
+    }
     EVP_PKEY* key = local_public_key_from_der(s.raw(), local_argument(der));
     if (key == nullptr) {
-        const std::string reason = local_reason(s.raw());
-        if (pair.kind == PairKind::Unchecked) {
-            s.note("the public key is not one this OpenSSL reads");
-            return;
-        }
-        throw Fail::wrong("OpenSSL cannot read the public key: " + reason);
+        throw Fail::wrong(
+            std::format("OpenSSL cannot read the public key: {}", local_reason(s.raw())));
     }
     const int type = EVP_PKEY_get_base_id(key);
-    switch (pair.kind) {
-    case PairKind::Rsa:
-        ensure(type == EVP_PKEY_RSA && EVP_PKEY_get_bits(key) == pair.expected, [&] {
+    const auto expect_bits = [&](bool right_type) {
+        ensure(right_type && EVP_PKEY_get_bits(key) == pair.expected, [&] {
             return std::format(
                 "the public key is {} of {} bits", key_type_text(type), EVP_PKEY_get_bits(key));
         });
+    };
+    switch (pair.kind) {
+    case PairKind::Rsa:
+        expect_bits(type == EVP_PKEY_RSA);
+        break;
+    case PairKind::Dsa:
+        expect_bits(type == EVP_PKEY_DSA);
+        break;
+    case PairKind::Dh:
+        expect_bits(type == EVP_PKEY_DH || type == EVP_PKEY_DHX);
         break;
     case PairKind::Ec: {
         const int curve = local_curve(key);
@@ -293,7 +362,7 @@ void create_key_pair(Session& s, const KeyPairCase& pair) {
                 key_type_text(pair.expected));
         });
         break;
-    case PairKind::Unchecked:
+    case PairKind::Spki: // compared above
         break;
     }
 }
@@ -576,9 +645,17 @@ const std::vector<Symmetric> SYMMETRIC = {
      CryptographicAlgorithm::TripleDES, BlockCipherMode::CBC, PaddingMethod::PKCS5, 8, 45,
      EVP_des_ede3_cbc, true, false}};
 
-/// What OpenSSL makes of the plaintext of a check: no tag if the cipher has none. Nothing if
-/// there is no OpenSSL cipher to compare with.
-std::optional<Sealed> expected_of(
+/// What AES-256-GCM-SIV (RFC 8452) gives for the key, the nonce and the data of
+/// symmetric_cipher(): computed with OpenSSL 3.5, since older ones do not have it.
+const Sealed GCM_SIV = {
+    {0x8A, 0xE9, 0x23, 0xE8, 0xEE, 0x2F, 0x12, 0x45, 0x62, 0x11, 0x55, 0x70, 0x17, 0x70, 0xE4,
+     0xA8, 0xEA, 0x18, 0x1D, 0x1C, 0x92, 0x84, 0xFF, 0x68, 0x1B, 0x79, 0xCC, 0x15, 0x9B, 0x6E,
+     0x10, 0x28, 0xF6, 0xC6, 0x92, 0xE9, 0x98, 0x89, 0x8C, 0x38, 0x95, 0x07, 0x70, 0x25, 0x4E},
+    {0x75, 0xDB, 0x0F, 0xD5, 0xE1, 0x61, 0x9D, 0x83, 0x1E, 0x48, 0xED, 0x14, 0xC7, 0x24, 0x5D,
+     0x44}};
+
+/// What OpenSSL makes of the plaintext of a check: no tag if the cipher has none.
+Sealed expected_of(
     Session& s, const Symmetric& cipher, const Bytes& key, const Bytes& iv,
     const Bytes& plaintext) {
     if (cipher.local != nullptr && cipher.aead) {
@@ -598,7 +675,7 @@ std::optional<Sealed> expected_of(
         const bool padded = cipher.mode == BlockCipherMode::AESKeyWrapPadding;
         return Sealed{local(s, local_aes_wrap, key, plaintext, padded), {}};
     }
-    return std::nullopt;
+    return GCM_SIV;
 }
 
 void symmetric_cipher(Session& s, const Symmetric& cipher) {
@@ -620,37 +697,29 @@ void symmetric_cipher(Session& s, const Symmetric& cipher) {
     if (!encrypted.data) {
         throw Fail::wrong("no Data");
     }
-    Bytes ciphertext = encrypted.data->bytes();
-    std::optional<Bytes> tag = encrypted.authenticated_encryption_tag;
+    const Bytes ciphertext = encrypted.data->bytes();
+    const std::optional<Bytes> tag = encrypted.authenticated_encryption_tag;
     ensure(!cipher.aead || tag.has_value(), "no Authenticated Encryption Tag in the response");
     ensure(
         !encrypted.iv_counter_nonce || same(encrypted.iv_counter_nonce, iv),
         "the response has another IV/Counter/Nonce than the request");
 
     // The server's ciphertext is the one OpenSSL computes.
-    const auto expected = expected_of(s, cipher, material, iv, plaintext);
-    if (expected) {
-        ensure(same(ciphertext, expected->ciphertext), [&] {
-            return std::format(
-                "the ciphertext ({}) is not the one OpenSSL computes ({})", kit::hex(ciphertext),
-                kit::hex(expected->ciphertext));
-        });
-        // And the server decrypts it (OpenSSL's, when there is one).
-        ciphertext = expected->ciphertext;
-        if (cipher.aead) {
-            ensure(same(tag, expected->tag), "the tag is not the one OpenSSL computes");
-            tag = expected->tag;
-        }
-    } else {
-        s.note("not compared with OpenSSL: only the round trip through the server is checked");
-    }
+    const Sealed expected = expected_of(s, cipher, material, iv, plaintext);
+    ensure(same(ciphertext, expected.ciphertext), [&] {
+        return std::format(
+            "the ciphertext ({}) is not the one OpenSSL computes ({})", kit::hex(ciphertext),
+            kit::hex(expected.ciphertext));
+    });
+    ensure(!cipher.aead || same(tag, expected.tag), "the tag is not the one OpenSSL computes");
 
+    // And the server decrypts it.
     const DecryptResponse decrypted = s.go(
         "Decrypt",
         DecryptRequest{
             .unique_identifier = Id::of(id),
             .cryptographic_parameters = parameters,
-            .data = OperationData::of(ciphertext),
+            .data = OperationData::of(expected.ciphertext),
             .iv_counter_nonce = sent_iv,
             .authenticated_encryption_tag = tag});
     ensure(same(decrypted.data, plaintext), "Decrypt returned other data");
@@ -667,7 +736,7 @@ void symmetric_encryption(Session& s) {
         sent += "Register (";
         sent += to_string(cipher.key_algorithm);
         sent += " key of ";
-        sent += std::to_string(cipher.key_bytes * 8);
+        sent += std::to_string(kit::key_bits(cipher.key_algorithm, cipher.key_bytes));
         sent += " bits); Activate; Encrypt (";
         sent += "Cryptographic Algorithm ";
         sent += to_string(cipher.algorithm);
@@ -1543,42 +1612,55 @@ Bytes agree(Session& s, const std::string& private_id, const std::string& public
 void derive_by_agreement(Session& s) {
     const CryptographicUsageMask usage =
         CryptographicUsageMask::KeyAgreement | CryptographicUsageMask::DeriveKey;
-    const kit::Pair a = kit::key_pair(
-        s,
-        {.algorithm = CryptographicAlgorithm::ECDH,
-         .bits = 256,
-         .curve = RecommendedCurve::CURVE25519,
-         .private_usage = usage,
-         .public_usage = usage});
-    const kit::Pair b = kit::key_pair(
-        s,
-        {.algorithm = CryptographicAlgorithm::ECDH,
-         .bits = 256,
-         .curve = RecommendedCurve::CURVE25519,
-         .private_usage = usage,
-         .public_usage = usage});
+    const kit::PairRequest x25519{
+        .algorithm = CryptographicAlgorithm::ECDH,
+        .bits = 256,
+        .curve = RecommendedCurve::CURVE25519,
+        .private_usage = usage,
+        .public_usage = usage};
+    const kit::Pair a = kit::key_pair(s, x25519);
+    const kit::Pair b = kit::key_pair(s, x25519);
     const auto one = agree(s, a.private_id, b.public_id);
     const auto other = agree(s, b.private_id, a.public_id);
     ensure(one.size() == 32 && same(one, other), "the two sides derive different keys");
+    const kit::Pair c = kit::key_pair(s, x25519);
+    ensure(
+        !same(agree(s, a.private_id, c.public_id), one),
+        "the key agreed with a third pair is the same");
 }
 
-/// A row of the table for a derivation method this suite only asks for.
+/// A row of the table for one of the other derivation methods. The standard leaves open what
+/// they give (the counter, the label, how the date, region and service are told apart), but for
+/// ENCRYPT.
 struct OtherDerivation {
     std::string row;
     DerivationMethod method;
 };
 
 void derive_other(Session& s, const OtherDerivation& wanted) {
-    const std::string base = derivation_base(s, kit::bytes(75, 32));
+    const Bytes material = kit::bytes(75, 32);
+    const std::string base = derivation_base(s, material);
     const CryptographicParameters cryptographic{
         .block_cipher_mode = BlockCipherMode::CBC,
         .hashing_algorithm = HashingAlgorithm::SHA256,
         .cryptographic_algorithm = CryptographicAlgorithm::AES};
-    const Item parameters =
-        derivation_parameters(cryptographic, kit::bytes(76, 16), kit::bytes(77, 16));
-    const auto key = derive(s, base, wanted.method, parameters, 128);
+    const Bytes iv = kit::bytes(76, 16);
+    const auto derive_from = [&](const Bytes& data) {
+        return derive(
+            s, base, wanted.method, derivation_parameters(cryptographic, iv, data), 128);
+    };
+    const Bytes data = kit::bytes(77, 16);
+    const Bytes key = derive_from(data);
     ensure(
         key.size() == 16, [&] { return std::format("the derived key has {} bytes", key.size()); });
+    if (wanted.method == DerivationMethod::ENCRYPT) {
+        ensure(
+            same(key, local(s, local_crypt, EVP_aes_256_cbc(), true, material, iv, data, false)),
+            "the derived key is not the Derivation Data encrypted with the base key");
+        return;
+    }
+    ensure(
+        !same(key, derive_from(kit::bytes(79, 16))), "other Derivation Data gives the same key");
 }
 
 void derivations(Session& s) {
@@ -1621,7 +1703,8 @@ void derivations(Session& s) {
         "Create Key Pair twice (ECDH, CURVE25519, Key Agreement | Derive Key); Activate; Derive "
         "Key (Asymmetric Key; private key of one, public key of the other; Secret Data of 256 "
         "bits) from each side; Derive Key (HKDF, SHA-256; AES-256) from each secret; Get both "
-        "keys; compare",
+        "keys; compare; the same from the first side with a third pair, which must give another "
+        "key",
         derive_by_agreement);
 
     const std::vector<OtherDerivation> others = {
@@ -1633,8 +1716,12 @@ void derivations(Session& s) {
     for (const OtherDerivation& wanted : others) {
         s.check(
             AREA_DERIVATION, wanted.row, "from an AES-256 key",
-            "Register (AES-256, Derive Key); Activate; Derive Key (the method, AES CBC / SHA-256 "
-            "parameters, Initialization Vector, Derivation Data; AES-128)",
+            std::format(
+                "Register (AES-256, Derive Key); Activate; Derive Key (the method, AES CBC / "
+                "SHA-256 parameters, Initialization Vector, Derivation Data; AES-128); {}",
+                wanted.method == DerivationMethod::ENCRYPT
+                    ? "Get; compare with OpenSSL"
+                    : "Get; the same with other Derivation Data, which must give another key"),
             [&](Session& x) { derive_other(x, wanted); });
     }
 }
@@ -1699,6 +1786,18 @@ Wrapped get_wrapped(Session& s, const std::string& key, const Item& spec) {
         s.go("Get",
              GetRequest{.unique_identifier = Id::of(key), .key_wrapping_specification = spec})
             .object);
+}
+
+/// Key Wrapping Data must say how the key was encoded before it was wrapped: without an Encoding
+/// Option, in TTLV (2.1 section 3.1, Key Wrapping Data).
+void expect_encoding(const Item& data, EncodingOption expected) {
+    const auto option = kit::child_enumeration<EncodingOption>(data, Tag::EncodingOption);
+    const auto said = kit::given(option).value_or(EncodingOption::TTLVEncoding);
+    ensure(said == expected, [&] {
+        return std::format(
+            "Key Wrapping Data says {}{}, and the key is wrapped with {}", to_string(said),
+            kit::given(option) ? "" : " (it has no Encoding Option)", to_string(expected));
+    });
 }
 
 /// A symmetric wrapping scheme to check against OpenSSL.
@@ -1833,6 +1932,7 @@ void get_wrapped_and_unwrap(Session& s, WrapScheme scheme) {
     ensure(method == WrappingMethod::Encrypt, [&] {
         return "the Wrapping Method is " + to_string(method);
     });
+    expect_encoding(wrapped.data, EncodingOption::NoEncoding);
     const auto unwrapped = scheme_unwrap(s, scheme, pair.kek_material, wrapped.bytes, wrapped.data);
     ensure(same(unwrapped, pair.key_material), [&] {
         return std::format("what OpenSSL unwraps ({} bytes) is not the key", unwrapped.size());
@@ -1846,6 +1946,7 @@ void export_wrapped_and_unwrap(Session& s, WrapScheme scheme) {
         .key_wrapping_specification = specification(s, pair.kek, scheme_parameters(scheme))};
     const kit::Exported out = kit::export_object(s, request);
     const Wrapped wrapped = wrapped_bytes(out.object);
+    expect_encoding(wrapped.data, EncodingOption::NoEncoding);
     const auto unwrapped = scheme_unwrap(s, scheme, pair.kek_material, wrapped.bytes, wrapped.data);
     ensure(same(unwrapped, pair.key_material), "what OpenSSL unwraps is not the key");
 }
@@ -1887,9 +1988,9 @@ std::string encoding_text(const Item& data) {
     }
     switch (encoding) {
     case EncodingOption::NoEncoding:
-        return "Some(Known(NoEncoding))";
+        return "Some(NoEncoding)";
     case EncodingOption::TTLVEncoding:
-        return "Some(Known(TtlvEncoding))";
+        return "Some(TtlvEncoding)";
     default:
         return std::format("Some(Unknown({}))", to_raw(encoding));
     }
@@ -1921,10 +2022,9 @@ void expect_ttlv_key_value(Session& s, const Bytes& unwrapped, const Bytes& key_
         ensure(holds_key(material), "the Key Material is not the key");
         return;
     }
-    // A transparent structure: its only field is the key.
+    const Item& inner = kit::child(material, Tag::Key);
     ensure(
-        material.count() > 0 && holds_key(material.at(0)),
-        "the Key Material structure does not hold the key");
+        !inner.empty() && holds_key(inner), "the Key Material structure does not hold the key");
 }
 
 /// What get_encoded() gives.
@@ -1951,23 +2051,18 @@ Encoded get_encoded(Session& s, std::optional<EncodingOption> encoding) {
 
 void ttlv_encoding_asked(Session& s) {
     const Encoded encoded = get_encoded(s, EncodingOption::TTLVEncoding);
+    expect_encoding(encoded.data, EncodingOption::TTLVEncoding);
     expect_ttlv_key_value(s, encoded.unwrapped, encoded.key_material);
 }
 
 void ttlv_encoding_by_default(Session& s) {
     const Encoded encoded = get_encoded(s, {});
-    const bool bare = same(encoded.unwrapped, encoded.key_material);
-    if (bare &&
-        kit::child_enumeration<EncodingOption>(encoded.data, Tag::EncodingOption) !=
-            EncodingOption::NoEncoding) {
-        throw Fail::wrong(
-            "the wrapped data is the bare key, and Key Wrapping Data does not say No Encoding: a "
-            "client following the standard would read it as a TTLV-encoded Key Value");
-    }
-    if (bare) {
+    if (same(encoded.unwrapped, encoded.key_material)) {
+        expect_encoding(encoded.data, EncodingOption::NoEncoding);
         s.note("the server chose No Encoding and said so");
         return;
     }
+    expect_encoding(encoded.data, EncodingOption::TTLVEncoding);
     expect_ttlv_key_value(s, encoded.unwrapped, encoded.key_material);
 }
 
@@ -1991,8 +2086,9 @@ void rsa_get_wrapped(Session& s, const RsaWrapping& wanted) {
     const Bytes key_material = kit::bytes(87, 32);
     const std::string key =
         kit::register_symmetric(s, CryptographicAlgorithm::AES, key_material, kit::cipher_usage);
-    const Bytes wrapped =
-        get_wrapped(s, key, specification(s, pair.public_id, wanted.parameters)).bytes;
+    const Wrapped got = get_wrapped(s, key, specification(s, pair.public_id, wanted.parameters));
+    expect_encoding(got.data, EncodingOption::NoEncoding);
+    const Bytes& wrapped = got.bytes;
     Bytes unwrapped;
     if (wanted.parameters.padding_method == PaddingMethod::None) {
         // RSA-OAEP of an AES key, then that key wrapping ours with RFC 5649.
@@ -2057,6 +2153,7 @@ void wrap_with_pair(Session& s, const WrappingPairRow& wanted) {
         kit::register_symmetric(s, CryptographicAlgorithm::AES, key_material, kit::cipher_usage);
     const Item spec = specification(s, pair.public_id, {});
     const Wrapped wrapped = get_wrapped(s, key, spec);
+    expect_encoding(wrapped.data, EncodingOption::NoEncoding);
     ensure(!same(wrapped.bytes, key_material), "the key came back unwrapped");
     // The block as it came, with the private key named as the one that
     // unwraps it.
@@ -2081,10 +2178,12 @@ void wrap_with_pair(Session& s, const WrappingPairRow& wanted) {
 }
 
 void get_with_mac(Session& s) {
+    const Bytes mac_material = kit::bytes(90, 32);
+    const Bytes key_material = kit::bytes(91, 32);
     const std::string mac_key = kit::register_symmetric(
-        s, CryptographicAlgorithm::HMACSHA256, kit::bytes(90, 32), kit::mac_usage);
-    const std::string key = kit::register_symmetric(
-        s, CryptographicAlgorithm::AES, kit::bytes(91, 32), kit::cipher_usage);
+        s, CryptographicAlgorithm::HMACSHA256, mac_material, kit::mac_usage);
+    const std::string key =
+        kit::register_symmetric(s, CryptographicAlgorithm::AES, key_material, kit::cipher_usage);
     const CryptographicParameters parameters{
         .cryptographic_algorithm = CryptographicAlgorithm::HMACSHA256};
     const Item spec = Item::structure(
@@ -2104,7 +2203,23 @@ void get_with_mac(Session& s) {
     if (data.empty()) {
         throw Fail::wrong("the key block has no Key Wrapping Data");
     }
-    ensure(data.child(Tag::MACSignature) != nullptr, "Key Wrapping Data has no MAC/Signature");
+    const auto method = kit::child_enumeration<WrappingMethod>(data, Tag::WrappingMethod);
+    ensure(method == WrappingMethod::MACSign, [&] {
+        return "the Wrapping Method is " + to_string(method);
+    });
+    ensure(
+        kit::child_text(
+            kit::child(data, Tag::MACSignatureKeyInformation), Tag::UniqueIdentifier) == mac_key,
+        "Key Wrapping Data does not name the MAC key");
+    // Nothing is encrypted: the key is there, as it is.
+    const auto bare = kit::child_bytes(block, Tag::KeyValue);
+    const Bytes found = bare ? *bare : kit::block_bytes(block);
+    ensure(same(found, key_material), "Get returned other key material");
+    ensure(
+        same(
+            kit::child_bytes(data, Tag::MACSignature),
+            local(s, local_hmac, HashingAlgorithm::SHA256, mac_material, key_material)),
+        "the MAC/Signature is not the HMAC-SHA256 of the key");
 }
 
 void wrapping(Session& s) {
@@ -2198,7 +2313,8 @@ void wrapping(Session& s) {
     s.check(
         AREA_WRAPPING, "Wrapping Method: MAC/sign", "Get with a MAC over the key",
         "Register an HMAC-SHA256 key and an AES-256 key; Activate; Get (Key Wrapping "
-        "Specification: MAC/sign, MAC/Signature Key Information)",
+        "Specification: MAC/sign, MAC/Signature Key Information, No Encoding); compare the key and "
+        "the MAC with OpenSSL",
         get_with_mac);
 }
 

@@ -243,7 +243,10 @@ void whether_it_can(Session& s, agility::Guard& guard) {
         bool made = true;
         try {
             (void)make(s, guard, recipe.recipe, s.name());
-        } catch (const Fail&) {
+        } catch (const Fail& f) {
+            if (!f.was_refused()) {
+                throw;
+            }
             made = false;
         }
         ensure(

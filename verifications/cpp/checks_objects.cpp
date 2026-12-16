@@ -108,13 +108,15 @@ bool transparent_with(const Item& block, KeyFormatType format, std::initializer_
 
 } // namespace
 
-EVP_PKEY* private_of(Session& s, const Item& block) {
+namespace {
+
+/// The private key in a key block, read as its format says.
+EVP_PKEY* read_private(Session& s, const Item& block) {
     const Item& material = kit::key_material(block);
     if (!material.empty() && material.type() == ItemType::ByteString) {
-        // PKCS#8, PKCS#1 or ECPrivateKey: OpenSSL tells which.
         const auto der = material.as_bytes().value();
-        const unsigned char* cursor = der.data();
-        EVP_PKEY* key = d2i_AutoPrivateKey(nullptr, &cursor, static_cast<long>(der.size()));
+        EVP_PKEY* key = local_private_key_from_der(
+            s.raw(), static_cast<std::uint32_t>(format_of(block)), local_argument(der));
         if (key == nullptr) {
             throw Fail::wrong(
                 std::format(
@@ -122,7 +124,7 @@ EVP_PKEY* private_of(Session& s, const Item& block) {
                     local_reason(s.raw())));
         }
         ERR_clear_error();
-        return local_keep_key(s.raw(), key);
+        return key;
     }
     if (transparent_with(
             block, KeyFormatType::TransparentRSAPrivateKey,
@@ -148,18 +150,29 @@ EVP_PKEY* private_of(Session& s, const Item& block) {
             to_string(format_of(block))));
 }
 
+} // namespace
+
+EVP_PKEY* private_of(Session& s, const Item& block) {
+    EVP_PKEY* key = read_private(s, block);
+    bool works = false;
+    if (!local_ok(s.raw(), local_private_key_works(s.raw(), key, &works))) {
+        throw Fail(s.raw());
+    }
+    ensure(works, "the private key does not belong to its public key");
+    return key;
+}
+
 EVP_PKEY* public_of(Session& s, const Item& block) {
     const Item& material = kit::key_material(block);
     if (!material.empty() && material.type() == ItemType::ByteString) {
-        // SubjectPublicKeyInfo or, if it is not, a PKCS#1 RSAPublicKey.
         const auto der = material.as_bytes().value();
-        EVP_PKEY* key = local_public_key_from_der(s.raw(), local_argument(der));
-        if (key == nullptr) {
-            const unsigned char* cursor = der.data();
-            key = local_keep_key(
-                s.raw(),
-                d2i_PublicKey(EVP_PKEY_RSA, nullptr, &cursor, static_cast<long>(der.size())));
-        }
+        const unsigned char* cursor = der.data();
+        EVP_PKEY* key =
+            format_of(block) == KeyFormatType::PKCS1
+            ? local_keep_key(
+                  s.raw(),
+                  d2i_PublicKey(EVP_PKEY_RSA, nullptr, &cursor, static_cast<long>(der.size())))
+            : local_public_key_from_der(s.raw(), local_argument(der)); // a SubjectPublicKeyInfo
         if (key == nullptr) {
             throw Fail::wrong(
                 std::format(
@@ -450,6 +463,11 @@ void pgp_create_get_register(Session& s) {
     ensure(copied == version, [&] {
         return std::format("the registered copy has PGP Key Version {}", copied);
     });
+    const Item& material = kit::key_material(kit::key_block_of(key));
+    const Item& copied_material = kit::key_material(kit::key_block_of(again));
+    ensure(
+        material.empty() ? copied_material.empty() : kit::item_equal(copied_material, material),
+        "the registered copy has other key material");
 }
 
 void pgp_register_made_here(Session& s) {
@@ -647,6 +665,16 @@ void additional_data(Session& s) {
     ensure(
         kit::same(plain, plaintext),
         "OpenSSL cannot open the ciphertext with the same additional data");
+    const DecryptResponse same = s.go(
+        "Decrypt with the same additional data",
+        DecryptRequest{
+            .unique_identifier = Id::of(id),
+            .cryptographic_parameters = gcm(),
+            .data = OperationData::of(*encrypted.data),
+            .iv_counter_nonce = encrypted.iv_counter_nonce,
+            .authenticated_encryption_additional_data = aad,
+            .authenticated_encryption_tag = encrypted.authenticated_encryption_tag});
+    ensure(kit::same(same.data, plaintext), "Decrypt returned other data");
     try {
         s.go(
             "Decrypt with other additional data",
@@ -676,14 +704,17 @@ void hash_in_parts(Session& s) {
             .cryptographic_parameters = parameters,
             .data = OperationData::of(kit::text_bytes("a")),
             .init_indicator = true});
-    const auto correlation = first.correlation_value;
+    auto correlation = first.correlation_value;
     ensure(correlation.has_value(), "no Correlation Value after Init Indicator");
-    s.go(
+    const HashResponse middle = s.go(
         "Hash (middle)",
         HashRequest{
             .cryptographic_parameters = parameters,
             .data = OperationData::of(kit::text_bytes("b")),
             .correlation_value = correlation});
+    if (middle.correlation_value) {
+        correlation = middle.correlation_value;
+    }
     const HashResponse last = s.go(
         "Hash (Final)",
         HashRequest{
@@ -707,15 +738,18 @@ void mac_in_parts(Session& s) {
             .cryptographic_parameters = parameters,
             .data = OperationData::of(kit::text_bytes("one ")),
             .init_indicator = true});
-    const auto correlation = first.correlation_value;
+    auto correlation = first.correlation_value;
     ensure(correlation.has_value(), "no Correlation Value after Init Indicator");
-    s.go(
+    const MACResponse middle = s.go(
         "MAC (middle)",
         MACRequest{
             .unique_identifier = Id::of(id),
             .cryptographic_parameters = parameters,
             .data = OperationData::of(kit::text_bytes("two ")),
             .correlation_value = correlation});
+    if (middle.correlation_value) {
+        correlation = middle.correlation_value;
+    }
     const MACResponse last = s.go(
         "MAC (Final)",
         MACRequest{
@@ -820,7 +854,7 @@ void base_objects(Session& s) {
     s.check(
         AREA, "Authenticated Encryption Additional Data", "AES-GCM with additional data",
         "Register (AES-256); Encrypt (AES, GCM, Additional Data); open with OpenSSL; Decrypt with "
-        "other Additional Data (must fail)",
+        "the same Additional Data, then with other (must fail)",
         additional_data);
 
     s.check(
@@ -892,7 +926,8 @@ void transparent_symmetric(Session& s) {
     const std::string id = register_transparent(
         s, Tag::SymmetricKey, KeyFormatType::TransparentSymmetricKey, structure,
         CryptographicAlgorithm::AES, 256, kit::cipher_usage);
-    const Item block = kit::get_block(s, id);
+    const Item block = kit::get_block(s, id, KeyFormatType::Raw);
+    expect_format(block, KeyFormatType::Raw);
     ensure(kit::same(kit::block_bytes(block), material), "Get returned other key material");
     const Item transparent = kit::get_block(s, id, KeyFormatType::TransparentSymmetricKey);
     expect_format(transparent, KeyFormatType::TransparentSymmetricKey);
@@ -980,6 +1015,7 @@ void transparent_ec_public(Session& s) {
 }
 
 /// Whether two structures hold the same numbers in these fields, whatever their leading zeros.
+/// The optional one, the Q of a DH key, is not compared.
 bool same_numbers(const Item& found, const Item& expected, const std::vector<NumberField>& fields) {
     if (found.empty() || found.type() != ItemType::Structure) {
         return false;
@@ -994,28 +1030,30 @@ bool same_numbers(const Item& found, const Item& expected, const std::vector<Num
         return bytes;
     };
     return std::ranges::all_of(fields, [&](const NumberField& field) {
-        return significant(found, field.tag) == significant(expected, field.tag);
+        const auto number = significant(found, field.tag);
+        return field.optional || (number && number == significant(expected, field.tag));
     });
 }
 
 /// A key of four numbers registered in its transparent structure (DSA and DH). Get must answer
-/// in the same format; if `compare`, with the same numbers.
+/// in the same format, with the same numbers.
 void transparent_numbers(
     Session& s, EVP_PKEY* key, Tag tag, KeyFormatType format, CryptographicAlgorithm algorithm,
-    CryptographicUsageMask usage, bool compare, const std::vector<NumberField>& fields) {
+    CryptographicUsageMask usage, const std::vector<NumberField>& fields) {
     const Item material = key_numbers(s, made(s, key), fields);
     const std::string id = register_transparent(s, tag, format, material, algorithm, 2048, usage);
     const Item got = kit::get_block(s, id);
     expect_format(got, format);
-    ensure(
-        !compare || same_numbers(kit::key_material(got), material, fields),
-        "Get returned another DSA key");
+    ensure(same_numbers(kit::key_material(got), material, fields), [&] {
+        return std::format(
+            "Get returned another {} key", algorithm == CryptographicAlgorithm::DH ? "DH" : "DSA");
+    });
 }
 
 void dsa_private(Session& s) {
     transparent_numbers(
         s, local_dsa(), Tag::PrivateKey, KeyFormatType::TransparentDSAPrivateKey,
-        CryptographicAlgorithm::DSA, SIGN, true,
+        CryptographicAlgorithm::DSA, SIGN,
         {{Tag::P, OSSL_PKEY_PARAM_FFC_P},
          {Tag::Q, OSSL_PKEY_PARAM_FFC_Q},
          {Tag::G, OSSL_PKEY_PARAM_FFC_G},
@@ -1025,7 +1063,7 @@ void dsa_private(Session& s) {
 void dsa_public(Session& s) {
     transparent_numbers(
         s, local_dsa(), Tag::PublicKey, KeyFormatType::TransparentDSAPublicKey,
-        CryptographicAlgorithm::DSA, VERIFY, true,
+        CryptographicAlgorithm::DSA, VERIFY,
         {{Tag::P, OSSL_PKEY_PARAM_FFC_P},
          {Tag::Q, OSSL_PKEY_PARAM_FFC_Q},
          {Tag::G, OSSL_PKEY_PARAM_FFC_G},
@@ -1035,7 +1073,7 @@ void dsa_public(Session& s) {
 void dh_private_key(Session& s) {
     transparent_numbers(
         s, local_dh(s.raw()), Tag::PrivateKey, KeyFormatType::TransparentDHPrivateKey,
-        CryptographicAlgorithm::DH, CryptographicUsageMask::KeyAgreement, false,
+        CryptographicAlgorithm::DH, CryptographicUsageMask::KeyAgreement,
         {{Tag::P, OSSL_PKEY_PARAM_FFC_P},
          {Tag::Q, OSSL_PKEY_PARAM_FFC_Q, true},
          {Tag::G, OSSL_PKEY_PARAM_FFC_G},
@@ -1045,7 +1083,7 @@ void dh_private_key(Session& s) {
 void dh_public_key(Session& s) {
     transparent_numbers(
         s, local_dh(s.raw()), Tag::PublicKey, KeyFormatType::TransparentDHPublicKey,
-        CryptographicAlgorithm::DH, CryptographicUsageMask::KeyAgreement, false,
+        CryptographicAlgorithm::DH, CryptographicUsageMask::KeyAgreement,
         {{Tag::P, OSSL_PKEY_PARAM_FFC_P},
          {Tag::Q, OSSL_PKEY_PARAM_FFC_Q, true},
          {Tag::G, OSSL_PKEY_PARAM_FFC_G},
@@ -1057,8 +1095,8 @@ void transparent_keys(Session& s) {
 
     s.check(
         AREA, "Symmetric Key", "Register in this structure, Get in it and in Raw",
-        "Register (Symmetric Key, Transparent Symmetric Key); Get; Get (Key Format Type "
-        "Transparent Symmetric Key)",
+        "Register (Symmetric Key, Transparent Symmetric Key); Get (Key Format Type Raw); Get (Key "
+        "Format Type Transparent Symmetric Key)",
         transparent_symmetric);
     s.also(AREA_KEY_FORMAT, "Symmetric Key: Transparent Symmetric Key");
 
@@ -1128,8 +1166,7 @@ void transparent_keys(Session& s) {
         "Register (Public Key, Transparent DSA Public Key, 2048 bits); Get", dsa_public);
     s.also(AREA_KEY_FORMAT, "DSA Public Key: Transparent DSA Public Key");
 
-    // Of a DH key the format Get answers in is all that is looked at; J,
-    // which is optional, is not sent.
+    // J, which is optional, is not sent.
     s.check(
         AREA, "DH Private Key", "Register in this structure and Get",
         "Register (Private Key, Transparent DH Private Key, RFC 5114 2048-bit group); Get",
@@ -1273,9 +1310,9 @@ void register_in_format(Session& s, const FormatCase& c, Encoder encoder) {
         s, object, kit::key_attributes(algorithm, bits, c.is_private ? SIGN : VERIFY));
     // KMIP defines PKCS#8 as a format of private keys.
     const bool transparent = !c.is_private && c.ec && c.format != KeyFormatType::PKCS8;
-    get_is_key(
-        s, id, transparent ? KeyFormatType::TransparentECPublicKey : KeyFormatType::PKCS8, {},
-        c.is_private, c.key());
+    const auto returned =
+        transparent ? KeyFormatType::TransparentECPublicKey : KeyFormatType::PKCS8;
+    get_is_key(s, id, returned, returned, c.is_private, c.key());
 }
 
 /// Runs the checks "Get and Export asking for the format" of a table: what
@@ -1371,6 +1408,7 @@ void compressed_point(
     ensure(
         point && point->size() == length && std::ranges::find(first, point->front()) != first.end(),
         wrong);
+    same_key(public_of(s, block), local_ec(CURVE));
 }
 
 void ec_formats(Session& s) {
@@ -1455,13 +1493,12 @@ struct Imported {
 };
 
 /// Import: a PKCS#12 archive with the EC key of the run, as a Private Key
-/// with a PKCS#12 Password Link to `linked`.
-Imported import_pkcs12(Session& s, const Bytes& archive, const std::string& linked) {
+/// with `link`, its PKCS#12 Password Link.
+Imported import_pkcs12(Session& s, const Bytes& archive, const Item& link) {
     const Item object = Item::structure(
         Tag::PrivateKey,
         {kit::key_block(KeyFormatType::PKCS12, archive, CryptographicAlgorithm::EC, 256)});
-    const auto attributes =
-        Attributes{}.add_item(kit::make_link(s, LinkType::PKCS12PasswordLink, linked));
+    const auto attributes = Attributes{}.add_item(link);
     const std::string asked = s.name();
     const ImportResponse answer = s.go(
         "Import",
@@ -1475,48 +1512,52 @@ Imported import_pkcs12(Session& s, const Bytes& archive, const std::string& link
     return Imported{asked, imported};
 }
 
-std::optional<std::string> linked_object(const Item& link) {
-    return link.tag() == Tag::Link ? kit::child_text(link, Tag::LinkedObjectIdentifier)
-                                   : std::nullopt;
-}
-
 void pkcs12_import(Session& s) {
     const auto archive = local(s, local_pkcs12, local_ec(CURVE), PKCS12_PASSWORD);
     const std::string secret = register_password(s, kit::text_bytes(PKCS12_PASSWORD));
-    const Imported ids = import_pkcs12(s, archive, secret);
+    const Imported ids = import_pkcs12(
+        s, archive, Structures::link(LinkType::PKCS12PasswordLink, secret, s.version()));
     // Cosmian KMS also makes a public key, which no Link of the private
     // key names: "<identifier>_pk".
     if (s.server_is("cosmian")) {
         s.track(std::format("{}_pk", ids.asked));
     }
     get_is_key(s, ids.imported, KeyFormatType::PKCS8, {}, true, local_ec(CURVE));
-    const std::vector<Item> links = kit::attributes(s, ids.imported, {Tag::Link});
+    // In 2.x both are in Link.
+    std::vector<Tag> tags = {kit::link_tag(s, LinkType::PKCS12CertificateLink)};
+    if (const Tag other = kit::link_tag(s, LinkType::CertificateLink); other != tags[0]) {
+        tags.push_back(other);
+    }
+    const std::vector<Item> links = kit::attributes(s, ids.imported, tags);
     s.note("links of the private key: " + kit::items_line(links));
-    bool to_certificate = false;
+    std::optional<std::string> certificate;
     for (const Item& link : links) {
-        const auto linked = linked_object(link);
-        if (!linked) {
+        const auto linked = Structures::linked_object_of(link);
+        if (!linked || linked == secret) {
             continue;
         }
-        if (linked != secret) {
-            s.track(*linked);
-        }
-        const auto type = kit::child_enumeration<LinkType>(link, Tag::LinkType);
+        s.track(*linked);
+        const auto type = Structures::link_type_of(link);
         if (type == LinkType::PKCS12CertificateLink || type == LinkType::CertificateLink) {
-            to_certificate = true;
+            certificate = linked;
         }
     }
-    ensure(to_certificate, [&] {
+    ensure(certificate.has_value(), [&] {
         return "the private key has no link to its certificate: " + kit::items_line(links);
     });
+    const Bytes expected = local(s, local_pkcs12_certificate, archive, PKCS12_PASSWORD);
+    ensure(
+        get_certificate(s, *certificate).der == expected,
+        "the certificate it links to is not the one of the archive");
 }
 
 void pkcs12_import_cosmian(Session& s) {
     const auto archive = local(s, local_pkcs12, local_ec(CURVE), PKCS12_PASSWORD);
-    const Imported ids = import_pkcs12(s, archive, PKCS12_PASSWORD);
+    const Imported ids = import_pkcs12(
+        s, archive, kit::make_link(s, LinkType::PKCS12PasswordLink, PKCS12_PASSWORD));
     s.track(std::format("{}_pk", ids.asked));
     for (const Item& link : kit::attributes(s, ids.imported, {Tag::Link})) {
-        const auto linked = linked_object(link);
+        const auto linked = Structures::linked_object_of(link);
         if (linked) {
             s.track(*linked);
         }
@@ -1538,20 +1579,24 @@ void verify_with_certificate(Session& s) {
     const auto data = kit::text_bytes("verified with a certificate");
     const auto signature =
         local(s, local_sign, key, HashingAlgorithm::SHA256, LOCAL_RSA_PKCS1, data);
-    const SignatureVerifyResponse verified = s.go(
-        "Signature Verify",
-        SignatureVerifyRequest{
-            .unique_identifier = Id::of(id),
-            .cryptographic_parameters = kit::padded(
-                CryptographicAlgorithm::RSA, PaddingMethod::PKCS1V1_5, HashingAlgorithm::SHA256),
-            .data = OperationData::of(data),
-            .signature_data = signature});
-    const auto validity = verified.validity_indicator;
-    // As the Rust verifier prints an optional enumeration.
-    const std::string found =
-        validity ? std::format("Some(Known({}))", to_string(*validity)) : "None";
-    ensure(
-        validity == ValidityIndicator::Valid, [&] { return "a valid signature gives " + found; });
+    const auto verify = [&](const std::string& step, const Bytes& signed_data) {
+        return s
+            .go(step,
+                SignatureVerifyRequest{
+                    .unique_identifier = Id::of(id),
+                    .cryptographic_parameters = kit::padded(
+                        CryptographicAlgorithm::RSA, PaddingMethod::PKCS1V1_5,
+                        HashingAlgorithm::SHA256),
+                    .data = OperationData::of(signed_data),
+                    .signature_data = signature})
+            .validity_indicator;
+    };
+    const auto validity = verify("Signature Verify", data);
+    ensure(validity == ValidityIndicator::Valid, [&] {
+        return "a valid signature gives " + maybe_enum(validity);
+    });
+    const std::string what = "Signature Verify of altered data";
+    expect_invalid(s, what, [&] { return verify(what, kit::text_bytes("something else")); });
 }
 
 void other_formats(Session& s) {
@@ -1560,7 +1605,8 @@ void other_formats(Session& s) {
     s.check(
         AREA, "Private Key: PKCS#12", "Import an archive with a key and its certificate",
         "Register (Secret Data: the password); Import (Private Key, PKCS#12 key block, Link "
-        "PKCS#12 Password Link to the secret); Get; Get Attributes (Link)",
+        "PKCS#12 Password Link to the secret); Get; Get Attributes (Link); Get of the certificate "
+        "it links to, which must be the one of the archive",
         pkcs12_import);
     // The way Cosmian KMS documents: only against it (--vendor cosmian).
     if (s.server_is("cosmian")) {
@@ -1577,7 +1623,7 @@ void other_formats(Session& s) {
     s.check(
         AREA, "Certificate: X.509", "Signature Verify with a registered certificate",
         "Register (Certificate, X.509, RSA, Cryptographic Usage Mask Verify); Activate; Signature "
-        "Verify (PKCS#1 v1.5, SHA-256) with the certificate's identifier",
+        "Verify (PKCS#1 v1.5, SHA-256) with the certificate's identifier (valid, then altered data)",
         verify_with_certificate);
 }
 
