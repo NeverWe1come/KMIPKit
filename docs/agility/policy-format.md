@@ -44,7 +44,7 @@ field has, when they are few.
 
 The names come from the same tables of KMIP 2.0, 2.1 and 3.0 the library
 is generated from, so any field of any operation of the three versions can
-be named, and a value of one version only (`ML-DSA-65` is of 3.0) is
+be named ([where it is looked for](#where-a-field-is-looked-for)), and a value of one version only (`ML-DSA-65` is of 3.0) is
 known.
 
 ## The document
@@ -53,7 +53,7 @@ known.
 |---|---|---|
 | `format` | yes | `1`: the version of this format. A library reads only the formats it knows. |
 | `serial` | no | A whole number, 0 if not given, raised with every new version. A store that asks for [signed policies](#signed-policies) takes a new version only if its serial is higher than the one in force. |
-| `name` | yes | The policy's name: what refusals, warnings and logs say. In a [store](../agility.md#where-policies-are-kept-the-store), it is also how the policy is found: in a folder, the file that says it, whatever the file is called; on a KMIP server, the object named so. Any text but none: it is never a path. |
+| `name` | yes | The policy's name: what refusals, warnings and logs say. In a [store](../agility.md#where-policies-are-kept-the-store), it is also how the policy is found: in a folder, the file that says it, whatever the file is called; on a KMIP server, the object named so. Any text but none, of at most 1024 bytes: it is never a path. |
 | `deprecated` | no | `true` or `false` (the default). A version that says `true` takes the policy out of a [store's set](../agility.md#where-policies-are-kept-the-store): its rules no longer apply, and its recipes are gone (asking for one says the policy is deprecated). Raise `serial` with it; a later version without it restores the policy. The policy's rules and recipes may stay in the file as they were. The central server's `deprecate` and `restore` commands write these versions ([commands](central-server.md#commands)). |
 | `recipes` | no | How each kind of key is made: a mapping from a recipe's name to the recipe. |
 | `rules` | no | What is refused, warned of, required or filled in: a list of rules, applied in order. |
@@ -160,13 +160,19 @@ rules:
 
 ### Where a field is looked for
 
-A rule looks for its field **anywhere in the request**: among the
+A rule looks for its field **anywhere in the payload of the request**: among the
 attributes of a *Create*, inside the *Cryptographic Parameters* of an
 *Encrypt* or a *Sign*, in the *Common Attributes* or the *Private Key
 Attributes* of a *Create Key Pair*. One rule on *Cryptographic Algorithm*
 sees the algorithm of a key being made and the algorithm a *Sign* asks
 for. Every value the request has of that field is looked at: a request
-with two is refused if either is.
+with two is refused if either is. What is outside the payload is not looked
+at: the header of the message (*Maximum Response Size*, the credentials), and
+of a batch item its *Ephemeral*, its identifier and its extensions. A rule on
+one of those never applies.
+
+A value that may be a secret (a *Password*, any bytes) is compared all the
+same, and what a rule says of it has `(hidden)` in its place.
 
 A *Name* (and a *Rotate Name*) is compared by its text in every version:
 it is a structure up to KMIP 2.1, whose text is its *Name Value* (*Rotate
@@ -420,7 +426,9 @@ an attacker who controls the folder or the server could put back, is
 refused. Raise `serial` with every version. The store remembers the serial
 in force while it runs. A program that starts again takes the signed
 version it finds, unless it keeps its serials in a file of its own
-(`remember_serials` in Rust): then it takes only the version it had, or a
+(`remember_serials` in Rust; a version is put in force once its serial is
+written there, and while it cannot be, the policies count as unavailable):
+then it takes only the version it had, or a
 later one, and a policy it applied is not dropped because its file or its
 object is gone: the source counts as unavailable until it is given again,
 unless its last version taken was a deprecation. Off by default, since the library writes no file it was not

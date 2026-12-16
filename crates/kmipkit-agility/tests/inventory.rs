@@ -673,3 +673,31 @@ fn what_is_not_known_matters_only_to_a_key_the_rule_may_be_about() {
     shared.0.lock().unwrap().hides = both;
     assert!(unknown(today(&mut client, &length("RSA"))));
 }
+
+/// A connection to a server that says it located -1 objects.
+struct Negative(Shared);
+
+impl Transport for Negative {
+    fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, transport::Error> {
+        use kmipkit::ttlv::{Ttlv, Value, decode, encode};
+        fn below_zero(item: &mut Ttlv) {
+            if item.tag == Tag::LocatedItems {
+                item.value = Value::Integer(-1);
+            } else if let Value::Structure(fields) = &mut item.value {
+                fields.iter_mut().for_each(below_zero);
+            }
+        }
+        let mut answer = decode(&self.0.exchange(request)?).unwrap();
+        below_zero(&mut answer);
+        Ok(encode(&answer).unwrap())
+    }
+}
+
+#[test]
+fn a_number_of_keys_below_zero_is_not_all_of_them() {
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    guard.create_key(&mut client, "dek", "k").unwrap();
+    let mut client = Client::over(Negative(shared), Version::V2_1);
+    let inventory = inventory_of(&guard, &mut client).unwrap();
+    assert_eq!((inventory.keys.len(), inventory.complete), (1, false));
+}

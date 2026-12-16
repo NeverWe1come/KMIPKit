@@ -53,7 +53,8 @@ impl SignWith {
 #[non_exhaustive]
 pub struct KeySignature {
     /// The public key of the one that signed: its identifier and not its
-    /// name, which leads to another key after a rotation or a migration.
+    /// name, which leads to another key after a rotation or a migration, and
+    /// [`Guard::verify_dual`] refuses.
     pub public_key: Identifier,
     /// The signature.
     pub signature: Vec<u8>,
@@ -332,6 +333,19 @@ impl Guard {
                 checks: None,
             }
         };
+        for signature in signatures {
+            if !matches!(
+                signature.public_key,
+                Identifier::Id(_) | Identifier::Reference(_)
+            ) {
+                // The server would look each request up again, and a name may
+                // lead to another key by then.
+                return Err(KeyError::Client(Error::Refused(format!(
+                    "{} is not the identifier of a public key: a signature is verified by that, and not by a name",
+                    signature.public_key
+                ))));
+            }
+        }
         if one.public_key.to_string() == other.public_key.to_string()
             || one.signature == other.signature
         {
@@ -342,6 +356,7 @@ impl Guard {
         for tag in against.to_use().into_iter().chain([
             Tag::CryptographicParameters,
             Tag::Link,
+            Tag::PublicKeyLink,
             Tag::PrivateKeyLink,
         ]) {
             if !wanted.contains(&tag.into()) {
@@ -370,7 +385,18 @@ impl Guard {
             let before = match read {
                 Ok(read) => {
                     let private = match private_key(&read.attributes) {
-                        Some(id) => client.attributes(&id, wanted.clone()).await,
+                        Some(id) => {
+                            let found = client.attributes(&id, wanted.clone()).await;
+                            found.and_then(|found| {
+                                match is_pair_of(&signature.public_key, &read, &found) {
+                                    true => Ok(found),
+                                    false => Err(Error::Refused(format!(
+                                        "{id}, which the server says it is, is not a private key whose public key is that"
+                                    ))
+                                    .into()),
+                                }
+                            })
+                        }
                         None => {
                             Err(Error::Refused("the server does not say which is".into()).into())
                         }
@@ -404,6 +430,23 @@ impl Guard {
         }
         Ok(checks.try_into().expect("one of each of two"))
     }
+}
+
+/// Whether `private` says it is the private key of `id`, a public key that
+/// says so of itself.
+fn is_pair_of(
+    id: &Identifier,
+    public: &GetAttributesResponse,
+    private: &GetAttributesResponse,
+) -> bool {
+    let is = |read: &GetAttributesResponse, kind: ObjectType| {
+        read.attributes
+            .iter()
+            .any(|item| matches!(item, Attribute::ObjectType(found) if *found == kind))
+    };
+    is(public, ObjectType::PublicKey)
+        && is(private, ObjectType::PrivateKey)
+        && public_key(&private.attributes).is_some_and(|back| back.to_string() == id.to_string())
 }
 
 /// Why `signature`, of the public key with the attributes `public`, does not

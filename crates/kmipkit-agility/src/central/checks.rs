@@ -9,12 +9,12 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
 
-use kmipkit::Version;
 use kmipkit::protocol::message::{RequestBatchItem, RequestMessage, ResponseMessage};
 use kmipkit::protocol::operations::{Payload, QueryRequest};
 use kmipkit::spec::{Operation, QueryFunction};
 use kmipkit::transport::{Responder, Transport};
 use kmipkit::ttlv;
+use kmipkit::{Secret, Version};
 use serde_json::{Value as Json, json};
 
 use super::{CentralServer, Order, Reversed, State, lock};
@@ -168,7 +168,8 @@ fn show_kms(f: &mut std::fmt::Formatter<'_>, check: &KmsCheck) -> std::fmt::Resu
     }
     let width = |recipe: &str| shown(recipe).chars().count();
     let widest = report.recipes.iter().map(|recipe| width(&recipe.recipe));
-    let widest = widest.max().unwrap_or(0);
+    // A program says the names: one long one does not widen every line.
+    let widest = widest.max().unwrap_or(0).min(40);
     for recipe in &report.recipes {
         let name = shown(&recipe.recipe);
         writeln!(
@@ -271,6 +272,7 @@ fn exchange(
     let limits = lock(&connection.0).limits();
     let reply = connection
         .exchange(&request)
+        .map(Secret::new)
         .map_err(|error| error.to_string())?;
     let tree = ttlv::decode_with(&reply, &limits).map_err(|error| error.to_string())?;
     let response = ResponseMessage::decode(&tree).map_err(|error| error.to_string())?;

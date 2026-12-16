@@ -135,6 +135,14 @@ impl SigningKey {
         Ok(SigningKey(key))
     }
 
+    /// Its public key.
+    pub(crate) fn trusted(&self) -> Result<TrustedKey, SignatureError> {
+        self.0
+            .public_key_to_pem()
+            .map_err(|error| SignatureError(format!("no public key: {error}")))
+            .and_then(|pem| TrustedKey::from_pem(&pem))
+    }
+
     /// `text` signed: its lines, without a signature line it had and
     /// without blank lines at its end, each ending as the text's lines end
     /// (`\r\n` if it has any), and then the signature line. A key that

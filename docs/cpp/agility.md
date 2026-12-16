@@ -315,8 +315,8 @@ They fail as a rotation does, and with four statuses more of `AgilityError`:
 | `WrongData` | What the server encrypted is not the same data, or has no tag: keep the old. |
 | `NotVerified` | The signatures are not what was asked for. `checks()` is what each is; none if they were not looked at, being one key or one signature twice, or two keys of the same algorithm and length. |
 
-A migration has three kinds of problem more: `NotAsRecipe`, `NotLinked` and
-`OtherNames` ([what to do with each](../agility.md#replacing-a-key)). With
+A migration has two kinds of problem more than a rotation, `NotLinked` and
+`OtherNames`; both have `NotAsRecipe`, a new key that is not what was asked for ([what to do with each](../agility.md#replacing-a-key)). With
 `NameNotMoved` it stopped before its end: call it again. If the request that
 makes the key fails without an answer, the server may have made it: the next
 call finds it and says so. After it made the key, a migration does not throw

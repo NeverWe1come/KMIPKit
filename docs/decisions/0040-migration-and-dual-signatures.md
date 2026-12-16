@@ -52,7 +52,8 @@ with two keys. Measured on Cosmian KMS 5.30.0:
    does not get the name, the old one gets it back, and is read too.
 5. **Calling it again goes on, but only to a key that is proved to be the
    replacement**: one key waits, it is what the recipe says now, and the
-   links of both keys lead to each other and to nothing else. Anything else
+   links of both keys lead to each other and to nothing else. The rules are
+   asked again about the final name. Anything else
    is an error, `Unfinished`. It has the identifiers as data: the key with
    the name, the old keys and the new ones. It says that the old ones have
    the data and are not to be destroyed. It never makes a third key while one
@@ -83,7 +84,8 @@ with two keys. Measured on Cosmian KMS 5.30.0:
     the server is asked to open the new data. An error too: additional data,
     or a mode that authenticates, without a tag; a tag that does not depend
     on the additional data; GCM, CCM, CTR or ChaCha20 without the IV that was used; and
-    new data shorter than the old allows.
+    new data shorter than the old allows; and an IV that repeats that of
+    other data of the same key, in those modes.
 11. **The program keeps its data.** The library does not walk a database: the
     inventory says which keys are old, and the program re-encrypts what it
     keeps under them. Nothing says that the old data or the old key may go.
@@ -96,7 +98,8 @@ with two keys. Measured on Cosmian KMS 5.30.0:
     same algorithm and length: a server may keep one key under two
     identifiers, and does not say so. A *Compromised* pair never counts.
     *Revoke* changes the state of one key, so the private key is read by the
-    link of the public one; if the server does not say it, the signature does
+    link of the public one, and has to be a private key that leads back to
+    it; if the server does not say it, the signature does
     not count unless the program says `without_private_key`: a verifier that
     imported the public keys alone could otherwise never verify. A key the
     policies in force would not let be made today (algorithm, length, curve,

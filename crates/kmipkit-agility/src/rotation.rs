@@ -115,8 +115,9 @@ pub enum RotationProblemKind {
     NotMarked,
     /// Something could not be read, so it is not known to be right.
     Unread,
-    /// Of a migration: the server made a key that is not what the recipe
-    /// says. The name was not moved to it.
+    /// The server made a key that is not what the recipe says, or answered
+    /// with the one to replace. A rotation neither activates nor marks it; a
+    /// migration does not move the name to it.
     NotAsRecipe,
     /// Of a migration: the links between the old key and the new one could
     /// not be written, or one of the two has another: another program
@@ -685,6 +686,12 @@ pub(crate) async fn search(
         })
         .await?;
     let more = found.located_items.is_some_and(|count| count > 1);
+    if found.unique_identifiers.is_empty() && found.located_items.is_some_and(|count| count > 0) {
+        return Err(KeyError::NotKnown(format!(
+            "the server says it found a {} key named {name:?}, and does not say which",
+            wanted.name()
+        )));
+    }
     let mut keys = Vec::new();
     for id in found.unique_identifiers.into_iter().take(2) {
         let asked = [Tag::Name.into(), Tag::State.into()];
@@ -710,6 +717,24 @@ pub(crate) async fn search(
         keys.push((id, read));
     }
     Ok((keys, more))
+}
+
+/// [`search`], for who goes on from what it gives: an error if there is
+/// another key that is not among them.
+pub(crate) async fn search_all(
+    client: &mut AnyClient<'_>,
+    name: &str,
+    wanted: State,
+    also: &[AttributeReference],
+) -> Result<Vec<(Identifier, GetAttributesResponse)>, KeyError> {
+    match search(client, name, wanted, also).await? {
+        (keys, true) if keys.len() < 2 => Err(KeyError::Several(format!(
+            "the server says that more than one {} key is named {name:?}, and gives only {}",
+            wanted.name(),
+            keys[0].0
+        ))),
+        (keys, _) => Ok(keys),
+    }
 }
 
 /// The one *Active* key named `name`, and `also` of its attributes.
@@ -749,7 +774,7 @@ pub(crate) async fn key(client: &mut AnyClient<'_>, name: &str) -> Result<Identi
 struct InUse {
     key: Created,
     read: GetAttributesResponse,
-    /// The names of its public key, if it has one that is known.
+    /// The names of its public key, if it has one.
     public_names: Vec<String>,
 }
 
@@ -802,6 +827,12 @@ async fn in_use(
         public_key: public_key(&read.attributes).filter(|_| pair),
         unique_identifier: id,
     };
+    if pair && key.public_key.is_none() {
+        return Err(KeyError::NotKnown(format!(
+            "the server does not say which is the public key of {who} and both are replaced: nothing is done without knowing that it is what the recipe {:?} says",
+            recipe.name()
+        )));
+    }
     let mut public_names = Vec::new();
     if let Some(public) = &key.public_key {
         let read = client.attributes(public, to_compare()).await?;
@@ -819,7 +850,8 @@ async fn in_use(
 }
 
 /// What a new key has to be.
-pub(crate) struct Wanted {
+pub(crate) struct Wanted<'a> {
+    pub(crate) recipe: &'a Recipe,
     pub(crate) mark: Option<(PolicyTag, Attribute)>,
     /// Whether it waits for its *Offset* to be *Active*.
     pub(crate) waits: bool,
@@ -869,7 +901,9 @@ impl Guard {
     /// algorithm, length or usage mask is not the recipe's, or is not known;
     /// if its mark names another recipe (a key without a mark, or with one
     /// that names none, is compared only by its attributes); or if the new
-    /// key could not protect data, for the dates *Re-key* gives it. Each is a
+    /// key could not protect data, for the dates *Re-key* gives it; of a pair,
+    /// both keys are looked at, so the server has to say which the public one
+    /// is. Each is a
     /// [`KeyError`]. Once the new key is made it does not fail: what goes
     /// wrong then is in [`Rotated::problems`]. **Look at them**: with
     /// [`NameNotMoved`](RotationProblemKind::NameNotMoved), say, the new key
@@ -1023,6 +1057,7 @@ impl Guard {
             }
         };
         let wanted = Wanted {
+            recipe,
             mark,
             waits: options.offset.is_some_and(|seconds| seconds > 0),
             every: recipe.rotate_every(),
@@ -1037,44 +1072,55 @@ impl Guard {
             problems: Vec::new(),
         };
         let problems = &mut rotated.problems;
+        let (new, old_key) = (&rotated.created, &rotated.replaced);
+        let ids = |key: &Created| {
+            let ids = std::iter::once(&key.unique_identifier).chain(&key.public_key);
+            ids.map(Identifier::to_string).collect::<Vec<_>>()
+        };
+        let before = ids(old_key);
+        if let Some(same) = ids(new).into_iter().find(|id| before.contains(id)) {
+            // To finish it would be to write on the key that has the data.
+            problems.push(RotationProblem {
+                kind: RotationProblemKind::NotAsRecipe,
+                message: format!(
+                    "the server said that the new key is {same}, which is the one to replace: there may be no new key"
+                ),
+            });
+            return Ok(rotated);
+        }
         let names = [name.to_string()];
-        let id = &rotated.created.unique_identifier;
-        rotated.state = self.finish(client, id, &names, &wanted, problems).await;
-        if let Some(id) = &rotated.created.public_key {
-            let names = &old.public_names;
-            rotated.public_state = self.finish(client, id, names, &wanted, problems).await;
+        let (id, kind) = (&new.unique_identifier, kind_of(recipe));
+        rotated.state = self
+            .finish(client, id, kind, &names, &wanted, problems)
+            .await;
+        if let Some(id) = &new.public_key {
+            let (kind, names) = (ObjectType::PublicKey, &old.public_names);
+            rotated.public_state = self
+                .finish(client, id, kind, names, &wanted, problems)
+                .await;
         }
         let id = &rotated.replaced.unique_identifier;
         rotated.replaced_state = left(client, id, wanted.waits, &names, problems).await;
-        match &rotated.replaced.public_key {
-            Some(id) => {
-                let names = &old.public_names;
-                rotated.replaced_public_state =
-                    left(client, id, wanted.waits, names, problems).await;
-            }
-            None if pair => problems.push(RotationProblem {
-                kind: RotationProblemKind::Unread,
-                message: format!(
-                    "the server does not say which is the public key of {id}: whether the new one has its name was not looked at, nor its state"
-                ),
-            }),
-            None => {}
+        if let Some(id) = &rotated.replaced.public_key {
+            let names = &old.public_names;
+            rotated.replaced_public_state = left(client, id, wanted.waits, names, problems).await;
         }
         Ok(rotated)
     }
 
-    /// Leaves the new key `id` *Active*, unless it waits for its *Offset*,
-    /// and with the mark; and looks at whether it has the `names` of the old
+    /// Leaves the new key `id`, if it is what the recipe says, *Active*,
+    /// unless it waits for its *Offset*, and with the mark; and looks at whether it has the `names` of the old
     /// one, and dates that let it be used. Its state.
     pub(crate) async fn finish(
         &self,
         client: &mut AnyClient<'_>,
         id: &Identifier,
+        kind: ObjectType,
         names: &[String],
-        wanted: &Wanted,
+        wanted: &Wanted<'_>,
         problems: &mut Vec<RotationProblem>,
     ) -> Option<State> {
-        use RotationProblemKind::{Dates, NameNotMoved, NotActive, Unread};
+        use RotationProblemKind::{Dates, NameNotMoved, NotActive, NotAsRecipe, Unread};
         let mut problem = |kind, message| problems.push(RotationProblem { kind, message });
         let mark = wanted.mark.as_ref();
         let place = mark.and_then(|(tag, _)| tag::reference(*tag));
@@ -1111,12 +1157,42 @@ impl Guard {
             }
         }
         let mut now = state(&read.attributes);
+        let (recipe, version) = (wanted.recipe, client.version());
+        let who = format!("the new key {id}");
+        if let Err(why) = as_recipe(&read, recipe, kind, self.tag(), version, &who) {
+            // It is neither put in use nor said to be of the policies.
+            match why {
+                KeyError::NotAsRecipe(why) => problem(NotAsRecipe, why),
+                other => problem(Unread, other.to_string()),
+            }
+            if let Some((_, mark)) = mark {
+                let why = "it is not known to be what the recipe says";
+                self.not_marked(id, mark, why, problems);
+            }
+            return now;
+        }
         if now == Some(State::PreActive) && !wanted.waits {
             let request = ActivateRequest {
                 unique_identifier: Some(id.clone()),
             };
-            match client.send(&request).await {
-                Ok(_) => now = Some(State::Active),
+            // Asked again: it may say it did, and not have done it.
+            let activated = match client.send(&request).await {
+                Ok(_) => client.attributes(id, [Tag::State.into()]).await,
+                Err(error) => Err(error),
+            };
+            match activated.map(|read| state(&read.attributes)) {
+                Ok(read) => {
+                    now = read;
+                    if now != Some(State::Active) {
+                        let found = now.map_or("not said", State::name);
+                        problem(
+                            NotActive,
+                            format!(
+                                "the server said it activated the new key {id}, and its state is {found}"
+                            ),
+                        );
+                    }
+                }
                 Err(error) => problem(
                     NotActive,
                     format!("the new key {id} could not be activated: {error}"),
