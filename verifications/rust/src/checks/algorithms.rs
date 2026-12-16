@@ -2489,7 +2489,7 @@ fn wrapping(s: &mut Session) {
             )?;
             // Nothing is encrypted: the key is there, as it is.
             let found = match &block.key_value {
-                Some(KeyValue::Wrapped(bytes)) => bytes.clone(),
+                Some(KeyValue::Wrapped(bytes)) => bytes.to_vec(),
                 _ => kit::block_bytes(block)?,
             };
             ensure(found == key_material, || "Get returned other key material".into())?;

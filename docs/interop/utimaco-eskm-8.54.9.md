@@ -972,8 +972,8 @@ are not passes:
   the replaced key has no *Rotate Latest*, but neither has its replacement
   (E24).
 
-**Second note of 2026-12-16.** More checks are stricter since that day, in the
-Rust verification, and this run was not repeated. The results above are those
+**Second note of 2026-12-16.** More checks are stricter since that day, and
+this run was not repeated. The results above are those
 of the run. The passes of these checks do not prove all the row says, and do
 not count until it is:
 

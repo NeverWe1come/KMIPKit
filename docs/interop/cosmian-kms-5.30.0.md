@@ -35,9 +35,9 @@ The same verification written in C, Java, Python and Go gives the same
 report against this server, line for line but for the notes
 ([interop.md](../interop.md#the-complete-verification)).
 
-**Note of 2026-12-16.** The tables and the checks below are those of the Rust
-verification after its checks were made stricter, which the other languages
-do not have yet: theirs still say 1834 and 801. Six outcomes changed, all over
+**Note of 2026-12-16.** The tables and the checks below are those of the
+verification after its checks were made stricter, in the seven languages:
+before, 1834 and 801. Six outcomes changed, all over
 JSON and from "pass" to "flexible only": *Login*, *Logout* and the ticket of
 *Credential*, in 2.0 and 2.1. They ended in a *Query*, which a server may
 answer to anybody, and now in a *Create*, whose mask this server does not read

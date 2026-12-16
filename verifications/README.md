@@ -273,8 +273,7 @@ and those of Rust, C, Java, Python and Go, against Utimaco ESKM, on
 2026-12-11, before the table *Crypto-agility* existed.
 
 - **Cosmian KMS 5.30.0**, in KMIP 2.0 and 2.1, over TTLV and JSON: of 3714
-  checks, 1828 pass the standard way and 807 more only the flexible way (1834
-  and 801 with the programs other than Rust, until they have its checks), 443
+  checks, 1828 pass the standard way and 807 more only the flexible way, 443
   are refused, 4 are library errors, 326 wrong results and 306 not in the
   version (most of them, of KMIP 3.0). Over JSON almost every check passes
   only the flexible way, because the server refuses masks by name.
