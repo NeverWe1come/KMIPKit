@@ -1735,6 +1735,8 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           done < "$RUNNER_TEMP/publish.txt"
 
+  # NuGet, by its trusted publishing: the job proves who it is with GitHub's
+  # token (OIDC) and gets a key that lasts about an hour; none is stored.
   nuget:
     name: NuGet
     needs: [plan, publish]
@@ -1746,7 +1748,9 @@ jobs:
     environment:
       name: nuget
       url: https://www.nuget.org/packages/${{ contains(fromJSON(needs.publish.outputs.released || '[]'), 'csharp') && 'KmipKit' || 'KmipKit.Agility' }}
-    permissions: {}
+    permissions:
+      # Trusted publishing.
+      id-token: write
     env:
       RELEASED: ${{ needs.publish.outputs.released }}
       VERSIONS: ${{ needs.plan.outputs.versions }}
@@ -1759,16 +1763,30 @@ jobs:
           name: release-csharp
           path: released
       # The core's first: the other asks for exactly that version.
-      - name: Push to NuGet
+      - name: What to push
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_USER: ${{ vars.NUGET_USER }}
         run: |
           set -euo pipefail
+          if [ -z "$NUGET_USER" ]; then
+            echo "::error::the environment nuget has no variable NUGET_USER, the nuget.org user name of the trusted publishing policy (docs/releases.md, NuGet)"
+            exit 1
+          fi
           for each in "csharp KmipKit" "csharp-agility KmipKit.Agility"; do
             read -r package name <<< "$each"
             printf '%s' "$RELEASED" | grep -q "\"$package\"" || continue
             echo "$package $name $(printf '%s' "$VERSIONS" | jq -r --arg p "$package" '.[$p]')"
           done > "$RUNNER_TEMP/publish.txt"
+      # Right before the push: the key is short-lived.
+      - uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        id: login
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - name: Push to NuGet
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          set -euo pipefail
           while read -r package name version; do
             file="$name.$version.nupkg"
             dotnet nuget push "released/$package/$file" \

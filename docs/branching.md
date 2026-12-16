@@ -345,7 +345,7 @@ maintainer applies them with GitHub's API.
 | `release/**`, `hotfix/**` | Never force-pushed, never deleted. | No one |
 | `release/**`, `hotfix/**` | Changed by pull request: one approval, the code owners' review, approval after the last push, conversations resolved, the checks below passed with the branch up to date. | The administrators (the maintainer), who may push directly |
 | `fix/**`, `feature/**`, `chore/**`, `doc/**` and every other branch | None | |
-| Tags `rust-v*`, `c-v*`, `java-v*`, `csharp-v*`, `cpp-v*`, `python-v*`, `bindings/go/v*`, `probe-v*`, `rust-agility-v*`, `c-agility-v*`, `java-agility-v*`, `csharp-agility-v*`, `cpp-agility-v*`, `python-agility-v*`, `bindings/go-agility/v*` | Never moved, never deleted. The ruleset does not name `csharp-v*`, `cpp-v*` and the seven of crypto-agility yet: to be added before their first release. | No one |
+| Tags `rust-v*`, `c-v*`, `java-v*`, `csharp-v*`, `cpp-v*`, `python-v*`, `bindings/go/v*`, `probe-v*`, `rust-agility-v*`, `c-agility-v*`, `java-agility-v*`, `csharp-agility-v*`, `cpp-agility-v*`, `python-agility-v*`, `bindings/go-agility/v*` | Never moved, never deleted. | No one |
 | The same tags | Not restricted on creation: in a repository of a personal account GitHub does not let GitHub Actions go around a ruleset, so a rule on who creates them would stop the release workflow too. Anyone with write access could create one; the release workflow and the maintainer are the only ones who should. | |
 | Branch names | Not restricted on creation: GitHub refuses a rule on branch names on this plan. Enforced on pull requests by the check `branch names` ([what checks the names](#what-checks-the-names)). | |
 
@@ -368,5 +368,4 @@ workflows of a first-time contributor wait for the maintainer's approval;
 the token of a workflow is read-only unless the workflow asks for more.
 The registries' environments (`crates-io`, `pypi`, `maven-central`, `nuget`)
 accept `main`, `release/*` and `hotfix/*`, and each waits for the
-maintainer's approval ([registries](releases.md#environments-and-secrets));
-`nuget` is still to be made, before the first release of C#.
+maintainer's approval ([registries](releases.md#environments-and-secrets)).

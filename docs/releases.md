@@ -474,15 +474,11 @@ From then on `kmipkit-probe` is released as the others are.
 The seven packages of crypto-agility use what no release of the core up to
 0.4.0 has: they come after its 1.0.0. First, once:
 
-1. **PyPI**: the pending publisher of `kmipkit-agility` ([PyPI](#pypi)).
-2. **NuGet**: the environment `nuget` and its key, for both ids
-   ([NuGet](#nuget)).
-3. **GitHub**, *Settings > Rules > Rulesets*, the ruleset of the release tags,
-   *Target tags > Add target > Include by pattern*, each of
-   `csharp-v*`, `cpp-v*`, `rust-agility-v*`, `c-agility-v*`,
-   `java-agility-v*`, `csharp-agility-v*`, `cpp-agility-v*`,
-   `python-agility-v*` and `bindings/go-agility/v*`.
-4. **Maven Central**: nothing. The namespace `io.github.kmipkit`, the token and
+1. **PyPI**: the publisher of `kmipkit`, with the owner `garaguv`, and the
+   pending one of `kmipkit-agility` ([PyPI](#pypi)).
+2. **NuGet**: the account, its trusted publishing policy and the variable
+   `NUGET_USER` ([NuGet](#nuget)).
+3. **Maven Central**: nothing. The namespace `io.github.kmipkit`, the token and
    the key are the same.
 
 Then, in this order:
@@ -529,7 +525,7 @@ described below ([what is set up](#what-is-set-up)). The reasons are in [decisio
 | `rust` | crates.io | [`kmipkit`](https://crates.io/crates/kmipkit) | `crates-io` | `crates-io` | crates.io's trusted publishing: no secret ([crates.io](#cratesio)) |
 | `python` | PyPI | [`kmipkit`](https://pypi.org/project/kmipkit/) | `pypi` | `pypi` | PyPI's trusted publishing: no secret ([PyPI](#pypi)) |
 | `java` | Maven Central | `io.github.kmipkit:kmipkit` | `maven-central` | `maven-central` | A Central Portal user token and the project's GPG key, as secrets ([Maven Central](#maven-central)) |
-| `csharp` | NuGet | [`KmipKit`](https://www.nuget.org/packages/KmipKit) | `nuget` | `nuget` | `NUGET_API_KEY` secret ([NuGet](#nuget)) |
+| `csharp` | NuGet | [`KmipKit`](https://www.nuget.org/packages/KmipKit) | `nuget` | `nuget` | NuGet's trusted publishing: no secret ([NuGet](#nuget)) |
 | `probe` | crates.io | [`kmipkit-probe`](https://crates.io/crates/kmipkit-probe) | `crates-io` | `crates-io` | As `rust`; the first publish was by hand ([how](#the-first-release-of-the-probe)) |
 | `rust-agility` | crates.io | `kmipkit-agility` | `crates-io` | `crates-io` | As `rust`; the first publish is by hand ([how](#the-first-release-of-crypto-agility)) |
 | `python-agility` | PyPI | `kmipkit-agility` | `pypi` | `pypi` | As `python` |
@@ -598,7 +594,7 @@ of that environment, after its approval.
 | `crates-io` | None ([crates.io](#cratesio)) |
 | `pypi` | None ([PyPI](#pypi)) |
 | `maven-central` | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` ([Maven Central](#maven-central)) |
-| `nuget` | `NUGET_API_KEY` ([NuGet](#nuget)), for both ids |
+| `nuget` | None; one variable, `NUGET_USER` ([NuGet](#nuget)) |
 
 Each has the same protection: *Settings > Environments > (the
 environment)*, *Required reviewers*: the maintainer; *Deployment branches
@@ -614,26 +610,22 @@ any protection.
 
 ### What is set up
 
-As last checked, on 2026-12-12, after the fourth release (0.4.0 of the
+As last checked, on 2026-12-17 (the publications on 2026-12-12, after the fourth release (0.4.0 of the
 first five packages and 0.2.0 of the probe, run
 [48992733955](https://github.com/garaguv/KMIPKit/actions/runs/48992733955),
 and its crates to crates.io, run
-[48996692511](https://github.com/garaguv/KMIPKit/actions/runs/48996692511)):
+[48996692511](https://github.com/garaguv/KMIPKit/actions/runs/48996692511))):
 
 | Registry | Done | Still to do |
 |---|---|---|
-| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) with no secret; the trusted publisher of both crates (`garaguv/KMIPKit`, `release.yml`, environment `crates-io`); `kmipkit` 0.1.0 to 0.4.0 published (0.1.0 to 0.3.0 with a token, deleted and revoked on 2026-12-11; 0.4.0 by trusted publishing); `kmipkit-probe` 0.1.0 (by hand) and 0.2.0 (trusted publishing). | The trusted publisher of both crates was set with the owner `NeverWe1come`: set it again with `garaguv` before the next release. `kmipkit-agility`: its first publish and then its trusted publisher ([how](#the-first-release-of-crypto-agility)). |
+| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) with no secret; the trusted publisher of `kmipkit` and of `kmipkit-probe` (`garaguv/KMIPKit`, `release.yml`, environment `crates-io`); `kmipkit` 0.1.0 to 0.4.0 published (0.1.0 to 0.3.0 with a token, deleted and revoked on 2026-12-11; 0.4.0 by trusted publishing); `kmipkit-probe` 0.1.0 (by hand) and 0.2.0 (trusted publishing). | `kmipkit-agility`: its first publish and then its trusted publisher ([how](#the-first-release-of-crypto-agility)). |
 | PyPI | The trusted publisher (project `kmipkit`, `garaguv/KMIPKit`, `release.yml`, environment `pypi`); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`); `kmipkit` 0.1.0 to 0.4.0 published (each a sdist and five wheels). | The trusted publisher was set with the owner `NeverWe1come`: set it again with `garaguv` before the next release. The pending publisher of `kmipkit-agility`. |
 | Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central), found on keyserver.ubuntu.com on 2026-12-10; the namespace `io.github.kmipkit`, *Verified* through the GitHub organisation `KMIPKit`; `io.github.kmipkit:kmipkit` 0.1.0 to 0.4.0 uploaded and validated, published by Central. | Nothing. |
-| NuGet | Nothing (checked on 2026-12-15). | Before the first release of C#: the environment `nuget`, with its approval and its branches, and its secret `NUGET_API_KEY`, for `KmipKit` and `KmipKit.Agility`. |
+| NuGet | The environment `nuget` (approval; `main`, `release/*`, `hotfix/*`), with no secret. | Before the first release of C#: the account on nuget.org, its trusted publishing policy, and the variable `NUGET_USER` of the environment ([NuGet](#nuget)). |
 | Go | Nothing is needed; proxy.golang.org serves `v0.1.0` to `v0.4.0`. | |
 
-The release tags of the six packages, `probe-v*` included since 2026-12-11,
-are protected: none can be moved or deleted
-([what GitHub enforces](branching.md#what-github-enforces)). The ruleset does
-not name `csharp-v*`, `cpp-v*` and the seven of crypto-agility yet: they are
-added to it before their first release
-([the list](#the-first-release-of-crypto-agility)).
+The release tags of the fifteen packages are protected: none can be moved or
+deleted ([what GitHub enforces](branching.md#what-github-enforces)).
 
 ### crates.io
 
@@ -844,25 +836,30 @@ and no native library: `kmipkit_c` comes from a C release archive or a build
 The `csharp` job packs the package deterministically with
 `dotnet pack bindings/csharp/src/KmipKit/KmipKit.csproj -c Release -p:ContinuousIntegrationBuild=true`
 and attaches `KmipKit.X.Y.Z.nupkg` to the GitHub release. After approval in the
-`nuget` environment, the `nuget` job runs:
+`nuget` environment, the `nuget` job logs in with NuGet's
+[trusted publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing)
+(the action `NuGet/login`), which gives it a key that lasts about an hour, kept
+nowhere, and runs with it:
 
 ```sh
 dotnet nuget push "released/csharp/KmipKit.$version.nupkg" \
   --source https://api.nuget.org/v3/index.json \
-  --api-key "$NUGET_API_KEY" \
+  --api-key <the key of this run> \
   --skip-duplicate
 ```
 
 `--skip-duplicate` makes re-running the job idempotent. Before the first
 release:
 
-1. On [nuget.org](https://www.nuget.org), *API Keys > Create*: *Key Name*
-   `KMIPKit releases`; *Expires In*, the shortest that suits; *Package Owner*,
-   the maintainer; *Select Scopes*, *Push* with *Push new packages and package
-   versions*; *Glob Pattern* `KmipKit*`, which is both ids.
-2. In GitHub, the environment `nuget`
-   ([above](#environments-and-secrets)), with that key as its secret
-   `NUGET_API_KEY`. When the key expires, a new one takes its place.
+1. On [nuget.org](https://www.nuget.org), sign in (the first time, that makes
+   the account), and in *Trusted Publishing*, from the menu of the user name,
+   add a policy: *Package Owner*, the maintainer's account; *Repository Owner*
+   `garaguv`; *Repository* `KMIPKit`; *Workflow File* `release.yml` (the name
+   only); *Environment* `nuget`. It is for every package of that owner: one
+   policy does for both ids, also before they exist.
+2. In GitHub, *Settings > Environments > nuget > Environment variables > Add
+   environment variable*: `NUGET_USER`, the user name on nuget.org (not the
+   email address). Without it the job stops and says so.
 
 ### Go
 

@@ -254,8 +254,8 @@ The workflows themselves follow rules too: every action is named by its
 commit, not by a tag that can move; jobs have the least permissions they
 need; cargo always runs with `--locked`
 ([security](security.md#what-ci-checks)). No workflow that checks a change
-uses a secret. The release workflow uses five, all in its registry jobs,
-each kept in a GitHub environment that gives it only to a job of that
+uses a secret. The release workflow uses four, all in the job of Maven
+Central, kept in a GitHub environment that gives them only to a job of that
 environment, after the maintainer approves the job, and only on `main`,
 `release/*` and `hotfix/*`. That protection is a setting of each
 environment, not of a file
@@ -265,7 +265,7 @@ environment, not of a file
 |---|---|
 | `crates-io` | None: crates.io's trusted publishing |
 | `maven-central` | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` |
-| `nuget` (not made yet: before the first release of C#) | `NUGET_API_KEY` |
+| `nuget` | None: NuGet's trusted publishing |
 
 PyPI needs none: its job uses trusted publishing. The crates.io job would
 use a `CARGO_REGISTRY_TOKEN` if its environment had one; it has none.
