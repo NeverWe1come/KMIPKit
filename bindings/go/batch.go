@@ -239,7 +239,7 @@ func (b *Batch) fill(a *arena, batch *C.kmip_batch) (*sentBatch, error) {
 			return nil, a.err
 		}
 		var receipt C.size_t
-		if status := C.kmip_batch_add(batch, C.uint32_t(entry.request.Op()), request, &receipt, &failure); status != C.KMIP_STATUS_OK {
+		if status := C.kmip_batch_add(batch, C.uint32_t(entry.request.requestOf()), request, &receipt, &failure); status != C.KMIP_STATUS_OK {
 			return nil, newError(status, failure)
 		}
 		if entry.ephemeral {
@@ -259,19 +259,21 @@ func (s *sentBatch) read(results *C.kmip_batch_results) *BatchResults {
 	a := newArena()
 	defer a.free()
 	for n, entry := range s.entries {
-		operation := entry.request.Op()
-		response := entry.response
-		if response == nil {
-			response = NewResponse(operation)
+		operation := entry.request.requestOf()
+		into := entry.response
+		if into == nil {
+			into = NewResponse(operation)
 		}
-		c := response.newC(a)
+		c := into.newC(a)
 		var failure *C.kmip_error
 		status := C.kmip_batch_get(results, s.receipts[n], C.uint32_t(operation), c, &failure)
 		if status != C.KMIP_STATUS_OK {
 			out.errs[n] = newError(status, failure)
 			continue
 		}
-		response.fromC(c)
+		if entry.response != nil {
+			entry.response.fromC(c)
+		}
 		C.kmip_response_free(c)
 	}
 	for _, encoding := range []Encoding{EncodingTTLV, EncodingJSON, EncodingXML} {

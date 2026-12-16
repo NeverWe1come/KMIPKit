@@ -109,6 +109,7 @@ func rotate(ctx context.Context, client *kmipkit.Client, guard *agility.Guard, n
 	if err != nil {
 		return err
 	}
+	defer read.Wipe()
 	fmt.Println("the old order is read:", bytes.Equal(read.Data, order))
 	// [/rotate]
 	return nil

@@ -22,8 +22,10 @@ import (
 type Request interface {
 	// Op is the operation the request is of.
 	Op() Operation
+	// requestOf is Op, which another package can write again and this one
+	// not: it says which C structure toC writes. A response has none.
+	requestOf() Operation
 	toC(a *arena) unsafe.Pointer
-	fromC(p unsafe.Pointer)
 }
 
 // Response is the response of an operation: a *CreateResponse, a
@@ -31,8 +33,9 @@ type Request interface {
 type Response interface {
 	// Op is the operation the response is of.
 	Op() Operation
+	// responseOf is Op, as requestOf of a Request.
+	responseOf() Operation
 	newC(a *arena) unsafe.Pointer
-	toC(a *arena) unsafe.Pointer
 	fromC(p unsafe.Pointer)
 }
 
@@ -173,6 +176,7 @@ type operations struct {
 // losing the connection); Options.Timeout bounds how long it waits.
 type Client struct {
 	operations
+	self     *Client
 	mu       sync.Mutex
 	held     *clientHeld
 	cleanup  runtime.Cleanup
@@ -185,10 +189,44 @@ type Client struct {
 type clientHeld struct {
 	client    *C.kmip_client
 	handles   optionHandles
-	transport cgo.Handle
+	transport *callerTransport
 	pool      *poolHeld
 }
 
+// callerTransport is the transport of a ClientOver. The library lets go of
+// it inside a call, or while the client is freed, which has the lock of the
+// client: its Close, which may use the client, is called after that.
+type callerTransport struct {
+	Transport
+	letGo bool
+}
+
+// close closes the transport once the library has let go of it, once. It
+// is called without the lock of the client.
+func (t *callerTransport) close() {
+	if t != nil {
+		closeTransport(t.Transport)
+	}
+}
+
+// letGo is the transport to close, if the library has let go of it since
+// the last time.
+func (h *clientHeld) letGo() *callerTransport {
+	if h == nil || h.transport == nil || !h.transport.letGo {
+		return nil
+	}
+	transport := h.transport
+	h.transport = nil
+	return transport
+}
+
+// collected frees what a client that was never closed held.
+func (h *clientHeld) collected() {
+	h.free()
+	h.letGo().close()
+}
+
+// free frees it all; then letGo has the transport to close.
 func (h *clientHeld) free() {
 	// A client lent by a pool goes back to it, which sets on the
 	// connection what the pool's options say (its Options.Trace and
@@ -196,9 +234,9 @@ func (h *clientHeld) free() {
 	// SetTrace and SetRequestHook gave can go.
 	C.kmip_client_free(h.client)
 	h.handles.delete()
-	// The transport's handle is deleted by its close function, which the
-	// library calls once: in kmip_client_free, or earlier, when an
-	// exchange fails.
+	// The transport's handle is deleted by its close function (goClose),
+	// which the library calls once: in kmip_client_free, or earlier, when
+	// an exchange fails.
 	if h.pool != nil {
 		h.pool.returned()
 	}
@@ -206,8 +244,9 @@ func (h *clientHeld) free() {
 
 func newClient(held *clientHeld) *Client {
 	c := &Client{held: held, version: Version(C.kmip_client_version(held.client))}
+	c.self = c
 	c.operations.send = c.SendWith
-	c.cleanup = runtime.AddCleanup(c, (*clientHeld).free, held)
+	c.cleanup = runtime.AddCleanup(c, (*clientHeld).collected, held)
 	return c
 }
 
@@ -234,7 +273,7 @@ func Connect(options *Options) (*Client, error) {
 // double, for ClientOver and AsyncPoolOver. Exchange is given one request
 // message in TTLV, erased when it returns, and returns the
 // whole response message in TTLV. If the value is also an io.Closer, Close
-// is called once: when an exchange fails (Exchange returns an error or
+// is called once, and may use the client: when an exchange fails (Exchange returns an error or
 // panics), since a late answer must not be read as the answer to the next
 // request, or else when the client or the pool is closed. A response that comes back
 // keeps the transport, even one that cannot be read.
@@ -254,29 +293,34 @@ func ClientOver(transport Transport, version Version) (*Client, error) {
 	if transport == nil {
 		return nil, argumentError("no transport")
 	}
-	handle := cgo.NewHandle(transport)
+	held := &clientHeld{transport: &callerTransport{Transport: transport}}
+	handle := cgo.NewHandle(held.transport)
 	var client *C.kmip_client
 	var failure *C.kmip_error
 	if status := C.kmipkit_go_client_over(C.uintptr_t(handle), C.uint32_t(version), &client, &failure); status != C.KMIP_STATUS_OK {
 		// The library has called close, which deleted the handle: it does so
 		// as soon as it has read the transport, whether the client is made
 		// or not.
+		held.letGo().close()
 		return nil, newError(status, failure)
 	}
-	return newClient(&clientHeld{client: client, transport: handle}), nil
+	held.client = client
+	return newClient(held), nil
 }
 
 // Close closes the connection, or gives it back to its pool. Closing twice
 // does nothing.
 func (c *Client) Close() error {
+	c = original(c.self, c)
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.held == nil {
-		return nil
+	held := c.held
+	if held != nil {
+		c.cleanup.Stop()
+		held.free()
+		c.held = nil
 	}
-	c.cleanup.Stop()
-	c.held.free()
-	c.held = nil
+	c.mu.Unlock()
+	held.letGo().close()
 	return nil
 }
 
@@ -321,10 +365,27 @@ func (c *Client) TLSDetails() (TLSDetails, bool) {
 	return details, err == nil && details.Version != ""
 }
 
+// original is what a copy of the struct at value was made of, self; the
+// value itself if it is not a copy. What a Client, an AsyncPool, a Listener
+// or a Connection holds outside Go is freed once, by the original, whose
+// lock and pointer its copies (which go vet reports) use too.
+func original[T any](self, value *T) *T {
+	if self != nil {
+		return self
+	}
+	return value
+}
+
 // with runs f with the C client, one goroutine at a time.
 func (c *Client) with(f func(client *C.kmip_client) error) error {
+	c = original(c.self, c)
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	defer func() {
+		// An exchange that failed closes the transport.
+		failed := c.held.letGo()
+		c.mu.Unlock()
+		failed.close()
+	}()
 	if c.held == nil {
 		return errClosed("client")
 	}
@@ -345,9 +406,11 @@ func (c *Client) SendWith(ctx context.Context, request Request, response Respons
 	if err := check(ctx, request, response); err != nil {
 		return err
 	}
-	if response == nil {
-		// Only the success matters to the caller.
-		response = NewResponse(request.Op())
+	into := response
+	if into == nil {
+		// Only the success matters to the caller: the library needs where to
+		// write, and nothing of it, a key perhaps, is copied into Go.
+		into = NewResponse(request.requestOf())
 	}
 	return c.with(func(client *C.kmip_client) error {
 		a := newArena()
@@ -357,14 +420,16 @@ func (c *Client) SendWith(ctx context.Context, request Request, response Respons
 		if a.err != nil {
 			return a.err
 		}
-		out := response.newC(a)
+		out := into.newC(a)
 		var failure *C.kmip_error
-		status := C.kmip_send_with(client, C.uint32_t(request.Op()), r, call, out, &failure)
+		status := C.kmip_send_with(client, C.uint32_t(request.requestOf()), r, call, out, &failure)
 		if status != C.KMIP_STATUS_OK {
 			return newError(status, failure)
 		}
 		defer C.kmip_response_free(out)
-		response.fromC(out)
+		if response != nil {
+			response.fromC(out)
+		}
 		return nil
 	})
 }
@@ -392,8 +457,8 @@ func check(ctx context.Context, request Request, response Response) error {
 	if response != nil && isNil(response) {
 		return argumentError("a nil %T for the response: pass nil, or a response to fill", response)
 	}
-	if response != nil && response.Op() != request.Op() {
-		return argumentError("a response of %v for a request of %v", response.Op(), request.Op())
+	if response != nil && response.responseOf() != request.requestOf() {
+		return argumentError("a response of %v for a request of %v", response.responseOf(), request.requestOf())
 	}
 	return nil
 }
@@ -423,7 +488,7 @@ func (c *Client) SendRaw(ctx context.Context, request Request, options *CallOpti
 		}
 		var out *C.kmip_item
 		var failure *C.kmip_error
-		status := C.kmip_send_raw(client, C.uint32_t(request.Op()), r, call, &out, &failure)
+		status := C.kmip_send_raw(client, C.uint32_t(request.requestOf()), r, call, &out, &failure)
 		if status != C.KMIP_STATUS_OK {
 			return newError(status, failure)
 		}
@@ -452,7 +517,7 @@ func (c *Client) ValidateRequest(request Request, options *CallOptions) error {
 			return a.err
 		}
 		var failure *C.kmip_error
-		if status := C.kmip_request_validate(client, C.uint32_t(request.Op()), r, call, &failure); status != C.KMIP_STATUS_OK {
+		if status := C.kmip_request_validate(client, C.uint32_t(request.requestOf()), r, call, &failure); status != C.KMIP_STATUS_OK {
 			return newError(status, failure)
 		}
 		return nil
@@ -477,7 +542,7 @@ func (c *Client) PreviewRequest(request Request, options *CallOptions) (string, 
 		}
 		var out *C.char
 		var failure *C.kmip_error
-		if status := C.kmip_request_preview(client, C.uint32_t(request.Op()), r, call, &out, &failure); status != C.KMIP_STATUS_OK {
+		if status := C.kmip_request_preview(client, C.uint32_t(request.requestOf()), r, call, &out, &failure); status != C.KMIP_STATUS_OK {
 			return newError(status, failure)
 		}
 		text = takeText(out)
@@ -617,8 +682,9 @@ func (c *Client) SetTrace(trace func(Event)) error {
 			deleteHandle(handle)
 			return newError(status, failure)
 		}
-		deleteHandle(c.held.handles.trace)
-		c.held.handles.trace = handle
+		held := original(c.self, c).held
+		deleteHandle(held.handles.trace)
+		held.handles.trace = handle
 		return nil
 	})
 }
@@ -639,8 +705,9 @@ func (c *Client) SetRequestHook(hook RequestHook) error {
 			deleteHandle(handle)
 			return newError(status, failure)
 		}
-		deleteHandle(c.held.handles.hook)
-		c.held.handles.hook = handle
+		held := original(c.self, c).held
+		deleteHandle(held.handles.hook)
+		held.handles.hook = handle
 		return nil
 	})
 }

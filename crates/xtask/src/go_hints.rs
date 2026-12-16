@@ -358,6 +358,9 @@ pub(super) fn file(
         table.insert(format!("kmip_batch_get_{snake}"), "BatchResults.Err".into());
     }
 
+    // `Go` and `SendWith` share what calls it, which is not exported.
+    table.insert("kmip_async_send_with".into(), "AsyncPool.Go".into());
+
     // Structures and their fields.
     let mut types: BTreeMap<&str, String> = BTreeMap::new();
     for structure in c.structures.keys() {

@@ -13,7 +13,8 @@ import (
 )
 
 // Retire is Client.Retire through the pool: it revokes the object id if it
-// is Active, then destroys it, on a connection of the pool, and waits for
+// is Active (in KMIP 3.0, deactivates it, unless reason is a compromise),
+// then destroys it, on a connection of the pool, and waits for
 // the response to Destroy, or for the end of the context (then the
 // requests go on and their answer is dropped). The library sends the
 // requests Client.Retire lists one after the other, on its own thread,
@@ -27,7 +28,7 @@ func (p *AsyncPool) Retire(ctx context.Context, id ID, reason *Item, options ...
 		return nil, err
 	}
 	response := &DestroyResponse{}
-	pending := &Pending{Response: response, Done: pendingChannel(nil), retire: true}
+	pending := &Pending{Done: pendingChannel(nil), into: response, retire: true}
 	err = p.with(func(pool *C.kmip_async_pool) error {
 		a := newArena()
 		defer a.free()

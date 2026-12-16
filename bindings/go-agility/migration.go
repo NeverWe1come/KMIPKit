@@ -5,6 +5,7 @@ package agility
 import "C"
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"unsafe"
@@ -35,16 +36,16 @@ type Encrypted struct {
 
 // EncryptedOf is what Encrypt answered. It does not have what the request
 // had: set AuthenticatedEncryptionAdditionalData and CryptographicParameters
-// if there were.
+// if there were. The data is copied: answer may be wiped.
 func EncryptedOf(answer *kmipkit.EncryptResponse) (Encrypted, error) {
-	if answer == nil || answer.Data == nil || answer.UniqueIdentifier.Text == "" {
+	if answer == nil || answer.Data == nil || answer.UniqueIdentifier.Kind != kmipkit.IDText || answer.UniqueIdentifier.Text == "" {
 		return Encrypted{}, argument("the answer of Encrypt has no data, or does not name the key")
 	}
 	return Encrypted{
 		UniqueIdentifier:           answer.UniqueIdentifier.Text,
-		Data:                       answer.Data,
-		IVCounterNonce:             answer.IVCounterNonce,
-		AuthenticatedEncryptionTag: answer.AuthenticatedEncryptionTag,
+		Data:                       bytes.Clone(answer.Data),
+		IVCounterNonce:             bytes.Clone(answer.IVCounterNonce),
+		AuthenticatedEncryptionTag: bytes.Clone(answer.AuthenticatedEncryptionTag),
 	}, nil
 }
 
@@ -324,6 +325,8 @@ func (s *cstrings) item(item *kmipkit.Item) C.kmip_bytes {
 		return C.kmip_bytes{}
 	}
 	encoded, err := kmipkit.Encode(item, kmipkit.EncodingTTLV)
+	// It may hold Input Key Material.
+	defer clear(encoded)
 	if err != nil && s.err == nil {
 		s.err = err
 	}
@@ -341,6 +344,7 @@ func bytesOf(bytes C.kmip_bytes) []byte {
 // itemOf is an item the library gave in TTLV; nil if absent.
 func itemOf(bytes C.kmip_bytes) (*kmipkit.Item, error) {
 	encoded := bytesOf(bytes)
+	defer clear(encoded)
 	if encoded == nil {
 		return nil, nil
 	}
