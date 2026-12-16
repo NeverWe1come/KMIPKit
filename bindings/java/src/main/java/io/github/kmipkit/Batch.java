@@ -290,8 +290,10 @@ public final class Batch implements AutoCloseable {
         try (Marshal marshal = new Marshal()) {
             MemorySegment receipt = marshal.allocate(JAVA_LONG);
             MemorySegment error = marshal.pointer();
+            // Before the pointer: a list of the program's, read here, could close the batch.
+            MemorySegment written = request.write(marshal);
             KmipException.check(Native.kmip_batch_add(
-                pointer(), request.operation(), request.write(marshal), receipt, error), error);
+                pointer(), request.operation(), written, receipt, error), error);
             Receipt<R> added = new Receipt<>(this, receipt.get(JAVA_LONG, 0), request);
             waiting.add(added);
             return added;

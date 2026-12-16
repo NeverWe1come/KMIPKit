@@ -89,7 +89,7 @@ public final class Guard extends Owned {
 
     // Collected without close(), it forgets its listener too.
     private Guard(MemorySegment pointer, Listening<Finding> listening, Store store) {
-        super(pointer, Native.GUARD_FREE, listening::forget);
+        super(pointer, Native.GUARD_FREE, listening.forget());
         this.listening = listening;
         this.store = store;
     }

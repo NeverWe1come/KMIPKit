@@ -173,6 +173,8 @@ public final class CentralServer extends Owned {
          * @return the server
          */
         public CentralServer start() {
+            // Read once: what the library is given is what is held.
+            List<TrustedKey> signedBy = this.signedBy;
             try (Arena arena = Arena.ofConfined()) {
                 MemorySegment options = arena.allocate(Native.CENTRAL_OPTIONS);
                 options.set(JAVA_LONG, 0, Native.CENTRAL_OPTIONS.byteSize());

@@ -28,6 +28,7 @@ import io.github.kmipkit.spec.Tag;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -169,6 +170,24 @@ class AgilityTest {
             try (Policy policy = Policy.fromSignedYaml(signed, List.of(trusted))) {
                 assertEquals("payments", policy.name());
             }
+            // A list that changes is read once: no key is used that is not held.
+            TrustedKey closed = TrustedKey.fromPem(
+                pem("PUBLIC KEY", other.getPublic().getEncoded()).getBytes(StandardCharsets.US_ASCII));
+            closed.close();
+            List<TrustedKey> changing = new java.util.AbstractList<>() {
+                private int read;
+
+                @Override
+                public TrustedKey get(int index) {
+                    return read++ == 0 ? trusted : closed;
+                }
+
+                @Override
+                public int size() {
+                    return 1;
+                }
+            };
+            Policy.fromSignedYaml(signed, changing).close();
             AgilityException refused = assertThrows(AgilityException.class,
                 () -> Policy.fromSignedYaml(signed, List.of(stranger)));
             assertEquals(AgilityException.INVALID_POLICY, refused.status(), refused.getMessage());
@@ -676,6 +695,26 @@ class AgilityTest {
             }));
             assertThrows(IllegalStateException.class, guard::mode);
         }
+    }
+
+    /** What is lost is freed, though its listener refers to it. */
+    @Test
+    void whatIsLostIsFreed(@TempDir Path folder) throws Exception {
+        Files.writeString(folder.resolve("payments.yaml"), POLICY);
+        List<WeakReference<Owned>> lost = lose(folder);
+        for (int i = 0; i < 200 && lost.stream().anyMatch(one -> one.get() != null); i++) {
+            System.gc();
+            Thread.sleep(20);
+        }
+        lost.forEach(one -> assertNull(one.get(), "its own listener keeps it"));
+    }
+
+    private static List<WeakReference<Owned>> lose(Path folder) {
+        Store store = Store.of(Source.folder(folder));
+        store.onChange(change -> store.policies());
+        Guard guard = store.guard(Mode.WARN);
+        guard.onFinding(finding -> guard.mode());
+        return List.of(new WeakReference<>(store), new WeakReference<>(guard));
     }
 
     /** A request a client sends, as its hook sees it. */

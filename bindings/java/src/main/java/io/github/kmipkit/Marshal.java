@@ -29,6 +29,9 @@ import java.util.List;
  * also over a structure the library filled first (the answer a handler
  * changes), so that null clears what was there.
  *
+ * <p>The length of a list of the program's is read once: another thread, or
+ * the list itself, may change it meanwhile.
+ *
  * <p>Used by one thread, inside a try-with-resources.
  */
 final class Marshal implements AutoCloseable {
@@ -174,11 +177,12 @@ final class Marshal implements AutoCloseable {
             list(structure, offset, MemorySegment.NULL, 0);
             return;
         }
-        MemorySegment array = arena.allocate(Structs.KMIP_ID, Math.max(ids.size(), 1));
-        for (int index = 0; index < ids.size(); index++) {
+        int count = ids.size();
+        MemorySegment array = arena.allocate(Structs.KMIP_ID, Math.max(count, 1));
+        for (int index = 0; index < count; index++) {
             id(array, index * Structs.KMIP_ID.byteSize(), ids.get(index), field);
         }
-        list(structure, offset, array, ids.size());
+        list(structure, offset, array, count);
     }
 
     void bytes(MemorySegment structure, long offset, byte[] bytes) {
@@ -191,11 +195,12 @@ final class Marshal implements AutoCloseable {
             list(structure, offset, MemorySegment.NULL, 0);
             return;
         }
-        MemorySegment array = arena.allocate(Structs.KMIP_BYTES, Math.max(list.size(), 1));
-        for (int index = 0; index < list.size(); index++) {
+        int count = list.size();
+        MemorySegment array = arena.allocate(Structs.KMIP_BYTES, Math.max(count, 1));
+        for (int index = 0; index < count; index++) {
             bytes(array, index * Structs.KMIP_BYTES.byteSize(), list.get(index));
         }
-        list(structure, offset, array, list.size());
+        list(structure, offset, array, count);
     }
 
     void text(MemorySegment structure, long offset, String text, String field) {
@@ -207,11 +212,12 @@ final class Marshal implements AutoCloseable {
             list(structure, offset, MemorySegment.NULL, 0);
             return;
         }
-        MemorySegment array = arena.allocate(ADDRESS, Math.max(texts.size(), 1));
-        for (int index = 0; index < texts.size(); index++) {
+        int count = texts.size();
+        MemorySegment array = arena.allocate(ADDRESS, Math.max(count, 1));
+        for (int index = 0; index < count; index++) {
             array.setAtIndex(ADDRESS, index, cText(texts.get(index), field));
         }
-        list(structure, offset, array, texts.size());
+        list(structure, offset, array, count);
     }
 
     void attributes(MemorySegment structure, long offset, Attributes attributes) {
@@ -227,16 +233,12 @@ final class Marshal implements AutoCloseable {
             list(structure, offset, MemorySegment.NULL, 0);
             return;
         }
-        list(structure, offset, itemArray(list), list.size());
-    }
-
-    /** A C array of the items, which are freed when the call ends. */
-    MemorySegment itemArray(List<Item> list) {
-        MemorySegment array = arena.allocate(ADDRESS, Math.max(list.size(), 1));
-        for (int index = 0; index < list.size(); index++) {
+        int count = list.size();
+        MemorySegment array = arena.allocate(ADDRESS, Math.max(count, 1));
+        for (int index = 0; index < count; index++) {
             array.setAtIndex(ADDRESS, index, cItem(list.get(index)));
         }
-        return array;
+        list(structure, offset, array, count);
     }
 
     void data(MemorySegment structure, long offset, OperationData data) {
@@ -281,11 +283,12 @@ final class Marshal implements AutoCloseable {
             list(structure, offset, MemorySegment.NULL, 0);
             return;
         }
-        MemorySegment array = arena.allocate(JAVA_INT, Math.max(values.size(), 1));
-        for (int index = 0; index < values.size(); index++) {
+        int count = values.size();
+        MemorySegment array = arena.allocate(JAVA_INT, Math.max(count, 1));
+        for (int index = 0; index < count; index++) {
             array.setAtIndex(JAVA_INT, index, values.get(index));
         }
-        list(structure, offset, array, values.size());
+        list(structure, offset, array, count);
     }
 
     private static void list(MemorySegment structure, long offset, MemorySegment array, int count) {

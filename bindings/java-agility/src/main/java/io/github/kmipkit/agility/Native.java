@@ -311,8 +311,11 @@ final class Native {
         return path == null ? MemorySegment.NULL : c(arena, path.toString());
     }
 
-    /** An array of the native pointers of {@code keys}, in {@code arena}. */
-    static MemorySegment pointers(Arena arena, List<? extends Handle> keys) {
+    /**
+     * An array of the native pointers of {@code keys}, in {@code arena}: a copy
+     * of the caller's list, which the call holds too.
+     */
+    static MemorySegment pointers(Arena arena, List<? extends Owned> keys) {
         if (keys.isEmpty()) {
             return MemorySegment.NULL;
         }
@@ -376,11 +379,6 @@ final class Native {
     @FunctionalInterface
     interface Call {
         int invoke(MemorySegment error) throws Throwable;
-    }
-
-    /** What has a native pointer. */
-    interface Handle {
-        MemorySegment pointer();
     }
 
     /** Calls a handle that returns nothing, as an unchecked call. */

@@ -11,7 +11,6 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ForkJoinPool;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -60,7 +59,7 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
     /** Set, under the write lock, when the pool starts closing. */
     private boolean closing;
 
-    /** The functions it has, which the cleaner releases: it must not refer to the pool. */
+    /** The functions it has: the cleaner of the pool must not, for they may refer to it. */
     private final Functions functions;
 
     private static final class Functions {
@@ -89,13 +88,16 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
      * request that could call it, and no list of them grows.
      */
     private static final class Registered {
+        @SuppressWarnings("unused")
+        private final Upcalls.Given function;
         private final MemorySegment user;
         private final Cleaner.Cleanable registration;
         @SuppressWarnings("unused")
         private Registered next;
 
         Registered(Object function) {
-            MemorySegment registered = function == null ? MemorySegment.NULL : Upcalls.register(function);
+            this.function = new Upcalls.Given(function);
+            MemorySegment registered = this.function.user();
             this.user = registered;
             this.registration = Handle.CLEANER.register(this, () -> Upcalls.unregister(registered));
         }
@@ -108,10 +110,7 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
     private AsyncPool(MemorySegment pointer, Functions given, Executor executor) {
         this.executor = executor;
         this.functions = given;
-        this.handle = new Handle(this, pointer, freed -> {
-            Native.kmip_async_pool_free(freed);
-            given.release();
-        }, null);
+        this.handle = new Handle(this, pointer, Native::kmip_async_pool_free, null);
     }
 
     /** Registers what the library calls with the answer to a request about to be sent. */
@@ -148,7 +147,8 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
      * The same, with the futures completed on {@code executor}. An executor
      * that runs what it is given at once ({@code Runnable::run}) completes them
      * on the library's thread: what is chained to them then must not block,
-     * and must not close the pool.
+     * and must not close the pool. If it throws instead of taking one, the
+     * common pool completes that future.
      *
      * @param options where and how to connect
      * @param size the most connections at once
@@ -245,7 +245,11 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
         }
     }
 
-    /** Completes {@code future} on the executor, or here if it refuses. */
+    /**
+     * Completes {@code future} on the executor; if it fails to take it, on the
+     * common pool: what is chained to it may wait for this thread. Here only
+     * if that fails too, for a future always ends.
+     */
     private <T> void deliver(CompletableFuture<T> future, T value, Throwable failure) {
         Runnable complete = () -> {
             if (failure != null) {
@@ -254,10 +258,13 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
                 future.complete(value);
             }
         };
-        try {
-            executor.execute(complete);
-        } catch (RejectedExecutionException refused) {
-            complete.run();
+        for (Executor each : List.of(executor, ForkJoinPool.commonPool(), (Executor) Runnable::run)) {
+            try {
+                each.execute(complete);
+                return;
+            } catch (RuntimeException | Error refused) {
+                // The next one.
+            }
         }
     }
 
@@ -800,6 +807,7 @@ public final class AsyncPool implements AsyncOperations, AsyncShortcuts, AutoClo
         }
         // No call of the library holds the pool now, and none will start.
         handle.close();
+        functions.release();
     }
 
     @Override

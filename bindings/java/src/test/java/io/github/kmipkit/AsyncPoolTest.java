@@ -201,6 +201,58 @@ class AsyncPoolTest {
         }
     }
 
+    /** A future ends, and not on the library's thread, whatever an executor that does not take it throws. */
+    @Test
+    void anExecutorThatRefusesDoesNotHoldThePool() throws Exception {
+        GetRequest ask = new GetRequest().uniqueIdentifier("no-such-object");
+        for (RuntimeException thrown : List.of(new java.util.concurrent.RejectedExecutionException("full"),
+                new IllegalStateException("no"))) {
+            java.util.concurrent.CountDownLatch chained = new java.util.concurrent.CountDownLatch(1);
+            Executor refusing = completion -> {
+                try {
+                    // What is chained below is so before the future completes.
+                    chained.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException nobodyDoes) {
+                    Thread.currentThread().interrupt();
+                }
+                throw thrown;
+            };
+            AsyncPool pool = AsyncPool.open(TestServer.get().options(), 1, refusing);
+            CompletableFuture<Throwable> second = pool.get(ask)
+                .handle((response, failure) -> KmipException.from(
+                    assertThrows(ExecutionException.class, () -> pool.get(ask).get(10, TimeUnit.SECONDS))).orElseThrow());
+            chained.countDown();
+            assertInstanceOf(KmipServerException.class, second.get(20, TimeUnit.SECONDS));
+            pool.close();
+        }
+    }
+
+    /** A second close, while the first waits for an answer, waits too. */
+    @Test
+    void everyCloseWaitsForTheAnswers() throws Exception {
+        CompletableFuture<byte[]> answer = new CompletableFuture<>();
+        AtomicReference<byte[]> asked = new AtomicReference<>();
+        AsyncPool pool = AsyncPool.over(request -> {
+            asked.set(request.clone());
+            return answer;
+        }, KmipVersion.V2_1);
+        CompletableFuture<QueryResponse> query = pool.query(new QueryRequest().queryFunctions(List.of(1)));
+        List<Thread> closing = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            closing.add(Thread.ofPlatform().daemon().start(pool::close));
+            Thread.sleep(300);
+        }
+        for (Thread one : closing) {
+            assertTrue(one.isAlive(), "it returned while a request was in flight");
+        }
+        answer.complete(Kmip.respond(new Handler(), asked.get()).reply());
+        for (Thread one : closing) {
+            one.join(10_000);
+            assertFalse(one.isAlive(), "it did not return");
+        }
+        query.get(10, TimeUnit.SECONDS);
+    }
+
     @Test
     void closingFromTheLibrarysThreadIsRefused() throws Exception {
         // The attempt is made by the executor, which the pool calls on its

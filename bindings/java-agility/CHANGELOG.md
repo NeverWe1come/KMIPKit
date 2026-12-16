@@ -103,3 +103,10 @@ A change to the package adds a line under **Unreleased** in the same commit.
 - A request of a later library whose fields have a type this package does not
   know is an error: it was sent without them. One without *Maximum Items* is
   sent without it, not with 0.
+- **Security**: a list of keys another thread changes while it is read could
+  have the library read past its end, or use a key that was closed. It is read
+  once.
+- A `Guard` or a `Store` nobody closed was never freed if its listener referred
+  to it.
+- The objects of the library no longer have a public `pointer()`, which gave the
+  address of memory that could have been freed.

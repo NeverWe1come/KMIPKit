@@ -31,12 +31,13 @@ public final class Admin {
      * @return one line per mistake, as a compiler writes them; none if it can be published
      */
     public static List<String> validate(Path folder, Path clients, List<TrustedKey> keys, Path state) {
+        List<TrustedKey> signers = List.copyOf(keys);
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = arena.allocate(ADDRESS);
             Native.check(arena, error -> (int) Native.VALIDATE.invokeExact(
-                Native.c(arena, folder), Native.c(arena, clients), Native.pointers(arena, keys),
-                (long) keys.size(), Native.c(arena, state), out, error),
-                keys.toArray(Owned[]::new));
+                Native.c(arena, folder), Native.c(arena, clients), Native.pointers(arena, signers),
+                (long) signers.size(), Native.c(arena, state), out, error),
+                signers.toArray(Owned[]::new));
             return Native.strings(out.get(ADDRESS, 0));
         }
     }

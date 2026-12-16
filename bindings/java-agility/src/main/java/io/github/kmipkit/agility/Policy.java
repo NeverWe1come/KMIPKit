@@ -89,11 +89,12 @@ public final class Policy extends Owned {
      *     {@link AgilityException#INVALID_POLICY}
      */
     public static Policy fromSignedYaml(String text, List<TrustedKey> keys) {
+        List<TrustedKey> signers = List.copyOf(keys);
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = arena.allocate(ADDRESS);
             Native.check(arena, error -> (int) Native.POLICY_FROM_SIGNED_YAML.invokeExact(
-                Native.c(arena, text), Native.pointers(arena, keys), (long) keys.size(), out, error),
-                keys.toArray(Owned[]::new));
+                Native.c(arena, text), Native.pointers(arena, signers), (long) signers.size(), out, error),
+                signers.toArray(Owned[]::new));
             return new Policy(out.get(ADDRESS, 0));
         }
     }

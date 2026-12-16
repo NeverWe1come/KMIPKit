@@ -82,6 +82,18 @@ native library alone is a release of the C library, not of the jar.
 - `toString()` of a `Client`, a `Pool`, a `Listener` or a `Connection` that
   another thread closes meanwhile says it is closed: it could throw.
 - `Kmip.objectKeyBytes` returns an empty array, never null, for a key of no bytes.
+- **Security**: a list of a request that closed the batch the request was being
+  added to freed memory the library then read, and one that another thread adds
+  to while it is sent could be read past its end. Its length is read once.
+- `Pool.get()` in a trace or a request hook of a client of the pool could wait
+  for ever for the connection that its own call had: it throws
+  `IllegalStateException`.
+- An executor of an `AsyncPool` that did not take a completion left its future
+  without an end, or completed it on the library's thread, where what was
+  chained could stop the pool. The common pool completes it.
+- A second `AsyncPool.close()` at the same time waits for the first, as it said.
+- A `Client`, a `Pool` or an `AsyncPool` nobody closed was never freed if its
+  trace or its request hook referred to it.
 
 ## [0.4.0] - 2026-12-12
 
