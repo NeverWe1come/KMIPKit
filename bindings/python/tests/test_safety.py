@@ -509,7 +509,7 @@ def test_a_trace_cannot_reenter_its_client(servers: Servers, does: str) -> None:
 
 
 def test_a_trace_cannot_wait_for_a_connection_of_its_pool(servers: Servers) -> None:
-    refused = []
+    refused: list[type[Exception]] = []
 
     def trace(event: object) -> None:
         try:
