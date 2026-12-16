@@ -119,7 +119,8 @@ public sealed class ExamplesTest
         string[] lines = Run("CentralExample", Central(folder));
         Assert.StartsWith("the central server listens on 127.0.0.1:", lines[0]);
         Assert.Matches("^made .* as the recipe says$", lines[1]);
-        Assert.Equal("the server pushed 1 new version(s)", lines[2]);
+        // None if its own thread, which reads the folder every second, was first.
+        Assert.Matches(@"^the server pushed [01] new version\(s\)$", lines[2]);
         Assert.Matches("^refused, as the new version says: .*ChaCha20", lines[3]);
         Assert.Equal("what the server knows:", lines[4]);
         Assert.Contains(lines, line => line.Contains("\"payments\""));

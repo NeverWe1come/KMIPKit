@@ -161,7 +161,7 @@ public sealed class PutRequest : Request<PutResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(PutResponse.NativeStruct);
 
-    internal override PutResponse ReadResponse(nint pointer) => PutResponse.Read(pointer);
+    internal override Func<nint, PutResponse> ReadResponse => PutResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("PutRequest", "UniqueIdentifier", UniqueIdentifier, "PutFunction", PutFunction, "ReplacedUniqueIdentifier", ReplacedUniqueIdentifier, "Object", Object, "Attributes", Attributes);

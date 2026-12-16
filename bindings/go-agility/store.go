@@ -288,7 +288,7 @@ func NewStore(source *Source, options *StoreOptions) (*Store, error) {
 	if texts.err != nil {
 		return nil, texts.err
 	}
-	given, err := source.take()
+	given, err := source.take(nil)
 	if err != nil {
 		return nil, err
 	}

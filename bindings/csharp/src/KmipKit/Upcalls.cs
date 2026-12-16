@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -16,6 +17,9 @@ namespace KmipKit;
 /// and handle table for traces, request hooks, custom transports, async completions, server handlers,
 /// probe progress, and native logs. No managed exception ever crosses back into C.
 /// </summary>
+/// <remarks>
+/// What is registered is kept alive by the table, but for what a <see cref="Registration"/> gives it.
+/// </remarks>
 internal static unsafe class Upcalls
 {
     private static readonly ConcurrentDictionary<nint, object> Targets = new();
@@ -23,7 +27,7 @@ internal static unsafe class Upcalls
     private static readonly ThreadLocal<int> PoolDepth = new();
 
     /// <summary>Whether the library may still call <paramref name="target"/>: for the tests.</summary>
-    internal static bool IsRegistered(object target) => Targets.Values.Contains(target);
+    internal static bool IsRegistered(object target) => Targets.Keys.Any(user => Get(user) == target);
 
     /// <summary>
     /// Whether this thread is in a function that an asynchronous pool calls, on its own thread or, its request hook,
@@ -52,7 +56,13 @@ internal static unsafe class Upcalls
     }
 
     internal static object? Get(nint user) =>
-        user != 0 && Targets.TryGetValue(user, out var obj) ? obj : null;
+        user != 0 && Targets.TryGetValue(user, out var found) ? Target(found) : null;
+
+    /// <summary>As <see cref="Get"/>, and it is not found again.</summary>
+    private static object? Take(nint user) =>
+        user != 0 && Targets.TryRemove(user, out var found) ? Target(found) : null;
+
+    private static object? Target(object found) => found is WeakReference weak ? weak.Target : found;
 
     /// <summary>Runs <paramref name="action"/>; <paramref name="pool"/>: see <see cref="MayBeOnAPoolThread"/>.</summary>
     internal static void Guarded(Action action, bool pool = false)
@@ -265,7 +275,7 @@ internal static unsafe class Upcalls
     {
         Guarded(() =>
         {
-            if (user != 0 && Targets.TryRemove(user, out var target) && target is ITransport transport)
+            if (Take(user) is ITransport transport)
             {
                 transport.Dispose();
             }
@@ -296,7 +306,7 @@ internal static unsafe class Upcalls
                 // The bytes live only until this returns.
                 answer.Message = new ReadOnlySpan<byte>((void*)requestPtr, checked((int)len)).ToArray();
                 carrier.Answer = answer;
-                Task<byte[]>? exchange = carrier.Transport.ExchangeAsync(answer.Message);
+                Task<byte[]>? exchange = carrier.Exchange(answer);
                 if (exchange is null)
                 {
                     answer.Fail("IAsyncTransport.ExchangeAsync returned null: it returns the task of the response");
@@ -319,7 +329,7 @@ internal static unsafe class Upcalls
     {
         Guarded(() =>
         {
-            if (user != 0 && Targets.TryRemove(user, out var target) && target is Carrier carrier)
+            if (Take(user) is Carrier carrier)
             {
                 try
                 {
@@ -337,6 +347,9 @@ internal static unsafe class Upcalls
     /// <summary>An <see cref="IAsyncTransport"/> of the program, and the exchange it is in.</summary>
     internal sealed class Carrier(IAsyncTransport transport)
     {
+        /// <summary>The exchange the code that runs is of: it goes with it after each <c>await</c>.</summary>
+        private static readonly AsyncLocal<Answer?> Here = new();
+
         private volatile Answer? _answer;
 
         internal IAsyncTransport Transport { get; } = transport;
@@ -346,12 +359,30 @@ internal static unsafe class Upcalls
             get => _answer;
             set => _answer = value;
         }
+
+        /// <summary>Whether this is in the exchange the transport is in, which closing the pool waits for.</summary>
+        internal bool IsExchangingHere => Here.Value is { IsWaiting: true } here && here == _answer;
+
+        internal Task<byte[]>? Exchange(Answer answer)
+        {
+            Here.Value = answer;
+            try
+            {
+                return Transport.ExchangeAsync(answer.Message);
+            }
+            finally
+            {
+                Here.Value = null;
+            }
+        }
     }
 
     /// <summary>Where the answer to one exchange is given to the library, once: what comes after is dropped.</summary>
     internal sealed class Answer(nint reply)
     {
         private nint _reply = reply;
+
+        internal bool IsWaiting => Volatile.Read(ref _reply) != 0;
 
         /// <summary>
         /// The whole request message, key material included: erased when the exchange ends, however it ends. What the
@@ -427,7 +458,7 @@ internal static unsafe class Upcalls
     {
         Guarded(() =>
         {
-            if (user != 0 && Targets.TryRemove(user, out var target) && target is CompletionHandler handler)
+            if (Take(user) is CompletionHandler handler)
             {
                 handler(status, response, error);
             }
@@ -607,8 +638,34 @@ internal static unsafe class Upcalls
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnLog(nint context, uint level, nint target, nint text)
     {
-        Guarded(() => Logs.Deliver(level, NativeRead.Text(target), NativeRead.Text(text)), pool: true);
+        Guarded(
+            () =>
+            {
+                // Null: it was replaced since the library began to call it.
+                if (Get(context) is LogSink sink)
+                {
+                    Logs.Deliver(sink, level, NativeRead.Text(target), NativeRead.Text(text));
+                }
+            },
+            pool: true);
     }
+}
+
+/// <summary>
+/// A function or a transport of the program the library may call, until it is released. Only whoever has this keeps it
+/// alive, not the table: one that refers to the object it was given to would keep it, and itself, for ever. It is found
+/// until it is really collected: what frees the object still calls it.
+/// </summary>
+internal sealed class Registration(object? target)
+{
+    /// <summary>Only to keep it alive.</summary>
+    internal object? Target { get; } = target;
+
+    /// <summary>What the library is given; 0 for null.</summary>
+    internal nint User { get; } =
+        Upcalls.Register(target is null ? null : new WeakReference(target, trackResurrection: true));
+
+    internal void Release() => Upcalls.Unregister(User);
 }
 
 internal sealed class HandlerState : IDisposable

@@ -247,8 +247,13 @@ internal static unsafe class Steps
     }
 
     /// <summary><i>Cryptographic Parameters</i> in TTLV; absent for null.</summary>
-    internal static KmipBytes Parameters(MarshalArena arena, Item? parameters) =>
-        arena.WriteBytes(parameters?.Encode(Encoding.Ttlv));
+    internal static KmipBytes Parameters(MarshalArena arena, Item? parameters)
+    {
+        byte[]? encoded = parameters?.Encode(Encoding.Ttlv);
+        KmipBytes written = arena.WriteBytes(encoded);
+        CryptographicOperations.ZeroMemory(encoded);
+        return written;
+    }
 
     internal static Item? Parameters(KmipBytes lent) => lent.Data == 0 ? null : Guard.Decoded(lent.Data, lent.Len);
 
@@ -299,7 +304,7 @@ internal static unsafe class Steps
                 fields.Remove(Tag.Data);
                 return OperationData.OutputOf(of);
             }
-            return Bytes(Tag.Data);
+            return Bytes(Tag.Data) is { } data ? OperationData.Owning(data) : null;
         }
         Request? request = step.Operation switch
         {

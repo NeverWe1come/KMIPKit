@@ -52,7 +52,7 @@ void kmipkit_go_handler(kmip_handler *handler, uintptr_t handle, int on_put, int
 
 /* kmip_log_set with the function that gives each line to Go's goLog; with
  * KMIP_LOG_OFF, no function. */
-void kmipkit_go_log_set(uint32_t level);
+void kmipkit_go_log_set(uint32_t level, uintptr_t handle);
 
 /* Whether the calling thread is in the middle of giving a line to Go. */
 int kmipkit_go_in_a_line(void);

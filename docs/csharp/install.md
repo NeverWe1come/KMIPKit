@@ -162,8 +162,7 @@ searches in this order:
 | 2 | The file named by the environment variable `KMIPKIT_LIBRARY` | Deployments, containers, and scripts: `KMIPKIT_LIBRARY=/opt/app/lib/libkmipkit_c.so`. |
 | 3 | `<AppContext.BaseDirectory>/<file>` | A native library placed right next to the executable or `KmipKit.dll`. |
 | 4 | `<AppContext.BaseDirectory>/runtimes/<rid>/native/<file>` | Standard .NET RID layout (`linux-x64`, `linux-arm64`, `osx-arm64`, `osx-x64`, `win-x64`). |
-| 5 | Up to 8 parent directories' `target/release/<file>` and `target/debug/<file>` | Local development inside a Cargo workspace clone (`dotnet test`, `dotnet run`). |
-| 6 | The system dynamic loader (`NativeLibrary.TryLoad("kmipkit_c", ...)`) | System-wide installations (`LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, `PATH`, `/usr/lib`). |
+| 5 | The system dynamic loader (`NativeLibrary.TryLoad("kmipkit_c", ...)`) | System-wide installations (`LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, `PATH`, `/usr/lib`). |
 
 Rows 1 and 2 name the **file**, not its directory. When `Kmip.LoadLibrary(path)`
 or `KMIPKIT_LIBRARY` is set, only that file is tried: if it cannot be loaded,

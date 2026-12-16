@@ -515,13 +515,9 @@ func TestProbeCommandToldToEndOrKilled(t *testing.T) {
 	}
 }
 
-// The example, told to end while it connects: it says so.
-func TestProbeExampleInterrupted(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows has no signals to send")
-	}
-	server := needServer(t)
-	options := server.probeServer(t, "slow")
+// probeExample is the example, to run in a folder of its own.
+func probeExample(t *testing.T, options *kmipkit.ProbeOptions) *exec.Cmd {
+	t.Helper()
 	command := exec.Command(probeProgram(t, "examples/probe"))
 	command.Dir = t.TempDir()
 	command.Env = append(os.Environ(),
@@ -532,6 +528,35 @@ func TestProbeExampleInterrupted(t *testing.T) {
 		"KMIP_CERT="+options.Connection.CertificateFile,
 		"KMIP_KEY="+options.Connection.KeyFile,
 	)
+	return command
+}
+
+// A run that only reads leaves the ledger of an earlier one, which says what
+// that one left on the server.
+func TestProbeExampleLeavesTheLedgerOfAnother(t *testing.T) {
+	options := needServer(t).probeServer(t, "cosmian")
+	command := probeExample(t, options)
+	command.Env = append(command.Env, "KMIP_PROBE_READ_ONLY=1")
+	ledger := filepath.Join(command.Dir, "kmipkit-probe.ledger")
+	if err := os.WriteFile(ledger, []byte("an earlier run"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if said, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, said)
+	}
+	if _, err := os.Stat(ledger); err != nil {
+		t.Error(err)
+	}
+}
+
+// The example, told to end while it connects: it says so.
+func TestProbeExampleInterrupted(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no signals to send")
+	}
+	server := needServer(t)
+	options := server.probeServer(t, "slow")
+	command := probeExample(t, options)
 	var said bytes.Buffer
 	command.Stdout, command.Stderr = &said, &said
 	if err := command.Start(); err != nil {
@@ -558,16 +583,7 @@ func TestProbeExampleInterrupted(t *testing.T) {
 func TestProbeExample(t *testing.T) {
 	server := needServer(t)
 	options := server.probeServer(t, "cosmian")
-	command := exec.Command(probeProgram(t, "examples/probe"))
-	command.Dir = t.TempDir()
-	command.Env = append(os.Environ(),
-		"KMIP_HOST=localhost",
-		"KMIP_PORT="+fmt.Sprint(options.TLSPort),
-		"KMIP_HTTPS_PORT="+fmt.Sprint(options.HTTPSPort),
-		"KMIP_CA="+options.Connection.CAFile,
-		"KMIP_CERT="+options.Connection.CertificateFile,
-		"KMIP_KEY="+options.Connection.KeyFile,
-	)
+	command := probeExample(t, options)
 	said, err := command.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, said)

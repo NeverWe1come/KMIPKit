@@ -4,7 +4,9 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Threading;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace KmipKit.Tests;
@@ -77,7 +79,7 @@ public sealed class ProcessTest
     }
 
     [Fact]
-    public void ASignalTheProgramCancelsDoesNotStopItsProbe()
+    public async Task ASignalTheProgramCancelsDoesNotStopItsProbe()
     {
         if (OperatingSystem.IsWindows())
         {
@@ -86,9 +88,13 @@ public sealed class ProcessTest
         using var server = TestServer.Start();
         using var probe = ProbeWithAnObject(server, "own");
         Signal(probe, "INT");
-        string output = probe.StandardOutput.ReadToEnd();
-        Assert.True(probe.WaitForExit(60_000), "the probe did not end");
-        Assert.Equal("own handler\nstopped False\n", output);
+        Task<string> output = probe.StandardOutput.ReadToEndAsync();
+        if (!probe.WaitForExit(60_000))
+        {
+            probe.Kill();
+            Assert.Fail("the probe did not end");
+        }
+        Assert.Equal("own handler\nstopped False\n", await output);
         Assert.Equal(0, probe.ExitCode);
         Assert.Equal(0, server.Stored());
     }
@@ -113,5 +119,27 @@ public sealed class ProcessTest
         using var kill = Process.Start("kill", ["-" + signal, process.Id.ToString(CultureInfo.InvariantCulture)]);
         kill.WaitForExit();
         Assert.Equal(0, kill.ExitCode);
+    }
+
+    [Fact]
+    public async Task ALibraryNamedByTheEnvironmentIsTheOnlyOne()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return; // LD_LIBRARY_PATH.
+        }
+        using var process = ChildProgram.Start(
+            new Dictionary<string, string?>
+            {
+                ["LD_LIBRARY_PATH"] = Path.GetDirectoryName(Path.GetFullPath(ExamplesTest.LocateNativeLibrary())),
+                ["KMIPKIT_LIBRARY"] = "/nowhere/libkmipkit_c.so",
+            },
+            "first-call");
+        var output = process.StandardOutput.ReadToEndAsync();
+        var errors = process.StandardError.ReadToEndAsync();
+        Assert.True(process.WaitForExit(60_000), "it did not end");
+        Assert.NotEqual(0, process.ExitCode);
+        Assert.Contains("DllNotFoundException", await errors);
+        Assert.Empty(await output);
     }
 }

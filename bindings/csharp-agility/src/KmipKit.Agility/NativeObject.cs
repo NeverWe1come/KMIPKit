@@ -62,6 +62,7 @@ public abstract class NativeObject : IDisposable
     private sealed class OwnedHandle : SafeHandle
     {
         private readonly Action<nint> _free;
+        private bool _lost;
 
         internal OwnedHandle(nint pointer, Action<nint> free)
             : base(0, ownsHandle: true)
@@ -72,9 +73,24 @@ public abstract class NativeObject : IDisposable
 
         public override bool IsInvalid => handle == 0;
 
+        protected override void Dispose(bool disposing)
+        {
+            _lost = !disposing;
+            base.Dispose(disposing);
+        }
+
         protected override bool ReleaseHandle()
         {
-            _free(handle);
+            nint freed = handle;
+            if (_lost)
+            {
+                // It may wait for a listener, and every finalizer of the process waits for this one.
+                ThreadPool.UnsafeQueueUserWorkItem(_ => _free(freed), null);
+            }
+            else
+            {
+                _free(freed);
+            }
             return true;
         }
     }
@@ -99,19 +115,20 @@ internal sealed unsafe class Holds : IDisposable
         return handle.DangerousGetHandle();
     }
 
-    /// <summary>An array of the pointers of <paramref name="keys"/>; 0 for none.</summary>
-    internal nint Pointers(MarshalArena arena, IReadOnlyList<TrustedKey>? keys)
+    /// <summary>An array of the pointers of <paramref name="keys"/>, 0 for none, and how many: read once.</summary>
+    internal (nint Array, nuint Count) Pointers(MarshalArena arena, IReadOnlyList<TrustedKey>? keys)
     {
-        if (keys is null || keys.Count == 0)
+        int count = keys?.Count ?? 0;
+        if (keys is null || count == 0)
         {
-            return 0;
+            return (0, 0);
         }
-        var array = arena.AllocArray<nint>(keys.Count);
-        for (int index = 0; index < keys.Count; index++)
+        var array = arena.AllocArray<nint>(count);
+        for (int index = 0; index < count; index++)
         {
             array[index] = Pointer(keys[index] ?? throw new ArgumentNullException(nameof(keys), "a key is null"));
         }
-        return (nint)array;
+        return ((nint)array, (nuint)count);
     }
 
     public void Dispose() => _held.ForEach(handle => handle.DangerousRelease());
@@ -121,7 +138,7 @@ internal sealed unsafe class Holds : IDisposable
 internal sealed class Listening<T>
 {
     private readonly ThreadLocal<int> _inside = new();
-    private nint _user;
+    private Registration _registered = new(null);
 
     /// <summary>Puts <paramref name="listener"/> in place of the one there is; <paramref name="give"/> tells the library its number.</summary>
     internal void Set(Action<T>? listener, Action<nint> give)
@@ -134,18 +151,18 @@ internal sealed class Listening<T>
         // One change at a time: the number the library has is the one kept.
         lock (_inside)
         {
-            nint user = Upcalls.Register(listener is null ? null : (Action<T>)(told => Tell(listener, told)));
+            var given = new Registration(listener is null ? null : (Action<T>)(told => Tell(listener, told)));
             try
             {
-                give(user);
+                give(given.User);
             }
             catch
             {
-                Upcalls.Unregister(user);
+                given.Release();
                 throw;
             }
-            Upcalls.Unregister(_user);
-            _user = user;
+            _registered.Release();
+            _registered = given;
         }
     }
 
@@ -172,7 +189,7 @@ internal sealed class Listening<T>
     }
 
     /// <summary>The library no longer calls it.</summary>
-    internal void Forget() => Upcalls.Unregister(_user);
+    internal void Forget() => _registered.Release();
 }
 
 /// <summary>What C is given.</summary>

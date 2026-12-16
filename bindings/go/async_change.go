@@ -147,6 +147,7 @@ func (p *AsyncPool) SetRequestHook(hook RequestHook) error {
 func (p *AsyncPool) replace(handle cgo.Handle, set func(*asyncHeld, **C.kmip_error) (**asyncFunction, C.kmip_status)) error {
 	// Alone, not shared as the other changes: a request reads
 	// held.functions, and a preview may be calling the old hook.
+	p = original(p.self, p)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.held == nil {

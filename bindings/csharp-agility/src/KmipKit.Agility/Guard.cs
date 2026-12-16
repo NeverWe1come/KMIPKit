@@ -369,8 +369,11 @@ public sealed unsafe class Guard : NativeObject
         return new Created(Made(two.PrivateKeyUniqueIdentifier), Made(two.PublicKeyUniqueIdentifier));
     }
 
-    /// <summary>The text of the identifier of a key made; a placeholder or an index, which only a request has, is refused.</summary>
-    private static string Made(Id? id) => id?.Text ?? throw new AgilityException(
+    /// <summary>The text <paramref name="id"/> is, if a server assigned it; null for any other, a name or a reference too.</summary>
+    internal static string? Assigned(Id? id) => id is { Kind: IdKind.Text, Text.Length: > 0 } ? id.Text : null;
+
+    /// <summary>The text of the identifier of a key made; what a server does not assign is refused.</summary>
+    private static string Made(Id? id) => Assigned(id) ?? throw new AgilityException(
         AgilityStatus.Internal, $"kmipkit-agility: the server named the key it made with {id}, which is no identifier");
 
     /// <summary>

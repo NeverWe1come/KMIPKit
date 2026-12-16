@@ -60,7 +60,7 @@ public sealed class RngSeedRequest : Request<RngSeedResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(RngSeedResponse.NativeStruct);
 
-    internal override RngSeedResponse ReadResponse(nint pointer) => RngSeedResponse.Read(pointer);
+    internal override Func<nint, RngSeedResponse> ReadResponse => RngSeedResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("RngSeedRequest", "Data", Data);

@@ -169,6 +169,7 @@ func ExampleClient_Encrypt() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	defer decrypted.Wipe()
 	fmt.Println(string(decrypted.Data))
 }
 
@@ -186,9 +187,12 @@ func ExampleNewPool() {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := pool.Get(context.Background(), kmipkit.NewGetRequest(kmipkit.TextID(id))); err != nil {
+			got, err := pool.Get(context.Background(), kmipkit.NewGetRequest(kmipkit.TextID(id)))
+			if err != nil {
 				log.Print(err)
+				return
 			}
+			defer got.Wipe()
 		}()
 	}
 	wg.Wait()
@@ -206,6 +210,7 @@ func ExampleClient_Send() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	var response kmipkit.GetResponse
+	defer response.Wipe()
 	err = client.Send(ctx, &kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID("a-key-id")}, &response)
 	if errors.Is(err, context.DeadlineExceeded) {
 		log.Print("the minute was over before the request was sent")

@@ -83,7 +83,7 @@ public sealed class QueryAsynchronousRequestsRequest : Request<QueryAsynchronous
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(QueryAsynchronousRequestsResponse.NativeStruct);
 
-    internal override QueryAsynchronousRequestsResponse ReadResponse(nint pointer) => QueryAsynchronousRequestsResponse.Read(pointer);
+    internal override Func<nint, QueryAsynchronousRequestsResponse> ReadResponse => QueryAsynchronousRequestsResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("QueryAsynchronousRequestsRequest", "AsynchronousCorrelationValues", AsynchronousCorrelationValues, "Operations", Operations);

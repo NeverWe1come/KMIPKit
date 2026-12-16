@@ -123,7 +123,7 @@ public sealed class DelegatedLoginRequest : Request<DelegatedLoginResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(DelegatedLoginResponse.NativeStruct);
 
-    internal override DelegatedLoginResponse ReadResponse(nint pointer) => DelegatedLoginResponse.Read(pointer);
+    internal override Func<nint, DelegatedLoginResponse> ReadResponse => DelegatedLoginResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("DelegatedLoginRequest", "LeaseTime", LeaseTime, "RequestCount", RequestCount, "UsageLimits", UsageLimits, "Rights", Rights);

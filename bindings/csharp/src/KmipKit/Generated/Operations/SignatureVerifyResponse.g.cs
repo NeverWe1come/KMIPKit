@@ -102,16 +102,16 @@ public sealed class SignatureVerifyResponse : Response, IEquatable<SignatureVeri
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>
-    public SignatureVerifyResponse WithUniqueIdentifier(Id? value) => new(value, ValidityIndicator, Data, CorrelationValue, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public SignatureVerifyResponse WithUniqueIdentifier(Id? value) => new(value, ValidityIndicator, Data, CorrelationValue, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="ValidityIndicator"/> replaced.</summary>
-    public SignatureVerifyResponse WithValidityIndicator(uint value) => new(UniqueIdentifier, value, Data, CorrelationValue, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public SignatureVerifyResponse WithValidityIndicator(uint value) => new(UniqueIdentifier, value, Data, CorrelationValue, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="Data"/> replaced.</summary>
-    public SignatureVerifyResponse WithData(byte[]? value) => new(UniqueIdentifier, ValidityIndicator, value, CorrelationValue, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public SignatureVerifyResponse WithData(byte[]? value) => new(UniqueIdentifier, ValidityIndicator, value, CorrelationValue, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <summary>Returns a copy of this response with <see cref="CorrelationValue"/> replaced.</summary>
-    public SignatureVerifyResponse WithCorrelationValue(byte[]? value) => new(UniqueIdentifier, ValidityIndicator, Data, value, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public SignatureVerifyResponse WithCorrelationValue(byte[]? value) => new(UniqueIdentifier, ValidityIndicator, Data, value, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public bool Equals(SignatureVerifyResponse? other) => other is not null
@@ -119,9 +119,9 @@ public sealed class SignatureVerifyResponse : Response, IEquatable<SignatureVeri
         && ValidityIndicator == other.ValidityIndicator
         && Show.Same(Data, other.Data)
         && Show.Same(CorrelationValue, other.CorrelationValue)
-        && Show.Same(RawTtlv, other.RawTtlv)
-        && Show.Same(RawJson, other.RawJson)
-        && Show.Same(RawXml, other.RawXml)
+        && Show.Same(_rawTtlv, other._rawTtlv)
+        && Show.Same(_rawJson, other._rawJson)
+        && Show.Same(_rawXml, other._rawXml)
         && Show.Same(Extensions, other.Extensions)
         && Show.Same(UnreadAttributes, other.UnreadAttributes);
 
@@ -129,7 +129,7 @@ public sealed class SignatureVerifyResponse : Response, IEquatable<SignatureVeri
     public override bool Equals(object? obj) => obj is SignatureVerifyResponse other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => Show.Hash(UniqueIdentifier, ValidityIndicator, Data, CorrelationValue, RawTtlv, RawJson, RawXml, Extensions, UnreadAttributes);
+    public override int GetHashCode() => Show.Hash(UniqueIdentifier, ValidityIndicator, Data, CorrelationValue, _rawTtlv, _rawJson, _rawXml, Extensions, UnreadAttributes);
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("SignatureVerifyResponse", "UniqueIdentifier", UniqueIdentifier, "ValidityIndicator", ValidityIndicator, "Data", Data, "CorrelationValue", CorrelationValue);

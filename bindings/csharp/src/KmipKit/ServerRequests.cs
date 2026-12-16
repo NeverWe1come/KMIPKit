@@ -107,18 +107,18 @@ public sealed class ListenerOptions
         set => _certificatePem = value is null ? null : (byte[])value.Clone();
     }
 
-    /// <summary>Listener private key PEM bytes in memory.</summary>
+    /// <summary>Listener private key PEM bytes in memory. The copy kept is erased when another, or null, is set.</summary>
     public byte[]? KeyPem
     {
         get => _keyPem is null ? null : (byte[])_keyPem.Clone();
-        set => _keyPem = value is null ? null : (byte[])value.Clone();
+        set => Show.Keep(ref _keyPem, value);
     }
 
-    /// <summary>Listener certificate and key as PKCS #12 archive.</summary>
+    /// <summary>Listener certificate and key as PKCS #12 archive. The copy kept is erased when another, or null, is set.</summary>
     public byte[]? Pkcs12
     {
         get => _pkcs12 is null ? null : (byte[])_pkcs12.Clone();
-        set => _pkcs12 = value is null ? null : (byte[])value.Clone();
+        set => Show.Keep(ref _pkcs12, value);
     }
 
     /// <summary>Password for <see cref="Pkcs12"/>.</summary>
@@ -262,14 +262,7 @@ public sealed class Listener : IDisposable
         _lock = new HandleLock(handle, Native.kmip_listener_free, "listener");
     }
 
-    ~Listener()
-    {
-        nint h = _lock.TryTakeForFinalizer(this);
-        if (h != 0)
-        {
-            Native.kmip_listener_free(h);
-        }
-    }
+    ~Listener() => _lock.FreeFromFinalizer(this);
 
     /// <summary>Binds a TLS listener with <paramref name="options"/>.</summary>
     public static unsafe Listener Bind(ListenerOptions options)
@@ -370,14 +363,7 @@ public sealed class Connection : IDisposable
         _lock = new HandleLock(handle, Native.kmip_connection_free, "connection", oneAtATime: true);
     }
 
-    ~Connection()
-    {
-        nint h = _lock.TryTakeForFinalizer(this);
-        if (h != 0)
-        {
-            Native.kmip_connection_free(h);
-        }
-    }
+    ~Connection() => _lock.FreeFromFinalizer(this);
 
     /// <summary>Whether the connection is closed.</summary>
     public bool IsClosed => _lock.IsClosed;

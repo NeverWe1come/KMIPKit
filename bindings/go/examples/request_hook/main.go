@@ -1,7 +1,8 @@
-// One rule for every key the program makes, in one place: a function that
-// sees each request before it leaves (Options.RequestHook). This one
-// refuses to make a key of any algorithm but AES, and puts every new key in
-// a group when the program did not name one.
+// One rule for every key the program has the server create, in one place: a
+// function that sees each request before it leaves (Options.RequestHook).
+// This one refuses a Create of any algorithm but AES, or of none, and every
+// Create Key Pair, and puts every new key in a group when the program did
+// not name one.
 //
 //	go run ./examples/request_hook
 package main
@@ -38,16 +39,20 @@ func withGroup(item *kmipkit.Item) {
 func policy(message *kmipkit.Item) kmipkit.Verdict {
 	for _, item := range message.Children(kmipkit.TagBatchItem) {
 		operation, _ := item.Child(kmipkit.TagOperation).AsEnumeration()
+		if kmipkit.Operation(operation) == kmipkit.OperationCreateKeyPair {
+			return kmipkit.Refuse("key pairs are not allowed, only AES keys")
+		}
 		if kmipkit.Operation(operation) != kmipkit.OperationCreate {
 			continue
 		}
-		if found := item.Find(kmipkit.TagCryptographicAlgorithm); found != nil {
-			algorithm, _ := found.AsEnumeration()
-			if kmipkit.CryptographicAlgorithm(algorithm) != kmipkit.CryptographicAlgorithmAES {
-				// Refused, not changed: the program asked for this algorithm.
-				return kmipkit.Refuse(fmt.Sprintf("%v keys are not allowed, only AES",
-					kmipkit.CryptographicAlgorithm(algorithm)))
-			}
+		algorithm, ok := item.Find(kmipkit.TagCryptographicAlgorithm).AsEnumeration()
+		if !ok {
+			return kmipkit.Refuse("the request does not say the algorithm: only AES is allowed")
+		}
+		if kmipkit.CryptographicAlgorithm(algorithm) != kmipkit.CryptographicAlgorithmAES {
+			// Refused, not changed: the program asked for this algorithm.
+			return kmipkit.Refuse(fmt.Sprintf("%v keys are not allowed, only AES",
+				kmipkit.CryptographicAlgorithm(algorithm)))
 		}
 		withGroup(item)
 	}

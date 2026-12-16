@@ -56,6 +56,9 @@ func reencrypt(ctx context.Context, client *kmipkit.Client, oldKey, newKey strin
 	if err != nil {
 		return err
 	}
+	// For a server that returns the plaintext all the same.
+	defer results.Wipe()
+	defer decrypted.Wipe()
 	if err := errors.Join(results.Err(decrypt), results.Err(encrypt)); err != nil {
 		return err
 	}

@@ -510,4 +510,31 @@ public sealed class AsyncChangesTest
         Assert.Equal(1, transport.Closed);
         held.Tell();
     }
+
+    /// <summary>The hook may change its pool where a check asks it too, but not ask for another check.</summary>
+    [Fact]
+    public void TheHookMayChangeThePoolInACheck()
+    {
+        using var pool = AsyncPool.Open(TestServer.Get().Options(), 1);
+        var said = new List<Exception?>();
+        Verdict Hook(Item message)
+        {
+            said.Add(Record.Exception(() =>
+            {
+                pool.SetSettings(pool.Settings().WithMaskNames(MaskNames.Number));
+                pool.SetRequestHook(null);
+            }));
+            said.Add(Record.Exception(() => pool.ValidateRequest(new QueryRequest())));
+            return Verdict.Send();
+        }
+        pool.SetRequestHook(Hook);
+        pool.ValidateRequest(new QueryRequest());
+        pool.SetRequestHook(Hook);
+        pool.PreviewRequest(new QueryRequest());
+        Assert.Equal([null, typeof(InvalidOperationException), null, typeof(InvalidOperationException)],
+            said.Select(one => one?.GetType()));
+        Assert.Equal(MaskNames.Number, pool.Settings().MaskNames);
+        pool.ValidateRequest(new QueryRequest());
+        Assert.Equal(4, said.Count);
+    }
 }

@@ -70,7 +70,8 @@ written by hand anywhere in the binding.
   `Connection` each own one pointer of the library. A `sync.Mutex` makes
   their calls take turns, `Close` takes the same lock (so it does not free
   what a call uses), and an object that is closed is refused in Go before
-  any C call. `runtime.AddCleanup` frees the pointer if the object is
+  any C call. A copy of the struct uses the original (`original`).
+  `runtime.AddCleanup` frees the pointer if the object is
   never closed; a `Pool` keeps its C pool until every client it lent is
   given back.
 - **Functions the library calls** (a trace, a completion of the
@@ -106,7 +107,8 @@ product no profile identifies and the product of the example profile
 file;
 [the fake server](../testing.md#the-fake-server)). The tests build it with
 cargo, or run the program `KMIPKIT_TEST_SERVER` names; the tests that need
-it are skipped when it cannot be built or found (`server_test.go`).
+it are skipped when there is no cargo to build it with, and fail when it
+cannot be built or does not start (`server_test.go`).
 `go test -short` skips the ones that run the go command themselves.
 
 | Tests | What they check |

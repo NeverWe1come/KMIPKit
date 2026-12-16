@@ -74,9 +74,14 @@ public sealed class ExamplesTest
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException("failed to start example");
         // Both at once: a full pipe would stop the example.
         Task<string> errors = proc.StandardError.ReadToEndAsync();
-        string stdout = proc.StandardOutput.ReadToEnd();
+        Task<string> output = proc.StandardOutput.ReadToEndAsync();
+        if (!proc.WaitForExit(60_000))
+        {
+            proc.Kill();
+            throw new TimeoutException($"example {exampleName} timed out");
+        }
+        string stdout = output.GetAwaiter().GetResult();
         string stderr = errors.GetAwaiter().GetResult();
-        Assert.True(proc.WaitForExit(30_000), $"example {exampleName} timed out");
         Assert.True(proc.ExitCode == 0, $"example {exampleName} exited with {proc.ExitCode}\nstdout:\n{stdout}\nstderr:\n{stderr}");
         return stdout;
     }
@@ -97,16 +102,10 @@ public sealed class ExamplesTest
 
     private static string LocateExamplesAssembly()
     {
-        string root = TestServer.RepositoryRoot();
-        foreach (string config in new[] { "Debug", "Release" })
-        {
-            string dll = Path.Combine(root, "bindings", "csharp", "examples", "bin", config, "net8.0", "KmipKit.Examples.dll");
-            if (File.Exists(dll))
-            {
-                return dll;
-            }
-        }
-        throw new FileNotFoundException("KmipKit.Examples.dll not found; build bindings/csharp/KmipKit.sln first");
+        // Built with these tests, in their configuration: bin/<configuration>/net8.0.
+        string config = new DirectoryInfo(Path.GetDirectoryName(typeof(ExamplesTest).Assembly.Location)!).Parent!.Name;
+        return Path.Combine(
+            TestServer.RepositoryRoot(), "bindings", "csharp", "examples", "bin", config, "net8.0", "KmipKit.Examples.dll");
     }
 
     internal static string LocateNativeLibrary()

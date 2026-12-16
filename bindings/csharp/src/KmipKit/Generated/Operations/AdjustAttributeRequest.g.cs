@@ -134,7 +134,7 @@ public sealed class AdjustAttributeRequest : Request<AdjustAttributeResponse>
 
     internal override unsafe nuint ResponseSize => (nuint)sizeof(AdjustAttributeResponse.NativeStruct);
 
-    internal override AdjustAttributeResponse ReadResponse(nint pointer) => AdjustAttributeResponse.Read(pointer);
+    internal override Func<nint, AdjustAttributeResponse> ReadResponse => AdjustAttributeResponse.Read;
 
     /// <inheritdoc />
     public override string ToString() => Show.Structure("AdjustAttributeRequest", "UniqueIdentifier", UniqueIdentifier, "AttributeReference", AttributeReference, "AdjustmentType", AdjustmentType, "AdjustmentValue", AdjustmentValue);

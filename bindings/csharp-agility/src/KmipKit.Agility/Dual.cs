@@ -33,7 +33,7 @@ public sealed unsafe record Encrypted(
     {
         ArgumentNullException.ThrowIfNull(answer);
         return new Encrypted(
-            answer.UniqueIdentifier?.Text ?? throw new ArgumentException("it does not name the key", nameof(answer)),
+            Guard.Assigned(answer.UniqueIdentifier) ?? throw new ArgumentException("it does not name the key", nameof(answer)),
             answer.Data ?? throw new ArgumentException("it has no data", nameof(answer)),
             answer.IvCounterNonce,
             answer.AuthenticatedEncryptionTag,

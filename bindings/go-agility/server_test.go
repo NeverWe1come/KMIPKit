@@ -53,23 +53,30 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+// noCargo is the one reason to skip the tests that need the server: any
+// other is a failure.
+const noCargo = "cargo is not installed and KMIPKIT_TEST_SERVER is not set"
+
 // needServer starts the server the first time it is needed, or skips the
-// test if it cannot be.
+// test if there is nothing to build it with.
 func needServer(t *testing.T) *testServer {
 	t.Helper()
 	serverOnce.Do(func() { server, serverWhy = startServer() })
-	if server == nil {
+	if serverWhy == noCargo {
 		t.Skip("no fake server: " + serverWhy)
+	}
+	if server == nil {
+		t.Fatal("no fake server: " + serverWhy)
 	}
 	return server
 }
 
-func startServer() (*testServer, string) {
+func startServer() (started *testServer, why string) {
 	program := os.Getenv("KMIPKIT_TEST_SERVER")
 	if program == "" {
 		cargo, err := exec.LookPath("cargo")
 		if err != nil {
-			return nil, "cargo is not installed and KMIPKIT_TEST_SERVER is not set"
+			return nil, noCargo
 		}
 		build := exec.Command(cargo, "build", "--quiet", "--locked", "-p", "kmipkit-test-server")
 		build.Dir, build.Stderr = repository, os.Stderr
@@ -79,6 +86,8 @@ func startServer() (*testServer, string) {
 		target := os.Getenv("CARGO_TARGET_DIR")
 		if target == "" {
 			target = filepath.Join(repository, "target")
+		} else if !filepath.IsAbs(target) {
+			target = filepath.Join(repository, target)
 		}
 		program = filepath.Join(target, "debug", "kmipkit-test-server")
 		if runtime.GOOS == "windows" {
@@ -89,6 +98,11 @@ func startServer() (*testServer, string) {
 	if err != nil {
 		return nil, err.Error()
 	}
+	defer func() {
+		if started == nil {
+			os.RemoveAll(dir)
+		}
+	}()
 	cmd := exec.Command(program, dir, "--identity", "a vendor||", "--forgets-output")
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
