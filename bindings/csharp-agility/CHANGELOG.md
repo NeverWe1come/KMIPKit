@@ -24,6 +24,8 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- The memory for a list of a huge number of elements is measured without
+  overflow.
 - A guard that refuses because its policies cannot be had went on sending
   once another version was put in force in its store. It refuses until the
   store can read them all again.

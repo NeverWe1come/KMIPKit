@@ -393,8 +393,11 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
     /// every answer needs: it must not block, and must not close the pool. The requests sent before may still call the
     /// old function until they are answered; then it is let go.
     /// </summary>
-    public void SetTrace(Action<Event>? trace) => Replace(ref _trace, trace, (h, user, errPtr) =>
-        Native.kmip_async_pool_set_trace(h, trace is null ? 0 : Upcalls.TracePtr, user, errPtr));
+    public void SetTrace(Action<Event>? trace) => Replace(
+        trace,
+        given => Interlocked.Exchange(ref _trace, given),
+        (h, user, errPtr) =>
+            Native.kmip_async_pool_set_trace(h, trace is null ? 0 : Upcalls.TracePtr, user, errPtr));
 
     /// <summary>
     /// Sets the function asked about every request message from now on (<see cref="ClientOptions.RequestHook"/>), by
@@ -403,8 +406,11 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
     /// because of the change: one already on a connection is judged by the old function, which is let go once the
     /// requests sent before are answered.
     /// </summary>
-    public void SetRequestHook(Func<Item, Verdict>? hook) => Replace(ref _hook, hook, (h, user, errPtr) =>
-        Native.kmip_async_pool_set_request_hook(h, hook is null ? 0 : Upcalls.RequestHookPtr, user, errPtr));
+    public void SetRequestHook(Func<Item, Verdict>? hook) => Replace(
+        hook,
+        given => Interlocked.Exchange(ref _hook, given),
+        (h, user, errPtr) =>
+            Native.kmip_async_pool_set_request_hook(h, hook is null ? 0 : Upcalls.RequestHookPtr, user, errPtr));
 
     private void Change(Func<nint, MarshalArena, nint, uint> change) => _lock.Use(h =>
     {
@@ -413,21 +419,29 @@ public sealed partial class AsyncPool : IAsyncOperations, IAsyncShortcuts, IDisp
         KmipException.Check(change(h, arena, errPtr), errPtr);
     });
 
-    /// <summary>Gives the pool <paramref name="function"/> with <paramref name="give"/>, in the place of <paramref name="current"/>.</summary>
-    private void Replace(ref Registered current, object? function, Func<nint, nint, nint, uint> give)
+    /// <summary>
+    /// Gives the pool <paramref name="function"/> with <paramref name="give"/>, in the place of the one that
+    /// <paramref name="swap"/> takes out.
+    /// </summary>
+    private void Replace(object? function, Func<Registered, Registered> swap, Func<nint, nint, nint, uint> give)
     {
         var given = new Registered(function);
         try
         {
-            // One at a time, and no request starts holding the old one once the pool has the new.
-            lock (_functions)
+            // All in the call, so that closing the pool, which releases what it has, comes before or after.
+            _lock.Use(h =>
             {
-                Change((h, _, errPtr) => give(h, given.User, errPtr));
-                Registered old = current;
-                old.ReplacedBy(given);
-                current = given;
-                old.Release();
-            }
+                // One at a time, and no request starts holding the old one once the pool has the new.
+                lock (_functions)
+                {
+                    using var arena = new MarshalArena();
+                    nint errPtr = arena.AllocPointer();
+                    KmipException.Check(give(h, given.User, errPtr), errPtr);
+                    Registered old = swap(given);
+                    old.ReplacedBy(given);
+                    old.Release();
+                }
+            });
         }
         catch
         {

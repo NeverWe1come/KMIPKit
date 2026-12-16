@@ -89,6 +89,12 @@ public sealed class Pool : IDisposable
             _lent.RemoveAll(one => !one.TryGetTarget(out var lent) || lent.IsClosed);
             _lent.Add(new WeakReference<Client>(client, trackResurrection: true));
         }
+        if (IsClosed)
+        {
+            // Had by a call that waited when the pool began to close: given back, for the next that waits.
+            client.Dispose();
+            throw new ObjectDisposedException("pool", "the pool is closed");
+        }
         return client;
     }
 
@@ -151,7 +157,8 @@ public sealed class Pool : IDisposable
     }
 
     /// <summary>
-    /// Closes the clients it lent, waiting for a call one of them is making, then the pool.
+    /// Closes the clients it lent, waiting for a call one of them is making, then the pool. A <see cref="Get"/> that
+    /// waits in another thread throws <see cref="ObjectDisposedException"/>.
     /// Throws <see cref="InvalidOperationException"/> from a callback of a call on this thread
     /// with the pool or one of those clients.
     /// </summary>

@@ -106,7 +106,7 @@ internal sealed unsafe class Holds : IDisposable
         {
             return 0;
         }
-        var array = (nint*)arena.Alloc((nuint)(keys.Count * sizeof(nint)));
+        var array = (nint*)arena.Alloc(checked((nuint)keys.Count * (nuint)sizeof(nint)));
         for (int index = 0; index < keys.Count; index++)
         {
             array[index] = Pointer(keys[index] ?? throw new ArgumentNullException(nameof(keys), "a key is null"));

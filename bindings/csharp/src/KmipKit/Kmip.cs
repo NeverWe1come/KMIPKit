@@ -84,7 +84,7 @@ public static class Kmip
     /// <summary>The current native library log level.</summary>
     public static LogLevel LoggingLevel => Logs.CurrentLevel();
 
-    /// <summary>Name of a C ABI status code (e.g., <c>"KMIP_STATUS_SERVER_ERROR"</c>).</summary>
+    /// <summary>Name of a C ABI status code (e.g., <c>"SERVER"</c>).</summary>
     public static string? StatusName(uint status)
     {
         Library.EnsureLoaded();
