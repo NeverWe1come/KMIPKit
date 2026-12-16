@@ -14,8 +14,10 @@ import io.github.kmipkit.Call;
 import io.github.kmipkit.Client;
 import io.github.kmipkit.CreateRequest;
 import io.github.kmipkit.Encoding;
+import io.github.kmipkit.EncryptResponse;
 import io.github.kmipkit.ErrorKind;
 import io.github.kmipkit.GetAttributesRequest;
+import io.github.kmipkit.Id;
 import io.github.kmipkit.Item;
 import io.github.kmipkit.KmipException;
 import io.github.kmipkit.KmipVersion;
@@ -145,6 +147,46 @@ class AgilityTest {
             AgilityException refused = assertThrows(AgilityException.class,
                 () -> guard.createKey(client, "payments-dek", "java-unnamed"));
             assertEquals(AgilityException.INTERNAL, refused.status(), refused.getMessage());
+        }
+    }
+
+    /** A name or a reference, as KMIP 3.0 has, is not an identifier the server gave, though it is a text. */
+    @Test
+    void aNameOrAReferenceIsNotAnIdentifier() {
+        assertEquals("k", Guard.assigned(Id.of("k")));
+        for (Id id : new Id[] {null, Id.of(""), Id.name("k"), Id.reference("k"), Id.placeholder(1), Id.index(0)}) {
+            assertNull(Guard.assigned(id));
+            EncryptResponse answer = new EncryptResponse(id, new byte[1], null, null, null, null, null, null,
+                List.of(), List.of());
+            assertThrows(NullPointerException.class, () -> Encrypted.of(answer, null, null));
+        }
+    }
+
+    /** What a task is given is wiped, however the task ends. */
+    @Test
+    void theMemoryOfATaskIsWiped() {
+        try (Arena kept = Arena.ofConfined()) {
+            MemorySegment secret;
+            try (Arena arena = Native.wiped(new Arena() {
+                @Override
+                public MemorySegment allocate(long size, long alignment) {
+                    return kept.allocate(size, alignment);
+                }
+
+                @Override
+                public MemorySegment.Scope scope() {
+                    return kept.scope();
+                }
+
+                @Override
+                public void close() {
+                    // Kept, to look at it.
+                }
+            })) {
+                secret = Native.c(arena, "secret");
+                assertEquals("secret", secret.getString(0));
+            }
+            assertEquals("", secret.getString(0));
         }
     }
 
@@ -462,6 +504,7 @@ class AgilityTest {
         TestServer server = TestServer.get();
         // A zero byte, which C would cut the text short at.
         assertThrows(IllegalArgumentException.class, () -> Policy.fromYaml(POLICY + "\0# more"));
+        assertThrows(IllegalArgumentException.class, () -> Policy.fromYaml(POLICY + "# \ud83d"));
         assertThrows(IllegalArgumentException.class, () -> Admin.deprecate(folder, "payments\0-staging", null));
         // Every connection is mutual TLS.
         IllegalStateException alone = assertThrows(IllegalStateException.class,

@@ -14,6 +14,7 @@ import io.github.kmipkit.CreateRequest;
 import io.github.kmipkit.CreateResponse;
 import io.github.kmipkit.Encoding;
 import io.github.kmipkit.Id;
+import io.github.kmipkit.IdKind;
 import io.github.kmipkit.Item;
 import io.github.kmipkit.KmipVersion;
 import io.github.kmipkit.RequestHook;
@@ -375,8 +376,9 @@ public final class Guard extends Owned {
      * @return what was made
      * @throws AgilityException {@link AgilityException#REFUSED} if no policy
      *     in force has the recipe, before anything is sent;
-     *     {@link AgilityException#INTERNAL} if the server answered without
-     *     the text of an identifier: it may have made the key
+     *     {@link AgilityException#INTERNAL} if the server named it with no
+     *     identifier it assigned (a <em>Name</em> or a <em>Reference</em> of
+     *     KMIP 3.0, say): it may have made the key
      */
     public Created createKey(Client client, String recipe, String name) {
         KeyRequest request = keyRequest(recipe, name, client.version());
@@ -389,13 +391,19 @@ public final class Guard extends Owned {
             made(response.privateKeyUniqueIdentifier()), made(response.publicKeyUniqueIdentifier()));
     }
 
-    /** The text of the identifier of a key made; a placeholder or an index, which only a request has, is refused. */
+    /** The text {@code id} is, if a server assigned it; null for any other, a name or a reference too. */
+    static String assigned(Id id) {
+        return id != null && id.kind() == IdKind.TEXT && !id.text().isEmpty() ? id.text() : null;
+    }
+
+    /** The text of the identifier of a key made; what a server does not assign is refused. */
     private static String made(Id id) {
-        if (id.text() == null) {
+        String text = assigned(id);
+        if (text == null) {
             throw new AgilityException(AgilityException.INTERNAL,
                 "kmipkit-agility: the server named the key it made with " + id + ", which is no identifier", 0, 0, "");
         }
-        return id.text();
+        return text;
     }
 
     /**

@@ -69,7 +69,7 @@ guard refuses every request, so close its clients first. A guard of a store
 keeps the store alive, so that it keeps following it.
 
 What C cannot be given is refused before anything is called: a text with
-a zero byte (C would cut it short there), a port out of 0-65535, a
+a zero byte (C would cut it short there) or half of a surrogate pair, a port out of 0-65535, a
 negative duration or cap (`IllegalArgumentException`; a duration under a
 millisecond is one), a `Connection` without `identityFiles`
 (`IllegalStateException`). A verdict, or a kind of key request, of a

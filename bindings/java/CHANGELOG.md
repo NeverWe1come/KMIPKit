@@ -94,6 +94,9 @@ native library alone is a release of the C library, not of the jar.
 - A second `AsyncPool.close()` at the same time waits for the first, as it said.
 - A `Client`, a `Pool` or an `AsyncPool` nobody closed was never freed if its
   trace or its request hook referred to it.
+- A text with half of a surrogate pair is refused (`INVALID_ARGUMENT`): it was
+  sent with another character in its place, which could name another object.
+- The bytes a text of an `Item` is read from, a password perhaps, are erased.
 
 ## [0.4.0] - 2026-12-12
 

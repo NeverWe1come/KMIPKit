@@ -91,15 +91,17 @@ final class Marshal implements AutoCloseable {
     /**
      * C text: UTF-8 ending with a zero byte, erased when the call ends.
      * For a message the binding passes on (an exception's, to the library):
-     * a NUL in it becomes U+FFFD rather than an error nobody would see.
+     * what C or UTF-8 cannot hold is replaced, rather than an error nobody
+     * would see.
      */
     MemorySegment cText(String text) {
-        return cText(text == null ? null : text.replace('\0', '\uFFFD'), "the message");
+        return cText(text == null ? null : new String(
+            text.replace('\0', '\uFFFD').getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8), "the message");
     }
 
     /**
      * The same for a value of the caller's, {@code field} being its name in
-     * the error if it has a NUL.
+     * the error if it has what a C text cannot hold.
      */
     MemorySegment cText(String text, String field) {
         if (text == null) {
@@ -115,12 +117,19 @@ final class Marshal implements AutoCloseable {
      * UTF-8 copy on the Java heap is erased at once: it may be a password.
      *
      * @throws KmipException ({@link ErrorKind#INVALID_ARGUMENT}) if the text has
-     *     a NUL: C would read it only up to there, and send something else
+     *     a NUL: C would read it only up to there, and send something else; or
+     *     half of a surrogate pair: UTF-8 would have another character there,
+     *     and the text could name another object
      */
     static MemorySegment cText(Arena arena, String text, String field) {
         if (text.indexOf('\0') >= 0) {
             throw KmipException.ofBinding(ErrorKind.INVALID_ARGUMENT,
                 field + " has a NUL character (U+0000), which a C text cannot hold");
+        }
+        // Only the halves without the other are code points.
+        if (text.codePoints().anyMatch(each -> each >= Character.MIN_SURROGATE && each <= Character.MAX_SURROGATE)) {
+            throw KmipException.ofBinding(ErrorKind.INVALID_ARGUMENT,
+                field + " has half of a surrogate pair, which is no character");
         }
         byte[] utf8 = text.getBytes(StandardCharsets.UTF_8);
         try {
