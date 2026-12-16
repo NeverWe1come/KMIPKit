@@ -1,6 +1,5 @@
 package io.github.kmipkit;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -15,6 +14,7 @@ import io.github.kmipkit.vendors.Cosmian;
 import java.lang.ref.WeakReference;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -49,6 +49,11 @@ class AsyncChangesTest {
     private static KmipException failure(CompletableFuture<?> future) {
         return assertInstanceOf(KmipException.class,
             assertThrows(CompletionException.class, () -> future.orTimeout(30, TimeUnit.SECONDS).join()).getCause());
+    }
+
+    /** Another thread erases a request, after its answer is given: see {@link #waitFor}. */
+    private static boolean erased(byte[] request) {
+        return Arrays.equals(new byte[request.length], request);
     }
 
     private static void waitFor(String what, BooleanSupplier done) throws InterruptedException {
@@ -385,9 +390,7 @@ class AsyncChangesTest {
                 }
                 assertEquals(1, transport.closed.get());
                 // Key material included, each message was erased.
-                for (byte[] request : transport.handed) {
-                    assertArrayEquals(new byte[request.length], request);
-                }
+                waitFor("erased", () -> transport.handed.stream().allMatch(AsyncChangesTest::erased));
             }
         }
     }
@@ -438,7 +441,7 @@ class AsyncChangesTest {
                 assertEquals(1, transport.handed.size());
             }
             assertEquals(1, transport.closed.get());
-            assertArrayEquals(new byte[transport.handed.get(0).length], transport.handed.get(0));
+            waitFor("erased", () -> erased(transport.handed.get(0)));
             // While the version is asked.
             KmipException failed = assertThrows(KmipException.class, () -> AsyncPool.over(transport, null));
             assertTrue(failed.getMessage().contains(broken.says), failed.getMessage());

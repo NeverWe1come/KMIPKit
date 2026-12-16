@@ -14,8 +14,9 @@
  * checks, in the same order, with the same rows, variants and texts.
  */
 
-/* mkdtemp */
+/* mkdtemp, which macOS hides from a program that asks for POSIX alone */
 #define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -297,7 +298,7 @@ static bool in_ttlv(session *s, const kmip_item *item, kmip_bytes *encoded)
     return true;
 }
 
-static bool encrypt(session *s, const char *id, kmip_agility_encrypted *encrypted)
+static bool encrypt_with(session *s, const char *id, kmip_agility_encrypted *encrypted)
 {
     const kmip_item *parameters = gcm(s);
     kmip_encrypt_request request = KMIP_ENCRYPT_REQUEST_INIT;
@@ -778,10 +779,10 @@ static bool rotated(session *s, kmip_agility_guard *guard, const void *argument)
     kmip_agility_encrypted before = KMIP_AGILITY_ENCRYPTED_INIT;
     kmip_agility_encrypted after = KMIP_AGILITY_ENCRYPTED_INIT;
     return make_active(s, guard, "dek", name, &old) &&
-           encrypt(s, old->unique_identifier, &before) &&
+           encrypt_with(s, old->unique_identifier, &before) &&
            rotate(s, guard, "Re-key by policy", "dek", name, &done) &&
            replaced(s, guard, name, done) && expect_decrypts(s, &before) &&
-           encrypt(s, done->unique_identifier, &after) && expect_decrypts(s, &after);
+           encrypt_with(s, done->unique_identifier, &after) && expect_decrypts(s, &after);
 }
 
 static bool pair_rotated(session *s, kmip_agility_guard *guard, const void *argument)
@@ -836,7 +837,7 @@ static bool migrated(session *s, kmip_agility_guard *guard, const void *argument
     kmip_agility_encrypted before = KMIP_AGILITY_ENCRYPTED_INIT;
     kmip_agility_policy *policy = NULL;
     if (!make_active(s, guard, "dek", name, &old) ||
-        !encrypt(s, old->unique_identifier, &before) || !read_policy(s, 256, &policy)) {
+        !encrypt_with(s, old->unique_identifier, &before) || !read_policy(s, 256, &policy)) {
         return false;
     }
     kmip_agility_error *said = NULL;
@@ -861,7 +862,7 @@ static bool encrypted_again(session *s, kmip_agility_guard *guard, const void *a
     const kmip_agility_step *done = NULL;
     kmip_agility_encrypted before = KMIP_AGILITY_ENCRYPTED_INIT;
     if (!make_active(s, guard, "dek", name, &old) ||
-        !encrypt(s, old->unique_identifier, &before) ||
+        !encrypt_with(s, old->unique_identifier, &before) ||
         !rotate(s, guard, "Re-key by policy", "dek", name, &done)) {
         return false;
     }
