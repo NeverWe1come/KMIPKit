@@ -102,6 +102,7 @@ static int flag_index(const char *name, size_t length)
 
 static char *variable(const char *name);
 static bool is_port(const char *value);
+static bool is_ipv6(const char *value);
 static int switch_value(const char *value);
 static const char *value_of(int index);
 
@@ -140,14 +141,8 @@ char *options_parse(int count, char **arguments)
         free(given[index]);
         given[index] = copy_text(value);
     }
-    /* Whatever is wrong with a port, a switch or the connection is said
-     * before anything is done. */
+    /* Whatever is wrong with an option is said before anything is done. */
     for (size_t i = 0; i < FLAG_COUNT; i++) {
-        if (strcmp(FLAGS[i].name, "connection") == 0 && value_of((int)i) != NULL &&
-            strcmp(value_of((int)i), "persistent") != 0 &&
-            strcmp(value_of((int)i), "per-request") != 0) {
-            return format_text("--connection %s: persistent or per-request", value_of((int)i));
-        }
         const char *port = strcmp(FLAGS[i].value, "PORT") == 0 ? value_of((int)i) : NULL;
         if (port != NULL && !is_port(port)) {
             return format_text("--%s %s: a port is a number from 1 to 65535", FLAGS[i].name, port);
@@ -161,6 +156,23 @@ char *options_parse(int count, char **arguments)
             free(name);
             return problem;
         }
+    }
+    static const char *const LISTS[] = {"transports", "versions"};
+    for (size_t i = 0; i < sizeof LISTS / sizeof LISTS[0]; i++) {
+        strings items;
+        bool empty = option_list(LISTS[i], &items) && items.count == 0;
+        strings_free(&items);
+        if (empty) {
+            return format_text("--%s %s: the list is empty", LISTS[i], option(LISTS[i]));
+        }
+    }
+    const char *address = option("ipv6-host");
+    if (address != NULL && !is_ipv6(address)) {
+        return format_text("--ipv6-host %s: not an IPv6 address", address);
+    }
+    const char *mode = option("connection");
+    if (mode != NULL && strcmp(mode, "persistent") != 0 && strcmp(mode, "per-request") != 0) {
+        return format_text("--connection %s: persistent or per-request", mode);
     }
     return NULL;
 }
@@ -182,6 +194,17 @@ static bool is_port(const char *value)
     size_t digits = strspn(value, "0123456789");
     unsigned long port = strtoul(value, NULL, 10);
     return digits != 0 && value[digits] == '\0' && port >= 1 && port <= 65535;
+}
+
+/* Whether it is an IPv6 address, and not IPv4 written as one. */
+static bool is_ipv6(const char *value)
+{
+    /* Without the zone of a link-local address, which is the system's. */
+    char *bare = format_text("%.*s", (int)strcspn(value, "%"), value);
+    struct in6_addr address;
+    bool is = inet_pton(AF_INET6, bare, &address) == 1 && !IN6_IS_ADDR_V4MAPPED(&address);
+    free(bare);
+    return is;
 }
 
 /* What the value of a switch says: 1 yes, 0 no, -1 nothing. */

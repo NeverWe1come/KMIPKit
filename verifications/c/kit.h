@@ -160,6 +160,9 @@ bool kit_active_aes(session *s, int32_t bits, uint32_t usage, const char **id);
 /* Register: stores `object` with `attributes` (may be NULL) and a name. */
 bool kit_register(session *s, const kmip_item *object, kmip_attributes *attributes,
                   const char **id);
+/* The Cryptographic Length of a key of this many bytes: that of a 3DES key
+ * does not count the parity bit every byte has. */
+int32_t kit_key_bits(uint32_t algorithm, size_t bytes);
 /* Register and Activate: a symmetric key the check knows the bytes of. */
 bool kit_register_symmetric(session *s, uint32_t algorithm, kmip_bytes material, uint32_t usage,
                             const char **id);
@@ -194,8 +197,10 @@ bool kit_expect_state(session *s, const char *id, uint32_t expected);
 bool kit_revoke(session *s, const char *id, uint32_t revocation_reason_code);
 /* Get: the object. */
 bool kit_get(session *s, const char *id, const kmip_item **object);
-/* Get: the key material as bytes. */
+/* Get: the bytes of a Symmetric Key. */
 bool kit_get_bytes(session *s, const char *id, kmip_bytes *bytes);
+/* Get: the bytes of an object, which must be of this type. */
+bool kit_get_bytes_of(session *s, const char *id, uint32_t object_type, kmip_bytes *bytes);
 /* Get in a format (0: the server's choice): the key block. */
 bool kit_get_block(session *s, const char *id, uint32_t format, const kmip_item **block);
 

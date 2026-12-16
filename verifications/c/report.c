@@ -433,7 +433,14 @@ static void detail(text *w, const run *r, area a, const char *row, bool everythi
                     char *other = stable(variant->list[j]->outcome.text);
                     if (!done[j] && strcmp(other, outcome_text) == 0) {
                         done[j] = true;
-                        same[same_count++] = variant->list[j]->config;
+                        /* Two checks of a row may have the same variant. */
+                        bool counted = false;
+                        for (size_t k = 0; k < same_count; k++) {
+                            counted = counted || config_equal(same[k], variant->list[j]->config);
+                        }
+                        if (!counted) {
+                            same[same_count++] = variant->list[j]->config;
+                        }
                     }
                     free(other);
                 }
@@ -761,12 +768,12 @@ char *report_render(const run *r)
             for (size_t v = 0; v < version_count; v++) {
                 char *breakdown = NULL;
                 mark m = measured(&found, versions[v], transports, transport_count, &breakdown);
-                if (r->claims != NULL &&
-                    disagrees(claims_claim(r->claims, tb->area, row, versions[v]), m)) {
+                if (r->claims != NULL
+                        ? disagrees(claims_claim(r->claims, tb->area, row, versions[v]), m)
+                        : breakdown != NULL) {
                     differs = true;
                 }
                 if (breakdown != NULL) {
-                    differs = true;
                     text_addf(w, " %s (%s) |", mark_symbol(m), breakdown);
                 } else {
                     text_addf(w, " %s |", mark_symbol(m));

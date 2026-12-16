@@ -209,23 +209,8 @@ kmip_item *make_link(session *s, uint32_t link_type, const char *linked)
 
 uint32_t link_tag(session *s, uint32_t link_type)
 {
-    if (session_version(s) < KMIP_VERSION_3_0) {
-        return KMIP_TAG_LINK;
-    }
-    switch (link_type) {
-    case KMIP_LINK_TYPE_CERTIFICATE_LINK:
-        return KMIP_TAG_CERTIFICATE_LINK;
-    case KMIP_LINK_TYPE_PRIVATE_KEY_LINK:
-        return KMIP_TAG_PRIVATE_KEY_LINK;
-    case KMIP_LINK_TYPE_PUBLIC_KEY_LINK:
-        return KMIP_TAG_PUBLIC_KEY_LINK;
-    case KMIP_LINK_TYPE_REPLACED_OBJECT_LINK:
-        return KMIP_TAG_REPLACED_OBJECT_LINK;
-    case KMIP_LINK_TYPE_REPLACEMENT_OBJECT_LINK:
-        return KMIP_TAG_REPLACEMENT_OBJECT_LINK;
-    default:
-        return KMIP_TAG_LINK;
-    }
+    uint32_t tag = kmip_link_tag(link_type, session_version(s));
+    return tag != 0 ? tag : KMIP_TAG_LINK;
 }
 
 kmip_item *make_link_attribute(session *s, uint32_t link_type, const char *linked)
@@ -452,10 +437,15 @@ bool kit_register(session *s, const kmip_item *object, kmip_attributes *attribut
     return true;
 }
 
+int32_t kit_key_bits(uint32_t algorithm, size_t bytes)
+{
+    return (int32_t)(bytes * (algorithm == KMIP_CRYPTOGRAPHIC_ALGORITHM_3DES ? 7 : 8));
+}
+
 bool kit_register_symmetric(session *s, uint32_t algorithm, kmip_bytes material, uint32_t usage,
                             const char **id)
 {
-    int32_t bits = (int32_t)(material.len * 8);
+    int32_t bits = kit_key_bits(algorithm, material.len);
     const kmip_item *key = kit_symmetric_key(s, material, algorithm, bits);
     return kit_register(s, key, kit_key_attributes(s, algorithm, bits, usage), id) &&
            kit_activate(s, *id);
@@ -637,11 +627,7 @@ const kmip_item *kit_key_block(const kmip_item *object)
 
 const kmip_item *kit_key_material(const kmip_item *block)
 {
-    /* A wrapped key has Key Wrapping Data, and its Key Value is not to be
-     * read as key material. */
-    if (block == NULL || kmip_item_child(block, KMIP_TAG_KEY_WRAPPING_DATA) != NULL) {
-        return NULL;
-    }
+    /* The Key Value of a wrapped key is a Byte String, with nothing inside. */
     return kmip_item_child(kmip_item_child(block, KMIP_TAG_KEY_VALUE), KMIP_TAG_KEY_MATERIAL);
 }
 
@@ -657,14 +643,22 @@ bool kit_key_bytes(session *s, const kmip_item *object, kmip_bytes *bytes)
 
 bool kit_get_bytes(session *s, const char *id, kmip_bytes *bytes)
 {
+    return kit_get_bytes_of(s, id, KMIP_OBJECT_TYPE_SYMMETRIC_KEY, bytes);
+}
+
+bool kit_get_bytes_of(session *s, const char *id, uint32_t object_type, kmip_bytes *bytes)
+{
     const kmip_item *object = NULL;
-    if (!kit_get(s, id, &object)) {
+    if (!kit_get(s, id, &object) ||
+        !ensure(s, kit_object_type(object) == object_type, "Get returned a %s, not a %s",
+                kit_describe(s, object), enum_name(s, KMIP_TAG_OBJECT_TYPE, object_type))) {
         return false;
     }
-    if (!kit_key_bytes(s, object, bytes)) {
-        return fail_wrong(s, "Get returned no key bytes: %s", kit_describe(s, object));
+    const kmip_item *block = kit_key_block(object);
+    if (block == NULL) {
+        return fail_wrong(s, "Get returned no key block");
     }
-    return true;
+    return kit_block_bytes(s, block, bytes);
 }
 
 bool kit_get_block(session *s, const char *id, uint32_t format, const kmip_item **block)
@@ -790,6 +784,20 @@ bool kit_send_tolerant(session *s, const char *step, uint32_t operation, const v
     return true;
 }
 
+/* Whether the State among these attributes, if there is one, is an
+ * Enumeration: the one attribute the checks of the tolerant reading compare
+ * the value of. Rust decodes them all. */
+static bool state_is_readable(session *s, const char *step, item_array attributes)
+{
+    const kmip_item *state = items_get(attributes, KMIP_TAG_STATE);
+    if (state == NULL || kmip_item_type(state) == KMIP_ITEM_TYPE_ENUMERATION) {
+        return true;
+    }
+    set_failure(s, unreadable(step, "the response cannot be read, even accepting the encodings "
+                                    "of `kit::tolerable`: State is not an Enumeration"));
+    return false;
+}
+
 bool kit_export(session *s, const kmip_export_request *request, exported *out)
 {
     const kmip_item *payload = NULL;
@@ -814,7 +822,7 @@ bool kit_export(session *s, const kmip_export_request *request, exported *out)
     if (out->object == NULL) {
         return fail_wrong(s, "Export: the response has no object");
     }
-    return true;
+    return state_is_readable(s, "Export", out->attributes);
 }
 
 bool kit_all_attributes(session *s, const char *id, item_array *found)
@@ -832,5 +840,5 @@ bool kit_all_attributes(session *s, const char *id, item_array *found)
     for (size_t i = 0; i < found->count; i++) {
         found->items[i] = kmip_item_at(attributes, i);
     }
-    return true;
+    return state_is_readable(s, "Get Attributes", *found);
 }

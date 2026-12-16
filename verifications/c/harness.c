@@ -269,6 +269,11 @@ outcome classify(const char *step, const failure *f)
     return o;
 }
 
+outcome unreadable(const char *step, const char *what)
+{
+    return outcome_at(OUTCOME_LIBRARY, step, "library error", what);
+}
+
 void records_free(records *list)
 {
     for (size_t i = 0; i < list->count; i++) {
@@ -729,9 +734,13 @@ static void clean_up(session *s)
     for (size_t i = created.count; i > 0; i--) {
         const char *id = created.items[i - 1];
         kmip_status status = connection_destroy(s->client, id);
-        if (status != KMIP_STATUS_OK && status != KMIP_STATUS_SERVER) {
-            /* A refusal means destroyed already, with its key pair or by
-             * the check; anything else, that the object may still be there. */
+        if (status == KMIP_STATUS_SERVER) {
+            /* Destroyed already, with its key pair or by the check, or
+             * refused and still there. */
+            if (connection_exists(s->client, id)) {
+                strings_add(&s->left_behind, id);
+            }
+        } else if (status != KMIP_STATUS_OK) {
             for (size_t left = 0; left < i; left++) {
                 /* Nor were the ones before it destroyed. */
                 strings_add(&s->left_behind, created.items[left]);
