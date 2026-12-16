@@ -493,6 +493,10 @@ fn what_is_not_a_file_is_said_and_never_waited_for() {
     assert!(said("sub.yaml", "not a file"), "{mistakes:?}");
     assert!(said("long.yaml", "at most"), "{mistakes:?}");
 
+    // The mkfifo that comes with Git for Windows makes no pipe there.
+    if cfg!(windows) {
+        return;
+    }
     std::fs::remove_file(folder.join("clients.yaml")).unwrap();
     let made = Command::new("mkfifo")
         .arg(folder.join("clients.yaml"))

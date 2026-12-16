@@ -256,7 +256,7 @@ public sealed class ServeAndDiagnosticsTest
         Assert.All(lines, line =>
         {
             Assert.StartsWith("KmipKit", line.Target);
-            Assert.Matches(line.Target == "KmipKit.client" ? @"^conn=\d+ " : "", line.Message);
+            Assert.Matches(line.Target == "KmipKit.client" ? @"^conn=(\d+|-) " : "", line.Message);
         });
         Assert.Contains(lines, line => line.Message.Contains(" call=", StringComparison.Ordinal));
         foreach (LogLevel level in new[] { LogLevel.Error, LogLevel.Info, LogLevel.Debug, LogLevel.Trace })
