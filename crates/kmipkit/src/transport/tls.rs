@@ -42,6 +42,7 @@ use openssl::x509::store::{X509Store, X509StoreBuilder};
 use openssl::x509::{X509, X509VerifyResult};
 use zeroize::Zeroizing;
 
+use super::encoding::Ahead;
 use super::{Encoding, Error, Received, Responder, Transport, lines};
 use crate::codec::Naming;
 use crate::ttlv::Limits;
@@ -984,6 +985,8 @@ pub(super) fn closed_without_notice(error: &std::io::Error) -> bool {
 /// An open TLS connection to a KMIP server.
 pub struct TlsTransport {
     stream: SslStream<Socket>,
+    /// What was read of the stream beyond the last message.
+    ahead: Ahead,
     encoding: Encoding,
     names: Naming,
     /// [`Responder::set_naming`]: instead of `names`, for what the server
@@ -1001,6 +1004,7 @@ impl TlsTransport {
     pub fn connect(host: &str, port: u16, config: &TlsConfig) -> Result<TlsTransport, Error> {
         Ok(TlsTransport {
             stream: config.open(host, port)?,
+            ahead: Ahead::default(),
             encoding: Encoding::Ttlv,
             names: Naming::default(),
             serving: None,
@@ -1436,11 +1440,15 @@ impl TlsTransport {
         let limit = self.next_limit.take().unwrap_or(self.exchange_timeout);
         let names = naming.unwrap_or(&self.names);
         let request = self.encoding.write(request, names)?;
+        // What came before the request is not its answer.
+        self.ahead.forget();
         self.stream.get_mut().set_deadline(deadline(limit))?;
         self.stream.write_all(&request)?;
         self.stream.flush()?;
         lines::wrote(request.len(), self.encoding);
-        let response = self.encoding.read_from(&mut self.stream, &self.limits)?;
+        let response = self
+            .encoding
+            .read_from(&mut self.ahead.over(&mut self.stream), &self.limits)?;
         self.stream.get_mut().set_deadline(None)?;
         lines::read(response.len(), self.encoding);
         self.encoding
@@ -1485,7 +1493,7 @@ impl Responder for TlsTransport {
     fn receive(&mut self) -> Result<Option<Vec<u8>>, Error> {
         let request = self
             .encoding
-            .read_from_or_end(&mut self.stream, &self.limits)?;
+            .read_from_or_end(&mut self.ahead.over(&mut self.stream), &self.limits)?;
         let names = self.serving.as_ref().unwrap_or(&self.names);
         request
             .map(|request| self.encoding.read(request, &self.limits, names))

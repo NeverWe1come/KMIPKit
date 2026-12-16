@@ -56,12 +56,19 @@ pub(super) fn read(bytes: usize, encoding: Encoding) {
     );
 }
 
+/// A request target without its query, which may hold a credential: what is
+/// said of it to people.
+pub(super) fn without_query(target: &str) -> &str {
+    target.split('?').next().unwrap_or_default()
+}
+
 /// An HTTP request was written.
 pub(super) fn posted(path: &str, bytes: usize, encoding: Encoding) {
     log_line!(
         trace,
         TRANSPORT,
-        "HTTP POST {path} with {bytes} bytes of {}",
+        "HTTP POST {} with {bytes} bytes of {}",
+        without_query(path),
         encoding.name()
     );
 }
