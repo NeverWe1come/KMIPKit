@@ -32,8 +32,8 @@ struct AsyncReplyState;
 /// is destroyed without one, the exchange fails.
 class AsyncReply {
 public:
-    /// Gives the whole response message, in TTLV. The bytes are copied. An empty one is a failed
-    /// exchange.
+    /// Gives the whole response message, in TTLV. The bytes are copied. An empty one is an
+    /// invalid response.
     void set(std::span<const std::uint8_t> response) const noexcept;
 
     /// Says why there is no answer: the request fails with a `ConnectionError` that says it, and

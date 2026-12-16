@@ -26,7 +26,8 @@ QueryResponse from_c(const kmip_query_response& c);
 namespace {
 
 struct HandlerContext {
-    const Handler* handler;
+    // A copy: a function may change the handler, and with it what is running.
+    Handler handler;
     // What the last on_query answered, which the library reads after the function returns.
     std::optional<detail::Arena> answered;
 };
@@ -63,19 +64,19 @@ std::uint32_t answer(kmip_refusal* refusal, const Body& body) noexcept {
     }
 }
 
-std::uint32_t on_put_trampoline(
+extern "C" std::uint32_t on_put_trampoline(
     void* user, const kmip_put_request* req, kmip_refusal* refusal) {
     const auto* ctx = static_cast<const HandlerContext*>(user);
-    return answer(refusal, [&] { ctx->handler->on_put(detail::from_c(*req)); });
+    return answer(refusal, [&] { ctx->handler.on_put(detail::from_c(*req)); });
 }
 
-std::uint32_t on_notify_trampoline(
+extern "C" std::uint32_t on_notify_trampoline(
     void* user, const kmip_notify_request* req, kmip_refusal* refusal) {
     const auto* ctx = static_cast<const HandlerContext*>(user);
-    return answer(refusal, [&] { ctx->handler->on_notify(detail::from_c(*req)); });
+    return answer(refusal, [&] { ctx->handler.on_notify(detail::from_c(*req)); });
 }
 
-std::uint32_t on_query_trampoline(
+extern "C" std::uint32_t on_query_trampoline(
     void* user,
     const kmip_query_request* req,
     std::uint32_t version,
@@ -84,7 +85,7 @@ std::uint32_t on_query_trampoline(
     auto* ctx = static_cast<HandlerContext*>(user);
     return answer(refusal, [&] {
         QueryResponse response = detail::from_c(*out);
-        ctx->handler->on_query(detail::from_c(*req), static_cast<Version>(version), response);
+        ctx->handler.on_query(detail::from_c(*req), static_cast<Version>(version), response);
         // All of it before `out` changes: this may throw.
         kmip_query_response given = *out;
         ctx->answered.emplace().write(response, given);
@@ -92,9 +93,9 @@ std::uint32_t on_query_trampoline(
     });
 }
 
-void on_message_trampoline(void* user, std::uint32_t version) {
+extern "C" void on_message_trampoline(void* user, std::uint32_t version) {
     try {
-        static_cast<const HandlerContext*>(user)->handler->on_message(
+        static_cast<const HandlerContext*>(user)->handler.on_message(
             static_cast<Version>(version));
     } catch (const std::exception& failure) {
         detail::log_failure("on_message failed", failure.what());
@@ -107,10 +108,10 @@ kmip_handler make_c_handler(HandlerContext& ctx) {
     kmip_handler c = {};
     c.size = sizeof(c);
     c.user = &ctx;
-    if (ctx.handler->on_put) c.on_put = &on_put_trampoline;
-    if (ctx.handler->on_notify) c.on_notify = &on_notify_trampoline;
-    if (ctx.handler->on_query) c.on_query = &on_query_trampoline;
-    if (ctx.handler->on_message) c.on_message = &on_message_trampoline;
+    if (ctx.handler.on_put) c.on_put = &on_put_trampoline;
+    if (ctx.handler.on_notify) c.on_notify = &on_notify_trampoline;
+    if (ctx.handler.on_query) c.on_query = &on_query_trampoline;
+    if (ctx.handler.on_message) c.on_message = &on_message_trampoline;
     return c;
 }
 
@@ -118,7 +119,7 @@ kmip_handler make_c_handler(HandlerContext& ctx) {
 
 ServeEnd Client::serve(const Handler& handler) {
     const detail::Use use(state_);
-    HandlerContext ctx{&handler, std::nullopt};
+    HandlerContext ctx{handler, std::nullopt};
     kmip_handler c_handler = make_c_handler(ctx);
     std::uint32_t end = KMIP_SERVE_END_CLOSED;
     kmip_error* err = nullptr;
@@ -157,31 +158,19 @@ void Connection::close() {
 
 std::string Connection::peer() const {
     const detail::Use use(state_);
-    char* text = kmip_connection_peer(use.handle());
-    if (text == nullptr) {
-        return {};
-    }
-    std::string out(text);
-    kmip_string_free(text);
-    return out;
+    return detail::take_text(kmip_connection_peer(use.handle()));
 }
 
 std::vector<std::uint8_t> Connection::peer_certificate() const {
     const detail::Use use(state_);
-    kmip_buffer buf = {};
-    buf.size = sizeof(buf);
-    kmip_connection_peer_certificate(use.handle(), &buf);
-    std::vector<std::uint8_t> out;
-    if (buf.data != nullptr && buf.len > 0) {
-        out.assign(buf.data, buf.data + buf.len);
-    }
-    kmip_buffer_free(&buf);
-    return out;
+    detail::Buffer buf;
+    kmip_connection_peer_certificate(use.handle(), &buf.value);
+    return buf.copy();
 }
 
 ServeEnd Connection::serve(const Handler& handler) {
     const detail::Use use(state_);
-    HandlerContext ctx{&handler, std::nullopt};
+    HandlerContext ctx{handler, std::nullopt};
     kmip_handler c_handler = make_c_handler(ctx);
     std::uint32_t end = KMIP_SERVE_END_CLOSED;
     kmip_error* err = nullptr;
@@ -216,17 +205,12 @@ Listener Listener::bind(const ListenerOptions& options) {
     check_abi();
     detail::Arena arena;
     kmip_listener_options c_opts = arena.build_listener_options(options);
-    kmip_listener* listener = nullptr;
+    auto state = std::make_shared<detail::ListenerState>();
     kmip_error* err = nullptr;
-    const kmip_status st = kmip_listener_bind(&c_opts, &listener, &err);
+    const kmip_status st = kmip_listener_bind(&c_opts, &state->handle, &err);
     if (st != KMIP_STATUS_OK) {
-        if (listener != nullptr) {
-            kmip_listener_free(listener);
-        }
         detail::throw_error(st, err);
     }
-    auto state = std::make_shared<detail::ListenerState>();
-    state->handle = listener;
     return Listener(std::move(state));
 }
 
@@ -244,6 +228,7 @@ Connection Listener::accept() const {
             "the listener was closed (Listener::close()): stop accepting. To accept again, "
             "bind a new listener."));
     }
+    auto state = std::make_shared<detail::ConnectionState>();
     kmip_connection* conn = nullptr;
     kmip_error* err = nullptr;
     const kmip_status st = kmip_listener_accept(listener.handle(), &conn, &err);
@@ -253,7 +238,6 @@ Connection Listener::accept() const {
         }
         detail::throw_error(st, err);
     }
-    auto state = std::make_shared<detail::ConnectionState>();
     state->handle = conn;
     return Connection(std::move(state));
 }
@@ -279,24 +263,19 @@ void Listener::close() {
 
 RespondResult respond(const Handler& handler, std::span<const std::uint8_t> request_bytes) {
     check_abi();
-    HandlerContext ctx{&handler, std::nullopt};
+    HandlerContext ctx{handler, std::nullopt};
     kmip_handler c_handler = make_c_handler(ctx);
-    kmip_bytes in{request_bytes.data(), request_bytes.size()};
-    kmip_buffer out_buf = {};
-    out_buf.size = sizeof(out_buf);
+    kmip_bytes in{detail::address(request_bytes), request_bytes.size()};
+    detail::Buffer out_buf;
     std::uint32_t role = 0u;
     kmip_error* err = nullptr;
-    const kmip_status st = kmip_respond(&c_handler, in, &out_buf, &role, &err);
+    const kmip_status st = kmip_respond(&c_handler, in, &out_buf.value, &role, &err);
     if (st != KMIP_STATUS_OK) {
-        kmip_buffer_free(&out_buf);
         detail::throw_error(st, err);
     }
     RespondResult result{};
-    if (out_buf.data != nullptr && out_buf.len > 0) {
-        result.response.assign(out_buf.data, out_buf.data + out_buf.len);
-    }
+    result.response = out_buf.copy();
     result.role = static_cast<spec::EndpointRole>(role);
-    kmip_buffer_free(&out_buf);
     return result;
 }
 

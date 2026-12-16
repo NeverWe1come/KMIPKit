@@ -301,6 +301,12 @@ private:
     std::vector<std::unique_ptr<kmip_attributes, FreeAttributes>> owned_attributes_;
 };
 
+/// Where the bytes are, also of nothing: C takes null for bytes that were not given.
+inline const std::uint8_t* address(std::span<const std::uint8_t> bytes) noexcept {
+    static constexpr std::uint8_t kNothing = 0;
+    return bytes.empty() ? &kNothing : bytes.data();
+}
+
 /// RAII guard calling `kmip_response_free` on a C response struct.
 class ResponseGuard {
 public:

@@ -3,7 +3,9 @@
 #include "detail/convert.hpp"
 #include "detail/state.hpp"
 
+#include <cstdint>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
@@ -17,15 +19,32 @@ namespace {
 
 // One change of the logs at a time.
 std::mutex g_setting;
-// Held only to read or change the callback, never during a call: kmip_log_set waits for them.
+
+using Callback = std::shared_ptr<const LogCallback>;
+
+// Held only to read or change the callbacks, never during a call: kmip_log_set waits for them.
 std::mutex g_callback_mutex;
-std::shared_ptr<const LogCallback> g_callback;
+// Those the library may have, by the number each was given with: it says which it calls, so a
+// change is in one place, where the library makes it.
+std::map<std::uintptr_t, Callback> g_given;
+// The last one set, for the lines of the binding's own.
+// shortcut: of two changes at once, the last to return; matters if the two callbacks differ.
+Callback g_callback;
+// The number of the last change begun, and how many are in progress.
+std::uintptr_t g_begun = 0;
+unsigned g_changing = 0;
 // Held while the callback has a line of the binding's own, for which kmip_log_set does not wait.
 std::shared_mutex g_own_line;
 
-std::shared_ptr<const LogCallback> current_callback() {
+Callback current_callback() {
     const std::lock_guard<std::mutex> lock(g_callback_mutex);
     return g_callback;
+}
+
+Callback given_callback(void* number) {
+    const std::lock_guard<std::mutex> lock(g_callback_mutex);
+    const auto found = g_given.find(reinterpret_cast<std::uintptr_t>(number));
+    return found != g_given.end() ? found->second : nullptr;
 }
 
 /// A line with the names of C++. Only the hint of an error is the library's own text: the
@@ -38,10 +57,11 @@ std::string in_cpp(std::uint32_t level, std::string_view line) {
     return std::string(line.substr(0, hint)) + detail::translate_c_names(line.substr(hint));
 }
 
-void log_trampoline(void* /*user*/, std::uint32_t level, const char* target, const char* message) {
+extern "C" void log_trampoline(
+    void* user, std::uint32_t level, const char* target, const char* message) {
     const detail::Inside inside(&detail::kCallback);
     try {
-        if (const auto callback = current_callback()) {
+        if (const auto callback = given_callback(user)) {
             (*callback)(LogRecord{
                 static_cast<LogLevel>(level),
                 detail::get_text(target),
@@ -69,19 +89,40 @@ void set_logger(LogLevel level, LogCallback callback) {
     if (!detail::Inside::of(&detail::kCallback)) {
         setting.lock();
     }
-    std::shared_ptr<const LogCallback> given;
+    Callback given;
     if (level != LogLevel::Off && callback) {
         given = std::make_shared<const LogCallback>(std::move(callback));
     }
     const auto function = given ? &log_trampoline : nullptr;
-    const auto swap = [&given] {
+    // Destroyed without the lock: what they let go of may be anything of the program.
+    std::map<std::uintptr_t, Callback> replaced;
+    std::uintptr_t number = 0;
+    bool alone = false;
+    {
         const std::lock_guard<std::mutex> lock(g_callback_mutex);
-        g_callback.swap(given);
-    };
-    swap();
-    const kmip_status st = kmip_log_set(static_cast<std::uint32_t>(level), function, nullptr);
+        if (given) {
+            g_given.emplace(g_begun + 1, given);
+        }
+        number = ++g_begun;
+        alone = g_changing++ == 0;
+    }
+    const kmip_status st = kmip_log_set(
+        static_cast<std::uint32_t>(level), function, reinterpret_cast<void*>(number));
+    {
+        const std::lock_guard<std::mutex> lock(g_callback_mutex);
+        --g_changing;
+        auto own = g_given.extract(number);
+        if (st == KMIP_STATUS_OK) {
+            // Two changes at once, one from inside a callback, leave unknown which the library has
+            // last: the callbacks stay until the next change.
+            if (alone && number == g_begun) {
+                replaced.swap(g_given);
+            }
+            g_given.insert(std::move(own));
+            g_callback.swap(given);
+        }
+    }
     if (st != KMIP_STATUS_OK) {
-        swap();
         detail::throw_error(st, nullptr);
     }
     if (setting.owns_lock()) {
@@ -140,7 +181,7 @@ void log_failure(const char* message, const char* what) noexcept {
     }
 }
 
-void trace_trampoline(void* user, const kmip_event* ev) {
+extern "C" void kmipkit_cpp_trace(void* user, const kmip_event* ev) {
     const auto& callback = *static_cast<const TraceCallback*>(user);
     const Inside inside(&kCallback);
     try {

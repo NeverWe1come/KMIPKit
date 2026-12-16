@@ -37,7 +37,7 @@ void fill(kmip_verdict* verdict, const Item& message) {
 
 } // namespace
 
-void request_hook_trampoline(
+extern "C" void kmipkit_cpp_request_hook(
     void* user, const std::uint8_t* message, std::size_t len, kmip_verdict* verdict) {
     const Inside inside(&kCallback);
     try {

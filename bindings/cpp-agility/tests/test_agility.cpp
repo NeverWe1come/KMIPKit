@@ -575,10 +575,53 @@ void closed_while_in_use() {
         fails(Status::InvalidArgument, [&] { (void)guard.decide(message); });
         KMIP_CHECK_EQ(called, 1);
     }
+    {
+        // With more findings of the same request to tell.
+        Guard guard(
+            Policy::from_yaml(
+                std::string(kPolicy) +
+                "  - rule: again\n    field: Cryptographic Length\n    deny: [128]\n"),
+            Mode::Warn);
+        int called = 0;
+        guard.on_finding([&](const Finding&) { ++called; });
+        (void)guard.decide(message);
+        KMIP_CHECK_EQ(called, 2);
+        guard.on_finding([&](const Finding&) {
+            ++called;
+            guard.close();
+        });
+        (void)guard.decide(message);
+        KMIP_CHECK_EQ(called, 3);
+    }
+    {
+        // A store destroyed by its listener, and kept running by its guard.
+        const Folder kept;
+        put(kept.string(), version(1, "DES"));
+        std::optional<Store> store(
+            std::in_place, Source::folder(kept.string()), StoreOptions{.every = 20ms});
+        const Guard guard = store->guard(Mode::Enforce);
+        std::atomic<int> called{0};
+        store->on_change([&](const Change&) {
+            ++called;
+            store.reset();
+        });
+        // The changes of one version are told before the next is read.
+        for (std::uint64_t next = 2; next <= 4; ++next) {
+            put(kept.string(), version(static_cast<int>(next), "DES"));
+            const auto deadline = std::chrono::steady_clock::now() + 10s;
+            while (serial(guard) != next && std::chrono::steady_clock::now() < deadline) {
+                std::this_thread::sleep_for(5ms);
+            }
+            KMIP_CHECK_EQ(serial(guard), next);
+        }
+        KMIP_CHECK_EQ(called, 1);
+    }
     const Folder folder;
     put(folder.string(), kPolicy);
     {
         Store store(Source::folder(folder.string()));
+        Store& itself = store;
+        store = std::move(itself);
         store.on_change([&](const Change&) { store.close(); });
         const Guard guard = store.guard(Mode::Enforce);
         KMIP_CHECK_EQ(serial(guard), 7u);

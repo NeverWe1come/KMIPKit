@@ -54,6 +54,9 @@ line at `LogLevel::Error`, with the target `kmipkit`, that says `a handler
 failed; the request is refused` and the exception's `what()`. `on_message` has
 nothing to refuse: what it throws is only logged.
 
+Serving uses the functions the `Handler` has when it starts: a change of them is
+for the next time.
+
 A batch of the server stops at the first request that fails, as KMIP says,
 unless it asks to continue (*Batch Error Continuation Option*); one that asks
 to undo is refused whole (*Feature Not Supported*), because what a handler

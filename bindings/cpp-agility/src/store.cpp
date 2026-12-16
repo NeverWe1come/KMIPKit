@@ -47,6 +47,7 @@ void StoreState::close() noexcept {
             listen(store, {});
         } catch (...) {
             // From inside its own listener: see GuardState::close.
+            slot.silence();
         }
     }
 }
@@ -117,13 +118,16 @@ Store::Store(Source source, const StoreOptions& options) {
     call_c([&](auto error) {
         return kmip_agility_store_new(Access::take(source), &given, &store, error);
     });
-    state_ = std::make_shared<detail::StoreState>(store);
+    state_ = std::make_shared<detail::StoreState>(
+        detail::Owned<kmip_agility_store, kmip_agility_store_free>(store));
 }
 
 Store& Store::operator=(Store&& other) noexcept {
-    // What this one had goes with `gone`, as when it is destroyed.
-    Store gone(std::move(*this));
-    state_ = std::move(other.state_);
+    if (this != &other) {
+        // What this one had goes with `gone`, as when it is destroyed.
+        Store gone(std::move(*this));
+        state_ = std::move(other.state_);
+    }
     return *this;
 }
 
@@ -133,7 +137,8 @@ Store::~Store() noexcept {
             state_->listen(state_->handle.get(), {});
         }
     } catch (...) {
-        // Closed already.
+        // Closed already, or destroyed by its own listener, which its guards would keep.
+        state_->slot.silence();
     }
 }
 
@@ -150,7 +155,8 @@ Guard Store::guard(Mode mode) const {
         return kmip_agility_store_guard(
             store.get(), static_cast<std::uint32_t>(mode), &guard, error);
     });
-    return Access::guard(std::make_shared<detail::GuardState>(guard, state_));
+    return Access::guard(std::make_shared<detail::GuardState>(
+        detail::Owned<kmip_agility_guard, kmip_agility_guard_free>(guard), state_));
 }
 
 std::vector<Stored> Store::policies() const {

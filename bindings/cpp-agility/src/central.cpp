@@ -16,10 +16,8 @@ using detail::call_c;
 namespace detail {
 
 struct CentralState {
-    explicit CentralState(kmip_agility_central* central)
-        : handle(
-              std::shared_ptr<kmip_agility_central>(central, kmip_agility_central_free),
-              "central server") {}
+    explicit CentralState(Owned<kmip_agility_central, kmip_agility_central_free> central)
+        : handle(std::move(central), "central server") {}
 
     Handle<kmip_agility_central> handle;
 };
@@ -80,7 +78,8 @@ CentralServer CentralServer::start(const CentralOptions& options) {
     given.max_connections = options.max_connections;
     kmip_agility_central* central = nullptr;
     call_c([&](auto error) { return kmip_agility_central_start(&given, &central, error); });
-    return CentralServer(std::make_shared<detail::CentralState>(central));
+    return CentralServer(std::make_shared<detail::CentralState>(
+        detail::Owned<kmip_agility_central, kmip_agility_central_free>(central)));
 }
 
 void CentralServer::close() noexcept {

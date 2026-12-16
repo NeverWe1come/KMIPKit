@@ -301,13 +301,7 @@ std::string Item::describe() const {
         return {};
     }
     const detail::ItemPtr native = detail::to_c_item(*this);
-    char* desc = kmip_item_describe(native.get());
-    if (desc == nullptr) {
-        return {};
-    }
-    std::string out(desc);
-    kmip_string_free(desc);
-    return out;
+    return detail::take_text(kmip_item_describe(native.get()));
 }
 
 std::vector<std::uint8_t> Item::encode(Encoding encoding, const Naming* naming) const {
@@ -316,23 +310,16 @@ std::vector<std::uint8_t> Item::encode(Encoding encoding, const Naming* naming) 
     }
     detail::Arena arena;
     const kmip_item* native = arena.item(*this);
-    kmip_buffer buf = {};
-    buf.size = sizeof(buf);
+    detail::Buffer buf;
     kmip_error* err = nullptr;
     const kmip_status st = naming != nullptr
         ? kmip_item_encode_naming(
-              native, static_cast<std::uint32_t>(encoding), arena.naming(*naming), &buf, &err)
-        : kmip_item_encode(native, static_cast<std::uint32_t>(encoding), &buf, &err);
+              native, static_cast<std::uint32_t>(encoding), arena.naming(*naming), &buf.value, &err)
+        : kmip_item_encode(native, static_cast<std::uint32_t>(encoding), &buf.value, &err);
     if (st != KMIP_STATUS_OK) {
-        kmip_buffer_free(&buf);
         detail::throw_error(st, err);
     }
-    std::vector<std::uint8_t> out;
-    if (buf.data != nullptr && buf.len > 0) {
-        out.assign(buf.data, buf.data + buf.len);
-    }
-    kmip_buffer_free(&buf);
-    return out;
+    return buf.copy();
 }
 
 Item Item::decode(Encoding encoding, std::span<const std::uint8_t> bytes, const Naming* naming) {
@@ -342,22 +329,22 @@ Item Item::decode(Encoding encoding, std::span<const std::uint8_t> bytes, const 
     const kmip_status st = naming != nullptr
         ? kmip_item_decode_naming(
               static_cast<std::uint32_t>(encoding),
-              bytes.data(),
+              detail::address(bytes),
               bytes.size(),
               arena.naming(*naming),
               &out_item,
               &err)
         : kmip_item_decode(
-              static_cast<std::uint32_t>(encoding), bytes.data(), bytes.size(), &out_item, &err);
+              static_cast<std::uint32_t>(encoding),
+              detail::address(bytes),
+              bytes.size(),
+              &out_item,
+              &err);
+    const detail::ItemPtr owned(out_item);
     if (st != KMIP_STATUS_OK) {
-        if (out_item != nullptr) {
-            kmip_item_free(out_item);
-        }
         detail::throw_error(st, err);
     }
-    Item result = detail::get_item(out_item);
-    kmip_item_free(out_item);
-    return result;
+    return detail::get_item(out_item);
 }
 
 Item Item::decode(Encoding encoding, std::string_view text, const Naming* naming) {
@@ -513,10 +500,8 @@ ItemPtr to_c_item(const Item& item) {
     }
     const std::uint32_t tag = spec::to_raw(item.tag());
     Arena arena;
-    // With an address, also of nothing: null is refused.
-    static constexpr std::uint8_t kNothing = 0;
     const auto value = item.as_bytes().value_or(std::span<const std::uint8_t>{});
-    const kmip_bytes bytes{value.empty() ? &kNothing : value.data(), value.size()};
+    const kmip_bytes bytes{address(value), value.size()};
     const char* text = nullptr;
     if (const auto given = item.as_text()) {
         text = arena.c_str(*given);

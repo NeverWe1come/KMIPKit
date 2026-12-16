@@ -62,6 +62,11 @@ void tell(kmip_agility_steps* steps, const Answer& answer) noexcept {
     }
 }
 
+[[noreturn]] void unknown(std::uint32_t operation) {
+    fail(Status::Internal,
+         "a request this package does not know (" + std::to_string(operation) + ")");
+}
+
 /// The answer to a request of a batch as a payload: what the library reads of it, which is all
 /// but the identifier it asked with.
 template <typename Response>
@@ -91,14 +96,20 @@ std::vector<Answer> together(const kmip_agility_step& step, const Sender& sender
     std::vector<std::function<Secret(const BatchResults&)>> readers;
     for (const kmip_agility_step* part = &step; part != nullptr; part = part->next) {
         std::visit(
-            [&](const auto& request) {
-                const auto receipt = batch.add(request);
-                if (part->ephemeral) {
-                    batch.ephemeral(receipt);
+            [&]<typename Request>(const Request& request) {
+                if constexpr (
+                    std::is_same_v<Request, DecryptRequest> ||
+                    std::is_same_v<Request, EncryptRequest>) {
+                    const auto receipt = batch.add(request);
+                    if (part->ephemeral) {
+                        batch.ephemeral(receipt);
+                    }
+                    readers.emplace_back([receipt](const BatchResults& results) {
+                        return payload_of(results.get(receipt));
+                    });
+                } else {
+                    unknown(part->operation); // `payload_of` would lose its answer.
                 }
-                readers.emplace_back([receipt](const BatchResults& results) {
-                    return payload_of(results.get(receipt));
-                });
             },
             request_of(*part));
     }
@@ -215,23 +226,26 @@ public:
 
     /// The data of a request: bytes, or what an earlier one of the message gives.
     std::optional<OperationData> data() {
+        // Not with `bytes`, whose copy nobody wipes: it may be the plaintext.
         const auto at = fields_.find(Tag::Data);
-        if (const auto of = at != fields_.end() ? at->second.as_enumeration() : std::nullopt) {
-            fields_.erase(at);
-            return OperationData::output_of(static_cast<spec::Data>(*of));
+        if (at == fields_.end()) {
+            return std::nullopt;
         }
-        const auto given = bytes(Tag::Data);
-        return given ? std::optional(OperationData::of(*given)) : std::nullopt;
+        std::optional<OperationData> data;
+        if (const auto of = at->second.as_enumeration()) {
+            data = OperationData::output_of(static_cast<spec::Data>(*of));
+        } else if (const auto given = at->second.as_bytes()) {
+            data = OperationData::of(*given);
+        }
+        if (data) {
+            fields_.erase(at);
+        }
+        return data;
     }
 
 private:
     std::map<Tag, Item> fields_;
 };
-
-[[noreturn]] void unknown(std::uint32_t operation) {
-    fail(Status::Internal,
-         "a request this package does not know (" + std::to_string(operation) + ")");
-}
 
 } // namespace
 

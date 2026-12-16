@@ -117,6 +117,7 @@ void GuardState::close() noexcept {
             listen(guard, {});
         } catch (...) {
             // From inside its own listener: the call in progress ends, and there are no more.
+            slot.silence();
         }
     }
 }
@@ -206,7 +207,8 @@ Guard::Guard(const Policy& policy, Mode mode) {
         return kmip_agility_guard_new(
             Access::get(policy), static_cast<std::uint32_t>(mode), &guard, error);
     });
-    state_ = std::make_shared<detail::GuardState>(guard, nullptr);
+    state_ = std::make_shared<detail::GuardState>(
+        detail::Owned<kmip_agility_guard, kmip_agility_guard_free>(guard), nullptr);
 }
 
 Guard& Guard::operator=(Guard&& other) noexcept {
