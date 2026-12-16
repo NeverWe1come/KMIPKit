@@ -52,6 +52,8 @@ native library alone is a release of the C library, not of the jar.
 
 ### Fixed
 
+- The documentation said that connecting agrees on the newest version both ends
+  speak: it is the one the server prefers.
 - `Pool.close()` waited for ever if a thread waited in `get()` for a client
   the pool had lent. Now that `get()` throws `IllegalStateException`.
 - A negative `maxMessageSize` or `maxDepth` (`ClientOptions`,
