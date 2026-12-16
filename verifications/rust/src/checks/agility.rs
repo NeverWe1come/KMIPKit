@@ -17,7 +17,7 @@ use kmipkit::protocol::operations::{
 use kmipkit::spec::{CryptographicAlgorithm, LinkType, ObjectType, ProtectionLevel, State, Tag};
 use kmipkit::{Error, spec};
 
-use crate::checks::operations::{expect_link, link_attribute};
+use crate::checks::operations::{clear_constraints, expect_link, link_attribute};
 use crate::harness::{Area, Checked, Fail, Session, ensure};
 use crate::kit::{self, cipher_usage};
 
@@ -533,16 +533,8 @@ fn enforcing(s: &mut Session) {
             let outside = outside.map(|result| s.keep(result));
             let inside = s.client().map(|c| c.create_aes_key(256).usage(cipher_usage()).send());
             let inside = inside.map(|result| s.keep(result));
-            // Whatever happened, the server must not keep the constraints:
-            // cleared as the test cases TC-MD-22 to 24 do (no Constraints),
-            // and, if a server refuses that, with an empty Constraints
-            // (2.1 Table 325 has the field REQUIRED).
-            let cleared = match s.go("Set Constraints (none)", |c| c.set_constraints(None)) {
-                Ok(cleared) => Ok(cleared),
-                Err(_) => s.go("Set Constraints (empty)", |c| {
-                    c.set_constraints(Some(Constraints::default()))
-                }),
-            };
+            // Whatever happened, the server must not keep the constraints.
+            let cleared = clear_constraints(s);
             let (outside, inside) = (outside?, inside?);
             for created in [&outside, &inside].into_iter().flatten() {
                 s.track(&created.unique_identifier);

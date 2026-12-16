@@ -2134,6 +2134,22 @@ fn create_split_key(
 
 // --- Login, Logout, constraints, defaults -------------------------------------------
 
+/// *Set Constraints* with none, so that the server does not keep those of a
+/// check: as the test cases TC-MD-22 to 24 do (no Constraints), and, if a
+/// server refuses that, with an empty Constraints (2.1 Table 325 has the
+/// field REQUIRED).
+pub(super) fn clear_constraints(s: &mut Session) -> Checked {
+    if s.go("Set Constraints (none)", |c| c.set_constraints(None))
+        .is_ok()
+    {
+        return Ok(());
+    }
+    s.go("Set Constraints (empty)", |c| {
+        c.set_constraints(Some(Constraints::default()))
+    })
+    .map(|_| ())
+}
+
 fn sessions(s: &mut Session) {
     s.check(
         OP,
@@ -2207,7 +2223,7 @@ fn sessions(s: &mut Session) {
         OP,
         "Set Constraints",
         "a constraint every object of this suite satisfies, then none",
-        "Set Constraints (Object Types: all eight); Get Constraints; Set Constraints (none); Get Constraints",
+        "Set Constraints (Object Types: the nine of KMIP 2.1); Get Constraints; Set Constraints (none, or else empty); Get Constraints",
         |s| {
             let constraints = Constraints {
                 constraints: vec![Constraint {
@@ -2233,7 +2249,7 @@ fn sessions(s: &mut Session) {
             s.go("Set Constraints", |c| c.set_constraints(Some(constraints.clone())))?;
             let set = s.go("Get Constraints", |c| c.get_constraints());
             // Whatever happened, the server must not keep the constraints.
-            let cleared = s.go("Set Constraints (none)", |c| c.set_constraints(None));
+            let cleared = clear_constraints(s);
             let set = set?;
             cleared?;
             ensure(set.constraints.as_ref() == Some(&constraints), || {
@@ -2290,7 +2306,7 @@ fn sessions(s: &mut Session) {
 // --- Operations the server is expected to refuse --------------------------------------
 
 fn unsupported(s: &mut Session) {
-    s.check(OP, "Archive", "an Active key", "Create; Archive", |s| {
+    s.check(OP, "Archive", "a key", "Create; Archive", |s| {
         let id = kit::create_aes(s, 256, cipher_usage())?;
         s.go("Archive", |c| c.archive(&id)).map(|_| ())
     });

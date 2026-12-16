@@ -229,29 +229,41 @@ func (s *session) pendingCreate() (name string, correlation []byte, ok bool) {
 }
 
 // finish waits for a pending Create with Poll and tracks its key, found by
-// its name. It gives how many times Poll said it was still pending.
+// its name, whatever Poll says. It gives how many times Poll said it was
+// still pending.
 func (s *session) finish(name string, correlation []byte) (pending int, ok bool) {
+	ended, unfinished := false, false
 	for {
 		client := s.connection()
 		if client == nil {
-			return 0, false
+			break
 		}
 		_, err := client.Poll(ctx, &kmipkit.PollRequest{AsynchronousCorrelationValue: correlation})
 		if err == nil {
+			ended = true
 			break
 		}
 		if failure(err).Kind != kmipkit.StatusPending || pending >= 20 {
-			return 0, s.settle("Poll", err)
+			unfinished = failure(err).Kind == kmipkit.StatusPending
+			s.settle("Poll", err)
+			break
 		}
 		pending++
 		time.Sleep(250 * time.Millisecond)
 	}
 	found := &kmipkit.LocateResponse{}
-	if !s.send("Locate", &kmipkit.LocateRequest{Attributes: kmipkit.NewAttributes().AddName(name, 0)}, found) {
-		return 0, false
+	located := s.send("Locate",
+		&kmipkit.LocateRequest{Attributes: kmipkit.NewAttributes().AddName(name, 0)}, found)
+	if unfinished || !located {
+		// The key may be there, or be made later: it is reported as left
+		// behind, by its name.
+		s.trackSystem(name)
 	}
 	for _, id := range found.UniqueIdentifiers {
 		s.track(id.Text)
+	}
+	if !ended || !located {
+		return 0, false
 	}
 	return pending, s.ensure(len(found.UniqueIdentifiers) == 1,
 		"Poll ended, and Locate finds %d keys with the Name", len(found.UniqueIdentifiers))
@@ -357,7 +369,12 @@ func rotateLatestOfTheReplaced(s *session) bool {
 	} else {
 		s.note("the replaced key has no Rotate Latest")
 	}
-	return s.ensure(!isTrue(found), "Rotate Latest is true on a key that has a replacement")
+	if !s.ensure(!isTrue(found), "Rotate Latest is true on a key that has a replacement") {
+		return false
+	}
+	// A server without the attribute does not say which is the latest.
+	latest, ok := s.attribute(replacement.UniqueIdentifier.Text, kmipkit.TagRotateLatest)
+	return ok && s.ensure(isTrue(latest), "Rotate Latest is not true on the replacement either")
 }
 
 func versionsSince21(s *session) {
@@ -373,7 +390,7 @@ func versionsSince21(s *session) {
 			"Information); Set Defaults (none)",
 		defaultsReadBack)
 	s.check(areaAttribute, "Rotate Latest", "not true on the key that was replaced",
-		"Create (AES-256); Activate; Re-key; Get Attributes (Rotate Latest) of the first key",
+		"Create (AES-256); Activate; Re-key; Get Attributes (Rotate Latest) of each key",
 		rotateLatestOfTheReplaced)
 }
 

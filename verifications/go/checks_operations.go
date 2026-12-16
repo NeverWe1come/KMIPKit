@@ -2374,6 +2374,26 @@ func (s *session) setConstraints(step string, constraints *kmipkit.Item) bool {
 		&kmipkit.SetConstraintsResponse{})
 }
 
+// clearConstraints is Set Constraints with none, so that the server does not
+// keep those of a check: as the test cases TC-MD-22 to 24 do (no
+// Constraints), and, if a server refuses that, with an empty Constraints (2.1
+// Table 325 has the field REQUIRED). A failure the attempt had before is the
+// one that counts.
+func (s *session) clearConstraints() bool {
+	earlier, failed := s.failure, s.failed
+	s.forgive()
+	cleared := s.setConstraints("Set Constraints (none)", nil)
+	if !cleared {
+		s.forgive()
+		cleared = s.setConstraints("Set Constraints (empty)", kmipkit.Structure(kmipkit.TagConstraints))
+	}
+	if failed {
+		s.forgive()
+		s.setFailure(earlier)
+	}
+	return cleared
+}
+
 // getConstraints is Get Constraints.
 func (s *session) getConstraints() (*kmipkit.Item, bool) {
 	answer := &kmipkit.GetConstraintsResponse{}
@@ -2407,7 +2427,7 @@ func setConstraintsAndClear(s *session) bool {
 	}
 	set, got := s.getConstraints()
 	// Whatever happened, the server must not keep the constraints.
-	cleared := s.setConstraints("Set Constraints (none)", nil)
+	cleared := s.clearConstraints()
 	if !got || !cleared {
 		// The first of the two failures is the one the session recorded.
 		return false
@@ -2467,7 +2487,8 @@ func sessions(s *session) {
 		"Delegated Login (Rights: Operations [Get])", delegatedLogin)
 
 	s.check(areaOperation, "Set Constraints", "a constraint every object of this suite satisfies, then none",
-		"Set Constraints (Object Types: all eight); Get Constraints; Set Constraints (none); "+
+		"Set Constraints (Object Types: the nine of KMIP 2.1); Get Constraints; Set Constraints "+
+			"(none, or else empty); "+
 			"Get Constraints",
 		setConstraintsAndClear)
 	s.check(areaOperation, "Get Constraints", "with no constraints set by the client", "Get Constraints",
@@ -2481,7 +2502,7 @@ func sessions(s *session) {
 
 // ---- Operations the server is expected to refuse --------------------------------------
 
-func archiveActive(s *session) bool {
+func archive(s *session) bool {
 	id, ok := s.createAES(256, cipherUsage)
 	if !ok {
 		return false
@@ -2629,7 +2650,7 @@ func reProvision(s *session) bool {
 }
 
 func unsupported(s *session) {
-	s.check(areaOperation, "Archive", "an Active key", "Create; Archive", archiveActive)
+	s.check(areaOperation, "Archive", "a key", "Create; Archive", archive)
 	s.check(areaOperation, "Recover", "a key", "Create; Archive; Recover; Get", recoverKey)
 	s.check(areaOperation, "Obtain Lease", "a key", "Create; Obtain Lease", obtainLease)
 	s.check(areaOperation, "Get Usage Allocation", "a key with Usage Limits",

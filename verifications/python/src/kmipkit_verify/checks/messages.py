@@ -40,6 +40,7 @@ from kmipkit.operations import (
 from .. import kit
 from ..catalogue import Area
 from ..harness import Session
+from .versions import finish
 
 AREA = Area.MESSAGE
 
@@ -415,11 +416,12 @@ def asynchronous_create(s: Session, argument: object) -> bool:
     client = s.client()
     if client is None:
         return False
+    name = s.new_name()
     attributes = (
         Attributes()
         .add_enumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.AES)
         .add_integer(Tag.CRYPTOGRAPHIC_LENGTH, 256)
-        .add_name(s.new_name(), 0)
+        .add_name(name, 0)
         .add_mask(Tag.CRYPTOGRAPHIC_USAGE_MASK, kit.CIPHER_USAGE)
     )
     request = CreateRequest(object_type=ObjectType.SYMMETRIC_KEY, attributes=attributes)
@@ -445,10 +447,10 @@ def asynchronous_create(s: Session, argument: object) -> bool:
         return True
     if answer.kind == Status.PENDING:
         if indicator == AsynchronousIndicator.PROHIBITED:
-            return s.fail_wrong(
-                "the server answered Operation Pending to a request that prohibits it"
-            )
-        return True
+            s.fail_wrong("the server answered Operation Pending to a request that prohibits it")
+        # The key must not be left behind; the first failure counts.
+        finished = finish(s, name, answer.correlation_value) is not None
+        return finished and indicator != AsynchronousIndicator.PROHIBITED
     return fail_answer(s, "Create", answer)
 
 
@@ -463,7 +465,8 @@ def asynchronous(s: Session) -> None:
             AREA,
             row,
             "on a Create",
-            "Create (AES-256) with the Asynchronous Indicator in the header",
+            "Create (AES-256) with the Asynchronous Indicator in the header; Poll, if the answer "
+            "is Operation Pending",
             asynchronous_create,
             int(indicator),
         )

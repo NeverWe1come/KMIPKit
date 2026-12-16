@@ -388,7 +388,8 @@ public static class Messages
 
     private static void AsynchronousCreate(Session s, uint indicator)
     {
-        CreateRequest request = Create(256, s.Name(), Kit.CipherUsage);
+        string name = s.Name();
+        CreateRequest request = Create(256, name, Kit.CipherUsage);
         Answer answer;
         try
         {
@@ -418,9 +419,23 @@ public static class Messages
         }
         if (answer.Error!.Kind == ErrorKind.Pending)
         {
+            // The key must not be left behind.
+            Fail? failure = null;
+            try
+            {
+                Versions.Finish(s, new Versions.Pending(name, answer.Error.CorrelationValue));
+            }
+            catch (Fail f)
+            {
+                failure = f;
+            }
             if (indicator == AsynchronousIndicator.Prohibited)
             {
                 throw Fail.Wrong("the server answered Operation Pending to a request that prohibits it");
+            }
+            if (failure is not null)
+            {
+                throw failure;
             }
             return;
         }
@@ -437,7 +452,9 @@ public static class Messages
         foreach (var (row, indicator) in indicators)
         {
             uint ind = indicator;
-            s.Check(TableArea, row, "on a Create", "Create (AES-256) with the Asynchronous Indicator in the header",
+            s.Check(TableArea, row, "on a Create",
+                "Create (AES-256) with the Asynchronous Indicator in the header; Poll, if the answer is Operation "
+                    + "Pending",
                 x => AsynchronousCreate(x, ind));
         }
     }

@@ -404,15 +404,14 @@ static bool pending_create(session *s, const char **name, kmip_bytes *correlatio
                          "Correlation Value");
 }
 
-/* Waits for a pending Create with Poll and tracks its key, found by its
- * name. `pending` receives how many times Poll said it was still pending. */
-static bool finish(session *s, const char *name, kmip_bytes correlation, unsigned *pending)
+bool finish(session *s, const char *name, kmip_bytes correlation, unsigned *pending)
 {
     *pending = 0;
+    bool ended = false, unfinished = false;
     for (;;) {
         kmip_client *client = session_client(s);
         if (client == NULL) {
-            return false;
+            break;
         }
         kmip_poll_request request = KMIP_POLL_REQUEST_INIT;
         request.asynchronous_correlation_value = correlation;
@@ -421,10 +420,16 @@ static bool finish(session *s, const char *name, kmip_bytes correlation, unsigne
         kmip_status status = kmip_poll(client, &request, &polled, &error);
         if (status == KMIP_STATUS_OK) {
             keep_response(s, &polled);
+            ended = true;
             break;
         }
         if (status != KMIP_STATUS_PENDING || *pending >= 20) {
-            return fail_step(s, "Poll", status, error);
+            unfinished = status == KMIP_STATUS_PENDING;
+            if (kmip_error_is_connection_failure(error)) {
+                session_reconnect(s);
+            }
+            fail_step(s, "Poll", status, error);
+            break;
         }
         kmip_error_free(error);
         (*pending)++;
@@ -433,13 +438,20 @@ static bool finish(session *s, const char *name, kmip_bytes correlation, unsigne
     kmip_attributes *wanted = keep_attributes(s);
     kmip_attributes_add_name(wanted, name, 0);
     kmip_locate_response found = KMIP_LOCATE_RESPONSE_INIT;
-    if (!locate(s, wanted, NULL, NULL, &found)) {
+    bool located = locate(s, wanted, NULL, NULL, &found);
+    if (unfinished || !located) {
+        /* The key may be there, or be made later: it is reported as left
+         * behind, by its name. */
+        track_system(s, name);
+    }
+    if (!located) {
         return false;
     }
     for (size_t i = 0; i < found.unique_identifiers.count; i++) {
         track(s, found.unique_identifiers.items[i].text);
     }
-    return ensure(s, found.unique_identifiers.count == 1,
+    return ended &&
+           ensure(s, found.unique_identifiers.count == 1,
                   "Poll ended, and Locate finds %zu keys with the Name",
                   found.unique_identifiers.count);
 }
@@ -547,8 +559,14 @@ static bool replaced_is_not_latest(session *s, const void *argument)
          found != NULL ? "the replaced key has the attribute"
                        : "the replaced key has no Rotate Latest");
     bool latest = false;
-    return ensure(s, !(kmip_item_get_boolean(found, &latest) && latest),
-                  "Rotate Latest is true on a key that has a replacement");
+    if (!ensure(s, !(kmip_item_get_boolean(found, &latest) && latest),
+                "Rotate Latest is true on a key that has a replacement")) {
+        return false;
+    }
+    /* A server without the attribute does not say which is the latest. */
+    return kit_attribute(s, replacement, KMIP_TAG_ROTATE_LATEST, &found) &&
+           ensure(s, kmip_item_get_boolean(found, &latest) && latest,
+                  "Rotate Latest is not true on the replacement either");
 }
 
 static void since_2_1(session *s)
@@ -566,7 +584,7 @@ static void since_2_1(session *s)
           "Defaults Information); Set Defaults (none)",
           defaults_read_back, NULL);
     check(s, AREA_ATTRIBUTE, "Rotate Latest", "not true on the key that was replaced",
-          "Create (AES-256); Activate; Re-key; Get Attributes (Rotate Latest) of the first key",
+          "Create (AES-256); Activate; Re-key; Get Attributes (Rotate Latest) of each key",
           replaced_is_not_latest, NULL);
 }
 

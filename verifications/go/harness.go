@@ -680,8 +680,9 @@ func (s *session) cleanUp() {
 		_, err := s.client.Destroy(ctx, &kmipkit.DestroyRequest{UniqueIdentifier: id})
 		if err != nil && failure(err).Kind != kmipkit.StatusServer {
 			// A refusal means destroyed already, with its key pair or by the
-			// check; anything else, that the object may still be there.
-			s.leftBehind = append(append(s.leftBehind, created[i]), system...)
+			// check; anything else, that the object may still be there, and
+			// the ones before it too.
+			s.leftBehind = append(append(s.leftBehind, created[:i+1]...), system...)
 			s.dropClient()
 			return
 		}

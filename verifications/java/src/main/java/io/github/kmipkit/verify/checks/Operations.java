@@ -1836,6 +1836,20 @@ public final class Operations {
         s.go(step, new SetConstraintsRequest().constraints(constraints));
     }
 
+    /**
+     * Set Constraints with none, so that the server does not keep those of a
+     * check: as the test cases TC-MD-22 to 24 do (no Constraints), and, if a
+     * server refuses that, with an empty Constraints (2.1 Table 325 has the
+     * field REQUIRED).
+     */
+    static void clearConstraints(Session s) throws Fail {
+        try {
+            setConstraints(s, "Set Constraints (none)", null);
+        } catch (Fail none) {
+            setConstraints(s, "Set Constraints (empty)", Item.structure(Tag.CONSTRAINTS));
+        }
+    }
+
     private static Item getConstraints(Session s) throws Fail {
         return s.go("Get Constraints", new GetConstraintsRequest()).constraints();
     }
@@ -1866,7 +1880,7 @@ public final class Operations {
         }
         // Whatever happened, the server must not keep the constraints.
         try {
-            setConstraints(s, "Set Constraints (none)", null);
+            clearConstraints(s);
         } catch (Fail f) {
             if (first == null) {
                 first = f;
@@ -1914,7 +1928,8 @@ public final class Operations {
             Operations::delegatedLogin);
 
         s.check(OP, "Set Constraints", "a constraint every object of this suite satisfies, then none",
-            "Set Constraints (Object Types: all eight); Get Constraints; Set Constraints (none); Get Constraints",
+            "Set Constraints (Object Types: the nine of KMIP 2.1); Get Constraints; Set Constraints (none, or else "
+                + "empty); Get Constraints",
             Operations::setConstraintsAndClear);
         s.check(OP, "Get Constraints", "with no constraints set by the client", "Get Constraints",
             Operations::getNoConstraints);
@@ -1977,7 +1992,7 @@ public final class Operations {
     }
 
     private static void unsupported(Session s) {
-        s.check(OP, "Archive", "an Active key", "Create; Archive",
+        s.check(OP, "Archive", "a key", "Create; Archive",
             x -> x.go("Archive", new ArchiveRequest().uniqueIdentifier(Kit.createAes(x, 256, Kit.CIPHER_USAGE))));
         // Recover is for an object that is archived (KMIP 2.1, section 6.1.42): of one that is not, a
         // server may say it has nothing to recover.

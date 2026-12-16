@@ -627,18 +627,8 @@ func setConstraintsRefusesCreate(s *session) bool {
 	if connected {
 		inside, connected, insideErr = s.agilitySendCreate(256)
 	}
-	// Whatever happened, the server must not keep the constraints: cleared
-	// as the test cases TC-MD-22 to 24 do (no Constraints), and, if a server
-	// refuses that, with an empty Constraints (2.1 Table 325 has the field
-	// REQUIRED).
-	cleared := s.setConstraints("Set Constraints (none)", nil)
-	if !cleared {
-		// Without a connection, that failure was recorded first and counts.
-		if connected {
-			s.forgive()
-		}
-		cleared = s.setConstraints("Set Constraints (empty)", kmipkit.Structure(kmipkit.TagConstraints))
-	}
+	// Whatever happened, the server must not keep the constraints.
+	cleared := s.clearConstraints()
 	for _, id := range []string{outside, inside} {
 		if id != "" {
 			s.track(id)

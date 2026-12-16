@@ -810,23 +810,32 @@ public final class Attributes {
         Session.ensure(isFalse(found), () -> "Get Attributes returns " + optionalLine(found));
     }
 
+    private static void encryptOnce(Session s, String id, int nonce) throws Fail {
+        s.go("Encrypt", new EncryptRequest().uniqueIdentifier(id).data(Kit.bytes(96, 16))
+            .cryptographicParameters(Operations.gcm()).ivCounterNonce(Kit.bytes(nonce, 12)));
+    }
+
     private static void usageLimitsCount(Session s) throws Fail {
         String id = createWith(s, usageLimits(2));
         Kit.activate(s, id);
-        // Whether the last of three uses failed, whatever the reason: that
-        // failure is what the check looks for, not its own.
-        boolean refused = false;
-        for (int use = 0; use < 3; use++) {
-            try {
-                s.go("Encrypt", new EncryptRequest().uniqueIdentifier(id).data(Kit.bytes(96, 16)));
-                refused = false;
-            } catch (Fail failure) {
-                refused = true;
-            }
+        encryptOnce(s, id, 97);
+        encryptOnce(s, id, 98);
+        Fail third = null;
+        try {
+            encryptOnce(s, id, 99);
+        } catch (Fail failure) {
+            third = failure;
         }
         Item found = Kit.attribute(s, id, Tag.USAGE_LIMITS);
         s.note("after three uses: " + optionalLine(found));
-        Session.ensure(refused, "a key limited to two uses encrypted three times");
+        if (third == null) {
+            throw Fail.wrong("a key limited to two uses encrypted three times");
+        }
+        s.note("the third Encrypt is refused with " + Operations.refusal(third));
+        // 2.1 §4.59: the count is of the uses that remain.
+        Item count = found != null ? found.child(Tag.USAGE_LIMITS_COUNT) : null;
+        Session.ensure(count != null && Long.valueOf(0).equals(count.longValue()),
+            "the Usage Limits Count is not 0 after the two uses");
     }
 
     private static void activationDateInThePast(Session s) throws Fail {
@@ -863,7 +872,8 @@ public final class Attributes {
         s.check(AREA, "Fresh", "false once the key has been returned",
             "Create (AES-256); Get; Get Attributes (Fresh)", Attributes::freshAfterGet);
         s.check(AREA, "Usage Limits", "the count goes down with use",
-            "Create (AES-256, Usage Limits: 2 objects); Activate; Encrypt three times; Get Attributes (Usage Limits)",
+            "Create (AES-256, Usage Limits: 2 objects); Activate; Encrypt (AES, GCM, IV/Counter/Nonce: 12 bytes) "
+                + "three times; Get Attributes (Usage Limits)",
             Attributes::usageLimitsCount);
         s.check(AREA, "Activation Date", "a date in the past at Create makes the key Active",
             "Create (AES-256, Activation Date in the past); Get Attributes (State)",

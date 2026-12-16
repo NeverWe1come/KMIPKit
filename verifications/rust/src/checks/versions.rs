@@ -290,23 +290,39 @@ fn pending_create(s: &mut Session) -> Checked<(String, Vec<u8>)> {
 }
 
 /// Waits for a pending *Create* with *Poll* and tracks its key, found by its
-/// name. Returns how many times *Poll* said it was still pending.
-fn finish(s: &mut Session, name: &str, correlation: &[u8]) -> Checked<u32> {
+/// name, whatever *Poll* says. Returns how many times *Poll* said it was
+/// still pending.
+pub(super) fn finish(s: &mut Session, name: &str, correlation: &[u8]) -> Checked<u32> {
     let mut pending = 0;
-    loop {
-        match s.client()?.poll(correlation).send() {
-            Ok(_) => break,
+    let mut unfinished = false;
+    let polled = loop {
+        let answer = match s.client() {
+            Ok(client) => client.poll(correlation).send(),
+            Err(fail) => break Err(fail),
+        };
+        match s.keep(answer) {
+            Ok(_) => break Ok(()),
             Err(Error::Pending(_)) if pending < 20 => {
                 pending += 1;
                 std::thread::sleep(Duration::from_millis(250));
             }
-            Err(error) => return Err(Session::fail("Poll", error)),
+            Err(error) => {
+                unfinished = matches!(error, Error::Pending(_));
+                break Err(Session::fail("Poll", error));
+            }
         }
+    };
+    let found = s.go("Locate", |c| c.locate().name(name));
+    if unfinished || found.is_err() {
+        // The key may be there, or be made later: it is reported as left
+        // behind, by its name.
+        s.track_system(&name.into());
     }
-    let found = s.go("Locate", |c| c.locate().name(name))?;
-    for id in &found.unique_identifiers {
+    for id in found.iter().flat_map(|found| &found.unique_identifiers) {
         s.track(id);
     }
+    polled?;
+    let found = found?;
     ensure(found.unique_identifiers.len() == 1, || {
         format!(
             "Poll ended, and Locate finds {} keys with the Name",
@@ -404,7 +420,7 @@ fn since_2_1(s: &mut Session) {
         Area::Attribute,
         "Rotate Latest",
         "not true on the key that was replaced",
-        "Create (AES-256); Activate; Re-key; Get Attributes (Rotate Latest) of the first key",
+        "Create (AES-256); Activate; Re-key; Get Attributes (Rotate Latest) of each key",
         |s| {
             since(s, Version::V2_1, "Rotate Latest")?;
             let id = kit::active_aes(s, 256, cipher_usage())?;
@@ -417,6 +433,11 @@ fn since_2_1(s: &mut Session) {
             });
             ensure(found != Some(Attribute::RotateLatest(true)), || {
                 "Rotate Latest is true on a key that has a replacement".into()
+            })?;
+            // A server without the attribute does not say which is the latest.
+            let latest = kit::attribute(s, &replacement, Tag::RotateLatest)?;
+            ensure(latest == Some(Attribute::RotateLatest(true)), || {
+                "Rotate Latest is not true on the replacement either".into()
             })
         },
     );

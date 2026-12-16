@@ -194,12 +194,6 @@ void every_version(Session& s) {
 
 // ---- Since KMIP 2.1
 
-/// A Create the server left pending: the name of its key and its Asynchronous Correlation Value.
-struct Pending {
-    std::string name;
-    Bytes correlation;
-};
-
 /// Create with the Asynchronous Indicator Mandatory.
 Pending pending_create(Session& s) {
     const std::string name = s.name();
@@ -226,31 +220,56 @@ Pending pending_create(Session& s) {
         "the server performed the request synchronously, with no Asynchronous Correlation Value");
 }
 
-/// Waits for a pending Create with Poll and tracks its key, found by its
-/// name. Returns how many times Poll said it was still pending.
+} // namespace
+
 int finish(Session& s, const Pending& create) {
     int pending = 0;
+    bool unfinished = false;
+    std::optional<Fail> failure;
     for (;; pending++) {
-        Client& client = s.client();
         try {
-            (void)client.send(PollRequest{.asynchronous_correlation_value = create.correlation});
+            (void)s.client().send(
+                PollRequest{.asynchronous_correlation_value = create.correlation});
             break;
         } catch (const Error& e) {
             if (e.kind() != ErrorKind::Pending || pending >= 20) {
-                throw s.failed("Poll", e);
+                unfinished = e.kind() == ErrorKind::Pending;
+                failure = s.failed("Poll", e);
+                break;
             }
+        } catch (const Fail& f) {
+            failure = f;
+            break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(250));
     }
-    const std::vector<Id> found = locate(s, Attributes{}.name(create.name)).unique_identifiers;
+    std::vector<Id> found;
+    try {
+        found = locate(s, Attributes{}.name(create.name)).unique_identifiers;
+    } catch (const Fail& f) {
+        unfinished = true;
+        if (!failure) {
+            failure = f;
+        }
+    }
+    if (unfinished) {
+        // The key may be there, or be made later: it is reported as left
+        // behind, by its name.
+        s.track_system(create.name);
+    }
     for (const Id& id : found) {
         s.track(id);
+    }
+    if (failure) {
+        throw Fail(*failure);
     }
     ensure(found.size() == 1, [&] {
         return std::format("Poll ended, and Locate finds {} keys with the Name", found.size());
     });
     return pending;
 }
+
+namespace {
 
 void pending_create_is_listed(Session& s) {
     since(s, Version::V2_1, "Query Asynchronous Requests");
@@ -342,12 +361,16 @@ void defaults_are_returned(Session& s) {
 void rotate_latest_of_the_replaced(Session& s) {
     since(s, Version::V2_1, "Rotate Latest");
     const std::string id = kit::active_aes(s, 256, kit::cipher_usage);
-    re_key(s, id);
+    const std::string replacement = re_key(s, id);
     const Item found = kit::attribute(s, id, Tag::RotateLatest);
     s.note(
         !found.empty() ? "the replaced key has the attribute"
                        : "the replaced key has no Rotate Latest");
     ensure(found.as_boolean() != true, "Rotate Latest is true on a key that has a replacement");
+    // A server without the attribute does not say which is the latest.
+    ensure(
+        kit::attribute(s, replacement, Tag::RotateLatest).as_boolean() == true,
+        "Rotate Latest is not true on the replacement either");
 }
 
 void since_2_1(Session& s) {
@@ -368,7 +391,7 @@ void since_2_1(Session& s) {
         defaults_are_returned);
     s.check(
         AREA_ATTRIBUTE, "Rotate Latest", "not true on the key that was replaced",
-        "Create (AES-256); Activate; Re-key; Get Attributes (Rotate Latest) of the first key",
+        "Create (AES-256); Activate; Re-key; Get Attributes (Rotate Latest) of each key",
         rotate_latest_of_the_replaced);
 }
 

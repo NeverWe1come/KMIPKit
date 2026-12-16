@@ -82,6 +82,7 @@ The report says which profile it was.
 | `report.py` | The report | `report.c` | `report.rs` |
 | `checks/operations.py` | One check or more for every operation | `checks_operations.c` | `checks/operations.rs` |
 | `checks/messages.py` | Batches and the Asynchronous Indicator | `checks_messages.c` | `checks/messages.rs` |
+| `checks/connection.py` | TLS 1.2, TLS 1.3, the key exchange X25519MLKEM768 and IPv6 | `checks_connection.c` | `checks/connection.rs` |
 | `checks/objects.py` | Object types, key formats, transparent keys | `checks_objects.c` | `checks/objects.rs` |
 | `checks/algorithms.py` | Algorithms: generation, encryption, signature, MAC, hash, derivation, wrapping | `checks_algorithms.c` | `checks/algorithms.rs` |
 | `checks/attributes.py` | Every attribute, set by the client and by the server | `checks_attributes.c` | `checks/attributes.rs` |
@@ -104,8 +105,7 @@ first failure is the one that counts. Code adapted to one server carries an
 CI (the `checks` and `verifier` jobs of
 [`python.yml`](../../.github/workflows/python.yml)) runs these, installs the
 battery, reads its `--help` and checks that it fails as it should without a
-server. It does not run the battery against a server: that is done by hand,
-below.
+server. Against a server it runs [every night](../README.md#every-night).
 
 ## Tested against
 

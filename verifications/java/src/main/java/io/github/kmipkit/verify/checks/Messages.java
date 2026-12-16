@@ -405,7 +405,8 @@ public final class Messages {
 
     /** Create with {@code indicator} as the Asynchronous Indicator. */
     private static void asynchronousCreate(Session s, int indicator) throws Fail {
-        CreateRequest request = create(256, s.name(), Kit.CIPHER_USAGE);
+        String name = s.name();
+        CreateRequest request = create(256, name, Kit.CIPHER_USAGE);
         // Whatever goes wrong here is the answer to the Create, which the check
         // looks at itself: it does not go through go().
         Answer answer;
@@ -429,8 +430,18 @@ public final class Messages {
             return;
         }
         if (answer.error().kind() == ErrorKind.PENDING) {
+            // The key must not be left behind.
+            Fail failure = null;
+            try {
+                Versions.finish(s, new Versions.Pending(name, answer.error().correlationValue()));
+            } catch (Fail f) {
+                failure = f;
+            }
             if (indicator == AsynchronousIndicator.PROHIBITED) {
                 throw Fail.wrong("the server answered Operation Pending to a request that prohibits it");
+            }
+            if (failure != null) {
+                throw failure;
             }
             return;
         }
@@ -442,7 +453,9 @@ public final class Messages {
         for (Indicator i : List.of(new Indicator("Asynchronous Indicator: Prohibited", AsynchronousIndicator.PROHIBITED),
                 new Indicator("Asynchronous Indicator: Optional", AsynchronousIndicator.OPTIONAL),
                 new Indicator("Asynchronous Indicator: Mandatory", AsynchronousIndicator.MANDATORY))) {
-            s.check(AREA, i.row(), "on a Create", "Create (AES-256) with the Asynchronous Indicator in the header",
+            s.check(AREA, i.row(), "on a Create",
+                "Create (AES-256) with the Asynchronous Indicator in the header; Poll, if the answer is Operation "
+                    + "Pending",
                 x -> asynchronousCreate(x, i.indicator()));
         }
     }

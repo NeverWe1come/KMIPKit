@@ -296,8 +296,8 @@ public final class Session {
                 if (e.kind() != ErrorKind.SERVER) {
                     // A refusal means destroyed already, with its key pair or
                     // by the check; anything else, that the object may still
-                    // be there.
-                    leftBehind.add(id);
+                    // be there, and the ones before it too.
+                    leftBehind.addAll(objects.subList(0, i + 1));
                     leftBehind.addAll(accounts);
                     dropClient();
                     return;

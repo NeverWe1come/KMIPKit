@@ -983,7 +983,7 @@ fn special_cases(s: &mut Session) {
         AREA,
         "Usage Limits",
         "the count goes down with use",
-        "Create (AES-256, Usage Limits: 2 objects); Activate; Encrypt three times; Get Attributes (Usage Limits)",
+        "Create (AES-256, Usage Limits: 2 objects); Activate; Encrypt (AES, GCM, IV/Counter/Nonce: 12 bytes) three times; Get Attributes (Usage Limits)",
         |s| {
             let limits = Attribute::UsageLimits(UsageLimits {
                 total: 2,
@@ -992,17 +992,38 @@ fn special_cases(s: &mut Session) {
             });
             let id = create_with(s, &limits)?;
             kit::activate(s, &id)?;
-            let mut refused = false;
-            for _ in 0..3 {
-                refused = s
-                    .go("Encrypt", |c| c.encrypt(&id, kit::bytes(96, 16)))
-                    .is_err();
-            }
+            let encrypt = |s: &mut Session, nonce| {
+                s.go("Encrypt", |c| {
+                    c.encrypt(&id, kit::bytes(96, 16))
+                        .parameters(kit::mode(
+                            CryptographicAlgorithm::Aes,
+                            BlockCipherMode::Gcm,
+                            None,
+                        ))
+                        .iv(kit::bytes(nonce, 12))
+                })
+            };
+            encrypt(s, 97)?;
+            encrypt(s, 98)?;
+            let third = encrypt(s, 99);
             let found = kit::attribute(s, &id, Tag::UsageLimits)?;
             s.note(format!("after three uses: {found:?}"));
-            ensure(refused, || {
-                "a key limited to two uses encrypted three times".into()
-            })
+            match third {
+                Err(Fail(Outcome::Refused { reason, .. })) => {
+                    s.note(format!("the third Encrypt is refused with {reason}"));
+                }
+                Err(other) => return Err(other),
+                Ok(_) => {
+                    return Err(Fail::wrong(
+                        "a key limited to two uses encrypted three times",
+                    ));
+                }
+            }
+            // 2.1 §4.59: the count is of the uses that remain.
+            ensure(
+                matches!(&found, Some(Attribute::UsageLimits(limits)) if limits.count == Some(0)),
+                || "the Usage Limits Count is not 0 after the two uses".into(),
+            )
         },
     );
     s.check(

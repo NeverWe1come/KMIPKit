@@ -753,6 +753,15 @@ authority. *Encapsulate* takes only ML-KEM and its hybrids, not RSA.
 | The *Link* of a certificate issued from a PKCS#10 request was expected, when the server holds no key to link it to (found on the ESKM). | The row asks a certificate of a public key the server holds. |
 | "RSA-OAEP with AES-128-GCM", a scheme of Cosmian KMS and not of KMIP, was tried on every server (found on the ESKM). | Only with `--vendor cosmian`. |
 
+**Note of 2026-12-16.** Two checks of table 16 passed without proof and are
+stricter since that day; this run was not repeated. Two of its 276 passes are
+not passes:
+
+- *Usage Limits*, *the count goes down with use*: any refusal of the third
+  *Encrypt* passed. The key had no *Usage Limits* at all (P10).
+- *Rotate Latest*, *not true on the key that was replaced*: the replaced key
+  has no *Rotate Latest*, but neither has its replacement (P12).
+
 <!-- The list below is copied from the report by `cargo xtask server-pages`. -->
 
 ## Every check

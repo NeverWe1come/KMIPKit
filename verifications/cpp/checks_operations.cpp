@@ -1623,7 +1623,8 @@ Id re_certify(Session& s, const std::string& certificate, const std::string& com
                                .certificate_request_value = request})
                           .unique_identifier;
         } catch (const Fail&) {
-            throw;
+            // What counts is why it was refused the first time.
+            throw Fail(refusal);
         }
         s.note("the server renews the certificate with its request sent again");
         return renewed;
@@ -1952,6 +1953,14 @@ void set_constraints(Session& s, const std::string& step, const std::optional<It
     s.go(step, SetConstraintsRequest{.constraints = constraints});
 }
 
+void clear_constraints(Session& s) {
+    try {
+        set_constraints(s, "Set Constraints (none)", {});
+    } catch (const Fail&) {
+        set_constraints(s, "Set Constraints (empty)", Item::structure(Tag::Constraints));
+    }
+}
+
 namespace {
 
 Item get_constraints(Session& s) {
@@ -1986,7 +1995,7 @@ void set_constraints_and_clear(Session& s) {
     }
     // Whatever happened, the server must not keep the constraints.
     try {
-        set_constraints(s, "Set Constraints (none)", {});
+        clear_constraints(s);
     } catch (const Fail& f) {
         if (!first) {
             first = f;
@@ -2057,7 +2066,8 @@ void sessions(Session& s) {
 
     s.check(
         OP, "Set Constraints", "a constraint every object of this suite satisfies, then none",
-        "Set Constraints (Object Types: all eight); Get Constraints; Set Constraints (none); Get "
+        "Set Constraints (Object Types: the nine of KMIP 2.1); Get Constraints; Set Constraints "
+        "(none, or else empty); Get "
         "Constraints",
         set_constraints_and_clear);
     s.check(
@@ -2089,7 +2099,14 @@ void get_usage_allocation(Session& s) {
 }
 
 void set_endpoint_role(Session& s) {
-    s.go("Set Endpoint Role", SetEndpointRoleRequest{.endpoint_role = EndpointRole::Server});
+    // If the server agreed, the connection is now the other way round.
+    try {
+        s.go("Set Endpoint Role", SetEndpointRoleRequest{.endpoint_role = EndpointRole::Server});
+    } catch (const Fail&) {
+        s.reconnect();
+        throw;
+    }
+    s.reconnect();
 }
 
 void re_provision(Session& s) {
@@ -2118,7 +2135,7 @@ void unknown_value(Session& s, const Asking& asking) {
 }
 
 void unsupported(Session& s) {
-    s.check(OP, "Archive", "an Active key", "Create; Archive", [&](Session& x) {
+    s.check(OP, "Archive", "a key", "Create; Archive", [&](Session& x) {
         x.go(
             "Archive",
             ArchiveRequest{

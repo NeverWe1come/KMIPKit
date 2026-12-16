@@ -1749,6 +1749,24 @@ public static class Operations
     internal static void SetConstraints(Session s, string step, Item? constraints) =>
         s.Go(step, new SetConstraintsRequest().WithConstraints(constraints));
 
+    /// <summary>
+    /// Set Constraints with none, so that the server does not keep those of a
+    /// check: as the test cases TC-MD-22 to 24 do (no Constraints), and, if a
+    /// server refuses that, with an empty Constraints (2.1 Table 325 has the
+    /// field REQUIRED).
+    /// </summary>
+    internal static void ClearConstraints(Session s)
+    {
+        try
+        {
+            SetConstraints(s, "Set Constraints (none)", null);
+        }
+        catch (Fail)
+        {
+            SetConstraints(s, "Set Constraints (empty)", Item.Structure(Tag.Constraints));
+        }
+    }
+
     private static Item? GetConstraints(Session s) =>
         s.Go("Get Constraints", new GetConstraintsRequest()).Constraints;
 
@@ -1783,7 +1801,7 @@ public static class Operations
         }
         try
         {
-            SetConstraints(s, "Set Constraints (none)", null);
+            ClearConstraints(s);
         }
         catch (Fail f)
         {
@@ -1837,7 +1855,8 @@ public static class Operations
             DelegatedLogin);
 
         s.Check(Op, "Set Constraints", "a constraint every object of this suite satisfies, then none",
-            "Set Constraints (Object Types: all eight); Get Constraints; Set Constraints (none); Get Constraints",
+            "Set Constraints (Object Types: the nine of KMIP 2.1); Get Constraints; Set Constraints (none, or else "
+                + "empty); Get Constraints",
             SetConstraintsAndClear);
         s.Check(Op, "Get Constraints", "with no constraints set by the client", "Get Constraints", GetNoConstraints);
 
@@ -1896,7 +1915,7 @@ public static class Operations
 
     private static void Unsupported(Session s)
     {
-        s.Check(Op, "Archive", "an Active key", "Create; Archive",
+        s.Check(Op, "Archive", "a key", "Create; Archive",
             x => x.Go("Archive", new ArchiveRequest().WithUniqueIdentifier(Kit.CreateAes(x, 256, Kit.CipherUsage))));
         s.Check(Op, "Recover", "a key", "Create; Archive; Recover; Get", x =>
         {

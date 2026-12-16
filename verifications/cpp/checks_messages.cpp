@@ -321,7 +321,8 @@ void batches(Session& s) {
 
 void asynchronous_create(Session& s, AsynchronousIndicator indicator) {
     Client& client = s.client();
-    const CreateRequest request = create_request(256, s.name(), kit::cipher_usage);
+    const std::string name = s.name();
+    const CreateRequest request = create_request(256, name, kit::cipher_usage);
     const auto created =
         answer_of([&] { return client.send(request, CallOptions{.asynchronous = indicator}); });
     if (created.response) {
@@ -329,9 +330,19 @@ void asynchronous_create(Session& s, AsynchronousIndicator indicator) {
     }
     s.note("the server's answer: " + describe(created));
     if (created.error && created.error->kind() == ErrorKind::Pending) {
+        // The key must not be left behind.
+        std::optional<Fail> failure;
+        try {
+            finish(s, {name, created.error->correlation_value()});
+        } catch (const Fail& f) {
+            failure = f;
+        }
         ensure(
             indicator != AsynchronousIndicator::Prohibited,
             "the server answered Operation Pending to a request that prohibits it");
+        if (failure) {
+            throw Fail(*failure);
+        }
         return;
     }
     response_of(s, "Create", created);
@@ -346,7 +357,8 @@ void asynchronous(Session& s) {
           AsynchronousIndicator::Mandatory}) {
         s.check(
             AREA, "Asynchronous Indicator: " + to_string(indicator), "on a Create",
-            "Create (AES-256) with the Asynchronous Indicator in the header",
+            "Create (AES-256) with the Asynchronous Indicator in the header; Poll, if the answer "
+            "is Operation Pending",
             [&](Session& x) { asynchronous_create(x, indicator); });
     }
 }

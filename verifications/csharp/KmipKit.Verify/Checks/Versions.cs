@@ -167,7 +167,7 @@ public static class Versions
 
     // ---- Since KMIP 2.1
 
-    private sealed record Pending(string Name, byte[] Correlation);
+    internal sealed record Pending(string Name, byte[] Correlation);
 
     private static Fail Failed(Session s, string step, KmipException e)
     {
@@ -204,9 +204,16 @@ public static class Versions
         throw Fail.Wrong("the server performed the request synchronously, with no Asynchronous Correlation Value");
     }
 
-    private static int Finish(Session s, Pending create)
+    /// <summary>
+    /// Waits for a pending Create with Poll and tracks its key, found by its
+    /// name, whatever Poll says. Returns how many times Poll said it was still
+    /// pending.
+    /// </summary>
+    internal static int Finish(Session s, Pending create)
     {
         int pending = 0;
+        bool unfinished = false;
+        Fail? failure = null;
         while (true)
         {
             try
@@ -218,16 +225,42 @@ public static class Versions
             {
                 if (e.Kind != ErrorKind.Pending || pending >= 20)
                 {
-                    throw Failed(s, "Poll", e);
+                    unfinished = e.Kind == ErrorKind.Pending;
+                    failure = Failed(s, "Poll", e);
+                    break;
                 }
+            }
+            catch (Fail f)
+            {
+                failure = f;
+                break;
             }
             pending++;
             Thread.Sleep(250);
         }
-        IReadOnlyList<Id> found = Operations.Locate(s, new KmipAttributes().AddName(create.Name));
+        IReadOnlyList<Id> found = [];
+        try
+        {
+            found = Operations.Locate(s, new KmipAttributes().AddName(create.Name));
+        }
+        catch (Fail f)
+        {
+            unfinished = true;
+            failure ??= f;
+        }
+        if (unfinished)
+        {
+            // The key may be there, or be made later: it is reported as left
+            // behind, by its name.
+            s.TrackSystem(create.Name);
+        }
         foreach (Id id in found)
         {
             s.Track(id);
+        }
+        if (failure is not null)
+        {
+            throw failure;
         }
         Session.Ensure(found.Count == 1,
             () => $"Poll ended, and Locate finds {found.Count} keys with the Name");
@@ -347,11 +380,15 @@ public static class Versions
     {
         Since(s, KmipVersion.V2_1, "Rotate Latest");
         string id = Kit.ActiveAes(s, 256, Kit.CipherUsage);
-        s.Track(s.Go("Re-key", new ReKeyRequest().WithUniqueIdentifier(id)).UniqueIdentifier);
+        string replacement = Kit.TextOf(s.Go("Re-key", new ReKeyRequest().WithUniqueIdentifier(id)).UniqueIdentifier)!;
+        s.Track(replacement);
         Item? found = Kit.GetAttribute(s, id, Tag.RotateLatest);
         s.Note(found is not null ? "the replaced key has the attribute" : "the replaced key has no Rotate Latest");
         Session.Ensure(found is null || found.BooleanValue != true,
             "Rotate Latest is true on a key that has a replacement");
+        // A server without the attribute does not say which is the latest.
+        Session.Ensure(Kit.GetAttribute(s, replacement, Tag.RotateLatest)?.BooleanValue == true,
+            "Rotate Latest is not true on the replacement either");
     }
 
     private static void Since21(Session s)
@@ -368,7 +405,7 @@ public static class Versions
                 + "Information); Set Defaults (none)",
             DefaultsAreReturned);
         s.Check(Area.Attribute, "Rotate Latest", "not true on the key that was replaced",
-            "Create (AES-256); Activate; Re-key; Get Attributes (Rotate Latest) of the first key",
+            "Create (AES-256); Activate; Re-key; Get Attributes (Rotate Latest) of each key",
             RotateLatestOfTheReplaced);
     }
 

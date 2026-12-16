@@ -869,24 +869,31 @@ void fresh_after_get(Session& s) {
 void usage_limits_count(Session& s) {
     const std::string id = create_with(s, usage_limits(2));
     kit::activate(s, id);
-    // Whether the last of three uses failed, whatever the reason: that
-    // failure is what the check looks for, not its own.
-    bool refused = false;
-    for (std::int32_t use = 0; use < 3; use++) {
-        try {
-            s.go(
-                "Encrypt",
-                EncryptRequest{
-                    .unique_identifier = Id::of(id),
-                    .data = OperationData::of(kit::bytes(96, 16))});
-            refused = false;
-        } catch (const Fail&) {
-            refused = true;
-        }
+    const auto encrypt = [&](int nonce) {
+        s.go(
+            "Encrypt",
+            EncryptRequest{
+                .unique_identifier = Id::of(id),
+                .cryptographic_parameters = gcm(),
+                .data = OperationData::of(kit::bytes(96, 16)),
+                .iv_counter_nonce = kit::bytes(nonce, 12)});
+    };
+    encrypt(97);
+    encrypt(98);
+    std::optional<Fail> third;
+    try {
+        encrypt(99);
+    } catch (const Fail& failure) {
+        third = failure;
     }
     const Item found = kit::attribute(s, id, Tag::UsageLimits);
     s.note(std::format("after three uses: {}", optional_line(found)));
-    ensure(refused, "a key limited to two uses encrypted three times");
+    ensure(third.has_value(), "a key limited to two uses encrypted three times");
+    s.note(std::format("the third Encrypt is refused with {}", third->refusal()));
+    // 2.1 §4.59: the count is of the uses that remain.
+    ensure(
+        kit::child(found, Tag::UsageLimitsCount).as_long_integer() == 0,
+        "the Usage Limits Count is not 0 after the two uses");
 }
 
 void activation_date_in_the_past(Session& s) {
@@ -936,8 +943,8 @@ void special_cases(Session& s) {
         "Create (AES-256); Get; Get Attributes (Fresh)", fresh_after_get);
     s.check(
         AREA, "Usage Limits", "the count goes down with use",
-        "Create (AES-256, Usage Limits: 2 objects); Activate; Encrypt three times; Get Attributes "
-        "(Usage Limits)",
+        "Create (AES-256, Usage Limits: 2 objects); Activate; Encrypt (AES, GCM, "
+        "IV/Counter/Nonce: 12 bytes) three times; Get Attributes (Usage Limits)",
         usage_limits_count);
     s.check(
         AREA, "Activation Date", "a date in the past at Create makes the key Active",

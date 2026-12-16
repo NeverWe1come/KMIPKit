@@ -526,16 +526,9 @@ public final class Agility {
         } catch (Fail f) {
             first = f;
         }
-        // Whatever happened, the server must not keep the constraints: cleared
-        // as the test cases TC-MD-22 to 24 do (no Constraints), and, if a
-        // server refuses that, with an empty Constraints (2.1 Table 325 has
-        // the field REQUIRED).
+        // Whatever happened, the server must not keep the constraints.
         try {
-            try {
-                Operations.setConstraints(s, "Set Constraints (none)", null);
-            } catch (Fail none) {
-                Operations.setConstraints(s, "Set Constraints (empty)", Item.structure(Tag.CONSTRAINTS));
-            }
+            Operations.clearConstraints(s);
         } catch (Fail f) {
             if (first == null) {
                 first = f;

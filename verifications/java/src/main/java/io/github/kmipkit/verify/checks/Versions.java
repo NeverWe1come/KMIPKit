@@ -225,7 +225,7 @@ public final class Versions {
     // ---- Since KMIP 2.1
 
     /** A Create the server left pending: the name of its key and its Asynchronous Correlation Value. */
-    private record Pending(String name, byte[] correlation) {}
+    record Pending(String name, byte[] correlation) {}
 
     /** What a failed call made outside {@link Session#go} is; a connection that may be unusable is dropped. */
     private static Fail failed(Session s, String step, KmipException e) {
@@ -258,18 +258,26 @@ public final class Versions {
 
     /**
      * Waits for a pending Create with Poll and tracks its key, found by its
-     * name. Returns how many times Poll said it was still pending.
+     * name, whatever Poll says. Returns how many times Poll said it was still
+     * pending.
      */
-    private static int finish(Session s, Pending create) throws Fail {
+    static int finish(Session s, Pending create) throws Fail {
         int pending = 0;
+        boolean unfinished = false;
+        Fail failure = null;
         while (true) {
             try {
                 s.client().send(new PollRequest().asynchronousCorrelationValue(create.correlation()), null);
                 break;
             } catch (KmipException e) {
                 if (e.kind() != ErrorKind.PENDING || pending >= 20) {
-                    throw failed(s, "Poll", e);
+                    unfinished = e.kind() == ErrorKind.PENDING;
+                    failure = failed(s, "Poll", e);
+                    break;
                 }
+            } catch (Fail f) {
+                failure = f;
+                break;
             }
             pending++;
             try {
@@ -278,9 +286,26 @@ public final class Versions {
                 throw new IllegalStateException("interrupted while waiting for a pending request", e);
             }
         }
-        List<Id> found = Operations.locate(s, new Attributes().addName(create.name()));
+        List<Id> located = List.of();
+        try {
+            located = Operations.locate(s, new Attributes().addName(create.name()));
+        } catch (Fail f) {
+            unfinished = true;
+            if (failure == null) {
+                failure = f;
+            }
+        }
+        if (unfinished) {
+            // The key may be there, or be made later: it is reported as left
+            // behind, by its name.
+            s.trackSystem(create.name());
+        }
+        List<Id> found = located;
         for (Id id : found) {
             s.track(id);
+        }
+        if (failure != null) {
+            throw failure;
         }
         Session.ensure(found.size() == 1,
             () -> "Poll ended, and Locate finds " + found.size() + " keys with the Name");
@@ -377,11 +402,16 @@ public final class Versions {
     private static void rotateLatestOfTheReplaced(Session s) throws Fail {
         since(s, KmipVersion.V2_1, "Rotate Latest");
         String id = Kit.activeAes(s, 256, Kit.CIPHER_USAGE);
-        s.track(s.go("Re-key", new ReKeyRequest().uniqueIdentifier(id)).uniqueIdentifier());
+        Id replacement = s.go("Re-key", new ReKeyRequest().uniqueIdentifier(id)).uniqueIdentifier();
+        s.track(replacement);
         Item found = Kit.attribute(s, id, Tag.ROTATE_LATEST);
         s.note(found != null ? "the replaced key has the attribute" : "the replaced key has no Rotate Latest");
         Session.ensure(found == null || !Boolean.TRUE.equals(found.booleanValue()),
             "Rotate Latest is true on a key that has a replacement");
+        // A server without the attribute does not say which is the latest.
+        Item latest = Kit.attribute(s, Kit.text(replacement), Tag.ROTATE_LATEST);
+        Session.ensure(latest != null && Boolean.TRUE.equals(latest.booleanValue()),
+            "Rotate Latest is not true on the replacement either");
     }
 
     private static void since21(Session s) {
@@ -397,7 +427,7 @@ public final class Versions {
                 + "Information); Set Defaults (none)",
             Versions::defaultsAreReturned);
         s.check(Area.ATTRIBUTE, "Rotate Latest", "not true on the key that was replaced",
-            "Create (AES-256); Activate; Re-key; Get Attributes (Rotate Latest) of the first key",
+            "Create (AES-256); Activate; Re-key; Get Attributes (Rotate Latest) of each key",
             Versions::rotateLatestOfTheReplaced);
     }
 

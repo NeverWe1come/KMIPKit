@@ -292,7 +292,8 @@ public sealed class Session : IDisposable
             {
                 if (e.Kind != ErrorKind.Server)
                 {
-                    _leftBehind.Add(id);
+                    // Nor were the ones before it destroyed.
+                    _leftBehind.AddRange(objects.GetRange(0, i + 1));
                     _leftBehind.AddRange(accounts);
                     DropClient();
                     return;
