@@ -646,3 +646,122 @@ fn a_problem_that_stays_is_logged_once() {
     assert_eq!(lines("broken.yaml"), 1);
     assert_eq!(lines("clients.yaml"), 1);
 }
+
+#[test]
+fn a_version_that_cannot_be_kept_is_not_published() {
+    let certificates = Certificates::new();
+    let folder = folder("not-kept");
+    write(&folder, "pay", &policy("payments", 1, "DES"));
+    everyone(&folder, "payments");
+    let server = server(&certificates, &folder).start().unwrap();
+    // A file where the history of the policy should be.
+    let history = folder.join(".state").join("history").join("payments");
+    std::fs::rename(&history, folder.join("away")).unwrap();
+    std::fs::write(&history, "").unwrap();
+    write(&folder, "pay", &policy("payments", 2, "DES, RC4"));
+    assert!(server.refresh().is_empty());
+    let status = server.status();
+    assert_eq!(status.policies[0].serial, 1);
+    assert!(
+        status
+            .problems
+            .iter()
+            .any(|why| why.contains("not be kept")),
+        "{:?}",
+        status.problems
+    );
+    std::fs::remove_file(&history).unwrap();
+    std::fs::rename(folder.join("away"), &history).unwrap();
+    assert_eq!(server.refresh(), ["payments"]);
+    assert!(server.status().problems.is_empty());
+}
+
+#[test]
+fn a_journal_cut_inside_a_character_is_read() {
+    let certificates = Certificates::new();
+    let folder = folder("torn-character");
+    write(&folder, "pay", &policy("payments", 1, "DES"));
+    everyone(&folder, "payments");
+    drop(server(&certificates, &folder).start().unwrap());
+    let journal = folder.join(".state").join("journal.jsonl");
+    let whole = std::fs::read(&journal).unwrap();
+    std::fs::write(&journal, [&whole[..], b"{\"policy\":\"pa\xc3"].concat()).unwrap();
+    server(&certificates, &folder).start().unwrap();
+    assert_eq!(std::fs::read(&journal).unwrap(), whole);
+}
+
+#[test]
+fn a_file_changed_since_it_was_signed_is_not_signed_again() {
+    let folder = folder("sign-tampered");
+    let (signing, _) = keys();
+    let text = policy("payments", 1, "DES, RC4").replacen(
+        "serial: 1\n",
+        "serial: 1\ndeprecated: true\n",
+        1,
+    );
+    let signed = signing.sign(&text).unwrap();
+    let tampered = signed.replace("DES, RC4", "DES");
+    let unsigned = text.replace("DES, RC4", "DES");
+    for wrong in [&tampered, &unsigned] {
+        write(&folder, "pay", wrong);
+        let error = restore(&folder, "payments", Some(&signing)).unwrap_err();
+        assert!(error.contains("not signed again"), "{error}");
+        let left = std::fs::read_to_string(folder.join("pay.yaml")).unwrap();
+        assert_eq!(left, **wrong);
+    }
+    write(&folder, "pay", &signed);
+    restore(&folder, "payments", Some(&signing)).unwrap();
+}
+
+#[test]
+fn a_new_version_over_the_limit_is_not_written() {
+    let folder = folder("over-the-limit");
+    let text = policy("payments", 1, "DES");
+    let padding = "#".repeat(256 * 1024 - text.len() - 1);
+    let text = format!("{text}{padding}\n");
+    write(&folder, "pay", &text);
+    let error = deprecate(&folder, "payments", None).unwrap_err();
+    assert!(error.contains("at most"), "{error}");
+    assert_eq!(
+        std::fs::read_to_string(folder.join("pay.yaml")).unwrap(),
+        text
+    );
+}
+
+#[test]
+fn validate_puts_the_policies_of_a_line_together_as_a_program_does() {
+    let folder = folder("order");
+    let fill = |name: &str, bits: u32| {
+        format!(
+            "format: 1\nname: {name}\nrules:\n  - rule: length\n    operations: [Create]\n    field: Cryptographic Length\n    fill: {bits}\n"
+        )
+    };
+    write(&folder, "a", &fill("a", 128));
+    write(&folder, "b", &fill("b", 256));
+    write(
+        &folder,
+        "c",
+        "format: 1
+name: c
+recipes:
+  dek:
+    object_type: Symmetric Key
+    attributes:
+      Cryptographic Algorithm: AES
+rules:
+  - rule: only-256
+    operations: [Create]
+    field: Cryptographic Length
+    allow: 256
+",
+    );
+    // The line names first the one that would do: programs go by name.
+    everyone(&folder, "b, a, c");
+    let mistakes = validate(&folder, None, &[], None);
+    assert!(
+        mistakes
+            .iter()
+            .any(|line| line.contains("do not go together")),
+        "{mistakes:?}"
+    );
+}

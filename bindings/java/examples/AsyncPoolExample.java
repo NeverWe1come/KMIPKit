@@ -74,12 +74,8 @@ public final class AsyncPoolExample {
                 System.out.printf("%d messages encrypted by %d tasks over %d connections in %.3f ms%n",
                     TASKS * MESSAGES, TASKS, pool.idle(), (System.nanoTime() - started) / 1e6);
             } finally {
-                // Remove the key, whatever happened. Only an active key needs
-                // revoking: the result of that does not matter.
-                pool.revoke(key, Common.revocationReason(null)).send()
-                    .exceptionally(notActive -> null)
-                    .thenCompose(revoked -> pool.destroy(key).send())
-                    .join();
+                // Remove the key, whatever happened and whatever state it is in.
+                pool.retire(key, Common.revocationReason(null)).send().join();
             }
         }
         // Closing the pool waits for everything in flight, then stops its thread.

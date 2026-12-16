@@ -23,6 +23,15 @@ public:
     explicit Attributes(std::vector<Item> items) 
         : items_(std::move(items)), raw_flags_(items_.size(), false) {}
 
+    Attributes(const Attributes&) = default;
+    Attributes(Attributes&&) noexcept = default;
+    /// Whole, or not at all.
+    Attributes& operator=(Attributes other) noexcept {
+        items_.swap(other.items_);
+        raw_flags_.swap(other.raw_flags_);
+        return *this;
+    }
+
     // ---- Fluent builders ----
 
     Attributes& cryptographic_algorithm(spec::CryptographicAlgorithm algorithm);
@@ -43,7 +52,9 @@ public:
     Attributes& protect_stop_date(std::int64_t unix_seconds);
     Attributes& lease_time(std::uint32_t seconds);
     Attributes& state(spec::State value);
-    Attributes& unique_identifier(std::string_view id);
+    /// `version` is the one of the client that sends it: KMIP 3.0 gives the identifier another
+    /// type.
+    Attributes& unique_identifier(std::string_view id, Version version = Version::V2_1);
     Attributes& cryptographic_domain_parameters(
         spec::RecommendedCurve curve, std::int32_t q_length = 0);
     Attributes& cryptographic_parameters(Item params);
@@ -98,6 +109,8 @@ public:
     void wipe() noexcept;
 
 private:
+    Attributes& put(Item item, bool raw);
+
     std::vector<Item> items_;
     std::vector<bool> raw_flags_;
 };

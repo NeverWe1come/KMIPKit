@@ -14,8 +14,10 @@ import io.github.kmipkit.Call;
 import io.github.kmipkit.Client;
 import io.github.kmipkit.CreateRequest;
 import io.github.kmipkit.Encoding;
+import io.github.kmipkit.EncryptResponse;
 import io.github.kmipkit.ErrorKind;
 import io.github.kmipkit.GetAttributesRequest;
+import io.github.kmipkit.Id;
 import io.github.kmipkit.Item;
 import io.github.kmipkit.KmipException;
 import io.github.kmipkit.KmipVersion;
@@ -28,6 +30,7 @@ import io.github.kmipkit.spec.Tag;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -147,6 +150,46 @@ class AgilityTest {
         }
     }
 
+    /** A name or a reference, as KMIP 3.0 has, is not an identifier the server gave, though it is a text. */
+    @Test
+    void aNameOrAReferenceIsNotAnIdentifier() {
+        assertEquals("k", Guard.assigned(Id.of("k")));
+        for (Id id : new Id[] {null, Id.of(""), Id.name("k"), Id.reference("k"), Id.placeholder(1), Id.index(0)}) {
+            assertNull(Guard.assigned(id));
+            EncryptResponse answer = new EncryptResponse(id, new byte[1], null, null, null, null, null, null,
+                List.of(), List.of());
+            assertThrows(NullPointerException.class, () -> Encrypted.of(answer, null, null));
+        }
+    }
+
+    /** What a task is given is wiped, however the task ends. */
+    @Test
+    void theMemoryOfATaskIsWiped() {
+        try (Arena kept = Arena.ofConfined()) {
+            MemorySegment secret;
+            try (Arena arena = Native.wiped(new Arena() {
+                @Override
+                public MemorySegment allocate(long size, long alignment) {
+                    return kept.allocate(size, alignment);
+                }
+
+                @Override
+                public MemorySegment.Scope scope() {
+                    return kept.scope();
+                }
+
+                @Override
+                public void close() {
+                    // Kept, to look at it.
+                }
+            })) {
+                secret = Native.c(arena, "secret");
+                assertEquals("secret", secret.getString(0));
+            }
+            assertEquals("", secret.getString(0));
+        }
+    }
+
     static String pem(String kind, byte[] der) {
         return "-----BEGIN " + kind + "-----\n"
             + Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.US_ASCII)).encodeToString(der)
@@ -169,6 +212,24 @@ class AgilityTest {
             try (Policy policy = Policy.fromSignedYaml(signed, List.of(trusted))) {
                 assertEquals("payments", policy.name());
             }
+            // A list that changes is read once: no key is used that is not held.
+            TrustedKey closed = TrustedKey.fromPem(
+                pem("PUBLIC KEY", other.getPublic().getEncoded()).getBytes(StandardCharsets.US_ASCII));
+            closed.close();
+            List<TrustedKey> changing = new java.util.AbstractList<>() {
+                private int read;
+
+                @Override
+                public TrustedKey get(int index) {
+                    return read++ == 0 ? trusted : closed;
+                }
+
+                @Override
+                public int size() {
+                    return 1;
+                }
+            };
+            Policy.fromSignedYaml(signed, changing).close();
             AgilityException refused = assertThrows(AgilityException.class,
                 () -> Policy.fromSignedYaml(signed, List.of(stranger)));
             assertEquals(AgilityException.INVALID_POLICY, refused.status(), refused.getMessage());
@@ -443,6 +504,7 @@ class AgilityTest {
         TestServer server = TestServer.get();
         // A zero byte, which C would cut the text short at.
         assertThrows(IllegalArgumentException.class, () -> Policy.fromYaml(POLICY + "\0# more"));
+        assertThrows(IllegalArgumentException.class, () -> Policy.fromYaml(POLICY + "# \ud83d"));
         assertThrows(IllegalArgumentException.class, () -> Admin.deprecate(folder, "payments\0-staging", null));
         // Every connection is mutual TLS.
         IllegalStateException alone = assertThrows(IllegalStateException.class,
@@ -676,6 +738,26 @@ class AgilityTest {
             }));
             assertThrows(IllegalStateException.class, guard::mode);
         }
+    }
+
+    /** What is lost is freed, though its listener refers to it. */
+    @Test
+    void whatIsLostIsFreed(@TempDir Path folder) throws Exception {
+        Files.writeString(folder.resolve("payments.yaml"), POLICY);
+        List<WeakReference<Owned>> lost = lose(folder);
+        for (int i = 0; i < 200 && lost.stream().anyMatch(one -> one.get() != null); i++) {
+            System.gc();
+            Thread.sleep(20);
+        }
+        lost.forEach(one -> assertNull(one.get(), "its own listener keeps it"));
+    }
+
+    private static List<WeakReference<Owned>> lose(Path folder) {
+        Store store = Store.of(Source.folder(folder));
+        store.onChange(change -> store.policies());
+        Guard guard = store.guard(Mode.WARN);
+        guard.onFinding(finding -> guard.mode());
+        return List.of(new WeakReference<>(store), new WeakReference<>(guard));
     }
 
     /** A request a client sends, as its hook sees it. */

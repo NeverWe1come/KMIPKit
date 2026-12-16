@@ -62,14 +62,13 @@ static int ask(
     store.check_with("backup", kms);
     const auto guard = store.guard(agility::Mode::Enforce);
 
-    // The server asks every program, for 30 seconds at most. Just started, the program may not
+    // The server asks every program, for 10 seconds at most. Just started, the program may not
     // listen yet: asked again, for 10 seconds.
-    std::vector<agility::CheckAnswer> answers;
-    for (int tries = 0; tries < 100 && !checked(answers); ++tries) {
-        if (tries > 0) {
-            std::this_thread::sleep_for(100ms);
-        }
-        answers = central.check(kNext, "*", 30s);
+    const auto until = std::chrono::steady_clock::now() + 10s;
+    auto answers = central.check(kNext, "*", 10s);
+    while (!checked(answers) && std::chrono::steady_clock::now() < until) {
+        std::this_thread::sleep_for(100ms);
+        answers = central.check(kNext, "*", 10s);
     }
     for (const auto& answer : answers) {
         std::cout << examples::escaped(answer.cn) << ": " << to_string(answer.outcome.state)

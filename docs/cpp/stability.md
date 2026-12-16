@@ -24,5 +24,5 @@ While the version is `0.x`:
 
 - **C++ standard**: C++20 (`cxx_std_20`).
 - **Compilers**: GCC 11+, Clang 15+, Apple Clang 15+, MSVC 19.30+ (Visual Studio 2022).
-- **CMake**: 3.20+.
+- **CMake**: 3.21+.
 - **Operating systems**: Linux (x86-64, aarch64), macOS (arm64, x86-64), Windows (x86-64).

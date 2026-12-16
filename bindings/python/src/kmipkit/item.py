@@ -27,14 +27,18 @@ the item, and changing the item does not change the copy.
 from __future__ import annotations
 
 import builtins
+import threading
 import weakref
 from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from ctypes import (
+    addressof,
     byref,
     c_bool,
     c_char_p,
     c_int32,
     c_int64,
+    c_uint8,
     c_uint16,
     c_uint32,
     c_void_p,
@@ -44,6 +48,7 @@ from dataclasses import dataclass, field
 from typing import Any, NoReturn
 
 from . import _ffi, _library
+from ._life import received, taken
 from ._values import buffer, flag, number, text, wipe
 from .constants import Encoding, ItemType, LinkType, Tag, Version
 from .errors import KmipError, check
@@ -145,11 +150,12 @@ class Naming:
             # A str is a sequence too: of letters, none of them a product.
             raise TypeError("Naming.vendors is a sequence of names, not one name")
         flags = {name: flag(getattr(self, name), f"Naming.{name}") for name in _NAMING_FLAGS}
-        if self.vendors:
-            texts = (c_char_p * len(self.vendors))(*(_text(v) for v in self.vendors))
+        vendors = [_text(vendor) for vendor in self.vendors]
+        if vendors:
+            texts = (c_char_p * len(vendors))(*vendors)
             keep.append(texts)
             naming.vendors.items = texts
-            naming.vendors.count = len(self.vendors)
+            naming.vendors.count = len(vendors)
         for name, value in flags.items():
             setattr(naming, name, value)
         return naming
@@ -180,9 +186,12 @@ class Item:
     items. Built with the class methods (`Item.structure`, `Item.integer`...)
     and read with the properties and `get_*` methods."""
 
-    __slots__ = ("__weakref__", "_finalizer", "_handle")
+    __slots__ = ("__weakref__", "_finalizer", "_handle", "_lock")
 
     _handle: int
+    # `add` moves the items inside the library, which runs without the GIL:
+    # whatever reads them holds this. A value has none, and does not change.
+    _lock: threading.RLock
     _finalizer: weakref.finalize[Any, Any] | None
 
     def __init__(self) -> None:
@@ -203,7 +212,10 @@ class Item:
             raise ValueError(f"the {what} could not be made")
         item = object.__new__(cls)
         item._handle = handle
+        item._lock = threading.RLock()
         item._finalizer = weakref.finalize(item, _lib().kmip_item_free, handle)
+        # Not at the exit: a daemon thread, or an exit handler, may be using it.
+        item._finalizer.atexit = False
         return item
 
     @classmethod
@@ -212,6 +224,12 @@ class Item:
         if not handle:
             return None
         return cls._own(_lib().kmip_item_clone(handle))
+
+    def _copied(self) -> int:
+        """A copy in the library, for the caller to give away."""
+        with self._lock:
+            handle: int = _lib().kmip_item_clone(self._handle)
+        return handle
 
     # ---- Building ------------------------------------------------------
 
@@ -370,10 +388,11 @@ class Item:
         (`LinkType`) and the identifier of the object it points to. None for
         any other attribute, and for the links only 3.0 has (*Group Link*,
         *Credential Link*...)."""
-        found = _lib().kmip_item_link_type(self._handle)
-        if not found:
-            return None
-        linked = _take_string(_lib().kmip_item_copy_linked_object(self._handle))
+        with self._lock:
+            found = _lib().kmip_item_link_type(self._handle)
+            if not found:
+                return None
+            linked = _take_string(_lib().kmip_item_copy_linked_object(self._handle))
         if linked is None:
             return None
         try:
@@ -390,25 +409,12 @@ class Item:
     ) -> Item:
         """Reads an item from TTLV, or from the text of JSON or XML."""
         encoding = number(encoding, c_uint32, "the encoding")
-        out = c_void_p()
-        error = c_void_p()
         keep: list[Any] = []
         names = None if naming is None else naming._c(keep)
-
-        def decode(given: Any, length: int) -> int:
-            if names is None:
-                status: int = _lib().kmip_item_decode(
-                    encoding, given, length, byref(out), byref(error)
-                )
-            else:
-                status = _lib().kmip_item_decode_naming(
-                    encoding, given, length, byref(names), byref(out), byref(error)
-                )
-            return status
-
-        status = _call_with_bytes(data, "the data", decode)
-        check(status, error)
-        return cls._own(out.value)
+        item: Item = _call_with_bytes(
+            data, "the data", lambda given, length: decode_memory(given, length, encoding, names)
+        )
+        return item
 
     def add(self, *children: Item) -> Item:
         """Adds copies of `children` at the end of this structure; returns it,
@@ -416,13 +422,16 @@ class Item:
         for child in children:
             if not isinstance(child, Item):
                 raise TypeError(f"a structure holds items, not {type(child).__name__}")
-            if not _lib().kmip_item_add(self._handle, _lib().kmip_item_clone(child._handle)):
+            copy = child._copied()
+            with self._lock:
+                added = _lib().kmip_item_add(self._handle, copy)
+            if not added:
                 raise ValueError(f"cannot add to {self!r}: it is not a structure")
         return self
 
     def clone(self) -> Item:
         """A copy that belongs to Python and can be changed."""
-        return Item._own(_lib().kmip_item_clone(self._handle))
+        return Item._own(self._copied())
 
     def __copy__(self) -> Item:
         return self.clone()
@@ -453,7 +462,8 @@ class Item:
 
     def __len__(self) -> int:
         """How many items a structure has; 0 if it is not one."""
-        count: int = _lib().kmip_item_count(self._handle)
+        with self._lock:
+            count: int = _lib().kmip_item_count(self._handle)
         return count
 
     def __getitem__(self, index: int) -> Item:
@@ -465,7 +475,8 @@ class Item:
             index += count
         if not 0 <= index < count:
             raise IndexError("no item at that index")
-        child = Item._copy_of(_lib().kmip_item_at(self._handle, index))
+        with self._lock:
+            child = Item._copy_of(_lib().kmip_item_at(self._handle, index))
         assert child is not None
         return child
 
@@ -476,7 +487,8 @@ class Item:
     def child(self, tag: int) -> Item | None:
         """A copy of the first item with tag `tag` directly inside this
         structure."""
-        return Item._copy_of(_lib().kmip_item_child(self._handle, _tag(tag)))
+        with self._lock:
+            return Item._copy_of(_lib().kmip_item_child(self._handle, _tag(tag)))
 
     def children(self, tag: int) -> list[Item]:
         """Every item with tag `tag` directly inside this structure."""
@@ -485,7 +497,8 @@ class Item:
     def find(self, tag: int) -> Item | None:
         """The first item with tag `tag` anywhere inside this one (or itself),
         in depth and in order: a copy of it."""
-        return Item._copy_of(_lib().kmip_item_find(self._handle, _tag(tag)))
+        with self._lock:
+            return Item._copy_of(_lib().kmip_item_find(self._handle, _tag(tag)))
 
     def get_integer(self) -> int | None:
         """The value of an Integer, or None if it is not one."""
@@ -537,7 +550,8 @@ class Item:
         speak (1.4) is a `Version` too. None if the item is not a Protocol
         Version."""
         out = c_uint32()
-        ok = _lib().kmip_item_get_protocol_version(self._handle, byref(out))
+        with self._lock:
+            ok = _lib().kmip_item_get_protocol_version(self._handle, byref(out))
         return Version(out.value) if ok else None
 
     @property
@@ -570,23 +584,37 @@ class Item:
         secret is hidden: every Byte String and Big Integer, what a
         credential holds but for who it is for, and the texts and numbers
         that stand where a secret goes."""
-        return _take_string(_lib().kmip_item_describe(self._handle)) or ""
+        with self._lock:
+            return _take_string(_lib().kmip_item_describe(self._handle)) or ""
 
     def encode(self, encoding: int = Encoding.TTLV, naming: Naming | None = None) -> builtins.bytes:
         """The item in TTLV, or the UTF-8 text of JSON or XML."""
-        encoding = number(encoding, c_uint32, "the encoding")
+        with self._encoded(number(encoding, c_uint32, "the encoding"), naming) as out:
+            return string_at(out.data, out.len)
+
+    @contextmanager
+    def _encoded(
+        self, encoding: int = Encoding.TTLV, naming: Naming | None = None
+    ) -> Iterator[_ffi.kmip_buffer]:
+        """The item encoded in memory of the library, which erases it after."""
         out = _new_buffer()
         error = c_void_p()
-        if naming is None:
-            status = _lib().kmip_item_encode(self._handle, encoding, byref(out), byref(error))
-        else:
-            keep: list[Any] = []
-            names = naming._c(keep)
-            status = _lib().kmip_item_encode_naming(
-                self._handle, encoding, byref(names), byref(out), byref(error)
-            )
-        check(status, error)
-        return _take_buffer(out)
+        keep: list[Any] = []
+        names = None if naming is None else naming._c(keep)
+        try:
+            with self._lock:
+                if names is None:
+                    status = _lib().kmip_item_encode(
+                        self._handle, encoding, byref(out), byref(error)
+                    )
+                else:
+                    status = _lib().kmip_item_encode_naming(
+                        self._handle, encoding, byref(names), byref(out), byref(error)
+                    )
+            check(status, error)
+            yield out
+        finally:
+            _lib().kmip_buffer_free(byref(out))
 
     def key_bytes(self, version: int) -> builtins.bytes:
         """The key (or secret) of an object as bytes: what is inside the *Key
@@ -603,7 +631,8 @@ class Item:
         version = number(version, c_uint32, "the version")
         out = _new_buffer()
         error = c_void_p()
-        status = _lib().kmip_object_key_bytes(self._handle, version, byref(out), byref(error))
+        with self._lock:
+            status = _lib().kmip_object_key_bytes(self._handle, version, byref(out), byref(error))
         check(status, error)
         return _take_buffer(out)
 
@@ -612,11 +641,20 @@ class Item:
             return NotImplemented
         if self._handle == other._handle:
             return True
+        copies: list[bytearray] = []
         try:
-            return self.encode() == other.encode()
+            for item in (self, other):
+                with item._encoded() as out:
+                    memory = (c_uint8 * out.len).from_address(addressof(out.data.contents))
+                    copies.append(bytearray(memory))
+            return copies[0] == copies[1]
         except KmipError:
             # An item that cannot be written is equal to none.
             return False
+        finally:
+            # They may hold a key.
+            for copy in copies:
+                copy[:] = bytes(len(copy))
 
     __hash__ = None  # type: ignore[assignment]
 
@@ -652,8 +690,8 @@ def _shown(item: Item) -> str:
                 return f"Name={text!r}"
         return _field(item, iter(item.describe().splitlines()))
     head, value = _line(item.describe().removesuffix("\n"))
-    text = item.get_text()
-    if text is not None and value != "(hidden)":
+    text = None if value == "(hidden)" else item.get_text()
+    if text is not None:
         return f"{head}={text!r}"
     bits = item.get_integer()
     if bits is not None:
@@ -771,3 +809,19 @@ __all__ = [
     "vendor_tag",
     "vendor_value",
 ]
+
+
+def decode_memory(
+    given: Any, length: int, encoding: int = Encoding.TTLV, names: Any = None
+) -> Item:
+    """Reads an item from memory of C, which is not copied into Python."""
+    error = c_void_p()
+    with received(_lib().kmip_item_free) as out:
+        if names is None:
+            status = _lib().kmip_item_decode(encoding, given, length, byref(out), byref(error))
+        else:
+            status = _lib().kmip_item_decode_naming(
+                encoding, given, length, byref(names), byref(out), byref(error)
+            )
+        check(status, error)
+        return Item._own(taken(out))

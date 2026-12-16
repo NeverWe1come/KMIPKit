@@ -144,6 +144,7 @@ struct SharedState {
 };
 
 struct PoolState : SharedState<kmip_pool> {
+    std::mutex freeing;
     TraceCallback trace;
     RequestHook hook;
     std::mutex lent_mutex;

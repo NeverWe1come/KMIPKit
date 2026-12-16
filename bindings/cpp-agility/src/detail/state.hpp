@@ -1,10 +1,14 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <list>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -44,92 +48,118 @@ private:
     const char* what_;
 };
 
-/// The listener of a guard or a store. The library is given its number, not its address: a call
-/// that comes late finds no listener, instead of freed memory.
+/// A number no slot has had.
+inline std::uintptr_t next_number() noexcept {
+    static std::atomic<std::uintptr_t> last{0};
+    return ++last;
+}
+
+/// The numbers of the slots whose listener this thread is in, of guards and of stores.
+inline std::vector<std::uintptr_t>& calling() noexcept {
+    thread_local std::vector<std::uintptr_t> slots;
+    return slots;
+}
+
+/// The listener of a guard or a store. The library is given its number, once, and not its address:
+/// a call that comes late finds no listener, instead of freed memory. What is changed is only
+/// here: the library would wait for the calls in progress even from inside another listener, and
+/// two that change or close each other's would wait for ever.
 template <typename Event>
 class Slot {
 public:
     using Listener = std::function<void(const Event&)>;
 
-    Slot() = default;
+    explicit Slot(const char* what) : what_(what), number_(next_number()) {
+        All& every = all();
+        const std::lock_guard lock(every.mutex);
+        every.listeners.emplace(number_, nullptr);
+    }
     Slot(const Slot&) = delete;
     Slot& operator=(const Slot&) = delete;
-    ~Slot() noexcept { forget(number_); }
-
-    /// Puts `listener`, whose number `call` gives to the library (0: none).
-    template <typename Call>
-    void set(Listener listener, Call&& call) {
-        // One change at a time: the number the library has is the one kept. Not from inside the
-        // listener, which the library refuses: another thread's change may be waiting for it.
-        std::unique_lock changing(changing_, std::defer_lock);
-        if (std::find(calling().begin(), calling().end(), this) == calling().end()) {
-            changing.lock();
-        }
-        const std::uintptr_t number = listener ? remember(std::move(listener)) : 0;
-        try {
-            call(number);
-        } catch (...) {
-            forget(number);
-            throw;
-        }
-        forget(std::exchange(number_, number));
-    }
-
-    /// From now on, no listener put so far is called. For inside the listener, where `set` is
-    /// refused; another thread may still be in it.
-    void silence() noexcept {
+    ~Slot() noexcept {
+        close();
         All& every = all();
-        for (;;) {
-            // Destroyed without the lock: it may hold a guard.
-            std::shared_ptr<const Entry> entry;
-            const std::lock_guard lock(every.mutex);
-            const auto found = std::find_if(
-                every.entries.begin(), every.entries.end(),
-                [this](const auto& each) { return each.second->slot == this; });
-            if (found == every.entries.end()) {
-                return;
-            }
-            entry = std::move(found->second);
-            every.entries.erase(found);
+        const std::lock_guard lock(every.mutex);
+        every.listeners.erase(number_);
+    }
+
+    /// What the library gives `tell`.
+    [[nodiscard]] void* number() const noexcept { return reinterpret_cast<void*>(number_); }
+
+    /// Puts `listener`, or none. Not from inside this slot's, which would wait for itself.
+    void set(Listener listener) {
+        if (std::ranges::find(calling(), number_) != calling().end()) {
+            fail(Status::InvalidArgument, "a listener cannot change its own listener");
+        }
+        auto given =
+            listener ? std::make_shared<const Listener>(std::move(listener)) : nullptr;
+        if (!change(std::move(given), false)) {
+            fail(Status::InvalidArgument, std::string("the ") + what_ + " is closed");
         }
     }
+
+    /// From now on there is no listener, and none can be put.
+    void close() noexcept { change(nullptr, true); }
 
     /// Calls the listener `number` with what `event` makes. Nothing may cross into the library.
     template <typename Make>
     static void tell(void* number, Make&& event) noexcept {
         try {
-            std::shared_ptr<const Entry> entry;
-            {
-                All& every = all();
-                const std::lock_guard lock(every.mutex);
-                const auto found = every.entries.find(reinterpret_cast<std::uintptr_t>(number));
-                if (found == every.entries.end()) {
-                    return;
-                }
-                entry = found->second;
+            const Call call(reinterpret_cast<std::uintptr_t>(number));
+            if (call.listener != nullptr) {
+                (*call.listener)(event());
             }
-            const Inside inside(entry->slot);
-            entry->listener(event());
         } catch (...) {
             // What a listener throws is ignored, as its documentation says.
         }
     }
 
 private:
-    struct Entry {
-        const Slot* slot;
-        Listener listener;
+    using Shared = std::shared_ptr<const Listener>;
+    struct Running {
+        std::uintptr_t number;
+        std::uint64_t since;
     };
     struct All {
         std::mutex mutex;
-        std::unordered_map<std::uintptr_t, std::shared_ptr<const Entry>> entries;
-        std::uintptr_t last{0};
+        std::condition_variable returned;
+        std::unordered_map<std::uintptr_t, Shared> listeners;
+        std::list<Running> running;
+        /// Counts the changes and the calls: which came first.
+        std::uint64_t now{0};
     };
-    struct Inside {
-        explicit Inside(const Slot* slot) { calling().push_back(slot); }
-        Inside(const Inside&) = delete;
-        Inside& operator=(const Inside&) = delete;
-        ~Inside() noexcept { calling().pop_back(); }
+
+    /// A call in progress on this thread.
+    struct Call {
+        explicit Call(std::uintptr_t number) {
+            calling().push_back(number);
+            try {
+                All& every = all();
+                const std::lock_guard lock(every.mutex);
+                at = every.running.insert(every.running.end(), Running{number, ++every.now});
+                const auto found = every.listeners.find(number);
+                listener = found != every.listeners.end() ? found->second : nullptr;
+            } catch (...) {
+                calling().pop_back();
+                throw;
+            }
+        }
+        Call(const Call&) = delete;
+        Call& operator=(const Call&) = delete;
+        ~Call() noexcept {
+            // Replaced meanwhile, it is destroyed here, before whoever waits goes on.
+            listener.reset();
+            calling().pop_back();
+            All& every = all();
+            {
+                const std::lock_guard lock(every.mutex);
+                every.running.erase(at);
+            }
+            every.returned.notify_all();
+        }
+
+        typename std::list<Running>::iterator at;
+        Shared listener;
     };
 
     /// Never destroyed: a thread of the library may call while the program ends.
@@ -138,69 +168,61 @@ private:
         return *every;
     }
 
-    /// The slots whose listener this thread is in.
-    static std::vector<const Slot*>& calling() noexcept {
-        thread_local std::vector<const Slot*> slots;
-        return slots;
-    }
-
-    std::uintptr_t remember(Listener listener) {
-        auto entry = std::make_shared<const Entry>(Entry{this, std::move(listener)});
+    /// Puts `listener` in the place of the one there was, unless it is closed, and waits for the
+    /// calls in progress; not from inside a listener, for which one of them may be waiting.
+    bool change(Shared listener, bool closing) noexcept {
+        const bool waits = calling().empty();
         All& every = all();
-        const std::lock_guard lock(every.mutex);
-        const std::uintptr_t number = ++every.last;
-        every.entries.emplace(number, std::move(entry));
-        return number;
+        // The one replaced goes with `listener`, without the lock: it may hold a guard.
+        std::unique_lock lock(every.mutex);
+        if (closed_ && !closing) {
+            return false;
+        }
+        closed_ = closing;
+        every.listeners.find(number_)->second.swap(listener);
+        const std::uint64_t changed = ++every.now;
+        if (waits) {
+            every.returned.wait(lock, [&] {
+                return std::ranges::none_of(every.running, [&](const Running& call) {
+                    return call.number == number_ && call.since < changed;
+                });
+            });
+        }
+        return true;
     }
 
-    static void forget(std::uintptr_t number) noexcept {
-        if (number == 0) {
-            return;
-        }
-        // Destroyed without the lock: it may hold a guard.
-        std::shared_ptr<const Entry> entry;
-        All& every = all();
-        const std::lock_guard lock(every.mutex);
-        if (const auto found = every.entries.find(number); found != every.entries.end()) {
-            entry = std::move(found->second);
-            every.entries.erase(found);
-        }
-    }
-
-    std::mutex changing_;
-    std::uintptr_t number_{0};
+    const char* what_;
+    const std::uintptr_t number_;
+    bool closed_{false};
 };
 
 struct StoreState {
-    explicit StoreState(Owned<kmip_agility_store, kmip_agility_store_free> store)
-        : handle(std::move(store), "store") {}
+    explicit StoreState(Owned<kmip_agility_store, kmip_agility_store_free> store);
     ~StoreState() noexcept { close(); }
 
-    void listen(const std::shared_ptr<kmip_agility_store>& store, Slot<Change>::Listener listener);
-    void close() noexcept;
+    void close() noexcept {
+        const auto held = handle.take();
+        slot.close();
+    }
 
     Handle<kmip_agility_store> handle;
-    Slot<Change> slot;
+    Slot<Change> slot{"store"};
 };
 
 struct GuardState {
     /// `store` is the one it follows, or null, kept as long as it is.
     GuardState(
-        Owned<kmip_agility_guard, kmip_agility_guard_free> guard, std::shared_ptr<StoreState> store)
-        : handle(
-              std::shared_ptr<kmip_agility_guard>(
-                  guard.release(),
-                  [store = std::move(store)](kmip_agility_guard* held) {
-                      kmip_agility_guard_free(held);
-                  }),
-              "guard") {}
+        Owned<kmip_agility_guard, kmip_agility_guard_free> guard,
+        std::shared_ptr<StoreState> store);
     ~GuardState() noexcept { close(); }
 
-    void listen(const std::shared_ptr<kmip_agility_guard>& guard, Slot<Finding>::Listener listener);
-    void close() noexcept;
+    void close() noexcept {
+        const auto held = handle.take();
+        slot.close();
+    }
 
     Handle<kmip_agility_guard> handle;
-    Slot<Finding> slot;
+    Slot<Finding> slot{"guard"};
 };
 
 /// The verdict of the guard's: sent as written only when it says so, filled with `message`; any

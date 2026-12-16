@@ -67,7 +67,7 @@ match answer.cancellation_result {
 
 | Field | Type | What it is |
 |---|---|---|
-| `asynchronous_correlation_value` | `Vec<u8>` | *Asynchronous Correlation Value* of the request to cancel. |
+| `asynchronous_correlation_value` | `Vec<u8>` | **Required.** *Asynchronous Correlation Value* of the request to cancel. |
 
 ## The response
 

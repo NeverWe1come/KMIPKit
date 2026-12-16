@@ -3,11 +3,13 @@
 //!
 //! A change to a package adds a line under *Unreleased* in the same commit
 //! (each `CHANGELOG.md` says so). This finds the packages whose code changed
-//! between `REV` and the working tree and fails for each whose changelog did
-//! not. Tests, examples and documentation are not shipped code. A commit in
-//! the range with a line `Changelog: none` in its message says that its
-//! change needs no line (a comment, a rename nobody can see).
+//! between `REV` and the working tree and fails for each whose changelog has
+//! no line added. Tests, examples and documentation are not shipped code. A
+//! commit in the range with a line `Changelog: none` in its message says that
+//! its change needs no line (a comment, a rename nobody can see): the files
+//! only such commits touched are left out, and the rest is still checked.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
@@ -104,13 +106,13 @@ const PACKAGES: &[Package] = &[
     },
 ];
 
-/// The packages whose code changed and whose changelog did not, given the
-/// paths that changed.
-fn missing(changed: &[String]) -> Vec<&'static str> {
+/// The packages whose code changed and whose changelog has no line added,
+/// given the paths that changed and those with lines added.
+fn missing(changed: &[String], added: &[String]) -> Vec<&'static str> {
     PACKAGES
         .iter()
         .filter(|package| changed.iter().any(|path| (package.ships)(path)))
-        .filter(|package| !changed.iter().any(|path| path == package.changelog))
+        .filter(|package| !added.iter().any(|path| path == package.changelog))
         .map(|package| package.changelog)
         .collect()
 }
@@ -138,25 +140,41 @@ pub fn run(root: &Path, arguments: &[String]) -> Result<(), String> {
     if flag != "--since" {
         return Err("usage: cargo xtask changelog --since REV".into());
     }
-    let messages = git(root, &["log", "--format=%B", &format!("{since}..HEAD")])?;
-    if messages
-        .lines()
-        .any(|line| line.trim().eq_ignore_ascii_case("Changelog: none"))
-    {
-        println!("changelog: a commit says its change needs no line");
-        return Ok(());
+    // What the commits that need no line touched, and what the others did.
+    let (mut exempt, mut told) = (BTreeSet::new(), BTreeSet::new());
+    let range = format!("{since}..HEAD");
+    for commit in git(root, &["rev-list", "--no-merges", &range])?.lines() {
+        let message = git(root, &["show", "-s", "--format=%B", commit])?;
+        let none = message
+            .lines()
+            .any(|line| line.trim().eq_ignore_ascii_case("Changelog: none"));
+        let files = git(
+            root,
+            &["show", "--no-renames", "--name-only", "--format=", commit],
+        )?;
+        let touched = if none { &mut exempt } else { &mut told };
+        touched.extend(files.lines().map(str::to_owned));
     }
-    let changed: Vec<String> = git(root, &["diff", "--name-only", since])?
-        .lines()
-        .map(str::to_owned)
-        .collect();
-    let missing = missing(&changed);
+    let (mut changed, mut added) = (Vec::new(), Vec::new());
+    for line in git(root, &["diff", "--no-renames", "--numstat", since])?.lines() {
+        let mut columns = line.splitn(3, '\t');
+        let (Some(lines), Some(path)) = (columns.next(), columns.nth(1)) else {
+            return Err(format!("git diff --numstat: not understood: `{line}`"));
+        };
+        if lines != "0" {
+            added.push(path.to_owned());
+        }
+        if told.contains(path) || !exempt.contains(path) {
+            changed.push(path.to_owned());
+        }
+    }
+    let missing = missing(&changed, &added);
     if missing.is_empty() {
         println!("changelog: ok (every package whose code changed since {since} says so)");
         return Ok(());
     }
     Err(format!(
-        "the code of these packages changed since {since}, and their changelogs did not: {}. \
+        "the code of these packages changed since {since}, and their changelogs have no line added: {}. \
          Add a line under Unreleased, or `Changelog: none` in the commit message if the \
          change needs none.",
         missing.join(", ")
@@ -175,11 +193,11 @@ mod tests {
     fn code_without_its_changelog_is_found() {
         let changed = paths(&["crates/kmipkit/src/lib.rs", "bindings/go/client.go"]);
         assert_eq!(
-            missing(&changed),
+            missing(&changed, &changed),
             ["crates/kmipkit/CHANGELOG.md", "bindings/go/CHANGELOG.md"]
         );
         let changed = paths(&["crates/kmipkit/src/lib.rs", "crates/kmipkit/CHANGELOG.md"]);
-        assert!(missing(&changed).is_empty());
+        assert!(missing(&changed, &changed).is_empty());
     }
 
     #[test]
@@ -198,6 +216,46 @@ mod tests {
             "docs/rust/keys.md",
             "verifications/rust/src/main.rs",
         ]);
-        assert!(missing(&changed).is_empty());
+        assert!(missing(&changed, &changed).is_empty());
+    }
+
+    /// A commit that needs no line says it for itself, and a changelog that
+    /// only lost lines says nothing.
+    #[test]
+    fn each_commit_is_exempt_on_its_own() {
+        let dir = std::env::temp_dir().join(format!("xtask-changelog-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).unwrap();
+        git(&dir, &["init", "-q"]).unwrap();
+        let commit = |file: &str, text: &str, message: &str| {
+            let path = dir.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+            git(&dir, &["add", "."]).unwrap();
+            let named = ["-c", "user.name=t", "-c", "user.email=t@localhost"];
+            let signing = ["-c", "commit.gpgSign=false", "commit", "-q", "-m", message];
+            git(&dir, &[&named[..], &signing[..]].concat()).unwrap();
+            git(&dir, &["rev-parse", "HEAD"]).unwrap().trim().to_owned()
+        };
+        let check = |since: &str| run(&dir, &["--since".to_owned(), since.to_owned()]);
+        let (rust, go) = ("crates/kmipkit/src/lib.rs", "bindings/go/client.go");
+        let changelog = "bindings/go/CHANGELOG.md";
+        let first = commit(changelog, "a\nb\n", "x");
+        let exempt = commit(rust, "1", "x\n\nChangelog: none");
+        assert_eq!(check(&first), Ok(()));
+        commit(go, "1", "x");
+        let error = check(&first).unwrap_err();
+        assert!(
+            error.contains(changelog) && !error.contains("crates/"),
+            "{error}"
+        );
+        commit(changelog, "a\n", "x");
+        assert!(check(&first).is_err());
+        commit(changelog, "a\nb\nc\n", "x");
+        assert_eq!(check(&first), Ok(()));
+        // The same file, in a commit that says nothing.
+        commit(rust, "2", "x");
+        assert!(check(&exempt).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

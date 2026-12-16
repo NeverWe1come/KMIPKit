@@ -356,7 +356,7 @@ type Options struct {
 	// Encoding is TTLV, JSON or XML. 0: TTLV.
 	Encoding Encoding
 	// Versions are the versions of KMIP to accept. One: that one, without
-	// asking the server. None: the newest both have.
+	// asking the server. None: the one the server prefers.
 	Versions []Version
 	// Timeout is how long to wait for each read and each write on the
 	// connection, the TLS handshake's too: not for a request as a whole.

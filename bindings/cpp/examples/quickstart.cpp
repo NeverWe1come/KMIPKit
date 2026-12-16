@@ -12,7 +12,7 @@ int main() {
         .usage(spec::CryptographicUsageMask::Encrypt | spec::CryptographicUsageMask::Decrypt)
         .send();
     const std::string key_id = created.unique_identifier.text;
-    std::cout << "Created AES-256 key: " << key_id << '\n';
+    std::cout << "Created AES-256 key: " << examples::escaped(key_id) << '\n';
 
     client.activate(key_id).send();
 
@@ -21,16 +21,21 @@ int main() {
         reinterpret_cast<const std::uint8_t*>(message.data()), message.size());
 
     auto enc = client.encrypt(key_id, plain).send();
-    auto dec_call = client.decrypt(key_id, enc.data->span());
+    // What an answer may leave out is an optional; `value()` throws if it did.
+    auto dec_call = client.decrypt(key_id, enc.data.value().span());
     if (enc.iv_counter_nonce) {
         dec_call.iv(*enc.iv_counter_nonce);
     }
+    if (enc.authenticated_encryption_tag) {
+        dec_call.authenticated_encryption_tag(*enc.authenticated_encryption_tag);
+    }
     auto dec = dec_call.send();
-    std::cout << "Decrypted: " << dec.data->to_utf8() << '\n';
+    const bool same = dec.data.value().constant_time_equals(plain);
+    std::cout << (same ? "Decrypted what was encrypted\n" : "Decrypted something else\n");
 
     client.retire(
         key_id,
         Structures::revocation_reason(spec::RevocationReasonCode::CessationOfOperation));
-    std::cout << "Retired key: " << key_id << '\n';
-    return 0;
+    std::cout << "Retired key: " << examples::escaped(key_id) << '\n';
+    return same ? 0 : 1;
 }

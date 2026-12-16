@@ -80,6 +80,11 @@ A change to the library adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- The fixes of `kmipkit-agility` for stores, the central server, rotations,
+  migrations, signatures and re-encryption, from an independent review
+  ([its changelog](https://github.com/garaguv/KMIPKit/blob/main/crates/kmipkit-agility/CHANGELOG.md)).
+  A rotation may now say that the new key is not what the recipe says, and is
+  refused if the server does not say the public key of a pair.
 - A guard that refuses because its policies cannot be had
   (`when_unavailable`) went on sending once another version was put in force
   in its store. It refuses until the store can read them all again.

@@ -2014,7 +2014,7 @@ typedef struct kmip_options {
     uint32_t encoding;
     /**
      * The versions of KMIP to accept (`KMIP_VERSION_*`). One: that one,
-     * without asking the server. None: the newest both have.
+     * without asking the server. None: the one the server prefers.
      */
     kmip_u32_list versions;
     /**

@@ -32,9 +32,25 @@ operation!(
     CreateCredentialResponse
 );
 
+/// Checks that the object is one of those the operation creates.
+fn check_credential(object: &ManagedObject) -> Result<()> {
+    match object {
+        ManagedObject::PasswordCredential(_)
+        | ManagedObject::DeviceCredential(_)
+        | ManagedObject::HashedPasswordCredential(_)
+        | ManagedObject::OtpCredential(_)
+        | ManagedObject::Certificate(_) => Ok(()),
+        _ => Err(crate::protocol::Error::Invalid {
+            tag: object.tag().into(),
+            reason: "it is not a credential".into(),
+        }),
+    }
+}
+
 // Written by hand: the credential is a field whose tag depends on its type.
 impl Payload for CreateCredentialRequest {
     fn encode(&self, version: Version) -> Result<Vec<Ttlv>> {
+        check_credential(&self.credential)?;
         let mut request = Writer::new(Tag::RequestPayload, version)?;
         <Required<Enumerate<CredentialType>>>::put(
             &mut request,
@@ -57,6 +73,7 @@ impl Payload for CreateCredentialRequest {
             credential: super::take_object(&mut request)?,
         };
         request.finish()?;
+        check_credential(&decoded.credential)?;
         Ok(decoded)
     }
 }

@@ -63,7 +63,7 @@ fn run() -> Result<(), Error> {
         builder = builder.profile(profile);
     }
 
-    // Connecting agrees on the newest KMIP version both ends speak.
+    // Connecting agrees on a KMIP version both ends speak.
     let mut client = builder.connect()?;
     println!("connected, speaking KMIP {}", client.version());
 

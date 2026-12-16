@@ -848,7 +848,7 @@ mod tests {
         let key = "QUJDREVGR0hJSktMTU5PUA==";
         let text = format!(r#"{{"tag":"KeyMaterial","type":"Integer","value":"{key}"}}"#);
         let error = codec::json::decode(&text).unwrap_err();
-        assert!(error.to_string().contains(key), "{error}");
+        assert!(!error.to_string().contains(key), "{error}");
         let entry = error_to_json(&transport::Error::DecodeText {
             encoding: Encoding::Json,
             error: error.clone(),

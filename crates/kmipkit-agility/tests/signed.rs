@@ -558,3 +558,35 @@ fn a_first_read_that_fails_remembers_no_serial() {
     store.guard(Mode::Enforce).unwrap();
     assert!(std::fs::read_to_string(&serials).unwrap().contains('5'));
 }
+
+#[test]
+fn a_version_whose_serial_cannot_be_kept_is_not_put_in_force() {
+    let (signing, trusted) = keys();
+    let folder = folder("serials-unwritable");
+    let kept = folder.join("kept");
+    write(&folder, "payments", &version(&signing, 7, "[DES]"));
+    let store = Store::builder(Source::folder(&folder))
+        .signed_by(trusted)
+        .remember_serials(kept.join("serials.json"))
+        .build();
+    let error = store.guard(Mode::Enforce).unwrap_err();
+    assert!(error.to_string().contains("cannot be kept"), "{error}");
+    std::fs::create_dir(&kept).unwrap();
+    let guard = store.guard(Mode::Enforce).unwrap();
+
+    std::fs::rename(&kept, folder.join("away")).unwrap();
+    write(&folder, "payments", &version(&signing, 8, "[DES, RC4]"));
+    let changes = store.refresh();
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(changes[0].kind, ChangeKind::Unavailable);
+    assert!(!refused(&guard, CryptographicAlgorithm::Rc4));
+    assert_eq!(store.policies()[0].policy.serial(), 7);
+    assert!(store.refresh().is_empty(), "reported once");
+
+    // Tried again, though the file is the same.
+    std::fs::rename(folder.join("away"), &kept).unwrap();
+    assert_eq!(store.refresh()[0].kind, ChangeKind::Applied);
+    assert!(refused(&guard, CryptographicAlgorithm::Rc4));
+    let text = std::fs::read_to_string(kept.join("serials.json")).unwrap();
+    assert!(text.contains("\"serial\": 8"), "{text}");
+}

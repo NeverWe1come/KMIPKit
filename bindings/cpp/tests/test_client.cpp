@@ -1,6 +1,7 @@
 #include "test_harness.hpp"
 
 #include <atomic>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -316,6 +317,15 @@ int main() {
             request.iv_counter_nonce.emplace();
             request.authenticated_encryption_additional_data.emplace();
             const std::string preview = client.preview_request(request);
+            // What a request must have may be of no bytes; a list of masks may have none.
+            KMIP_CHECK(
+                client.preview_request(RNGSeedRequest{}).find("(0 bytes") != std::string::npos);
+            CreateRequest create = client.create_aes_key(256).into_request();
+            KMIP_CHECK(
+                client.preview_request(create).find("ProtectionStorage") == std::string::npos);
+            create.protection_storage_masks.emplace();
+            KMIP_CHECK(
+                client.preview_request(create).find("ProtectionStorage") != std::string::npos);
             KMIP_CHECK(preview.find("UniqueIdentifier") == std::string::npos);
             KMIP_CHECK(preview.find("Data: (0 bytes") != std::string::npos);
             KMIP_CHECK(preview.find("IVCounterNonce") != std::string::npos);
@@ -432,6 +442,27 @@ int main() {
             (void)error_of([&] { (void)lent.version(); });
             (void)error_of([&] { (void)pool.get(); });
             pool.close();
+        }},
+        {"a_logger_may_move_or_close_the_pool_of_its_line", [&] {
+            std::optional<Pool> pool(Pool::open(server.tls_options(), 1));
+            std::optional<Pool> moved;
+            {
+                const ScopedLogger logger(LogLevel::Trace, [&](const LogRecord&) {
+                    if (pool) {
+                        moved = std::move(pool);
+                        pool.reset();
+                    }
+                });
+                const auto client = pool->get();
+                KMIP_CHECK(moved.has_value() && client.is_open());
+            }
+            int refused = 0;
+            const ScopedLogger logger(LogLevel::Trace, [&](const LogRecord&) {
+                (void)error_of([&] { moved->close(); });
+                ++refused;
+            });
+            moved->close();
+            KMIP_CHECK(refused > 0);
         }},
         {"the_trace_of_a_pool_cannot_close_it", [&] {
             Pool* self = nullptr;

@@ -188,11 +188,10 @@ public class KmipException extends RuntimeException {
      */
     public static Optional<KmipException> from(Throwable failure) {
         Throwable inside = failure;
-        while (inside instanceof java.util.concurrent.CompletionException
-            || inside instanceof java.util.concurrent.ExecutionException) {
-            if (inside.getCause() == null || inside.getCause() == inside) {
-                return Optional.empty();
-            }
+        // Two may be the cause of each other.
+        var seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Throwable, Boolean>());
+        while ((inside instanceof java.util.concurrent.CompletionException
+            || inside instanceof java.util.concurrent.ExecutionException) && seen.add(inside)) {
             inside = inside.getCause();
         }
         return inside instanceof KmipException error ? Optional.of(error) : Optional.empty();

@@ -9,6 +9,7 @@ use super::Error;
 use crate::Version;
 use crate::protocol::message::RequestMessage;
 use crate::protocol::{self, fields};
+use crate::spec::{self, Enumeration};
 use crate::ttlv::{Ttlv, Value};
 
 /// What a request hook says of a request message
@@ -147,7 +148,8 @@ fn check_added(original: &Ttlv, filled: &Ttlv, version: Version) -> Result<(), p
     after.try_for_each(|added| check_all(added, version))
 }
 
-/// Fails if `item`, or a field inside it, does not exist in `version`.
+/// Fails if `item`, its value if it is one of an enumeration, or a field
+/// inside it, does not exist in `version`.
 fn check_all(item: &Ttlv, version: Version) -> Result<(), protocol::Error> {
     if let Some(tag) = item.tag.known() {
         fields::check_version(tag, version)?;
@@ -156,6 +158,22 @@ fn check_all(item: &Ttlv, version: Version) -> Result<(), protocol::Error> {
         Value::Structure(children) => children
             .iter()
             .try_for_each(|child| check_all(child, version)),
+        Value::Enumeration(value) => match item.tag.known().and_then(|tag| {
+            let Some(spec::TagValues::Enumeration(values)) = spec::tag_values(tag) else {
+                return None;
+            };
+            (!(values.is_defined_in)(*value, version)).then_some((tag, values))
+        }) {
+            Some((tag, values)) => Err(protocol::Error::NotInVersion {
+                what: format!(
+                    "{} {}",
+                    tag.name(),
+                    (values.spec_name_of)(*value).unwrap_or_default()
+                ),
+                version,
+            }),
+            None => Ok(()),
+        },
         _ => Ok(()),
     }
 }

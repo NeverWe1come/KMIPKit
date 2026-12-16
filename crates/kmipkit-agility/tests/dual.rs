@@ -5,11 +5,13 @@ mod keys;
 
 use keys::{Answers, Lost, active, connected, names, over, sent, set, turns};
 use kmipkit::client::UnreadableAttributes;
-use kmipkit::protocol::attributes::{Attribute, CryptographicParameters, Name, RevocationReason};
+use kmipkit::protocol::attributes::{
+    Attribute, CryptographicParameters, Link, Name, RevocationReason,
+};
 use kmipkit::protocol::operations::DeleteAttributeRequest;
 use kmipkit::spec::{
-    CryptographicAlgorithm, DigitalSignatureAlgorithm, HashingAlgorithm, MaskGenerator, Operation,
-    PaddingMethod, RevocationReasonCode, Tag,
+    CryptographicAlgorithm, DigitalSignatureAlgorithm, HashingAlgorithm, LinkType, MaskGenerator,
+    Operation, PaddingMethod, RevocationReasonCode, Tag,
 };
 use kmipkit::ttlv::{Ttlv, Value};
 use kmipkit::{Client, Error, Version};
@@ -890,4 +892,36 @@ fn a_signature_of_an_ec_key_is_an_ecdsa_one() {
             assert_eq!(is(&checks[0]), expected, "{:?}", checks[0]);
         }
     }
+}
+
+#[test]
+fn the_private_key_of_a_signature_has_to_be_one_and_of_it() {
+    let (mut client, _, guard, signatures) = signed(Version::V2_1);
+    let private = guard.key(&mut client, "other").unwrap();
+    // A public key that says it is its own private key; and one that names
+    // that of another pair.
+    for to in [&signatures[0].public_key, &private] {
+        let link = Attribute::Link(Link {
+            link_type: LinkType::PrivateKeyLink.into(),
+            linked_object: to.clone(),
+        });
+        set(&mut client, &signatures[0].public_key, link);
+        let options = VerifyOptions::default();
+        let error = guard.verify_dual(&mut client, DATA, &signatures, options);
+        let Err(KeyError::NotVerified { message, .. }) = error else {
+            panic!("{error:?}")
+        };
+        assert!(message.contains("is not a private key whose"), "{message}");
+    }
+}
+
+#[test]
+fn a_signature_is_not_verified_by_a_name() {
+    let (mut client, shared, guard, [one, other]) = signed(Version::V3_0);
+    let name = kmipkit::protocol::Identifier::Name("one-public".into());
+    let named = KeySignature::new(name, one.signature);
+    let options = VerifyOptions::default();
+    let error = guard.verify_dual(&mut client, DATA, &[named, other], options);
+    assert!(matches!(error, Err(KeyError::Client(_))), "{error:?}");
+    assert!(sent(&shared).is_empty());
 }

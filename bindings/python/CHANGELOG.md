@@ -75,6 +75,37 @@ of the package (docs/releases.md).
 - **Security**: the `repr` of an `Item` hides what the library hides: everything inside a
   *Credential Value* but who it is for, and the texts and numbers that stand
   where a secret goes.
+- **Security**: closing a client, a pool or a listener from two threads, or from the
+  `close` of its own transport, no longer waits for ever; `Pool.close` waits
+  for a client that another thread is closing, and one called by a function of
+  a client it lent is a `RuntimeError`.
+- **Security**: an `Item` or an `Attributes` read by a thread while another adds to
+  it no longer reads freed memory, and neither is freed at the exit of the
+  interpreter under a thread that uses it.
+- **Security**: a `Client`, `Pool`, `AsyncPool`, `Listener`, `Connection` or
+  `ProbeStop` cannot be copied nor pickled (`TypeError`): the copy used what the
+  original had freed. A `Connection` is made only by `Listener.accept`, the
+  `OPERATION` of a request cannot be assigned, and `probe.command` refuses a
+  `stop` that is not a `ProbeStop`.
+- **Security**: a Ctrl+C that arrives as the library returns no longer loses a connection
+  or a response, nor the new trace or hook the library had already been given.
+- A `Handler` whose methods are coroutines is refused (`TypeError`), and a method that
+  returns an awaitable refuses the request: a *Put* was accepted and never read.
+- `AsyncPool.aclose` raises `RuntimeError`, as `close` does, on the pool's thread
+  and in an exchange of its transport, and so does `close` called by what reports
+  an exception of the trace: they waited for themselves.
+- The transport of an `AsyncPool` is closed also if its event loop is stopped.
+- A closed or changed client or pool lets go the trace, the hook and the transport it had.
+- A receipt of another batch is a `ValueError` in `BatchResults.get` and `error`, and
+  `batch.requests` and `batch.ephemeral_requests` are read-only: reordering the
+  list moved the *Ephemeral* mark to another request.
+- The responses of a batch share one copy of its raw message, instead of one each.
+- The request hook and the comparison of two items leave no copy of the message in
+  memory that cannot be erased.
+- `Id.placeholder`, `DataSource.output_of` and the settings of a `Batch` refuse
+  what is not a number of their range, as every other number.
+- The `extensions` of the answer a `Handler` gives to a *Query* are sent: they were
+  left out.
 
 ## [0.4.0] - 2026-12-12
 

@@ -8,7 +8,7 @@
 //! every version.
 
 use super::Error;
-use crate::spec::{Operation, Tag};
+use crate::spec::{Enumeration, Operation, Tag};
 use crate::ttlv::{Ttlv, Value};
 
 /// Whether the *Unique Identifier* of the response to `operation` is the
@@ -113,7 +113,8 @@ fn continues_an_operation(fields: &[Ttlv]) -> bool {
         .any(|field| field.tag.known() == Some(Tag::CorrelationValue))
 }
 
-/// The one identifier the payload of a response names, if it names one.
+/// The one identifier the payload of a response names as text, if it names
+/// one.
 fn answered(fields: &[Ttlv]) -> Option<&str> {
     let mut answered = identifiers(fields);
     match (answered.next(), answered.next()) {
@@ -142,8 +143,23 @@ pub(crate) fn given(fields: &[Ttlv]) -> impl Iterator<Item = &str> {
         .filter_map(text)
 }
 
+/// What the identifiers of the payload of a response say: their text, or
+/// only the type of one that is something else.
+fn shown(fields: &[Ttlv]) -> String {
+    let shown: Vec<_> = identifiers(fields)
+        .map(|item| match &item.value {
+            Value::Reference(id) | Value::NameReference(id) => id,
+            value => text(item).unwrap_or_else(|| value.item_type().name()),
+        })
+        .collect();
+    shown.join(", ")
+}
+
 /// Checks that the payload `fields` of a successful response is about the
-/// object `named`. `earlier` gives the identifiers the earlier requests of
+/// object `named`. One named by its identifier must be answered with that
+/// identifier, once and as text; an answer without any is not compared: the
+/// typed response refuses it where KMIP requires one, and a *Check* that is
+/// denied has none. `earlier` gives the identifiers the earlier requests of
 /// the batch were answered with: what a request named by the *ID
 /// Placeholder* may be answered with. When there are none to compare with
 /// (a request alone, a batch whose earlier answers name nothing), nothing is
@@ -153,16 +169,27 @@ pub(crate) fn same_object<'a>(
     fields: &[Ttlv],
     earlier: impl FnOnce() -> Vec<&'a str>,
 ) -> Result<(), Error> {
-    let Some(answer) = answered(fields) else {
-        return Ok(());
-    };
     let mismatch = |requested: String| Error::IdentifierMismatch {
         requested,
-        answered: answer.to_string(),
+        answered: shown(fields),
+    };
+    // A Reference of KMIP 3.0 is the identifier too.
+    let is = |item: &Ttlv, id: &str| {
+        text(item) == Some(id) || matches!(&item.value, Value::Reference(other) if other == id)
     };
     match named {
-        Named::Id(id) if id != answer => Err(mismatch(id.clone())),
+        Named::Id(id) => {
+            let mut all = identifiers(fields);
+            match (all.next(), all.next()) {
+                (None, _) => Ok(()),
+                (Some(only), None) if is(only, id) => Ok(()),
+                _ => Err(mismatch(id.clone())),
+            }
+        }
         Named::Earlier => {
+            let Some(answer) = answered(fields) else {
+                return Ok(());
+            };
             let earlier = earlier();
             if earlier.is_empty() || earlier.contains(&answer) {
                 Ok(())
@@ -170,14 +197,14 @@ pub(crate) fn same_object<'a>(
                 Err(mismatch(earlier.join(", ")))
             }
         }
-        _ => Ok(()),
+        Named::Nothing => Ok(()),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spec::{Enumeration, UniqueIdentifier};
+    use crate::spec::UniqueIdentifier;
 
     fn id(text: &str) -> Ttlv {
         Ttlv::new(Tag::UniqueIdentifier, Value::TextString(text.into()))
@@ -201,6 +228,12 @@ mod tests {
         assert_eq!(named(None, &[id("a")]), Named::Nothing);
         // A response without an identifier has nothing to compare.
         assert!(same_object(&get, &[], Vec::new).is_ok());
+        // One that names no object, or two, is not about the one asked for.
+        let item = |value| Ttlv::new(Tag::UniqueIdentifier, value);
+        assert!(same_object(&get, &[item(Value::Integer(1))], Vec::new).is_err());
+        assert!(same_object(&get, &[item(Value::NameReference("a".into()))], Vec::new).is_err());
+        assert!(same_object(&get, &[id("a"), id("b")], Vec::new).is_err());
+        assert!(same_object(&get, &[item(Value::Reference("a".into()))], Vec::new).is_ok());
     }
 
     #[test]

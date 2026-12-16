@@ -130,7 +130,7 @@ static kmip_status wait_for(kmip_client *client, kmip_bytes value, int seconds,
 
 | Field | Type | What it is |
 |---|---|---|
-| `asynchronous_correlation_value` | `kmip_bytes` | *Asynchronous Correlation Value* of the request polled. |
+| `asynchronous_correlation_value` | `kmip_bytes` | **Required.** *Asynchronous Correlation Value* of the request polled. |
 
 ## The response
 

@@ -253,13 +253,11 @@ fn a_policy_no_longer_assigned_is_withdrawn_or_with_signatures_kept() {
     store.on_change(move |change| {
         let _ = sender.send((change.policy.clone(), change.kind));
     });
-    eventually("the store listens", || {
-        server
-            .clients()
-            .iter()
-            .any(|client| client.listening)
-            .then_some(())
-    });
+    // Each was sent to it once: what changes from here on is told apart.
+    for name in ["billing", "payments"] {
+        let version = version_of(&server, name);
+        eventually("the answer", || answered(&server, &version));
+    }
     // No longer given to it: told (Notify), and it reads its set again.
     everyone(&folder, &["payments"]);
     server.refresh();
@@ -952,4 +950,76 @@ fn a_policy_the_others_need_is_kept_until_they_go_too() {
     let withdrawn = ["a", "b"].map(|name| (name.to_string(), ChangeKind::Withdrawn));
     assert_eq!(refresh(), withdrawn);
     assert_eq!(in_force(), ["c"]);
+}
+
+#[test]
+fn a_response_is_not_larger_than_it_may_be() {
+    use kmipkit::spec::ResultStatus;
+    let certificates = Certificates::new();
+    let folder = folder("too-large");
+    let padding = "#".repeat(200 * 1024);
+    let text = policy("payments", "DES", "AES");
+    write(&folder, "payments", &format!("{text}{padding}\n"));
+    let server = server(&certificates, &folder);
+    let mut transport = TlsTransport::connect(
+        "localhost",
+        server.local_addr().port(),
+        &certificates.config(),
+    )
+    .unwrap();
+    let get = kmipkit::protocol::operations::GetRequest {
+        unique_identifier: Some(version_of(&server, "payments").into()),
+        ..Default::default()
+    };
+    let get = get.encode(Version::V2_1).unwrap();
+    let many = vec![RequestBatchItem::new(Operation::Get, get); 200];
+    // What the server takes itself: 16 MiB.
+    let answer = exchange(
+        &mut transport,
+        &RequestMessage::new(Version::V2_1, many.clone()),
+    );
+    let last = answer.batch_items.last().unwrap();
+    assert!((2..100).contains(&answer.batch_items.len()));
+    assert_eq!(last.result_status, ResultStatus::OperationFailed);
+    assert_eq!(
+        last.result_reason.unwrap().known(),
+        Some(ResultReason::ResponseTooLarge)
+    );
+    // What the client says it takes.
+    let mut message = RequestMessage::new(Version::V2_1, many[..1].to_vec());
+    for (most, fits) in [(1000, false), (300 * 1024, true)] {
+        message.header.maximum_response_size = Some(most);
+        let answer = exchange(&mut transport, &message);
+        assert_eq!(answer.batch_items[0].is_success(), fits);
+    }
+}
+
+#[test]
+fn a_search_of_archived_or_system_objects_finds_no_policy() {
+    use kmipkit::protocol::operations::LocateRequest;
+    use kmipkit::spec::{ObjectClassMask, StorageStatusMask};
+    let certificates = Certificates::new();
+    let folder = folder("masks");
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    let server = server(&certificates, &folder);
+    let mut client = client_of(&certificates, &server);
+    let mut found = |storage_status_mask, object_class_mask| {
+        let request = LocateRequest {
+            maximum_items: None,
+            offset_items: None,
+            storage_status_mask,
+            object_group_member: None,
+            object_class_mask,
+            attributes: Vec::new(),
+        };
+        client.send(&request).unwrap().unique_identifiers.len()
+    };
+    let (online, archived) = (
+        StorageStatusMask::ON_LINE_STORAGE,
+        StorageStatusMask::ARCHIVAL_STORAGE,
+    );
+    assert_eq!(found(Some(archived), None), 0);
+    assert_eq!(found(Some(online | archived), None), 1);
+    assert_eq!(found(None, Some(ObjectClassMask::SYSTEM)), 0);
+    assert_eq!(found(None, Some(ObjectClassMask::USER)), 1);
 }

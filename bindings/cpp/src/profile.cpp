@@ -114,8 +114,9 @@ void Arena::write(const QueryResponse& answer, kmip_query_response& c) {
     c.capability_information = items(answer.capability_information);
     c.client_registration_methods = u32_list(answer.client_registration_methods);
     c.defaults_information = optional_item(answer.defaults_information);
-    c.protection_storage_masks = u32_list(answer.protection_storage_masks);
+    c.protection_storage_masks = optional_u32_list(answer.protection_storage_masks);
     c.credential_information = optional_item(answer.credential_information);
+    c.extensions = items(answer.info.extensions);
 }
 
 } // namespace detail

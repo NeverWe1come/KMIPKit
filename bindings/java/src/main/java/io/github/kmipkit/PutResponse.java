@@ -70,6 +70,7 @@ public record PutResponse(
      * (the answer a handler gives to a Query), with memory of {@code marshal}.
      */
     void write(Marshal marshal, MemorySegment structure) {
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     @Override

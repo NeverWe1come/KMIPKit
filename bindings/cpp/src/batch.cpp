@@ -90,17 +90,16 @@ Batch& Batch::set_ephemeral(std::size_t receipt) {
 
 std::size_t Batch::add_c(std::uint32_t op, const void* c_request, Extractor extractor) {
     auto* batch = static_cast<kmip_batch*>(require_handle());
+    // First: an operation the library has and this does not would be sent unknown to the program.
+    extractors_.push_back(std::move(extractor));
     std::size_t receipt = 0;
     kmip_error* err = nullptr;
     const kmip_status st =
         kmip_batch_add(batch, op, c_request, &receipt, &err);
     if (st != KMIP_STATUS_OK) {
+        extractors_.pop_back();
         detail::throw_error(st, err);
     }
-    if (extractors_.size() <= receipt) {
-        extractors_.resize(receipt + 1);
-    }
-    extractors_[receipt] = std::move(extractor);
     return receipt;
 }
 

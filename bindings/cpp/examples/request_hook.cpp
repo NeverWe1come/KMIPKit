@@ -1,6 +1,7 @@
 // One rule for every key the program makes, in one place: a function that sees each request
 // before it leaves (`ClientOptions::request_hook`). This one refuses to make a key of any
-// algorithm but AES, and puts every new key in a group when the program did not name one.
+// algorithm but AES, and puts every new key in a group when the program did not name one. It looks at
+// the operations that make a key, not at those that bring one (Register, Import).
 
 #include "common.hpp"
 
@@ -33,13 +34,18 @@ void with_group(Item& item) {
 Verdict policy(Item message) {
     for (Item& item : message.children()) {
         const Item* operation = item.child(Tag::Operation);
-        if (operation == nullptr ||
-            operation->as_enumeration() != spec::to_raw(spec::Operation::Create)) {
+        const auto asked = operation != nullptr ? operation->as_enumeration() : std::nullopt;
+        if (asked == spec::to_raw(spec::Operation::CreateKeyPair)) {
+            return Verdict::refuse("key pairs are not allowed, only AES keys");
+        }
+        if (asked != spec::to_raw(spec::Operation::Create)) {
             continue;
         }
         const Item* algorithm = item.find(Tag::CryptographicAlgorithm);
-        if (algorithm != nullptr &&
-            algorithm->as_enumeration() != spec::to_raw(spec::CryptographicAlgorithm::AES)) {
+        if (algorithm == nullptr) {
+            return Verdict::refuse("the request does not say the algorithm: only AES is allowed");
+        }
+        if (algorithm->as_enumeration() != spec::to_raw(spec::CryptographicAlgorithm::AES)) {
             // Refused, not changed: the program asked for this algorithm.
             const auto named = value_name(algorithm->tag(), algorithm->as_enumeration().value());
             return Verdict::refuse(named + " keys are not allowed, only AES");

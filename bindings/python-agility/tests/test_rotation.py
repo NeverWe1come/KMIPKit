@@ -187,6 +187,11 @@ class Stopped(Exception):
     """Of the program, not of the library."""
 
 
+class Unsayable(Stopped):
+    def __str__(self) -> str:
+        raise LookupError("it has no text")
+
+
 def test_no_failure_after_the_re_key_loses_the_new_key(server: Server) -> None:
     with connected(server) as (guard, client):
 
@@ -197,7 +202,7 @@ def test_no_failure_after_the_re_key_loses_the_new_key(server: Server) -> None:
             def stop(request: Request[Any]) -> None:
                 del request
                 if next(count) >= number:
-                    raise Stopped("the program stopped")
+                    raise (Unsayable if number % 2 else Stopped)("the program stopped")
 
             through: Any = Between(client, stop)
             try:
@@ -217,7 +222,8 @@ def test_no_failure_after_the_re_key_loses_the_new_key(server: Server) -> None:
                 break
             after += 1
             assert result.problems[0].kind is RotationProblemKind.UNREAD
-            assert "the program stopped" in result.problems[0].message
+            said = "Unsayable" if number % 2 else "the program stopped"
+            assert said in result.problems[0].message
         assert before >= 2 and after >= 2
 
 

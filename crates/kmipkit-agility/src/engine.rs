@@ -5,6 +5,8 @@
 //! object a request uses (*Encrypt* names a key, not its algorithm) is not
 //! in this version of the layer.
 
+use std::borrow::Cow;
+
 use kmipkit::Version;
 use kmipkit::protocol::message::{RequestBatchItem, RequestMessage};
 use kmipkit::spec::{Enumeration, ObjectType, Operation, Tag};
@@ -225,8 +227,9 @@ fn among(field: Tag, values: &Values, value: &Value, every: bool) -> bool {
             let shown =
                 number.is_some() || matches!(value, Value::Boolean(_) | Value::Enumeration(_));
             let text = match names::text(value) {
-                Some(text) => text.to_string(),
-                None if shown => names::show(field, value),
+                // Not copied: it may be a secret.
+                Some(text) => Cow::Borrowed(text),
+                None if shown => Cow::Owned(names::show(field, value)),
                 None => return false,
             };
             patterns.iter().any(|pattern| {
@@ -253,14 +256,14 @@ pub(crate) fn refusal(rule: &Rule, item: &Item<'_>) -> Option<String> {
             .map(|value| {
                 format!(
                     "{field} {} is not allowed (allowed: {})",
-                    names::show(rule.field, value),
+                    names::told(rule.field, value),
                     allowed.show()
                 )
             }),
         Effect::Deny(denied) => found
             .into_iter()
             .find(|value| among(rule.field, denied, value, false))
-            .map(|value| format!("{field} {} is denied", names::show(rule.field, value))),
+            .map(|value| format!("{field} {} is denied", names::told(rule.field, value))),
         // Re-key copies the attributes of the key: what the request leaves
         // out is not missing, unless the rule is about that request.
         Effect::Require
@@ -292,7 +295,7 @@ fn warning(rule: &Rule, item: &Item<'_>) -> Option<String> {
             format!(
                 "{} {} is discouraged",
                 rule.field.name(),
-                names::show(rule.field, value)
+                names::told(rule.field, value)
             )
         })
 }
@@ -397,7 +400,7 @@ pub(crate) fn evaluate(
                     message: format!(
                         "{} filled in: {}",
                         rule.field.name(),
-                        names::show(rule.field, &value.value)
+                        names::told(rule.field, &value.value)
                     ),
                 });
             }

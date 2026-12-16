@@ -16,10 +16,10 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
  *
  * A copy in Java of what the library read: nothing in it points to memory of the library. The bytes it holds may be secret (a key, a plaintext): its {@code toString} only says how many there are.
  *
- * @param objectType <em>Object Type</em> of the object. Values of {@link io.github.kmipkit.spec.ObjectType}; 0 if absent.
- * @param uniqueIdentifier <em>Unique Identifier</em> of the object. Null if absent.
+ * @param objectType <em>Object Type</em> of the object. Values of {@link io.github.kmipkit.spec.ObjectType}.
+ * @param uniqueIdentifier <em>Unique Identifier</em> of the object.
  * @param attributes <em>Attributes</em>: all those of the object. Null if absent.
- * @param object The object. The item of the object (Symmetric Key, Certificate...). Null if absent.
+ * @param object The object. The item of the object (Symmetric Key, Certificate...).
  * @param rawTtlv the response message as it arrived, if it was TTLV; null otherwise
  * @param rawJson the response message as it arrived, if it was JSON; null otherwise
  * @param rawXml the response message as it arrived, if it was XML; null otherwise
@@ -95,6 +95,7 @@ public record ExportResponse(
         marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "ExportResponse.uniqueIdentifier");
         marshal.attributes(structure, ATTRIBUTES, attributes);
         marshal.item(structure, OBJECT, object);
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

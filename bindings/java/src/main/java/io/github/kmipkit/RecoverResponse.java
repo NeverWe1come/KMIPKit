@@ -16,7 +16,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
  *
  * A copy in Java of what the library read: nothing in it points to memory of the library. The bytes it holds may be secret (a key, a plaintext): its {@code toString} only says how many there are.
  *
- * @param uniqueIdentifier <em>Unique Identifier</em> of the object. Null if absent.
+ * @param uniqueIdentifier <em>Unique Identifier</em> of the object.
  * @param rawTtlv the response message as it arrived, if it was TTLV; null otherwise
  * @param rawJson the response message as it arrived, if it was JSON; null otherwise
  * @param rawXml the response message as it arrived, if it was XML; null otherwise
@@ -77,6 +77,7 @@ public record RecoverResponse(
      */
     void write(Marshal marshal, MemorySegment structure) {
         marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "RecoverResponse.uniqueIdentifier");
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

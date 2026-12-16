@@ -58,7 +58,7 @@ static kmip_status example(kmip_error **error)
         options.port = (uint16_t)strtoul(getenv("KMIP_PORT"), NULL, 10);
     }
 
-    /* Connecting agrees on the newest KMIP version both ends speak. */
+    /* Connecting agrees on a KMIP version both ends speak. */
     kmip_client *client = NULL;
     kmip_status status = kmip_connect(&options, &client, error);
     if (status != KMIP_STATUS_OK) {

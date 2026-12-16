@@ -52,6 +52,8 @@ native library alone is a release of the C library, not of the jar.
 
 ### Fixed
 
+- The documentation said that connecting agrees on the newest version both ends
+  speak: it is the one the server prefers.
 - `Pool.close()` waited for ever if a thread waited in `get()` for a client
   the pool had lent. Now that `get()` throws `IllegalStateException`.
 - A negative `maxMessageSize` or `maxDepth` (`ClientOptions`,
@@ -82,6 +84,26 @@ native library alone is a release of the C library, not of the jar.
 - `toString()` of a `Client`, a `Pool`, a `Listener` or a `Connection` that
   another thread closes meanwhile says it is closed: it could throw.
 - `Kmip.objectKeyBytes` returns an empty array, never null, for a key of no bytes.
+- **Security**: a list of a request that closed the batch the request was being
+  added to freed memory the library then read, and one that another thread adds
+  to while it is sent could be read past its end. Its length is read once.
+- `Pool.get()` in a trace or a request hook of a client of the pool could wait
+  for ever for the connection that its own call had: it throws
+  `IllegalStateException`.
+- An executor of an `AsyncPool` that did not take a completion left its future
+  without an end, or completed it on the library's thread, where what was
+  chained could stop the pool. The common pool completes it.
+- A second `AsyncPool.close()` at the same time waits for the first, as it said.
+- A `Client`, a `Pool` or an `AsyncPool` nobody closed was never freed if its
+  trace or its request hook referred to it.
+- A text with half of a surrogate pair is refused (`INVALID_ARGUMENT`): it was
+  sent with another character in its place, which could name another object.
+- The bytes a text of an `Item` is read from, a password perhaps, are erased.
+- `KmipException.from` never ended for two exceptions that are the cause of each
+  other.
+- The `extensions` of the answer a `Handler` gives to a *Query* are sent: they
+  were left out.
+- The Javadoc says *absent* only of the fields that may be.
 
 ## [0.4.0] - 2026-12-12
 

@@ -98,7 +98,7 @@ use crate::protocol::operations::{Operation, Payload, ProtocolVersion, RawMessag
 use crate::protocol::{self, Enumerated};
 use crate::s2c;
 use crate::spec::{self, EndpointRole, ResultReason, ResultStatus};
-use crate::transport::https::{DEFAULT_PATH, HttpsTransport};
+use crate::transport::https::{DEFAULT_PATH, HttpsTransport, Target};
 use crate::transport::listener;
 use crate::transport::tls::{self, DEFAULT_PORT, TlsConfig, TlsTransport};
 use crate::transport::{self, Encoding, Transport};
@@ -1343,6 +1343,14 @@ pub struct Client {
 }
 
 impl Client {
+    /// Speaks `version` from now on, also over a connection opened later.
+    fn speak(&mut self, version: Version) {
+        self.core.version = version;
+        if let Some(connector) = &mut self.connector {
+            connector.version = Some(version);
+        }
+    }
+
     /// Starts configuring a connection to `host`: TTLV over TLS on port
     /// 5696, unless the builder is told otherwise.
     ///
@@ -1430,8 +1438,8 @@ impl Client {
         }
     }
 
-    /// A client over an open transport that speaks the newest KMIP version
-    /// the server and this library share.
+    /// A client over an open transport that speaks the KMIP version the
+    /// server lists first of those this library has.
     ///
     /// It asks with *Discover Versions*, first in a KMIP 3.0 message and, if
     /// the server refuses that or its answer cannot be read, in 2.1 and then
@@ -1999,7 +2007,7 @@ impl fmt::Debug for Client {
 /// |---|---|---|
 /// | Where and who | [`port`](ClientBuilder::port), [`tls`](ClientBuilder::tls), [`credential`](ClientBuilder::credential) | 5696; the system's authorities and no client certificate; no credential |
 /// | How messages travel | [`https`](ClientBuilder::https), [`https_path`](ClientBuilder::https_path), [`encoding`](ClientBuilder::encoding) | TTLV straight over TLS |
-/// | The KMIP version | [`versions`](ClientBuilder::versions), [`version`](ClientBuilder::version) | The newest the server also speaks |
+/// | The KMIP version | [`versions`](ClientBuilder::versions), [`version`](ClientBuilder::version) | The one the server prefers |
 /// | Waiting | [`timeout`](ClientBuilder::timeout), [`connect_timeout`](ClientBuilder::connect_timeout), [`exchange_timeout`](ClientBuilder::exchange_timeout), [`pool_wait`](ClientBuilder::pool_wait) | 30 seconds; the same; 120 seconds for a whole exchange; for as long as it takes |
 /// | A lost connection | [`retry`](ClientBuilder::retry), [`connection`](ClientBuilder::connection) | One repetition of requests that only read; the connection stays open |
 /// | Connecting | [`connect_retry`](ClientBuilder::connect_retry) | One attempt: a failure is the error of `connect` |
@@ -2016,7 +2024,7 @@ pub struct ClientBuilder {
     pub(crate) port: u16,
     tls: TlsConfig,
     /// The path to `POST` to, if the connection is HTTPS.
-    http_path: Option<String>,
+    http_path: Option<Target>,
     encoding: Encoding,
     version: Option<Version>,
     credentials: Vec<Credential>,
@@ -2075,7 +2083,7 @@ impl ClientBuilder {
 
     /// Like [`ClientBuilder::https`], to another path.
     pub fn https_path(mut self, path: impl Into<String>) -> ClientBuilder {
-        self.http_path = Some(path.into());
+        self.http_path = Some(Target(path.into()));
         self
     }
 
@@ -2094,8 +2102,8 @@ impl ClientBuilder {
     }
 
     /// Agrees with the server on one of these KMIP versions only, the
-    /// newest both have: for a program that must not speak one the library
-    /// has. By default, any of the library's (2.0, 2.1 and 3.0).
+    /// first in the order of the server: for a program that must not speak
+    /// one the library has. By default, any of the library's (2.0, 2.1 and 3.0).
     /// [`version`](ClientBuilder::version) fixes one without asking.
     pub fn versions(mut self, versions: impl IntoIterator<Item = Version>) -> ClientBuilder {
         self.versions = versions.into_iter().collect();
@@ -2575,7 +2583,7 @@ impl ClientBuilder {
         Ok(match &self.http_path {
             Some(path) => Box::new(
                 HttpsTransport::connect(host, port, &tls)?
-                    .with_path(path.clone())
+                    .with_path(path.0.clone())
                     .with_encoding(self.encoding)
                     .with_naming(names),
             ),

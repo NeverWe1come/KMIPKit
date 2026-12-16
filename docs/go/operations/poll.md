@@ -95,7 +95,7 @@ If the cancellation says *Completed*, the key was made after all:
 
 | Field | Type | What it is |
 |---|---|---|
-| `AsynchronousCorrelationValue` | `[]byte` | *Asynchronous Correlation Value* of the request polled. |
+| `AsynchronousCorrelationValue` | `[]byte` | **Required.** *Asynchronous Correlation Value* of the request polled. |
 
 ## The response
 

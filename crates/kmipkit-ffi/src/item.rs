@@ -976,7 +976,7 @@ pub(crate) fn every_key_bytes_failure() -> Vec<Failure> {
             opaque_data_type: 0x8000_0001,
             opaque_data_value: vec![1].into(),
         }),
-        ManagedObject::SymmetricKey(block(KeyValue::Wrapped(vec![1]))),
+        ManagedObject::SymmetricKey(block(KeyValue::Wrapped(vec![1].into()))),
         ManagedObject::SymmetricKey(block(KeyValue::Plain {
             key_material: KeyMaterial::TransparentSymmetricKey {
                 key: vec![1].into(),

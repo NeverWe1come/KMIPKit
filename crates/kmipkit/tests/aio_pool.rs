@@ -399,3 +399,20 @@ async fn a_pool_over_a_transport_shares_it_and_cannot_open_it_again() {
     Pool::negotiate(in_memory()).await.unwrap_err();
     assert_eq!(dropped.load(Ordering::SeqCst), 3);
 }
+
+#[tokio::test]
+async fn a_client_put_in_the_place_of_the_one_lent_does_not_enter_the_pool() {
+    let certificates = Certificates::new();
+    let (server, another) = (serve(&certificates, 0), serve(&certificates, 0));
+    let pool = builder(&certificates, &server).pool_async(1);
+    let mut foreign = builder(&certificates, &another)
+        .connect_async()
+        .await
+        .unwrap();
+    std::mem::swap(&mut *pool.get().await.unwrap(), &mut foreign);
+    assert_eq!(pool.idle(), 0);
+    let mut client = pool.get().await.unwrap();
+    client.create_aes_key(128).send().await.unwrap();
+    assert_eq!(server.state.lock().unwrap().stored(), 1);
+    assert_eq!(another.state.lock().unwrap().stored(), 0);
+}

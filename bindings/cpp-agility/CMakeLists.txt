@@ -81,10 +81,17 @@ target_include_directories(kmipkit_agility_cpp
         ${KMIPKIT_AGILITY_C_INCLUDE_DIR}
         ${KMIPKIT_C_INCLUDE_DIR}
 )
-target_link_libraries(kmipkit_agility_cpp PUBLIC kmipkit::cpp "${KMIPKIT_AGILITY_C_LIBRARY}")
+target_link_libraries(kmipkit_agility_cpp
+    PUBLIC
+        kmipkit::cpp
+        # As in the core's: the package config finds the installed one.
+        "$<BUILD_INTERFACE:${KMIPKIT_AGILITY_C_LIBRARY}>"
+        "$<INSTALL_INTERFACE:kmipkit::agility_c>"
+)
 if(UNIX)
     get_filename_component(_kmipkit_agility_c_dir "${KMIPKIT_AGILITY_C_LIBRARY}" DIRECTORY)
-    target_link_options(kmipkit_agility_cpp INTERFACE "-Wl,-rpath,${_kmipkit_agility_c_dir}")
+    target_link_options(kmipkit_agility_cpp INTERFACE
+        "$<BUILD_INTERFACE:-Wl,-rpath,${_kmipkit_agility_c_dir}>")
 endif()
 
 # The warnings of every target of the package.
@@ -122,6 +129,8 @@ install(FILES
     "${CMAKE_CURRENT_BINARY_DIR}/kmipkit-agility-cppConfigVersion.cmake"
     DESTINATION "${_config_dir}"
 )
+file(RELATIVE_PATH _pc_to_prefix
+    "${CMAKE_INSTALL_FULL_LIBDIR}/pkgconfig" "${CMAKE_INSTALL_PREFIX}")
 configure_file(
     cmake/kmipkit-agility-cpp.pc.in
     "${CMAKE_CURRENT_BINARY_DIR}/kmipkit-agility-cpp.pc"
@@ -131,6 +140,8 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/kmipkit-agility-cpp.pc"
     DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig"
 )
 
+# Here, for the tests that run them.
+set(KMIPKIT_AGILITY_CPP_EXAMPLES policy store central policy_check policy_rotate policy_migrate)
 if(KMIPKIT_AGILITY_CPP_BUILD_EXAMPLES)
     add_subdirectory(examples)
 endif()

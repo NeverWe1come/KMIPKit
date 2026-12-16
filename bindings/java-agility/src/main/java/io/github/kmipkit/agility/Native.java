@@ -262,6 +262,30 @@ final class Native {
 
     // ---- helpers
 
+    /** {@code arena} for one thread, whose memory is wiped when it is closed: it may hold a key or a plaintext. */
+    static Arena wiped(Arena arena) {
+        List<MemorySegment> given = new ArrayList<>();
+        return new Arena() {
+            @Override
+            public MemorySegment allocate(long size, long alignment) {
+                MemorySegment segment = arena.allocate(size, alignment);
+                given.add(segment);
+                return segment;
+            }
+
+            @Override
+            public MemorySegment.Scope scope() {
+                return arena.scope();
+            }
+
+            @Override
+            public void close() {
+                given.forEach(segment -> segment.fill((byte) 0));
+                arena.close();
+            }
+        };
+    }
+
     /** The text at {@code pointer} (UTF-8, ended by a zero), or null for NULL. */
     static String text(MemorySegment pointer) {
         if (pointer.equals(MemorySegment.NULL)) {
@@ -294,7 +318,8 @@ final class Native {
 
     /**
      * A C text of {@code text} in {@code arena}; NULL for null. A text with
-     * a zero byte, which C would cut short there, is refused.
+     * a zero byte, which C would cut short there, or with half of a surrogate
+     * pair, which would become another character, is refused.
      */
     static MemorySegment c(Arena arena, String text) {
         if (text == null) {
@@ -302,6 +327,9 @@ final class Native {
         }
         if (text.indexOf('\0') >= 0) {
             throw new IllegalArgumentException("a text holds a zero byte, which C cannot carry");
+        }
+        if (text.codePoints().anyMatch(each -> each >= Character.MIN_SURROGATE && each <= Character.MAX_SURROGATE)) {
+            throw new IllegalArgumentException("a text holds half of a surrogate pair, which is no character");
         }
         return arena.allocateFrom(text, StandardCharsets.UTF_8);
     }
@@ -311,8 +339,11 @@ final class Native {
         return path == null ? MemorySegment.NULL : c(arena, path.toString());
     }
 
-    /** An array of the native pointers of {@code keys}, in {@code arena}. */
-    static MemorySegment pointers(Arena arena, List<? extends Handle> keys) {
+    /**
+     * An array of the native pointers of {@code keys}, in {@code arena}: a copy
+     * of the caller's list, which the call holds too.
+     */
+    static MemorySegment pointers(Arena arena, List<? extends Owned> keys) {
         if (keys.isEmpty()) {
             return MemorySegment.NULL;
         }
@@ -376,11 +407,6 @@ final class Native {
     @FunctionalInterface
     interface Call {
         int invoke(MemorySegment error) throws Throwable;
-    }
-
-    /** What has a native pointer. */
-    interface Handle {
-        MemorySegment pointer();
     }
 
     /** Calls a handle that returns nothing, as an unchecked call. */

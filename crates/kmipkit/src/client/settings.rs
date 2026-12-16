@@ -193,6 +193,11 @@ pub enum UnreadableAttributes {
 /// operation it continues, maybe begun in another batch. Nothing changes on
 /// the wire: the check only reads the response.
 ///
+/// In KMIP 2.x it also covers the *Unique Batch Item ID* that tells which
+/// of several requests of a message an answer is to: the server must return
+/// it, and a batch with an answer without it, other than a failure, fails
+/// with [`Error::UnexpectedResponse`].
+///
 /// Specification: the *Response Payload* of each operation, and the *ID
 /// Placeholder* at the start of *Client-to-Server Operations* (KMIP 2.0,
 /// 2.1 and 3.0).
@@ -207,7 +212,8 @@ pub enum IdentifierCheck {
     Match,
     /// The identifier of the response is not compared, for a server known
     /// to answer in a form of its own (another spelling of the same
-    /// identifier, a name instead of it).
+    /// identifier, a name instead of it). Answers without a *Unique Batch
+    /// Item ID* are taken in the order of the requests.
     Off,
 }
 

@@ -32,7 +32,7 @@ kmipkit::Secret encrypt_with_new_key(
 | **On the wire** | TTLV, JSON or XML; straight over TLS (port 5696) or as HTTPS requests. TLS 1.2 and 1.3 via OpenSSL inside `kmipkit_c`. |
 | **Shape** | Blocking RAII `Client`, thread-safe `Pool`, and non-blocking `AsyncPool` returning `std::future<T>`. Move-only handles; `Secret` erases its buffer on destruction. |
 | **How it is made** | A C++20 wrapper over the Rust library behind its [C ABI](c-abi.md). Public headers under `include/kmipkit/` never include `<kmipkit.h>`, preventing C macro pollution. |
-| **Needs** | A C++20 compiler (GCC 11+, Clang 15+, MSVC 19.30+), CMake 3.20+, and `kmipkit_c` of ABI 1 (a C release archive, or built from this repository with Rust 1.94 and OpenSSL 3: [platforms.md](platforms.md)). |
+| **Needs** | A C++20 compiler (GCC 11+, Clang 15+, MSVC 19.30+), CMake 3.21+, and `kmipkit_c` of ABI 1 (a C release archive, or built from this repository with Rust 1.94 and OpenSSL 3: [platforms.md](platforms.md)). |
 | **Systems** | Linux, macOS and Windows (x86-64 and arm64). Tested on Linux, macOS and Windows in CI on every change ([where it is tested](cpp/install.md#where-it-is-tested)). |
 | **Brings in** | Zero external C++ runtime dependencies: only the C++20 STL and `kmipkit_c`. |
 | **Is not** | A cryptographic provider or HSM implementation: cryptographic operations run on the KMIP server. Not a KMIP server. |
@@ -45,7 +45,7 @@ Using it from another language: [Rust](rust.md), [C](c-abi.md),
 ## Installation
 
 Build `kmipkit_c` (or download a C release archive for your platform) and build
-`bindings/cpp` with CMake 3.20+:
+`bindings/cpp` with CMake 3.21+:
 
 ```bash
 git clone https://github.com/garaguv/KMIPKit
@@ -95,7 +95,7 @@ int main() {
         .usage(spec::CryptographicUsageMask::Encrypt | spec::CryptographicUsageMask::Decrypt)
         .send();
     const std::string key_id = created.unique_identifier.text;
-    std::cout << "Created AES-256 key: " << key_id << '\n';
+    std::cout << "Created AES-256 key: " << examples::escaped(key_id) << '\n';
 
     client.activate(key_id).send();
 
@@ -104,18 +104,23 @@ int main() {
         reinterpret_cast<const std::uint8_t*>(message.data()), message.size());
 
     auto enc = client.encrypt(key_id, plain).send();
-    auto dec_call = client.decrypt(key_id, enc.data->span());
+    // What an answer may leave out is an optional; `value()` throws if it did.
+    auto dec_call = client.decrypt(key_id, enc.data.value().span());
     if (enc.iv_counter_nonce) {
         dec_call.iv(*enc.iv_counter_nonce);
     }
+    if (enc.authenticated_encryption_tag) {
+        dec_call.authenticated_encryption_tag(*enc.authenticated_encryption_tag);
+    }
     auto dec = dec_call.send();
-    std::cout << "Decrypted: " << dec.data->to_utf8() << '\n';
+    const bool same = dec.data.value().constant_time_equals(plain);
+    std::cout << (same ? "Decrypted what was encrypted\n" : "Decrypted something else\n");
 
     client.retire(
         key_id,
         Structures::revocation_reason(spec::RevocationReasonCode::CessationOfOperation));
-    std::cout << "Retired key: " << key_id << '\n';
-    return 0;
+    std::cout << "Retired key: " << examples::escaped(key_id) << '\n';
+    return same ? 0 : 1;
 }
 ```
 
@@ -128,11 +133,11 @@ cargo run -p kmipkit-test-server -- /tmp/kmipkit-certs
 Then run the compiled example with the printed TLS port:
 
 ```bash
-export KMIP_HOST=127.0.0.1 KMIP_PORT=<tls-port>
+export KMIP_HOST=localhost KMIP_PORT=<tls-port>
 export KMIP_CA=/tmp/kmipkit-certs/ca.pem
 export KMIP_CERT=/tmp/kmipkit-certs/client.pem
 export KMIP_KEY=/tmp/kmipkit-certs/client.key
-LD_LIBRARY_PATH=target/release ./bindings/cpp/build/examples/kmipkit_cpp_example_quickstart
+LD_LIBRARY_PATH=target/release ./bindings/cpp/build/examples/example_quickstart
 ```
 
 ## How calls work

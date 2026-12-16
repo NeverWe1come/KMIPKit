@@ -780,7 +780,15 @@ public final class Item {
             }
             case ItemType.TEXT_STRING, ItemType.IDENTIFIER, ItemType.REFERENCE, ItemType.NAME_REFERENCE -> {
                 byte[] utf8 = Read.bytes(Native.kmip_item_get_text(arena, pointer), 0);
-                yield new String(utf8 == null ? new byte[0] : utf8, StandardCharsets.UTF_8);
+                if (utf8 == null) {
+                    yield "";
+                }
+                try {
+                    yield new String(utf8, StandardCharsets.UTF_8);
+                } finally {
+                    // It may be a password.
+                    Arrays.fill(utf8, (byte) 0);
+                }
             }
             case ItemType.BYTE_STRING, ItemType.BIG_INTEGER -> {
                 byte[] bytes = Read.bytes(Native.kmip_item_get_bytes(arena, pointer), 0);

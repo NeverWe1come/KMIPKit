@@ -56,14 +56,16 @@ def run() -> None:
         key = created.unique_identifier
         print(f"created {key}")
 
-        # Get returns the object. The library's copy of the key is erased
-        # when the call returns; `key_bytes` is a copy in Python's memory.
-        got = client.get(key)
-        material = got.object.key_bytes(version)
-        print(f"read it back: {len(material)} bytes of key")
-
-        client.destroy(key)
-        print(f"destroyed {key}")
+        try:
+            # Get returns the object. The library's copy of the key is erased
+            # when the call returns; `key_bytes` is a copy in Python's memory.
+            got = client.get(key)
+            material = got.object.key_bytes(version)
+            print(f"read it back: {len(material)} bytes of key")
+        finally:
+            # Also if the Get failed.
+            client.destroy(key)
+            print(f"destroyed {key}")
 
 
 def main() -> int:

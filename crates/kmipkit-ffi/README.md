@@ -37,7 +37,7 @@ maintainer.
 
 | | |
 |---|---|
-| KMIP | 2.0, 2.1 and 3.0 (3.0 is a draft at OASIS). The client agrees with the server on the newest both speak. |
+| KMIP | 2.0, 2.1 and 3.0 (3.0 is a draft at OASIS). The client speaks the first version of the server's list, its order of preference, that it also has. |
 | Operations | A function for every operation a client sends; a listener and a handler for the five a server sends. |
 | On the wire | TTLV, JSON or XML, straight over TLS (port 5696) or as HTTPS requests. TLS 1.2 and 1.3 by OpenSSL. |
 | Connections | A client per connection; a pool for threads; an asynchronous pool whose answers come to a function of the program. |

@@ -49,7 +49,7 @@ auto rotated = client.re_key(req);
 | `unique_identifier` | `std::optional<Id>` | *Unique Identifier* of the key to replace. Absent, only in KMIP 2.x, means the ID Placeholder. |
 | `offset` | `std::optional<std::uint32_t>` | *Offset*: seconds between the *Initial Date* and the *Activation Date* of the new key. |
 | `attributes` | `std::optional<Attributes>` | *Attributes* for the new key that differ from the old one. |
-| `protection_storage_masks` | `std::vector<spec::ProtectionStorageMask>` | *Protection Storage Masks*: the acceptable ways of protecting the new object in storage, any of which the server may use. |
+| `protection_storage_masks` | `std::optional<std::vector<spec::ProtectionStorageMask>>` | *Protection Storage Masks*: the acceptable ways of protecting the new object in storage, any of which the server may use. |
 
 ## The response
 

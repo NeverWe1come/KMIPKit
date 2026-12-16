@@ -354,12 +354,16 @@ AnyRequest request_of(const kmip_agility_step& step) {
 }
 
 Sender sender_of(Client& client) {
+    // Not the object of the program: what a request calls may destroy it, or open it on another
+    // server, before the next.
+    const kmipkit::detail::Bound<Client> bound(client);
     return Sender{
         client.version(),
-        [&client](const AnyRequest& any) {
-            return std::visit([&](const auto& request) { return client.send_raw(request); }, any);
+        [bound](const AnyRequest& any) {
+            const auto open = bound.lock();
+            return std::visit([&](const auto& request) { return open->send_raw(request); }, any);
         },
-        [&client] { return client.batch(); }};
+        [bound] { return bound.lock()->batch(); }};
 }
 
 Done run(const kmip_agility_guard* guard, const Sender& sender, const kmip_agility_task& task) {
@@ -412,8 +416,12 @@ kmip_bytes c_bytes(const std::optional<std::vector<std::uint8_t>>& bytes) noexce
     return bytes ? c_bytes(std::span(*bytes)) : kmip_bytes{nullptr, 0};
 }
 
-std::optional<std::vector<std::uint8_t>> c_item(const std::optional<Item>& item) {
-    return item ? std::optional(item->encode(Encoding::Ttlv)) : std::nullopt;
+kmip_bytes c_bytes(const std::optional<Secret>& bytes) noexcept {
+    return bytes ? c_bytes(bytes->span()) : kmip_bytes{nullptr, 0};
+}
+
+std::optional<Secret> c_item(const std::optional<Item>& item) {
+    return item ? std::optional<Secret>(item->encode(Encoding::Ttlv)) : std::nullopt;
 }
 
 CEncrypted::CEncrypted(const Encrypted& data)

@@ -78,6 +78,7 @@ public record DiscoverVersionsResponse(
      */
     void write(Marshal marshal, MemorySegment structure) {
         marshal.items(structure, PROTOCOL_VERSIONS, protocolVersions);
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

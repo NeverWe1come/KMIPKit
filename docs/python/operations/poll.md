@@ -96,7 +96,7 @@ then.
 
 | Field | Type | What it is |
 |---|---|---|
-| `asynchronous_correlation_value` | `Bytes \| None` | *Asynchronous Correlation Value* of the request polled. |
+| `asynchronous_correlation_value` | `Bytes \| None` | **Required.** *Asynchronous Correlation Value* of the request polled. |
 
 ## The response
 

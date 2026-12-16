@@ -16,8 +16,8 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
  *
  * A copy in Java of what the library read: nothing in it points to memory of the library. The bytes it holds may be secret (a key, a plaintext): its {@code toString} only says how many there are.
  *
- * @param objectType <em>Object Type</em> of the object created. Values of {@link io.github.kmipkit.spec.ObjectType}; 0 if absent.
- * @param uniqueIdentifier <em>Unique Identifier</em> of the object created. Null if absent.
+ * @param objectType <em>Object Type</em> of the object created. Values of {@link io.github.kmipkit.spec.ObjectType}.
+ * @param uniqueIdentifier <em>Unique Identifier</em> of the object created.
  * @param rawTtlv the response message as it arrived, if it was TTLV; null otherwise
  * @param rawJson the response message as it arrived, if it was JSON; null otherwise
  * @param rawXml the response message as it arrived, if it was XML; null otherwise
@@ -83,6 +83,7 @@ public record CreateResponse(
     void write(Marshal marshal, MemorySegment structure) {
         marshal.integer(structure, OBJECT_TYPE, objectType);
         marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "CreateResponse.uniqueIdentifier");
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

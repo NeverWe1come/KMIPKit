@@ -25,9 +25,10 @@
 //! as `<TTLV tag="0x540001" ...>`. [`Naming`] chooses the other forms the
 //! Profiles allow.
 
+use super::describe::holds_secrets;
 use super::{
     Error, Naming, Syntax, check_name, parse_item_type, parse_tag, quoted_name, tag_hex, tag_label,
-    tag_name, value_from_text, value_text,
+    tag_name, value_from_text, value_text, why_not,
 };
 use crate::spec::{Enumeration, ItemType, Tag};
 use crate::ttlv::{Limits, TagId, Ttlv, Value};
@@ -77,7 +78,7 @@ pub fn decode_naming(text: &str, limits: &Limits, names: &Naming) -> Result<Ttlv
     }
     let document = roxmltree::Document::parse(text)
         .map_err(|e| Error::new("", format!("invalid XML: {e}")))?;
-    read_item(document.root_element(), 1, limits.depth(), "", names)
+    read_item(document.root_element(), 1, limits.depth(), "", names, false)
 }
 
 // --- Encoding -------------------------------------------------------------------
@@ -165,6 +166,7 @@ fn read_item(
     max_depth: usize,
     parent: &str,
     names: &Naming,
+    inside: bool,
 ) -> Result<Ttlv, Error> {
     let name = node.tag_name();
     let here = join(parent, name.name());
@@ -213,10 +215,18 @@ fn read_item(
         if value_attr.is_some() {
             return Err(Error::new(&path, "a structure cannot have a value"));
         }
+        let inside = holds_secrets(tag, inside);
         let mut children = Vec::new();
         for child in node.children() {
             if child.is_element() {
-                children.push(read_item(child, depth + 1, max_depth, &path, names)?);
+                children.push(read_item(
+                    child,
+                    depth + 1,
+                    max_depth,
+                    &path,
+                    names,
+                    inside,
+                )?);
             } else {
                 reject_text(child, &path)?;
             }
@@ -232,7 +242,7 @@ fn read_item(
     }
     let text = value_attr.ok_or_else(|| Error::new(&path, "missing value attribute"))?;
     let value = value_from_text(tag, item_type, text, Syntax::Xml, names)
-        .map_err(|m| Error::new(&path, m))?;
+        .map_err(|m| Error::new(&path, why_not(tag, item_type, inside, m)))?;
     Ok(Ttlv::new(tag, value))
 }
 

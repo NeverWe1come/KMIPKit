@@ -78,6 +78,7 @@ public record CreateSplitKeyResponse(
      */
     void write(Marshal marshal, MemorySegment structure) {
         marshal.ids(structure, UNIQUE_IDENTIFIERS, uniqueIdentifiers, "CreateSplitKeyResponse.uniqueIdentifiers");
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

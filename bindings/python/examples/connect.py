@@ -14,9 +14,9 @@ import os
 import sys
 from collections.abc import Sequence
 
-from _common import name_of, report
+from _common import name_of, report, trace
 
-from kmipkit import Client, KmipError, Options
+from kmipkit import Client, KmipError, Options, Profile
 from kmipkit.constants import QueryFunction, Tag
 
 
@@ -47,6 +47,12 @@ def example() -> None:
     #   options.groups = "X25519MLKEM768:x25519"    a post-quantum key exchange first
     if "KMIP_PORT" in os.environ:
         options.port = int(os.environ["KMIP_PORT"])
+    # What the server needs beyond KMIP, and every message as text.
+    if os.environ.get("KMIP_PROFILE"):
+        product, _, release = os.environ["KMIP_PROFILE"].rpartition(" ")
+        options.profile = Profile.find(product, release)
+    if os.environ.get("KMIP_TRACE"):
+        options.trace = trace
 
     # Connecting agrees on the newest KMIP version both ends speak. The
     # connection is closed when the `with` block ends.

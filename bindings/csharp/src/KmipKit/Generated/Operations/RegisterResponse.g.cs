@@ -30,7 +30,6 @@ public sealed class RegisterResponse : Response, IEquatable<RegisterResponse>
 
     /// <summary>
     /// *Unique Identifier* of the object registered.
-    /// Null if absent.
     /// </summary>
     public Id? UniqueIdentifier { get; }
 
@@ -63,6 +62,7 @@ public sealed class RegisterResponse : Response, IEquatable<RegisterResponse>
     {
         var ptr = (NativeStruct*)pointer;
         ptr->UniqueIdentifier = arena.WriteId(UniqueIdentifier, "RegisterResponse.UniqueIdentifier");
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>

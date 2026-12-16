@@ -115,7 +115,7 @@ public sealed class ClientOptions
     /// <summary>Message wire encoding (default: <see cref="Encoding.Ttlv"/>).</summary>
     public Encoding? Encoding { get; set; }
 
-    /// <summary>KMIP versions to accept (empty negotiates the newest common version).</summary>
+    /// <summary>KMIP versions to accept (empty negotiates the one the server prefers).</summary>
     public IReadOnlyList<KmipVersion> Versions => _versions;
 
     /// <summary>Per-read/write timeout. Null uses default (30 s); negative waits forever; zero is refused.</summary>

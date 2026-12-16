@@ -78,7 +78,7 @@ ABI number: within one ABI,
 
 - the numbers of the statuses and of the constants never change;
 - a function keeps its name and its signature;
-- a structure only grows at its end, and only one that starts with `size`
+- a structure only grows at its end, past the padding it had there, and only one that starts with `size`
   (every structure a pointer is passed to; the values inside one,
   `kmip_bytes`, `kmip_id`, `kmip_data` and the lists, never change).
 

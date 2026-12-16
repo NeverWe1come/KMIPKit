@@ -77,6 +77,7 @@ public record GetConstraintsResponse(
      */
     void write(Marshal marshal, MemorySegment structure) {
         marshal.item(structure, CONSTRAINTS, constraints);
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

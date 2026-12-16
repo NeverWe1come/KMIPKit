@@ -194,6 +194,9 @@ A `Handler` is subclassed with the methods of the operations to answer:
 | `on_query(request, version, response)` | a `QueryRequest`, the KMIP version (a `Version`), and the library's answer | return `None`, or another `QueryResponse` ([below](#customising-the-query-answer)) | raise `Refusal` |
 | `on_message(version)` | the KMIP version (a `Version`) of each message the server sends, before the methods above are called for its requests | return | nothing to refuse: an exception is logged, and the serving goes on |
 
+- The methods are functions, not coroutines (`async def`): a `TypeError`
+  when the handler is given. One that returns an awaitable refuses the
+  request, since nobody would await it.
 - A method the handler does not define is refused as not supported (*Put*,
   *Notify*) or answered by the library (*Query*, *Discover Versions*).
 - What a method receives is a copy in Python's memory: it can be kept

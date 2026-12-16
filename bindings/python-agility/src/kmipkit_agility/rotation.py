@@ -34,7 +34,7 @@ from kmipkit.operations import (
 
 from . import _ffi
 from ._ffi import lib
-from ._owned import Owned, c_text, known, made
+from ._owned import Owned, c_text, known, made, read_item, whole
 from .errors import INTERNAL, SENDING, AgilityError, SignatureCheck, check, checks_of
 from .migration import Encrypted, KeySignature, encrypted_of, signature_of
 
@@ -68,8 +68,9 @@ class RotationProblemKind(Enum):
     NOT_MARKED = "not marked"
     #: Something could not be read, so it is not known to be right.
     UNREAD = "unread"
-    #: Of a migration: the server made a key that is not what the recipe
-    #: says. The name was not moved to it.
+    #: The server made a key that is not what the recipe says, or answered
+    #: with the one to replace. A rotation neither activates nor marks it; a
+    #: migration does not move the name to it.
     NOT_AS_RECIPE = "not as recipe"
     #: Of a migration: the links between the two keys could not be written,
     #: or one has another: another program replaces the key too. The name was
@@ -231,16 +232,14 @@ def run(
     task that only some have. An order to stop is raised once the request
     under way has its answer, with the rotation or the migration, if the new
     key was made, in its attribute `rotated`."""
-    for number in (offset or 0, page_size):
-        if not 0 <= number < 1 << 32:
-            raise ValueError(f"not a number from 0 to 2^32 - 1: {number}")
+    after = None if offset is None else pointer(c_uint32(whole(offset, "offset")))
     task = _ffi.Task(
         size=sizeof(_ffi.Task),
         kind=kind,
-        page_size=page_size,
+        page_size=whole(page_size, "page_size"),
         recipe=c_text(recipe),
         name=c_text(name),
-        offset=None if offset is None else pointer(c_uint32(offset)),
+        offset=after,
         **fields,
     )
     done: Done | None = None
@@ -392,7 +391,11 @@ def _tell(steps: c_void_p, payload: bytes | None, failure: BaseException | None)
     """Gives the library an answer, or why there is none."""
     told = None
     if failure is not None:
-        told = (str(failure) or type(failure).__name__).replace("\0", "").encode("utf-8", "replace")
+        try:
+            text = str(failure) or type(failure).__name__
+        except BaseException:  # noqa: BLE001 - the library has to be told all the same
+            text = type(failure).__name__
+        told = text.replace("\0", "").encode("utf-8", "replace")
     lost = isinstance(failure, KmipError) and failure.is_connection_failure
     lib().kmip_agility_steps_answer(steps, payload, len(payload or b""), told, lost)
 
@@ -415,8 +418,8 @@ def _request(step: _ffi.Step) -> Request[Any]:
     error: without it the request would ask for something else."""
     operation, key = step.operation, _text(step.unique_identifier)
     offset = step.offset if step.has_offset else None
-    items = list(Item.decode(string_at(step.items, step.items_len)))
-    fields = {field.tag: field for field in Item.decode(string_at(step.fields, step.fields_len))}
+    items = list(read_item(step.items, step.items_len))
+    fields = {field.tag: field for field in read_item(step.fields, step.fields_len)}
 
     def taken(tag: Tag) -> bytes | None:
         # One of another type is left, and so is not known.

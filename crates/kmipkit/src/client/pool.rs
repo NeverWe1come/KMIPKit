@@ -244,9 +244,11 @@ impl Pool {
         // returns: on an error, and on a panic unwinding through here (a
         // trace function that panics while the connection is opened).
         let slot = Slot(Some(&self.shared));
-        let client = builder.connect()?;
+        let mut client = builder.connect()?;
         slot.filled();
-        self.lock().version.get_or_insert(client.version());
+        // The first of several opened at once decides for them all.
+        let version = *self.lock().version.get_or_insert(client.version());
+        client.speak(version);
         Ok(self.lend(client))
     }
 
@@ -254,6 +256,7 @@ impl Pool {
         // Made first: if the logger panics, dropping it gives the
         // connection back.
         let lent = PooledClient {
+            conn: client.core.calls.conn(),
             client: Some(client),
             shared: Arc::clone(&self.shared),
         };
@@ -269,8 +272,8 @@ impl Pool {
 }
 
 /// A connection [`Pool::next`] counted and [`Pool::open`] has not opened
-/// yet: dropping it takes it off the count, unless [`Slot::filled`] has
-/// said that the connection is open.
+/// yet, or that did not come back: dropping it takes it off the count,
+/// unless [`Slot::filled`] has said that the connection is open.
 struct Slot<'a>(Option<&'a Shared>);
 
 impl Slot<'_> {
@@ -343,6 +346,9 @@ impl fmt::Debug for Pool {
 /// thread shares, and a call that needs others says so itself.
 pub struct PooledClient {
     client: Option<Client>,
+    /// The number of the client lent: another put in its place
+    /// (`std::mem::swap`) may be of another server, and is not taken back.
+    conn: u64,
     shared: Arc<Shared>,
 }
 
@@ -363,6 +369,11 @@ impl DerefMut for PooledClient {
 impl Drop for PooledClient {
     fn drop(&mut self) {
         if let Some(mut client) = self.client.take() {
+            if client.core.calls.conn() != self.conn {
+                // The connection lent is elsewhere: another may be opened.
+                drop(Slot(Some(&self.shared)));
+                return;
+            }
             // What its borrower changed on it (a trace, a credential, a
             // vendor) was the borrower's: the next one gets a client as the
             // pool makes them.

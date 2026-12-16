@@ -364,8 +364,9 @@ the data of the error, which belongs to it:
 | `KMIP_AGILITY_STATUS_WRONG_DATA` | What the server encrypted is not the same data, or has no tag: keep the old. |
 | `KMIP_AGILITY_STATUS_NOT_VERIFIED` | The signatures are not what was asked for. `kmip_agility_error_check(error, index)` is what each is (`KMIP_AGILITY_CHECK_VALID`, `_INVALID`, `_DENIED`, `_UNKNOWN`; 0 if it was not looked at, being one key or one signature twice, or two keys of the same algorithm and length), and `kmip_agility_error_check_why` why. Take any other number as not known. |
 
-A migration has three kinds of problem more:
-`KMIP_AGILITY_PROBLEM_NOT_AS_RECIPE`, `_NOT_LINKED` and `_OTHER_NAMES`
+A migration has two kinds of problem more than a rotation,
+`KMIP_AGILITY_PROBLEM_NOT_LINKED` and `_OTHER_NAMES`; both have
+`KMIP_AGILITY_PROBLEM_NOT_AS_RECIPE`, a new key that is not what was asked for
 ([what to do with each](../agility.md#replacing-a-key)). With
 `KMIP_AGILITY_PROBLEM_NAME_NOT_MOVED` it stopped before its end: call it
 again. If the request that makes the key fails without an answer, the server

@@ -101,6 +101,7 @@ public record EncryptResponse(
         marshal.bytes(structure, IV_COUNTER_NONCE, ivCounterNonce);
         marshal.bytes(structure, CORRELATION_VALUE, correlationValue);
         marshal.bytes(structure, AUTHENTICATED_ENCRYPTION_TAG, authenticatedEncryptionTag);
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

@@ -77,6 +77,26 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   sizes: before, a polled key was printed whole.
 - The client's TLS handshake is bounded as a whole by the `timeout`, as the
   asynchronous client's was.
+- **Breaking:** `KeyValue::Wrapped` holds a `Secret<Vec<u8>>`: with the
+  *Wrapping Method* *MAC/sign* the key in it is not encrypted.
+- In KMIP 2.x, a batch fails if an answer to one of several requests, other
+  than a failure, has no *Unique Batch Item ID*, which the server must
+  return. Before, it was taken by its position, as
+  `IdentifierCheck::Off` still does.
+- An answer that names its object by something other than one identifier as
+  text (a *Name*, an index, two identifiers) is an `IdentifierMismatch`
+  when the request named the object by its identifier.
+- A response with a critical *Message Extension* is refused whole, as KMIP
+  says: the library understands none.
+- A message of KMIP 2.x with several requests, two of them with the same
+  *Unique Batch Item ID* or one without it, is neither written nor
+  performed.
+- *Get*, *Export*, *Register* and *Import* fail if the *Object Type* is not
+  that of the object they carry, and *Create Credential* if the object is
+  not a credential.
+- An HTTP answer other than 200 is an error as soon as its headers are read.
+- `{:?}` of a `Batch` and of `BatchResults` shows the operations and their
+  results, not the payloads.
 
 ### Fixed
 
@@ -118,6 +138,23 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   was written.
 - A request without its managed object is said to miss it in the *Request
   Payload*, not in the response.
+- `retire` of an object named by its *Name* (KMIP 3.0) revokes and destroys
+  the one whose state it read, also if the name passes to another meanwhile.
+- A client put in the place of one lent by a pool does not enter the pool,
+  and connections a pool opens at once all speak the version of the first.
+- A `Receipt` given to another batch, or to its results, is an error.
+- Two messages a server sends together in JSON or XML are both read by
+  `Client::serve` and by a `Listener`, which lost the second.
+- An answer a `Handler` gives that cannot be written leaves the roles as
+  they were.
+- A request hook cannot add an enumeration value the version does not have.
+- An HTTP status line must be one of HTTP/1.x with three digits.
+- An asynchronous call after one whose future was dropped has a number of
+  its own in the logs.
+- **Security**: the error of a JSON or XML value that cannot be read does not
+  repeat it where a secret goes; the logs and `{:?}` show an HTTP path
+  without its query; a text that is not UTF-8, and an answer whose future is
+  dropped while the connection closes, are erased.
 - *IV Length* is said to be in bits, as KMIP says (96 for GCM), not in bytes.
 
 ## [0.4.0] - 2026-12-12

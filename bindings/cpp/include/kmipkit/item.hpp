@@ -13,9 +13,11 @@
 #include "kmipkit/enums.hpp"
 #include "kmipkit/generated/constants.hpp"
 #include "kmipkit/secret.hpp"
-#include "kmipkit/types.hpp"
 
 namespace kmipkit {
+
+struct Naming;
+struct ProtocolVersion;
 
 /// A KMIP TTLV item (structure, scalar, text string, byte string, date/time, etc.).
 ///
@@ -155,3 +157,6 @@ private:
 };
 
 } // namespace kmipkit
+
+// What is declared above. After Item, which its types own.
+#include "kmipkit/types.hpp"

@@ -58,6 +58,23 @@ class SafetyTest {
         invalid(() -> Item.link(LinkType.REPLACED_OBJECT_LINK, "id\0", KmipVersion.V2_1));
     }
 
+    /** UTF-8 would have a question mark for it, and so name another object. */
+    @Test
+    void aTextWithHalfOfASurrogatePairIsRefused() {
+        try (Client client = loopBack(new Handler())) {
+            for (String half : List.of("a\ud83d", "\ude00a", "\ude00\ud83d")) {
+                KmipException id = invalid(() -> client.validateRequest(new GetRequest().uniqueIdentifier(half)));
+                assertTrue(id.getMessage().contains("GetRequest.uniqueIdentifier"), id.getMessage());
+            }
+            client.validateRequest(new GetRequest().uniqueIdentifier("a\ud83d\ude00"));
+        }
+        invalid(() -> Item.text(Tag.NAME_VALUE, "a\ud83d").encode(Encoding.TTLV));
+        // Of a message only to be read, it is replaced.
+        try (Marshal marshal = new Marshal()) {
+            assertEquals("a?", Read.cText(marshal.cText("a\ud83d")));
+        }
+    }
+
     /** C takes them unsigned: a negative size would be no limit at all, and 65536 would be 0. */
     @Test
     void aNumberCWouldTakeForAnotherIsRefused() {
@@ -103,6 +120,19 @@ class SafetyTest {
             assertEquals("mine", answer.vendorIdentification());
             assertTrue(answer.operations() == null || answer.operations().isEmpty(),
                 "operations: " + answer.operations());
+        }
+    }
+
+    @Test
+    void theExtensionsOfAQueryAnswerAreSent() {
+        Handler handler = new Handler().onQuery((query, version, answer) -> new QueryResponse(
+            answer.operations(), null, null, null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null, null, List.of(Item.text(0x540001, "ours")), null));
+        try (Client client = loopBack(handler)) {
+            List<Item> extensions = client.query(QUERY).extensions();
+            assertEquals(1, extensions.size());
+            assertEquals(0x540001, extensions.get(0).tag());
+            assertEquals("ours", extensions.get(0).textValue());
         }
     }
 

@@ -71,6 +71,8 @@ the binary interface it was generated for (`Abi.AbiVersion`).
 
 ### Fixed
 
+- The documentation said that connecting agrees on the newest version both ends
+  speak: it is the one the server prefers.
 - `AsyncPool.Dispose()` and `DisposeAsync()` were refused in any function the
   library calls, such as a trace of a `Client`. Now only in those an `AsyncPool`
   calls and in a `LogSink`, where they could wait for themselves.
@@ -91,6 +93,9 @@ the binary interface it was generated for (`Abi.AbiVersion`).
 - **Security**: `Item.ToString()` hides what the library hides: everything inside a
   *Credential Value* but who it is for, and the texts and numbers that stand
   where a secret goes.
+- The `Extensions` of the answer a `Handler` gives to a *Query* are sent: they
+  were left out.
+- The documentation of the fields says *absent* only of those that may be.
 - **Security**: a `Client`, a pool or another handle disposed by two threads at
   once while a call ran could be freed twice.
 - **Security**: a list of a request another thread adds to while it is sent could

@@ -748,11 +748,13 @@ impl Sources {
 }
 
 /// Whether a field of a request must be given: its Rust type has no way to
-/// say that it is not.
+/// say that it is not. (Bytes have no list that may be empty: without them
+/// the request is refused.)
 fn required(rust_type: &str) -> bool {
-    !["Option<", "Vec<", "Attributes", "bool"]
-        .iter()
-        .any(|start| rust_type.starts_with(start))
+    rust_type == "Vec<u8>"
+        || !["Option<", "Vec<", "Attributes", "bool"]
+            .iter()
+            .any(|start| rust_type.starts_with(start))
 }
 
 /// The structures of the header with the type of each field, and what it
@@ -1108,6 +1110,16 @@ fn entry(node: Node) -> Result<Entry, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_has_no_way_to_be_absent_is_required() {
+        for rust_type in ["Vec<u8>", "Enumerated<ObjectType>", "i32", "Identifier"] {
+            assert!(required(rust_type), "{rust_type}");
+        }
+        for rust_type in ["Option<Vec<u8>>", "Vec<Vec<u8>>", "Vec<Attribute>", "bool"] {
+            assert!(!required(rust_type), "{rust_type}");
+        }
+    }
 
     #[test]
     fn the_texts_are_read() {

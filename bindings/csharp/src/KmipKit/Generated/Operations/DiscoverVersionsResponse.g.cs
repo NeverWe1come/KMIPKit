@@ -65,6 +65,7 @@ public sealed class DiscoverVersionsResponse : Response, IEquatable<DiscoverVers
     {
         var ptr = (NativeStruct*)pointer;
         ptr->ProtocolVersions = arena.WriteItems(ProtocolVersions);
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="ProtocolVersions"/> replaced.</summary>

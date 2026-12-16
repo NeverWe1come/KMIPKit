@@ -52,7 +52,9 @@ server, and *Re-key* moves it to the new key. What we measured:
    problems, each with a kind and a text with the identifier of the key. One
    is that the new key did not get the name: another program rotated the key
    first, or the server does not move names. Both keys of a pair are looked
-   at.
+   at, before and after: a pair whose public key the server does not say is
+   not rotated. A new key that is not what the recipe says, or that is the old
+   one, is a problem too, and is neither activated nor marked.
 4. **An overlap is the *Offset* of *Re-key***, if the program asks for one.
    KMIP moves the *Name* at once all the same, so until the offset passes
    the name leads to a key that is not *Active*, and `key` says there is

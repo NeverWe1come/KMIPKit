@@ -17,7 +17,7 @@ use kmipkit::protocol::Identifier;
 use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::message::RequestMessage;
 use kmipkit::protocol::operations::GetRequest;
-use kmipkit::spec::{Operation, Tag};
+use kmipkit::spec::{Enumeration, KeyFormatType, Operation, Tag};
 use kmipkit::ttlv::{Ttlv, Value};
 use kmipkit::{Client, Error, ErrorKind, Version};
 use servers::{Server, serve};
@@ -225,6 +225,24 @@ fn a_field_added_that_the_version_does_not_have_fails_before_anything_is_sent() 
     let error = client.create_aes_key(256).send().unwrap_err();
     assert!(matches!(error, Error::InvalidRequest(_)), "{error:?}");
     assert!(error.to_string().contains("Object Group"), "{error}");
+
+    // Nor is a value of an enumeration that came later sent in an older one.
+    let mut client = Client::over(shared.clone(), Version::V2_1);
+    client.set_request_hook(|message| {
+        let mut filled = message.clone();
+        for field in &mut filled.batch_items[0].payload {
+            if let Value::Structure(attributes) = &mut field.value {
+                attributes.push(Ttlv::new(
+                    Tag::KeyFormatType,
+                    Value::Enumeration(KeyFormatType::SeedPrivateKey.value()),
+                ));
+            }
+        }
+        Verdict::Fill(filled)
+    });
+    let error = client.create_aes_key(256).send().unwrap_err();
+    assert!(matches!(error, Error::InvalidRequest(_)), "{error:?}");
+    assert!(error.to_string().contains("Key Format Type"), "{error}");
     assert!(shared.0.lock().unwrap().received.is_empty());
 }
 

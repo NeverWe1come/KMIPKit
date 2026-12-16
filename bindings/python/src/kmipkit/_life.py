@@ -8,6 +8,9 @@ A `Life` counts the calls in progress on the handle, by thread, so that:
   library is running for it: a trace, a transport, a handler) raises
   `RuntimeError`, and so does closing from there, which would free the
   handle the library is using;
+- the handle is freed once, whoever closes it at the same time: every `close`
+  returns when it is freed, but one from a function that freeing it calls (the
+  `close` of a transport), which does nothing;
 - the finalizer, which runs when the object is collected or when the
   interpreter exits, never waits long and never frees a handle in use (a
   daemon thread may still be in a call at exit): then the handle is left to
@@ -22,10 +25,40 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from ctypes import c_void_p
+from typing import NoReturn
 
 # How long a finalizer waits for the lock of a handle: it is only held for
 # moments, but a finalizer must never block the exit.
 _FINALIZER_WAIT = 1.0
+
+
+class Uncopied:
+    """An object that holds a handle: a copy would use it without what keeps it
+    alive, nor the functions C calls for it."""
+
+    def __reduce_ex__(self, protocol: object) -> NoReturn:
+        raise TypeError(f"a {type(self).__name__} cannot be copied nor pickled")
+
+
+@contextmanager
+def received(free: Callable[[int], None]) -> Iterator[c_void_p]:
+    """Where C puts a handle, freed if an exception comes before `taken` gives
+    it an owner: one a signal raises (Ctrl+C) comes as soon as C returns."""
+    out = c_void_p()
+    try:
+        yield out
+    except BaseException:
+        if out.value:
+            free(out.value)
+        raise
+
+
+def taken(out: c_void_p) -> int:
+    """The handle in `out`, for its owner."""
+    handle, out.value = out.value, None
+    assert handle is not None
+    return handle
 
 
 class Life:
@@ -48,11 +81,25 @@ class Life:
         self._held = 0
         self._threads: set[int] = set()
         self._closing = False
-        self._freeing = False
+        # The thread that is freeing the handle.
+        self._freer: int | None = None
 
     @property
     def closed(self) -> bool:
         return self.handle is None or self._closing
+
+    @property
+    def freed(self) -> bool:
+        """Whether the library calls nothing for it any more."""
+        return self.handle is None
+
+    @property
+    def here(self) -> bool:
+        """Whether this thread is in a call on it, or is freeing it: in a
+        function the library calls for it."""
+        me = threading.get_ident()
+        with self._state:
+            return me in self._threads or me == self._freer
 
     @contextmanager
     def call(self) -> Iterator[int]:
@@ -102,27 +149,29 @@ class Life:
 
     def close(self) -> bool:
         """Stops new calls, waits for those in progress (and what is held) and
-        frees the handle; False if it was already. Not from inside a call on
-        it."""
-        self._outside(threading.get_ident())
+        frees the handle; False if it was already, or this is a function that
+        freeing it calls. Not from inside a call on it."""
+        me = threading.get_ident()
+        self._outside(me)
         with self._state:
-            self._closing = True
-            while self._freeing:
-                self._state.wait()
-            if self.handle is None:
+            if self._freer == me:
                 return False
-            while self._calls or self._held:
+            self._closing = True
+            self._state.notify_all()
+            # All in one wait: while it waits for a call, another thread may
+            # begin to free it.
+            while self._freer is not None or self._calls or self._held:
                 self._state.wait()
             if self.handle is None:
                 return False
             handle = self.handle
-            self._freeing = True
+            self._freer = me
         try:
             self._free(handle)
         finally:
             with self._state:
                 self.handle = None
-                self._freeing = False
+                self._freer = None
                 self._state.notify_all()
         return True
 
@@ -149,7 +198,7 @@ class Life:
         if not self._state.acquire(timeout=_FINALIZER_WAIT):
             return None
         try:
-            if self.handle is None or self._freeing or self._calls or self._held:
+            if self.handle is None or self._freer is not None or self._calls or self._held:
                 return None
             handle, self.handle = self.handle, None
         finally:

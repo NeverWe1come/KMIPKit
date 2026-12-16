@@ -58,7 +58,7 @@ How to use them: [connecting](connecting.md).
 | `https` | `False` | Send the messages in HTTPS POST requests, not straight over TLS. |
 | `https_path` | `None`: `/kmip` | The path of those requests. |
 | `encoding` | `0`: TTLV | `Encoding.TTLV`, `Encoding.JSON` or `Encoding.XML`. |
-| `versions` | empty: the newest that both have | The KMIP versions to accept (`Version`). One: that one, without asking the server. |
+| `versions` | empty: the one the server prefers | The KMIP versions to accept (`Version`). One: that one, without asking the server. |
 | `username` | `None` | The *Username* of a credential sent with every request. |
 | `password` | `None` | Its *Password*. Not in the `repr`. |
 | `connection` | `0`: persistent | `Connection.PERSISTENT`, or `Connection.PER_REQUEST`: one connection per request. |

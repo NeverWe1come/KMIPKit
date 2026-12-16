@@ -15,7 +15,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 /**
  * The request payload of <em>Check</em>.
  *
- * Every field starts absent (null, or 0 for an enumeration); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link CheckResponse}.
+ * Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link CheckResponse}.
  */
 @SuppressWarnings("unused")
 public final class CheckRequest extends Request<CheckResponse> {
@@ -37,7 +37,7 @@ public final class CheckRequest extends Request<CheckResponse> {
     private Integer cryptographicUsageMask;
     private Integer leaseTime;
 
-    /** A request with every field absent. */
+    /** A request with every field unset. */
     public CheckRequest() {}
 
     /**

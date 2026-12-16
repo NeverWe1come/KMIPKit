@@ -288,5 +288,9 @@ fn array<const N: usize>(bytes: &[u8]) -> [u8; N] {
 }
 
 fn utf8(bytes: &[u8], at: usize) -> Result<String, DecodeError> {
-    String::from_utf8(bytes.to_vec()).map_err(|_| DecodeError::at(at, DecodeErrorKind::InvalidUtf8))
+    // Checked before it is copied: the copy in the error of `from_utf8` would
+    // not be erased.
+    std::str::from_utf8(bytes)
+        .map(str::to_string)
+        .map_err(|_| DecodeError::at(at, DecodeErrorKind::InvalidUtf8))
 }

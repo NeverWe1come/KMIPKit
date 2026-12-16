@@ -176,11 +176,11 @@ pub use validate::{ValidateRequest, ValidateResponse};
 
 pub use raw::{Raw, RawMessages};
 
-use super::Error;
 use super::fields::{Reader, Result};
 use super::objects::ManagedObject;
+use super::{Enumerated, Error};
 use crate::Version;
-use crate::spec;
+use crate::spec::{self, ObjectType, Tag};
 use crate::ttlv::Ttlv;
 
 /// The payload of a request or of a response.
@@ -225,6 +225,22 @@ pub trait Operation: Payload {
     const OPERATION: spec::Operation;
     /// The payload of a successful response.
     type Response: Response;
+}
+
+/// Checks that the *Object Type* a payload declares is that of the
+/// object it carries. A type of a vendor is not known here.
+fn check_object_type(declared: Enumerated<ObjectType>, object: &ManagedObject) -> Result<()> {
+    let carried = object.object_type();
+    if declared.known().is_some_and(|declared| declared != carried) {
+        return Err(Error::Invalid {
+            tag: Tag::ObjectType.into(),
+            reason: format!(
+                "it is {declared}, and the object is a {}",
+                Enumerated::Known(carried)
+            ),
+        });
+    }
+    Ok(())
 }
 
 /// Reads the managed object of a payload ("Any Object" in the

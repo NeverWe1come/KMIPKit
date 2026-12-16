@@ -6,6 +6,20 @@
 using namespace kmipkit;
 using namespace kmipkit::test;
 
+namespace {
+
+/// Answers in the process, and counts.
+struct Counted : LoopBack {
+    explicit Counted(int& count) : asked(count) {}
+    std::vector<std::uint8_t> exchange(std::span<const std::uint8_t> request) override {
+        ++asked;
+        return LoopBack::exchange(request);
+    }
+    int& asked;
+};
+
+} // namespace
+
 int main() {
     auto server = TestServer::start();
 
@@ -95,6 +109,39 @@ int main() {
             (void)error_of([&] {
                 (void)client.register_object(Structures::name("not a managed object"));
             });
+        }},
+        {"a_call_is_sent_where_it_was_made", [&] {
+            int here = 0;
+            int there = 0;
+            // The client is gone before the call is sent.
+            auto late = Client::over(std::make_unique<Counted>(here)).destroy("k");
+            (void)error_of([&] { (void)late.send(); });
+            (void)error_of([&] { (void)late.preview(); });
+            (void)error_of([&] { late.validate(); });
+            auto later = AsyncPool::open(server.tls_options(), 1).destroy("k");
+            (void)error_of([&] { (void)later.send().get(); });
+
+            // Moved, it is the same client; another in its place is not.
+            auto client = Client::over(std::make_unique<Counted>(here));
+            auto call = client.destroy("k");
+            {
+                const Client moved = std::move(client);
+                client = Client::over(std::make_unique<Counted>(there));
+                const int before = here;
+                (void)error_of<ServerError>([&] { (void)call.send(); }, ErrorKind::Server);
+                KMIP_CHECK_EQ(here, before + 1);
+            }
+            (void)error_of([&] { (void)call.send(); });
+            KMIP_CHECK(client.is_open());
+            KMIP_CHECK_EQ(there, 0);
+
+            // Cancelled, nothing is sent.
+            std::stop_source stopped;
+            stopped.request_stop();
+            const auto cancelled = error_of<TimeoutError>(
+                [&] { (void)client.destroy("k").send(stopped.get_token()); }, ErrorKind::Timeout);
+            KMIP_CHECK(cancelled.nothing_was_sent());
+            KMIP_CHECK_EQ(there, 0);
         }},
         {"calls_carry_what_they_are_given", [&] {
             auto client = Client::over(std::make_unique<LoopBack>());

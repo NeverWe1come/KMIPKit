@@ -50,7 +50,8 @@ def reencrypt(client: Client, old: str, new: str) -> None:
     #    stored.
     plaintext = b"the payroll of December"
     stored = client.encrypt(old, plaintext)
-    assert stored.data is not None
+    if stored.data is None:
+        raise SystemExit("the server encrypted nothing")
 
     # 2. One message: decrypt with the old key, and encrypt with the new one
     #    what that decrypt produced. `DataSource.output_of(Data.DECRYPT)`
@@ -72,11 +73,13 @@ def reencrypt(client: Client, old: str, new: str) -> None:
     results = client.send_batch(batch)
     # [/batch]
 
-    came_back = results.get(decrypted).data is not None
-    print(f"the plaintext came back: {str(came_back).lower()}")
+    if results.get(decrypted).data is not None:
+        raise SystemExit("the server does not keep the plaintext to itself")
+    print("the plaintext came back: false")
     # What decrypting it needs is kept: the ciphertext, its IV and its tag.
     rewrapped = results.get(encrypted)
-    assert rewrapped.data is not None
+    if rewrapped.data is None:
+        raise SystemExit("the server encrypted nothing")
     print(f"encrypted again with the new key: {len(rewrapped.data)} bytes")
 
     # 3. The new ciphertext opens with the new key; the old key can now be
@@ -87,7 +90,8 @@ def reencrypt(client: Client, old: str, new: str) -> None:
         iv_counter_nonce=rewrapped.iv_counter_nonce,
         authenticated_encryption_tag=rewrapped.authenticated_encryption_tag,
     ).data
-    assert opened == plaintext
+    if opened != plaintext:
+        raise SystemExit("the new key does not give the plaintext back")
     print(f"the new key opens it: {opened.decode()}")
 
 

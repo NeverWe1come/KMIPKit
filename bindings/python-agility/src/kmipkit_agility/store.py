@@ -4,19 +4,18 @@ from __future__ import annotations
 
 import contextlib
 import os
-import threading
-import weakref
 from collections.abc import Callable, Sequence
 from ctypes import byref, c_char_p, c_void_p, sizeof
 from dataclasses import KW_ONLY, dataclass
 from datetime import timedelta
 from enum import IntEnum
+from typing import Any
 
 from kmipkit.constants import Version
 
 from . import _ffi
 from ._ffi import lib
-from ._owned import Inside, Owned, known, made
+from ._owned import Listening, Owned, expect, known, made, tell, whole
 from ._owned import c_text as _c
 from .errors import check
 from .guard import Guard, Mode, fits
@@ -69,7 +68,7 @@ class Connection:
             ca_file=_c(self.ca_file),
             certificate_file=_c(self.certificate_file),
             key_file=_c(self.key_file),
-            version=0 if self.version is None else int(self.version),
+            version=0 if self.version is None else whole(self.version, "version"),
             profile_product=_c(product),
             profile_version=_c(version),
             timeout_ms=_ms(self.timeout),
@@ -94,25 +93,34 @@ def load_profile_text(text: str) -> None:
 class Source(Owned):
     """Where a store reads its policies. A store takes it: it is used once."""
 
-    def __init__(self, handle: int) -> None:
-        super().__init__(handle, "kmip_agility_source_free")
+    def __init__(self) -> None:
+        raise TypeError("a Source is made with Source.folder(), kmip() or central()")
+
+    @classmethod
+    def _own(cls, handle: int) -> Source:
+        source = cls.__new__(cls)
+        Owned.__init__(source, handle, "kmip_agility_source_free")
+        return source
 
     @classmethod
     def folder(cls, path: str | os.PathLike[str]) -> Source:
         """Every `*.yaml` / `*.yml` file of the folder `path`, one policy each."""
-        return cls(made(lib().kmip_agility_source_folder, _c(path)))
+        return cls._own(made(lib().kmip_agility_source_folder, _c(path)))
 
     @classmethod
     def kmip(cls, connection: Connection, names: Sequence[str]) -> Source:
         """The policies `names`, kept as Opaque Objects of that name in a KMS."""
-        array = (c_char_p * len(names))(*[_c(name) for name in names])
-        return cls(made(lib().kmip_agility_source_kmip, byref(connection._c()), array, len(names)))
+        texts = [_c(name) for name in names]
+        array = (c_char_p * len(texts))(*texts)
+        return cls._own(
+            made(lib().kmip_agility_source_kmip, byref(connection._c()), array, len(texts))
+        )
 
     @classmethod
     def central(cls, connection: Connection) -> Source:
         """The policies a central server gives this program's certificate,
         pushed to it as they change (docs/agility/central-server.md)."""
-        return cls(made(lib().kmip_agility_source_central, byref(connection._c())))
+        return cls._own(made(lib().kmip_agility_source_central, byref(connection._c())))
 
 
 class Unavailable(IntEnum):
@@ -173,9 +181,12 @@ def _change(change: _ffi.Change) -> Change:
     )
 
 
-#: The functions of the stores let go by their own listener, on the store's
-#: thread: the library may still call one with the changes left of that refresh.
-_CALLED: list[object] = []
+def _told(number: int | None, pointer: Any) -> None:
+    tell(number, lambda: _change(pointer.contents))
+
+
+#: The function every store gives the library, alive as long as the module.
+_TOLD = _ffi.ChangeListener(_told)
 
 
 class Store(Owned):
@@ -215,24 +226,36 @@ class Store(Owned):
 
         Nothing is read yet: the first `guard()` raises `AgilityError` with
         `UNAVAILABLE` if the source cannot give its policies."""
+        expect(Source, source, "source")
         # Closing the source does nothing once the library has it.
-        with (
-            source,
-            keys_array(signed_by) as keys,
-            contextlib.nullcontext() if floor is None else floor._use() as floor_handle,
-        ):
+        with source:
+            if floor is not None:
+                expect(Policy, floor, "floor")
             shortest, longest = reconnect if reconnect is not None else (None, None)
             options = _ffi.StoreOptions(
                 size=sizeof(_ffi.StoreOptions),
                 every_ms=_ms(every),
-                floor=floor_handle,
-                signed_by=keys,
-                signed_by_count=len(signed_by),
                 reconnect_shortest_ms=_ms(shortest),
                 reconnect_longest_ms=_ms(longest),
                 remember_serials=_c(remember_serials),
-                when_unavailable=int(when_unavailable),
+                when_unavailable=whole(when_unavailable, "when_unavailable"),
             )
+            super().__init__(
+                self._made(source, options, floor, signed_by), "kmip_agility_store_free"
+            )
+        self._listening = Listening()
+
+    @staticmethod
+    def _made(
+        source: Source,
+        options: _ffi.StoreOptions,
+        floor: Policy | None,
+        signed_by: Sequence[TrustedKey],
+    ) -> int | None:
+        with (
+            keys_array(signed_by) as (options.signed_by, options.signed_by_count),
+            contextlib.nullcontext() if floor is None else floor._use() as options.floor,
+        ):
             handle = source._give_away()
             out = c_void_p()
             check(
@@ -240,15 +263,13 @@ class Store(Owned):
                     handle, byref(options), byref(out), error
                 )
             )
-        super().__init__(out.value, "kmip_agility_store_free")
-        self._listener: object = None
-        self._lock = threading.Lock()
-        self._inside = Inside()
+            return out.value
 
     def guard(self, mode: Mode = Mode.ENFORCE) -> Guard:
         """A guard of every policy of the store, in `mode`, which follows it."""
+        number = whole(mode, "mode")
         with self._use() as handle:
-            return Guard._of(made(lib().kmip_agility_store_guard, handle, int(mode)), self)
+            return Guard._of(made(lib().kmip_agility_store_guard, handle, number), self)
 
     def policies(self) -> list[Stored]:
         """Every policy it holds, with its fingerprint: copies, for the caller to close."""
@@ -283,11 +304,10 @@ class Store(Owned):
         connection for each check; the server is told `name`, what the KMS
         says it is and what it can do. The same name again replaces it. Only
         a store of `Source.central` is ever asked."""
+        given, kms = _c(name), connection._c()
         with self._use() as handle:
             check(
-                lambda error: lib().kmip_agility_store_check_with(
-                    handle, _c(name), byref(connection._c()), error
-                )
+                lambda error: lib().kmip_agility_store_check_with(handle, given, byref(kms), error)
             )
 
     def on_change(self, listener: Callable[[Change], None] | None) -> None:
@@ -297,30 +317,19 @@ class Store(Owned):
         may use its store (a refresh tells its changes on the same thread),
         but not change its own listener nor close the store (`AgilityError`
         with `INVALID_ARGUMENT`)."""
-        self._inside.refuse()
-        if listener is None:
-            function = _ffi.ChangeListener()
-        else:
-            inside, store = self._inside, weakref.ref(self)
 
-            def told(user: object, pointer: object) -> None:
-                del user
-                if store() is not None:
-                    # Nothing may cross into the library.
-                    with contextlib.suppress(Exception), inside:
-                        listener(_change(pointer.contents))  # type: ignore[attr-defined]
-                    if store() is None:
-                        _CALLED.append(function)
+        def give(number: int) -> None:
+            with self._use() as handle:
+                check(
+                    lambda error: lib().kmip_agility_store_on_change(handle, _TOLD, number, error)
+                )
 
-            function = _ffi.ChangeListener(told)
-        with self._use() as handle, self._lock:
-            check(lambda error: lib().kmip_agility_store_on_change(handle, function, None, error))
-            self._listener = function
+        self._listening.set(listener, give)
 
     def close(self) -> None:
         """Stops it and frees it, once the calls in progress on it end; its
         listener is called no more. Its guards keep the policies they had.
         From inside its listener, `AgilityError` with `INVALID_ARGUMENT`."""
-        self._inside.refuse()
-        super().close()
-        self._listener = None
+        self._listening.refuse_inside()
+        if self._held.free("Store"):
+            self._listening.forget()

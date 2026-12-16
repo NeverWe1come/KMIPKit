@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *Poll*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a PollResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a PollResponse.
 /// </summary>
 public sealed class PollRequest : Request<PollResponse>
 {
@@ -24,13 +24,11 @@ public sealed class PollRequest : Request<PollResponse>
 
     /// <summary>
     /// *Asynchronous Correlation Value* of the request polled.
-    /// Null if absent.
     /// </summary>
     public byte[]? AsynchronousCorrelationValue { get; set; }
 
     /// <summary>
     /// *Asynchronous Correlation Value* of the request polled.
-    /// Null if absent.
     /// </summary>
     public PollRequest WithAsynchronousCorrelationValue(byte[]? value)
     {

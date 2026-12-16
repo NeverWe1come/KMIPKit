@@ -102,7 +102,7 @@ static kmip_status finish_all(kmip_client *client, size_t *failed, kmip_error **
 
 | Field | Type | What it is |
 |---|---|---|
-| `asynchronous_correlation_value` | `kmip_bytes` | *Asynchronous Correlation Value* of the request to process. |
+| `asynchronous_correlation_value` | `kmip_bytes` | **Required.** *Asynchronous Correlation Value* of the request to process. |
 
 ## The response
 

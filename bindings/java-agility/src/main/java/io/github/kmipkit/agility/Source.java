@@ -41,14 +41,15 @@ public final class Source extends Owned {
      * @return the source
      */
     public static Source kmip(Connection connection, List<String> names) {
+        List<String> policies = List.copyOf(names);
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = arena.allocate(ADDRESS);
-            MemorySegment array = arena.allocate(ADDRESS, Math.max(1, names.size()));
-            for (int index = 0; index < names.size(); index++) {
-                array.setAtIndex(ADDRESS, index, Native.c(arena, names.get(index)));
+            MemorySegment array = arena.allocate(ADDRESS, Math.max(1, policies.size()));
+            for (int index = 0; index < policies.size(); index++) {
+                array.setAtIndex(ADDRESS, index, Native.c(arena, policies.get(index)));
             }
             Native.check(arena, error -> (int) Native.SOURCE_KMIP.invokeExact(
-                connection.toNative(arena), array, (long) names.size(), out, error));
+                connection.toNative(arena), array, (long) policies.size(), out, error));
             return new Source(out.get(ADDRESS, 0));
         }
     }

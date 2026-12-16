@@ -15,7 +15,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 /**
  * The request payload of <em>Put</em>.
  *
- * Every field starts absent (null, or 0 for an enumeration); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link PutResponse}.
+ * Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link PutResponse}.
  */
 @SuppressWarnings("unused")
 public final class PutRequest extends Request<PutResponse> {
@@ -40,12 +40,11 @@ public final class PutRequest extends Request<PutResponse> {
     private Item object;
     private Attributes attributes;
 
-    /** A request with every field absent. */
+    /** A request with every field unset. */
     public PutRequest() {}
 
     /**
      * <em>Unique Identifier</em> of the object.
-     * Null if absent.
      *
      * @return the value, as set
      */
@@ -55,7 +54,6 @@ public final class PutRequest extends Request<PutResponse> {
 
     /**
      * <em>Unique Identifier</em> of the object.
-     * Null if absent.
      *
      * @param value the value
      * @return this request
@@ -67,7 +65,6 @@ public final class PutRequest extends Request<PutResponse> {
 
     /**
      * <em>Unique Identifier</em> of the object.
-     * Null if absent.
      *
      * The same, from the text of the identifier.
      *
@@ -80,7 +77,7 @@ public final class PutRequest extends Request<PutResponse> {
 
     /**
      * <em>Put Function</em>: whether the object is new or replaces another.
-     * Values of {@link io.github.kmipkit.spec.PutFunction}; 0 if absent.
+     * Values of {@link io.github.kmipkit.spec.PutFunction}.
      *
      * @return the value, as set
      */
@@ -90,7 +87,7 @@ public final class PutRequest extends Request<PutResponse> {
 
     /**
      * <em>Put Function</em>: whether the object is new or replaces another.
-     * Values of {@link io.github.kmipkit.spec.PutFunction}; 0 if absent.
+     * Values of {@link io.github.kmipkit.spec.PutFunction}.
      *
      * @param value the value
      * @return this request
@@ -141,7 +138,6 @@ public final class PutRequest extends Request<PutResponse> {
     /**
      * The object.
      * The item of the object (Symmetric Key, Certificate...).
-     * Null if absent.
      *
      * @return the value, as set
      */
@@ -152,7 +148,6 @@ public final class PutRequest extends Request<PutResponse> {
     /**
      * The object.
      * The item of the object (Symmetric Key, Certificate...).
-     * Null if absent.
      *
      * @param value the value
      * @return this request

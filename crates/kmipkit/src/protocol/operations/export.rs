@@ -98,6 +98,7 @@ impl Response for ExportResponse {
 
 impl Payload for ExportResponse {
     fn encode(&self, version: Version) -> Result<Vec<Ttlv>> {
+        super::check_object_type(self.object_type, &self.object)?;
         let mut response = Writer::new(Tag::ResponsePayload, version)?;
         <Required<Enumerate<ObjectType>>>::put(&mut response, Tag::ObjectType, &self.object_type)?;
         <Required<Typed<Identifier>>>::put(
@@ -130,6 +131,7 @@ impl Payload for ExportResponse {
             unread_attributes: Vec::new(),
         };
         response.finish()?;
+        super::check_object_type(decoded.object_type, &decoded.object)?;
         Ok(decoded)
     }
 }
