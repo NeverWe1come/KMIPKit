@@ -17,6 +17,7 @@ use common::{folder, write};
 use kmipkit::client::Verdict;
 use kmipkit::protocol::message::{RequestBatchItem, RequestMessage};
 use kmipkit::protocol::objects::{ManagedObject, OpaqueObject};
+use kmipkit::protocol::operations::{DestroyRequest, Payload};
 use kmipkit::spec::{CryptographicAlgorithm, Enumeration, ObjectType, Operation, Tag};
 use kmipkit::ttlv::{Ttlv, Value};
 use kmipkit::{Client, Version};
@@ -519,4 +520,85 @@ fn a_kms_source_names_its_policies() {
         .guard(Mode::Enforce)
         .unwrap_err();
     assert!(error.to_string().contains("names no policy"), "{error}");
+}
+
+/// A central server with the policies `names`, that does `after` to the
+/// fake server after the *Locate* number `at`. Every connection is to the
+/// same one.
+fn central(
+    names: &[&str],
+    at: usize,
+    after: impl Fn(&mut fake::FakeServer) + Send + Sync + 'static,
+) -> Source {
+    #[derive(Clone)]
+    struct Changing {
+        shared: fake::Shared,
+        located: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        at: usize,
+        after: std::sync::Arc<dyn Fn(&mut fake::FakeServer) + Send + Sync>,
+    }
+    impl kmipkit::transport::Transport for Changing {
+        fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, kmipkit::transport::Error> {
+            let answer = self.shared.exchange(request)?;
+            let message = RequestMessage::decode(&kmipkit::ttlv::decode(request).unwrap()).unwrap();
+            if message.batch_items[0].operation == Operation::Locate
+                && self
+                    .located
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                    + 1
+                    == self.at
+            {
+                (self.after)(&mut self.shared.0.lock().unwrap());
+            }
+            Ok(answer)
+        }
+    }
+    let shared = fake::Shared::new(&[Version::V2_1]);
+    shared.0.lock().unwrap().sends_unreadable_attribute = false;
+    let mut admin = Client::over(shared.clone(), Version::V2_1);
+    for name in names {
+        let text = common::policy(name, "DES", "AES");
+        admin.register(opaque(&text)).name(*name).send().unwrap();
+    }
+    let transport = Changing {
+        shared,
+        located: Default::default(),
+        at,
+        after: std::sync::Arc::new(after),
+    };
+    Source::central(move || Ok(Client::over(transport.clone(), Version::V2_1)))
+}
+
+/// Takes the last object made away from the fake server.
+fn take_last(server: &mut fake::FakeServer) {
+    let last = server.live().pop().unwrap();
+    let id = last.split(':').next().unwrap();
+    let destroy = DestroyRequest {
+        unique_identifier: Some(id.into()),
+    };
+    let payload = destroy.encode(Version::V2_1).unwrap();
+    let item = RequestBatchItem::new(Operation::Destroy, payload);
+    let message = RequestMessage::new(Version::V2_1, vec![item]);
+    server.handle(&kmipkit::ttlv::encode(&message.encode().unwrap()).unwrap());
+}
+
+#[test]
+fn a_policy_taken_away_while_the_list_is_read_is_not_an_error() {
+    // The list, then each policy by its name: "b" goes after the list.
+    let source = central(&["a", "b"], 1, take_last);
+    let store = Store::builder(source).build();
+    let guard = store.guard(Mode::Enforce).unwrap();
+    assert_eq!(guard.policies().len(), 1);
+}
+
+#[test]
+fn a_list_the_server_cuts_short_takes_no_policy_away() {
+    // The first read has three searches; the next list gives one of two.
+    let source = central(&["a", "b"], 3, |server| server.longest_page = 1);
+    let store = Store::builder(source).build();
+    let guard = store.guard(Mode::Enforce).unwrap();
+    let changes = store.refresh();
+    assert_eq!(changes[0].kind, ChangeKind::Unavailable, "{changes:?}");
+    assert!(changes[0].message.contains("found 2"), "{changes:?}");
+    assert_eq!(guard.policies().len(), 2);
 }

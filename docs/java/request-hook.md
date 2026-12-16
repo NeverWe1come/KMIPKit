@@ -137,16 +137,17 @@ Those of [every hook](../request-hook.md#the-rules-of-a-hook), and:
 
 - **It runs in the thread that makes the call**, inside it: every client
   of a `Pool`, perhaps several at once, so it must be safe for threads.
-- **With an `AsyncPool` it runs on the library's thread**: it must not
-  block, nor wait for a future of the pool.
+- **With an `AsyncPool` it runs on the library's thread** (in
+  `validateRequest` and `previewRequest`, on the one that calls them, perhaps
+  at the same time): it must not block, nor wait for a future of the pool.
 - **The message holds the request's values**, key material included for a
   *Register*: the bytes it was read from are erased when the hook returns,
   but the `Item` stays in memory until it is collected.
 
 ## A whole program
 
-A rule for every key the program makes: only AES, and every new key in a
-group. It runs against any server, and against the
+A rule for every key the program has the server create: only AES, no key
+pairs, and every new key in a group. It runs against any server, and against the
 [test server](../../bindings/java/examples/README.md#running-them):
 
 <!-- java-example: bindings/java/examples/RequestHookExample.java -->
@@ -168,10 +169,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * One rule for every key the program makes, in one place: a function that
- * sees each request before it leaves ({@code ClientOptions.requestHook}).
- * This one refuses to make a key of any algorithm but AES, and puts every new
- * key in a group when the program did not name one.
+ * One rule for every key the program has the server create, in one place: a
+ * function that sees each request before it leaves
+ * ({@code ClientOptions.requestHook}). This one refuses a <em>Create</em> of
+ * any algorithm but AES, or of none, and every <em>Create Key Pair</em>, and
+ * puts every new key in a group when the program did not name one.
  */
 public final class RequestHookExample {
     /** The group the rule puts new keys in. */
@@ -206,12 +208,18 @@ public final class RequestHookExample {
         List<Item> filled = new ArrayList<>();
         for (Item item : message.children()) {
             Item operation = item.child(Tag.OPERATION);
+            if (operation != null && operation.enumerationValue() == Operation.CREATE_KEY_PAIR) {
+                return Verdict.refuse("key pairs are not allowed, only AES keys");
+            }
             if (operation == null || operation.enumerationValue() != Operation.CREATE) {
                 filled.add(item);
                 continue;
             }
             Item algorithm = item.find(Tag.CRYPTOGRAPHIC_ALGORITHM);
-            if (algorithm != null && algorithm.enumerationValue() != CryptographicAlgorithm.AES) {
+            if (algorithm == null) {
+                return Verdict.refuse("the request does not say the algorithm: only AES is allowed");
+            }
+            if (algorithm.enumerationValue() != CryptographicAlgorithm.AES) {
                 // Refused, not changed: the program asked for this algorithm.
                 String named = Common.nameOf(Tag.CRYPTOGRAPHIC_ALGORITHM, algorithm.enumerationValue());
                 return Verdict.refuse(named + " keys are not allowed, only AES");

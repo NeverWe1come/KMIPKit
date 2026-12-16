@@ -28,9 +28,8 @@ rules:
       - SLH-DSA-SHA2-192s
       - SLH-DSA-SHA2-256s
 
-  # A key pair whose algorithm nobody says is refused too: the server would
-  # choose one, RSA perhaps.
-  - rule: key-pairs-say-their-algorithm
+  # One that names none would leave it to the server.
+  - rule: say-the-algorithm
     operations: [Create Key Pair]
     field: Cryptographic Algorithm
     require: true

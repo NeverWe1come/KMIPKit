@@ -218,11 +218,7 @@ impl Target<'_> {
         ) || self
             .algorithms
             .contains(&Some(CryptographicAlgorithm::ChaCha20Poly1305));
-        let needs_iv = authenticates
-            || mode == Some(BlockCipherMode::Ctr)
-            || self
-                .algorithms
-                .contains(&Some(CryptographicAlgorithm::ChaCha20));
+        let needs_iv = authenticates || self.needs_iv();
         let tag = answer
             .authenticated_encryption_tag
             .filter(|tag| !tag.is_empty());
@@ -247,6 +243,36 @@ impl Target<'_> {
             authenticated_encryption_additional_data: self.additional_data.cloned(),
             cryptographic_parameters: self.parameters.cloned(),
         })
+    }
+
+    /// Whether the key and the IV make a stream: one that does not say that
+    /// it authenticates.
+    fn needs_iv(&self) -> bool {
+        self.mode == Some(BlockCipherMode::Ctr)
+            || self
+                .algorithms
+                .contains(&Some(CryptographicAlgorithm::ChaCha20))
+    }
+
+    /// Fails if two of `all`, encrypted with one key, have the same IV in a
+    /// mode where that gives the data away.
+    fn fresh(&self, all: &[&Encrypted]) -> Result<(), KeyError> {
+        let key = self.key.to_string();
+        let mut seen = Vec::new();
+        for data in all {
+            let stream = data.authenticated_encryption_tag.is_some() || self.needs_iv();
+            if !stream || data.unique_identifier.to_string() != key {
+                continue;
+            }
+            let iv = data.iv_counter_nonce.as_ref();
+            if iv.is_some() && seen.contains(&iv) {
+                return Err(KeyError::WrongData(format!(
+                    "what {key} encrypted has the IV/Counter/Nonce of other data of that key: one used twice gives both away"
+                )));
+            }
+            seen.push(iv);
+        }
+        Ok(())
     }
 
     /// Each of `all` encrypted again without its plaintext leaving the
@@ -292,6 +318,7 @@ impl Target<'_> {
             Err(why) if why.lost() => return Err(why.into()),
             Err(why) => return Err(needed(&why.to_string())),
         };
+        self.fresh(&[&trial.encrypted, &again[0]])?;
         trial.is_in(client, &again[0]).await?;
         bound(client, &again[0]).await?;
         Ok(trial)
@@ -434,6 +461,8 @@ impl Guard {
             _ => None,
         });
         let before = data.cryptographic_parameters.as_ref();
+        // Nothing was asked for, and the key says nothing: there is no reason
+        // to change what the program chose then.
         let same = parameters == before
             || (parameters.is_none() && own.is_none_or(|own| Some(own) == before));
         if key.to_string() == data.unique_identifier.to_string() && same {
@@ -481,6 +510,7 @@ impl Guard {
             })?;
             let encrypted = client.send(&target.encrypt(plain.clone().into())).await?;
             let encrypted = target.encrypted(encrypted)?;
+            target.fresh(&[data, &encrypted])?;
             let read = client.send(&encrypted.decrypt()).await.map_err(cannot)?;
             if read.data.as_ref() != Some(&plain) {
                 return Err(KeyError::WrongData(format!(
@@ -497,6 +527,7 @@ impl Guard {
         // first output and not the last is found out too.
         let both = target.inside(client, &[data, &trial.encrypted]).await??;
         let [encrypted, tried] = <[Encrypted; 2]>::try_from(both).expect("one of each of two");
+        target.fresh(&[data, &trial.encrypted, &encrypted, &tried])?;
         trial.is_in(client, &tried).await?;
         if encrypted.data.len() < data.at_least() {
             return Err(KeyError::WrongData(format!(

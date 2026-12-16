@@ -71,8 +71,9 @@ final class Handle {
         return state.pointer() == null;
     }
 
-    /** Frees it now, if it was not already. */
+    /** Frees it now, if it was not already; if another thread is freeing it, waits for that. */
     void close() {
+        state.run();
         cleanable.clean();
     }
 }

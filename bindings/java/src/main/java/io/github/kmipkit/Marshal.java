@@ -29,6 +29,9 @@ import java.util.List;
  * also over a structure the library filled first (the answer a handler
  * changes), so that null clears what was there.
  *
+ * <p>The length of a list of the program's is read once: another thread, or
+ * the list itself, may change it meanwhile.
+ *
  * <p>Used by one thread, inside a try-with-resources.
  */
 final class Marshal implements AutoCloseable {
@@ -88,15 +91,17 @@ final class Marshal implements AutoCloseable {
     /**
      * C text: UTF-8 ending with a zero byte, erased when the call ends.
      * For a message the binding passes on (an exception's, to the library):
-     * a NUL in it becomes U+FFFD rather than an error nobody would see.
+     * what C or UTF-8 cannot hold is replaced, rather than an error nobody
+     * would see.
      */
     MemorySegment cText(String text) {
-        return cText(text == null ? null : text.replace('\0', '\uFFFD'), "the message");
+        return cText(text == null ? null : new String(
+            text.replace('\0', '\uFFFD').getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8), "the message");
     }
 
     /**
      * The same for a value of the caller's, {@code field} being its name in
-     * the error if it has a NUL.
+     * the error if it has what a C text cannot hold.
      */
     MemorySegment cText(String text, String field) {
         if (text == null) {
@@ -112,12 +117,19 @@ final class Marshal implements AutoCloseable {
      * UTF-8 copy on the Java heap is erased at once: it may be a password.
      *
      * @throws KmipException ({@link ErrorKind#INVALID_ARGUMENT}) if the text has
-     *     a NUL: C would read it only up to there, and send something else
+     *     a NUL: C would read it only up to there, and send something else; or
+     *     half of a surrogate pair: UTF-8 would have another character there,
+     *     and the text could name another object
      */
     static MemorySegment cText(Arena arena, String text, String field) {
         if (text.indexOf('\0') >= 0) {
             throw KmipException.ofBinding(ErrorKind.INVALID_ARGUMENT,
                 field + " has a NUL character (U+0000), which a C text cannot hold");
+        }
+        // Only the halves without the other are code points.
+        if (text.codePoints().anyMatch(each -> each >= Character.MIN_SURROGATE && each <= Character.MAX_SURROGATE)) {
+            throw KmipException.ofBinding(ErrorKind.INVALID_ARGUMENT,
+                field + " has half of a surrogate pair, which is no character");
         }
         byte[] utf8 = text.getBytes(StandardCharsets.UTF_8);
         try {
@@ -174,11 +186,12 @@ final class Marshal implements AutoCloseable {
             list(structure, offset, MemorySegment.NULL, 0);
             return;
         }
-        MemorySegment array = arena.allocate(Structs.KMIP_ID, Math.max(ids.size(), 1));
-        for (int index = 0; index < ids.size(); index++) {
+        int count = ids.size();
+        MemorySegment array = arena.allocate(Structs.KMIP_ID, Math.max(count, 1));
+        for (int index = 0; index < count; index++) {
             id(array, index * Structs.KMIP_ID.byteSize(), ids.get(index), field);
         }
-        list(structure, offset, array, ids.size());
+        list(structure, offset, array, count);
     }
 
     void bytes(MemorySegment structure, long offset, byte[] bytes) {
@@ -191,11 +204,12 @@ final class Marshal implements AutoCloseable {
             list(structure, offset, MemorySegment.NULL, 0);
             return;
         }
-        MemorySegment array = arena.allocate(Structs.KMIP_BYTES, Math.max(list.size(), 1));
-        for (int index = 0; index < list.size(); index++) {
+        int count = list.size();
+        MemorySegment array = arena.allocate(Structs.KMIP_BYTES, Math.max(count, 1));
+        for (int index = 0; index < count; index++) {
             bytes(array, index * Structs.KMIP_BYTES.byteSize(), list.get(index));
         }
-        list(structure, offset, array, list.size());
+        list(structure, offset, array, count);
     }
 
     void text(MemorySegment structure, long offset, String text, String field) {
@@ -207,11 +221,12 @@ final class Marshal implements AutoCloseable {
             list(structure, offset, MemorySegment.NULL, 0);
             return;
         }
-        MemorySegment array = arena.allocate(ADDRESS, Math.max(texts.size(), 1));
-        for (int index = 0; index < texts.size(); index++) {
+        int count = texts.size();
+        MemorySegment array = arena.allocate(ADDRESS, Math.max(count, 1));
+        for (int index = 0; index < count; index++) {
             array.setAtIndex(ADDRESS, index, cText(texts.get(index), field));
         }
-        list(structure, offset, array, texts.size());
+        list(structure, offset, array, count);
     }
 
     void attributes(MemorySegment structure, long offset, Attributes attributes) {
@@ -227,16 +242,12 @@ final class Marshal implements AutoCloseable {
             list(structure, offset, MemorySegment.NULL, 0);
             return;
         }
-        list(structure, offset, itemArray(list), list.size());
-    }
-
-    /** A C array of the items, which are freed when the call ends. */
-    MemorySegment itemArray(List<Item> list) {
-        MemorySegment array = arena.allocate(ADDRESS, Math.max(list.size(), 1));
-        for (int index = 0; index < list.size(); index++) {
+        int count = list.size();
+        MemorySegment array = arena.allocate(ADDRESS, Math.max(count, 1));
+        for (int index = 0; index < count; index++) {
             array.setAtIndex(ADDRESS, index, cItem(list.get(index)));
         }
-        return array;
+        list(structure, offset, array, count);
     }
 
     void data(MemorySegment structure, long offset, OperationData data) {
@@ -281,11 +292,12 @@ final class Marshal implements AutoCloseable {
             list(structure, offset, MemorySegment.NULL, 0);
             return;
         }
-        MemorySegment array = arena.allocate(JAVA_INT, Math.max(values.size(), 1));
-        for (int index = 0; index < values.size(); index++) {
+        int count = values.size();
+        MemorySegment array = arena.allocate(JAVA_INT, Math.max(count, 1));
+        for (int index = 0; index < count; index++) {
             array.setAtIndex(JAVA_INT, index, values.get(index));
         }
-        list(structure, offset, array, values.size());
+        list(structure, offset, array, count);
     }
 
     private static void list(MemorySegment structure, long offset, MemorySegment array, int count) {

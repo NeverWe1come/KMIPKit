@@ -34,6 +34,9 @@ pub struct Policy {
     pub(crate) rules: Vec<Rule>,
 }
 
+/// The longest name of a policy, in bytes.
+const MAX_NAME: usize = 1024;
+
 /// How a kind of key is made: the object type and the attributes of a
 /// *Create* or, for a key pair, of a *Create Key Pair*.
 #[derive(Debug, Clone, PartialEq)]
@@ -315,7 +318,9 @@ impl Policy {
     /// This policy under `floor`: the floor's rules come first and are
     /// always applied, so no rule of this policy can lower them; then this
     /// policy's own. The floor's recipes are not used. Its rules keep their
-    /// names with `floor/` before them. Fails if a recipe of this policy
+    /// names with `floor/` before them. A policy that says `deprecated: true`
+    /// is not applied, but the floor is: it gives the floor alone, with its
+    /// name, in force. Fails if a recipe of this policy
     /// breaks a rule of the floor, or if a rule of this policy has a name
     /// that starts with `floor/`.
     pub fn under(&self, floor: &Policy) -> Result<Policy, Problem> {
@@ -330,21 +335,31 @@ impl Policy {
                 ),
             });
         }
+        // Who the rules are of, once merged.
+        let owner = if self.deprecated { floor } else { self };
         let mut rules: Vec<Rule> = floor
             .rules
             .iter()
             .map(|rule| Rule {
                 id: format!("floor/{}", rule.id),
-                owner: self.name.clone(),
+                owner: owner.name.clone(),
                 ..rule.clone()
             })
             .collect();
+        if self.deprecated {
+            return Ok(Policy {
+                deprecated: false,
+                recipes: Vec::new(),
+                rules,
+                ..floor.clone()
+            });
+        }
         rules.extend(self.rules.iter().cloned());
         let policy = Policy {
             name: self.name.clone(),
             version: self.version.clone(),
             serial: self.serial,
-            deprecated: self.deprecated,
+            deprecated: false,
             recipes: self.recipes.clone(),
             rules,
         };
@@ -367,7 +382,8 @@ fn version_of(text: &str) -> String {
 }
 
 /// The policies of a set in force at once (decision 0037), as one: the
-/// floor's rules first, then each policy's, in the order given; a request
+/// floor's rules first, then each policy's, by name, so that whoever combines
+/// them gets the same; a request
 /// must pass them all, and the first `fill` of a field wins. The recipes
 /// are those of every policy, each checked against every rule. Fails if
 /// two policies have a recipe of the same name, if a recipe breaks a rule
@@ -379,6 +395,8 @@ pub(crate) fn combine(members: &[&Policy], floor: Option<&Policy>) -> Result<Pol
         key: String::new(),
         message,
     };
+    let mut members = members.to_vec();
+    members.sort_by(|a, b| a.name.cmp(&b.name));
     let mut combined = Policy {
         name: members
             .iter()
@@ -562,6 +580,11 @@ fn parse(text: &str) -> Result<Policy, Problem> {
     if name.is_empty() {
         return Err(problem(name_at, "name", "a policy has a name"));
     }
+    // Every rule, recipe and finding has a copy of it.
+    if name.len() > MAX_NAME {
+        let why = format!("the name of a policy has at most {MAX_NAME} bytes");
+        return Err(problem(name_at, "name", why));
+    }
     let serial = match document.text("serial")? {
         None => 0,
         Some((text, at)) => text
@@ -656,6 +679,23 @@ fn read_recipe(name: String, at: Position, node: Node) -> Result<Recipe, Problem
             &key,
             "private_key_attributes and public_key_attributes are for a Key Pair",
         ));
+    }
+    for tag in [Tag::CryptographicAlgorithm, Tag::CryptographicLength] {
+        let lists = [&attributes, &private_key_attributes, &public_key_attributes];
+        let mut said = lists.into_iter().flatten().filter(|item| item.tag == tag);
+        let first = said.next();
+        if let Some(other) = said.find(|item| Some(&item.value) != first.map(|item| &item.value)) {
+            let first = first.map_or(String::new(), |item| names::show(tag, &item.value));
+            return Err(problem(
+                at,
+                &key,
+                format!(
+                    "the two keys of a pair have one {}, and it says {first} and {}",
+                    tag.name(),
+                    names::show(tag, &other.value)
+                ),
+            ));
+        }
     }
     let rotate_every = match fields.text("rotate_every")? {
         None => None,
@@ -1037,10 +1077,11 @@ fn scalar_of(field: Tag, texts: &[(String, Position)], key: &str) -> Result<Scal
 /// *Name*, or with *Name* in `when`) are left to the request itself, since
 /// the program names the key when it makes it.
 fn check_recipes(policy: &Policy, positions: &[Position]) -> Result<(), Problem> {
+    let of_the_name = |tag: Tag| [Tag::Name, Tag::NameValue].contains(&tag);
     let depends_on_the_name = |rule: &Rule| {
         !rule.names.is_empty()
-            || rule.field == Tag::Name
-            || rule.when.iter().any(|(field, _)| *field == Tag::Name)
+            || of_the_name(rule.field)
+            || rule.when.iter().any(|(field, _)| of_the_name(*field))
     };
     for (recipe, at) in policy.recipes.iter().zip(positions) {
         let key = format!("recipes.{}", recipe.name);

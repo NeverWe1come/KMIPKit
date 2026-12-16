@@ -68,8 +68,9 @@ class RotationProblemKind(Enum):
     NOT_MARKED = "not marked"
     #: Something could not be read, so it is not known to be right.
     UNREAD = "unread"
-    #: Of a migration: the server made a key that is not what the recipe
-    #: says. The name was not moved to it.
+    #: The server made a key that is not what the recipe says, or answered
+    #: with the one to replace. A rotation neither activates nor marks it; a
+    #: migration does not move the name to it.
     NOT_AS_RECIPE = "not as recipe"
     #: Of a migration: the links between the two keys could not be written,
     #: or one has another: another program replaces the key too. The name was

@@ -35,19 +35,18 @@ import java.util.function.Supplier;
 public final class Client implements Operations, Shortcuts, AutoCloseable {
     private final Handle handle;
     private final ReentrantLock lock = new ReentrantLock();
-    /** The number the trace function is registered with, or NULL. */
-    private MemorySegment traceUser;
-    /** The number the request hook is registered with, or NULL. */
-    private MemorySegment hookUser;
+    /** What keeps its trace and its request hook alive. */
+    private Upcalls.Given trace;
+    private Upcalls.Given hook;
     private final Pool pool;
 
-    private Client(MemorySegment pointer, MemorySegment traceUser, MemorySegment hookUser, Pool pool) {
-        this.traceUser = traceUser;
-        this.hookUser = hookUser;
+    private Client(MemorySegment pointer, Upcalls.Given trace, Upcalls.Given hook, Pool pool) {
+        this.trace = trace;
+        this.hook = hook;
         this.pool = pool;
         // What the cleaner runs must not refer to this client; it keeps the
         // pool, which must outlive the clients it lent.
-        Holder holder = new Holder(traceUser, hookUser);
+        Holder holder = new Holder(trace.user(), hook.user());
         this.handle = new Handle(this, pointer, freed -> {
             Native.kmip_client_free(freed);
             holder.release();
@@ -66,11 +65,8 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
         }
 
         void release() {
-            for (MemorySegment user : new MemorySegment[] {traceUser, hookUser}) {
-                if (!user.equals(MemorySegment.NULL)) {
-                    Upcalls.unregister(user);
-                }
-            }
+            Upcalls.unregister(traceUser);
+            Upcalls.unregister(hookUser);
         }
     }
 
@@ -85,22 +81,17 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
      * @throws KmipException if it cannot connect
      */
     public static Client connect(ClientOptions options) {
-        Consumer<Event> trace = options.trace();
-        RequestHook hook = options.requestHook();
-        MemorySegment user = trace == null ? MemorySegment.NULL : Upcalls.register(trace);
-        MemorySegment hookUser = hook == null ? MemorySegment.NULL : Upcalls.register(hook);
+        Upcalls.Given trace = new Upcalls.Given(options.trace());
+        Upcalls.Given hook = new Upcalls.Given(options.requestHook());
         try (Marshal marshal = new Marshal()) {
             MemorySegment out = marshal.pointer();
             MemorySegment error = marshal.pointer();
-            int status = Native.kmip_connect(options.write(marshal, user, hookUser), out, error);
+            int status = Native.kmip_connect(options.write(marshal, trace.user(), hook.user()), out, error);
             KmipException.check(status, error);
-            return new Client(out.get(ADDRESS, 0), user, hookUser, null);
+            return new Client(out.get(ADDRESS, 0), trace, hook, null);
         } catch (Throwable failure) {
-            for (MemorySegment registered : new MemorySegment[] {user, hookUser}) {
-                if (!registered.equals(MemorySegment.NULL)) {
-                    Upcalls.unregister(registered);
-                }
-            }
+            trace.release();
+            hook.release();
             throw failure;
         }
     }
@@ -136,7 +127,7 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
             MemorySegment error = marshal.pointer();
             int status = Native.kmip_client_over(structure, version == null ? 0 : version.number(), out, error);
             KmipException.check(status, error);
-            return new Client(out.get(ADDRESS, 0), MemorySegment.NULL, MemorySegment.NULL, null);
+            return new Client(out.get(ADDRESS, 0), new Upcalls.Given(null), new Upcalls.Given(null), null);
         } catch (Throwable failure) {
             Upcalls.unregister(user);
             throw failure;
@@ -145,7 +136,7 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
 
     /** A client a pool lent. */
     static Client lent(MemorySegment pointer, Pool pool) {
-        return new Client(pointer, MemorySegment.NULL, MemorySegment.NULL, pool);
+        return new Client(pointer, new Upcalls.Given(null), new Upcalls.Given(null), pool);
     }
 
     /**
@@ -493,22 +484,18 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
      */
     public void setTrace(Consumer<Event> trace) {
         with(() -> {
-            MemorySegment user = trace == null ? MemorySegment.NULL : Upcalls.register(trace);
+            Upcalls.Given given = new Upcalls.Given(trace);
             try (Marshal marshal = new Marshal()) {
                 MemorySegment error = marshal.pointer();
                 KmipException.check(Native.kmip_client_set_trace(pointer(),
-                    trace == null ? MemorySegment.NULL : Upcalls.Trace.FUNCTION, user, error), error);
+                    trace == null ? MemorySegment.NULL : Upcalls.Trace.FUNCTION, given.user(), error), error);
             } catch (Throwable failure) {
-                if (!user.equals(MemorySegment.NULL)) {
-                    Upcalls.unregister(user);
-                }
+                given.release();
                 throw failure;
             }
-            if (!traceUser.equals(MemorySegment.NULL)) {
-                Upcalls.unregister(traceUser);
-            }
-            traceUser = user;
-            holder.traceUser = user;
+            this.trace.release();
+            this.trace = given;
+            holder.traceUser = given.user();
             return null;
         });
     }
@@ -523,22 +510,18 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
      */
     public void setRequestHook(RequestHook hook) {
         with(() -> {
-            MemorySegment user = hook == null ? MemorySegment.NULL : Upcalls.register(hook);
+            Upcalls.Given given = new Upcalls.Given(hook);
             try (Marshal marshal = new Marshal()) {
                 MemorySegment error = marshal.pointer();
                 KmipException.check(Native.kmip_client_set_request_hook(pointer(),
-                    hook == null ? MemorySegment.NULL : Upcalls.RequestHooks.FUNCTION, user, error), error);
+                    hook == null ? MemorySegment.NULL : Upcalls.RequestHooks.FUNCTION, given.user(), error), error);
             } catch (Throwable failure) {
-                if (!user.equals(MemorySegment.NULL)) {
-                    Upcalls.unregister(user);
-                }
+                given.release();
                 throw failure;
             }
-            if (!hookUser.equals(MemorySegment.NULL)) {
-                Upcalls.unregister(hookUser);
-            }
-            hookUser = user;
-            holder.hookUser = user;
+            this.hook.release();
+            this.hook = given;
+            holder.hookUser = given.user();
             return null;
         });
     }
@@ -669,6 +652,8 @@ public final class Client implements Operations, Shortcuts, AutoCloseable {
             handle.close();
         } finally {
             lock.unlock();
+            // Until here its trace is called.
+            Reference.reachabilityFence(this);
         }
         if (pool != null) {
             pool.returned(this);

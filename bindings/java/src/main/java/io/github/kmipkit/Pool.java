@@ -11,7 +11,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
-import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -40,14 +39,19 @@ public final class Pool implements AutoCloseable {
     /** The clients lent and not given back: weakly, so that a lost one is collected. */
     private final Set<Client> lent = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
-    private Pool(MemorySegment pointer, MemorySegment traceUser, MemorySegment hookUser) {
+    /** What keeps its trace and its request hook alive. */
+    @SuppressWarnings("unused")
+    private final List<Upcalls.Given> functions;
+
+    private Pool(MemorySegment pointer, Upcalls.Given trace, Upcalls.Given hook) {
+        this.functions = List.of(trace, hook);
+        // The cleaner must not have the functions, which may refer to this.
+        MemorySegment traceUser = trace.user();
+        MemorySegment hookUser = hook.user();
         this.handle = new Handle(this, pointer, freed -> {
             Native.kmip_pool_free(freed);
-            for (MemorySegment user : new MemorySegment[] {traceUser, hookUser}) {
-                if (!user.equals(MemorySegment.NULL)) {
-                    Upcalls.unregister(user);
-                }
-            }
+            Upcalls.unregister(traceUser);
+            Upcalls.unregister(hookUser);
         }, null);
     }
 
@@ -61,22 +65,17 @@ public final class Pool implements AutoCloseable {
      * @throws IllegalArgumentException if {@code size} is negative
      */
     public static Pool open(ClientOptions options, int size) {
-        Consumer<Event> trace = options.trace();
-        RequestHook hook = options.requestHook();
-        MemorySegment user = trace == null ? MemorySegment.NULL : Upcalls.register(trace);
-        MemorySegment hookUser = hook == null ? MemorySegment.NULL : Upcalls.register(hook);
+        Upcalls.Given trace = new Upcalls.Given(options.trace());
+        Upcalls.Given hook = new Upcalls.Given(options.requestHook());
         try (Marshal marshal = new Marshal()) {
             MemorySegment out = marshal.pointer();
             MemorySegment error = marshal.pointer();
-            KmipException.check(Native.kmip_pool_new(options.write(marshal, user, hookUser),
+            KmipException.check(Native.kmip_pool_new(options.write(marshal, trace.user(), hook.user()),
                 Marshal.size(size, "size"), out, error), error);
-            return new Pool(out.get(ADDRESS, 0), user, hookUser);
+            return new Pool(out.get(ADDRESS, 0), trace, hook);
         } catch (Throwable failure) {
-            for (MemorySegment registered : new MemorySegment[] {user, hookUser}) {
-                if (!registered.equals(MemorySegment.NULL)) {
-                    Upcalls.unregister(registered);
-                }
-            }
+            trace.release();
+            hook.release();
             throw failure;
         }
     }
@@ -100,8 +99,12 @@ public final class Pool implements AutoCloseable {
      * @return a client, to close to give it back
      * @throws KmipException if none could be had ({@link ErrorKind#POOL_TIMEOUT}),
      *     or connecting failed
+     * @throws IllegalStateException if called from a function the library
+     *     calls (the pool's trace) while this thread takes a connection of the
+     *     pool or makes a call with one: it could wait for that one
      */
     public Client get() {
+        refuseReentry("take another connection and wait for it");
         return shared(pool -> {
             try (Marshal marshal = new Marshal()) {
                 MemorySegment out = marshal.pointer();
@@ -128,6 +131,22 @@ public final class Pool implements AutoCloseable {
                 return client.equals(MemorySegment.NULL) ? Optional.empty() : Optional.of(lend(client));
             }
         });
+    }
+
+    /** Refuses {@code what} in a function the library calls while this thread has a connection of the pool. */
+    private void refuseReentry(String what) {
+        if (lock.getReadHoldCount() > 0) {
+            throw new IllegalStateException("the pool is lending a connection on this thread: "
+                + "a function the library calls cannot " + what);
+        }
+        synchronized (lent) {
+            for (Client client : lent) {
+                if (client.inCall()) {
+                    throw new IllegalStateException("a client of the pool is in a call on this thread: "
+                        + "a function the library calls cannot " + what);
+                }
+            }
+        }
     }
 
     private void refuseClosing() {
@@ -181,18 +200,7 @@ public final class Pool implements AutoCloseable {
      */
     @Override
     public void close() {
-        if (lock.getReadHoldCount() > 0) {
-            throw new IllegalStateException("the pool is lending a connection on this thread: "
-                + "its trace cannot close it");
-        }
-        synchronized (lent) {
-            for (Client client : lent) {
-                if (client.inCall()) {
-                    throw new IllegalStateException("a client of the pool is in a call on this thread: "
-                        + "a function the library calls cannot close the pool");
-                }
-            }
-        }
+        refuseReentry("close it");
         closing = true;
         List<Client> outstanding;
         synchronized (lent) {
@@ -207,6 +215,8 @@ public final class Pool implements AutoCloseable {
             handle.close();
         } finally {
             lock.writeLock().unlock();
+            // Until here its trace is called.
+            Reference.reachabilityFence(this);
         }
     }
 

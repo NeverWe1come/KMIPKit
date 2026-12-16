@@ -90,7 +90,7 @@ results: `exit()` says how it ended and `problems()` why.
 | `readOnly` | Send nothing that creates or changes anything. | `false`: objects are made where a setting needs one, and destroyed. |
 | `record` | Keep every exchange, without credentials or key material, in `transcript()`. | `false` |
 | `replay` | A transcript to play back instead of talking to a server, with the `run` and the `date` of its run. | Talk to the server. |
-| `progress` | A `ProbeOptions.Progress`, told each request before it is sent: its number and what it asks. The thread that measures (`kmipkit-probe`) calls it, not the one that called `Probe.run`; what it throws is dropped. It must not call `System.exit`, which would wait for the run, and the run for it. | Nobody is told. |
+| `progress` | A `ProbeOptions.Progress`, told each request before it is sent: its number and what it asks. The thread that measures (`kmipkit-probe`) calls it, not the one that called `Probe.run`; what it throws is dropped. Neither it nor the trace of `connection` may call `System.exit`, which would wait for the run, and the run for it. | Nobody is told. |
 
 ### `ProbeResult`
 

@@ -183,6 +183,46 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- What a rule says of a value that may be a secret, as a *Password*, is
+  `(hidden)`, and the central server erases the messages it receives.
+- The central server gives no response larger than the client says (*Maximum
+  Response Size*) nor than the messages it takes (*Response Too Large*), and
+  finds no policy for a *Locate* of archived or system objects.
+- A name of a policy has at most 1024 bytes; a recipe whose two keys of a pair
+  would have another algorithm or length is refused; a rule on *Name Value*
+  waits for the name, as one on *Name*.
+- `Guard::inventory` is not complete if the server says a number of keys below
+  zero.
+- The sample `post-quantum.yaml` refuses a key pair without an algorithm.
+- `Guard::rotate` refuses a pair whose public key the server does not say,
+  neither activates nor marks a new key that is not what the recipe says
+  (`RotationProblemKind::NotAsRecipe`), and reads its state once activated.
+- `Guard::migrate` goes on with a key it made before only if the rules still
+  let the name have it, nothing replaced it and the two keys of each pair lead
+  to each other; makes no key if the recipe changed meanwhile or the server
+  says it found keys it does not give; and writes the links of KMIP 3.0 as
+  references.
+- `Guard::verify_dual` asks that the private key be one and lead back to the
+  public one, and refuses a key given by its name.
+- `Guard::reencrypt` fails if an IV repeats that of other data of the key.
+- A store gives its guards all a refresh changed at once, and looks at the
+  first set whole: the order of its policies does not matter. `validate`
+  puts them together by name too, as a program does.
+- `StoreBuilder::remember_serials`: a version whose serial cannot be written
+  is not put in force, and is tried again; the policies are `Unavailable`
+  until then, or the first guard fails.
+- A store that reads a KMIP server takes no policy away for a *Locate* that
+  gave less than it found, reads the list again if a policy went while it was
+  read (it said the policies could not be had), and reads its set again when a
+  central server that refused it talks to it.
+- `Policy::under` of a deprecated policy gives the floor, in force.
+- The central server does not publish a version it could not keep in its state
+  folder, starts with a journal cut inside a character, and never answers that
+  a version being replaced does not exist.
+- `deprecate` and `restore` with a signing key refuse a file that key did not
+  sign, or changed since, and a new version over the size limit.
+- A file written whole has a file of its own beside it: two writers at once
+  do not spoil each other's.
 Found in review before the first release:
 
 - Assignments (`clients.yaml`) that name a policy whose file cannot be

@@ -5,26 +5,35 @@ import static java.lang.foreign.ValueLayout.ADDRESS;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandle;
+import java.lang.ref.WeakReference;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
-/** The listener of a guard or of a store. It must not refer to its owner, whose cleaner has it. */
+/**
+ * The listener of a guard or of a store. It may refer to its owner, so nothing
+ * but this keeps it alive: not the table, nor the cleaner of the owner, which
+ * has only {@link #forget}.
+ */
 final class Listening<T> {
     /** Every listener, by the number given to the library as {@code user}. */
-    private static final Map<Long, Consumer<?>> ALL = new ConcurrentHashMap<>();
+    private static final Map<Long, WeakReference<Consumer<?>>> ALL = new ConcurrentHashMap<>();
     private static final AtomicLong NEXT = new AtomicLong(1);
 
     /** Set on a thread while it is in the listener. */
     private final ThreadLocal<Boolean> inside = new ThreadLocal<>();
     /** The number of the listener, or 0. */
-    private long number;
+    private final AtomicLong number = new AtomicLong();
+    /** The listener, kept alive here. */
+    @SuppressWarnings("unused")
+    private Consumer<T> current;
 
     /** The listener {@code user}, which the library was given with the upcall of a {@code T}; or null. */
     @SuppressWarnings("unchecked")
     static <T> Consumer<T> of(MemorySegment user) {
-        return (Consumer<T>) ALL.get(user.address());
+        WeakReference<Consumer<?>> listener = ALL.get(user.address());
+        return listener == null ? null : (Consumer<T>) listener.get();
     }
 
     /**
@@ -38,13 +47,14 @@ final class Listening<T> {
             throw new AgilityException(AgilityException.INVALID_ARGUMENT,
                 "kmipkit-agility: a listener cannot change itself", 0, 0, "");
         }
+        Consumer<T> marked = listener == null ? null : marking(listener);
         long given = listener == null ? 0 : NEXT.getAndIncrement();
         // Held to the end: closed meanwhile, it forgets the listener after this.
         owner.holding(() -> {
             // One change at a time: the number the library has is the one kept.
             synchronized (this) {
                 if (listener != null) {
-                    ALL.put(given, marking(listener));
+                    ALL.put(given, new WeakReference<>(marked));
                 }
                 try (Arena arena = Arena.ofConfined()) {
                     MemorySegment called = listener == null ? MemorySegment.NULL : upcall;
@@ -54,17 +64,17 @@ final class Listening<T> {
                     ALL.remove(given);
                     throw failed;
                 }
-                ALL.remove(number);
-                number = given;
+                ALL.remove(number.getAndSet(given));
+                current = marked;
             }
             return null;
         });
     }
 
-    /** The owner is freed: the library no longer calls it. */
-    synchronized void forget() {
-        ALL.remove(number);
-        number = 0;
+    /** What to do once the owner is freed: the library no longer calls it. It does not refer to the listener. */
+    Runnable forget() {
+        AtomicLong number = this.number;
+        return () -> ALL.remove(number.getAndSet(0));
     }
 
     /** Fails on a thread that is in the listener of the {@code owner} to close. */

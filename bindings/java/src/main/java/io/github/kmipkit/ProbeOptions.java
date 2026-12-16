@@ -42,7 +42,9 @@ public final class ProbeOptions {
      * What is told each request of the probe before it is sent, until the run
      * is stopped. It is called by the thread that measures, {@code
      * kmipkit-probe}, not by the one that called {@link Probe#run}; if it
-     * interrupts that thread, its own, the run is stopped too.
+     * interrupts that thread, its own, the run is stopped too. It must not
+     * call {@link System#exit}, nor must the trace of the connection: that
+     * would wait for the run, and the run for it.
      */
     @FunctionalInterface
     public interface Progress {
