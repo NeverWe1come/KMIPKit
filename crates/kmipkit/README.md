@@ -38,7 +38,7 @@ Version 0.4.0, the fourth release. While the version is
 0.x a MINOR release may change its interface. Releases are tagged `rust-vX.Y.Z`, built
 by CI and published to crates.io ([releases](https://github.com/garaguv/KMIPKit/blob/rust-v0.4.0/docs/releases.md)); what
 each changes is in the [changelog](https://github.com/garaguv/KMIPKit/blob/rust-v0.4.0/crates/kmipkit/CHANGELOG.md). It is tested against the test cases OASIS
-publishes and against two real servers, Cosmian KMS 5.30.0 and Utimaco ESKM 8.50.0. It has one
+publishes and against three real servers, Cosmian KMS 5.30.0, Utimaco ESKM 8.54.9 and the PQCToday KMIP server 0.17.0. It has one
 maintainer.
 
 ## Features

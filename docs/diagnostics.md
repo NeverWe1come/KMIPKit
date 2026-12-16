@@ -44,6 +44,8 @@ saying which:
 | Rust | `error.origin()`, `error.is_server()`, `error.is_library()` | `match error.origin() { Origin::Server => ..., _ => ... }` |
 | C | `kmip_error_origin(error)`, `kmip_status_origin(status)` | `KMIP_ORIGIN_SERVER`, `KMIP_ORIGIN_LIBRARY` |
 | Java | `e.origin()` | `catch (KmipServerException e)` and `catch (KmipLibraryException e)`, both `KmipException` |
+| C# | `e.Origin` | `catch (KmipServerException e)` and `catch (KmipLibraryException e)`, both `KmipException` |
+| C++ | `e.origin()` | `if (e.origin() == ErrorOrigin::Server)`, on a `kmipkit::Error` |
 | Python | `error.origin` | `except KmipServerError` and `except KmipLibraryError`, both `KmipError` |
 | Go | `e.Origin()` | `errors.Is(err, kmipkit.ErrServer)`, `errors.Is(err, kmipkit.ErrLibrary)` |
 

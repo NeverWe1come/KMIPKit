@@ -64,7 +64,7 @@ These are fixed already, and a test or a generator holds each:
 
 | What | Why it can be relied on |
 |---|---|
-| The numbers of the statuses 1 to 13 | They are the numbers of the kinds of error of the library: never changed, never used again; a new kind gets the next number ([decision 0018](../decisions/0018-errors-have-a-kind-with-a-number.md)). A test holds the list. |
+| The numbers of the statuses 1 to 14 | They are the numbers of the kinds of error of the library: never changed, never used again; a new kind gets the next number ([decision 0018](../decisions/0018-errors-have-a-kind-with-a-number.md)). A test holds the list. |
 | Which status comes from where (`kmip_status_origin`) | Part of the interface, as the numbers are ([decision 0032](../decisions/0032-where-an-error-comes-from-and-the-librarys-logs.md)). The words of a message, a hint, a detail or a line of the logs are not: they change between versions. Decide by the status and the result reason. |
 | The numbers and names of the constants of `kmipkit_constants.h` | They are KMIP's: generated from the tables of the specification, and named as it names them ([codegen.md](../codegen.md)). They change only if the specification does. |
 | What is sent by default | What KMIP says. What a particular server needs is a setting that is off by default, never a new default ([decision 0013](../decisions/0013-standard-first-flexible-on-request.md)). |
@@ -192,7 +192,7 @@ one release to the next:
    cannot find is a change of behaviour, and those are the entries to
    read: a default, what is retried, what is validated.
 5. Run the program against your server before trusting it. The library is
-   tested against two real servers
+   tested against three real servers
    ([what was tested](../interop.md#servers-tested)); yours may be
    another.
 
@@ -222,4 +222,3 @@ Said here so that nobody looks for it:
 - A symbol version script, or a way to have two versions of the library
   in one process.
 - A deprecation policy before 1.0 ([support](../releases.md#what-is-supported)).
-- A C++ wrapper: the header is C, and compiles as C++.

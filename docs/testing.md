@@ -18,7 +18,7 @@ checks that the code agrees with itself is of little value.
 | Logs | Nothing is written until the logs are turned on; then a key's whole life at `trace`, over TTLV, JSON and XML, and none of its secrets in any line, as text, hexadecimal or base64; the levels, the targets and `conn=N call=M`. The C library's tests add the environment variables, the file and a function of the program; each binding's run the same through its language's own logging, or the function of the program in C# and C++; those of `kmipkit-probe` and `kmipkit-verify`, the two variables in the programs. Turning them off or changing them from inside a line, with lines in flight and while the process ends never hangs, and no line goes astray. No function of the program (a logger, a trace, a transport) is called with a lock of the library held, and no words of a server, in any error, start a line or pass for a hint of the library's. | `crates/kmipkit/tests/logs.rs`, `crates/kmipkit/tests/program_functions.rs`, `crates/kmipkit-ffi/tests/logs.rs`, `crates/kmipkit-ffi/tests/c/logs.c`, `bindings/python/tests/test_origin_and_logs.py`, `bindings/go/origin_test.go`, `OriginAndLogsTest` in `bindings/java`, `ServeAndDiagnosticsTest` and `ProcessTest` in `bindings/csharp`, `bindings/cpp/tests/test_serve_diagnostics.cpp`, `tests/logs.rs` of `crates/kmipkit-probe` and `verifications/rust` |
 | Batch tests | Several requests in one message against the fake server, in every version: answers matched by identifier or position, stopping or continuing after a failure, credentials, the asynchronous indicator and pending answers. | `crates/kmipkit/tests/batch.rs` |
 | Server-to-client tests | `s2c::respond` as a pure function (unit tests in `src/s2c/tests.rs`), and the two ways requests arrive, over real connections: on the client's connection after exchanging roles, and on a listener over TLS and HTTPS in every encoding. The server's part is played by this library's own client. | `crates/kmipkit/tests/s2c.rs` |
-| Interoperability | A real server. Opt-in, because it needs one: see [interop.md](interop.md). One has been tested so far, Cosmian KMS 5.30.0. | `crates/kmipkit/tests/interop.rs` |
+| Interoperability | A real server. Opt-in, because it needs one: see [interop.md](interop.md). Three [have been tested](interop/README.md). | `crates/kmipkit/tests/interop.rs` |
 | Verification of a server | Everything KMIP defines, tried against a real server and written as a report: some 620 checks per configuration, the same from Rust, C, Java, C#, C++, Python and Go. Not a test of the library alone: it measures the server too. `cargo xtask verify` runs them against a server and compares what they say. `cargo xtask check` fails if the catalogues of tables and rows differ. | [`verifications/`](../verifications/README.md) |
 
 ## Specification examples
@@ -450,9 +450,9 @@ one installed and imported), and makes the tags, the GitHub releases, the
 checksums and the attestations
 ([releases](releases.md#making-a-release)).
 
-No job has a real KMIP server: the tests run against the fake servers, and
-the verification programs are only built and started. A real server is
-tested by hand ([interop.md](interop.md)).
+No job that checks a change has a real KMIP server: the tests run against the
+fake servers, and the verification programs are only built and started. Cosmian
+KMS is tested every night (`interop.yml`), any other server by hand ([interop.md](interop.md)).
 
 The rules the workflows keep, so that a new one keeps them too:
 

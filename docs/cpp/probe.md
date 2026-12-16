@@ -35,7 +35,54 @@ auto profile = Profile::from_string(report.profile_yaml);
 `opts.connection` has no `trace`: `Probe::run` refuses one.
 
 To interrupt a long probe cleanly from another thread, pass a
-`kmipkit::ProbeStop` via `opts.stop` and call `stop.stop()`.
+`kmipkit::ProbeStop` via `opts.stop` and call `stop.stop()`. The request under
+way is waited for and the objects of the run are destroyed before `Probe::run`
+returns, with `report.stopped` true and no profile.
+
+### The options
+
+| Field of `ProbeOptions` | What it is | If not set |
+|---|---|---|
+| `connection` | The host, TLS, the waiting, the credentials, and in `versions` the versions to measure. | `host` is required. |
+| `tls_port`, `https_port` | The ports of KMIP over TLS and over HTTPS. | 5696, 9998 |
+| `transports` | Which of `ProbeTransport` to measure. Keep one in TTLV: JSON and XML are compared with it. | The four. |
+| `vendor` | The [vendor tables](../vendors.md) of the product, `"cosmian"`. | None. |
+| `product`, `product_version`, `product_vendor` | What the profile says the product is. | What the server says. |
+| `run_id`, `date` | The identifier of the run, in the names of its objects; the date of the notes of the profile. | A new one; today. |
+| `ledger` | A file, not there yet, that lists the objects of the run as it goes ([below](#if-the-process-ends-in-the-middle)). | None. |
+| `read_only` | Send nothing that creates or changes anything. | `false` |
+| `record` | Keep every exchange, without credentials or key material, in `report.transcript`. | `false` |
+| `replay` | A transcript to play back instead of talking to a server, with the `run_id` and the `date` of its run. | Talk to the server. |
+| `progress` | A function told the number and the text of each request before it is sent. | Nobody is told. |
+
+### The report
+
+A setting the server refuses, or a server that does not answer, is a result and
+not an exception: `report.exit` is `ProbeExit::Done`, `Failed` or `NeedsPerson`,
+and `report.problems` says why. Besides the two texts above, `ProbeReport` has
+`findings` (one `ProbeFinding` per setting), `observations` (what no setting
+changes), `objects` (each object made, and what `remains` of it), `lost` (where
+it cannot know whether an object is there), what the server said of itself
+(`vendor_identification`, `server_name`, `product_name`, `server_version`) and
+`replay_mismatch`. [The guide of the probe](../probe.md) says how to read them.
+
+### If the process ends in the middle
+
+With `ledger`, `Probe::cleanup` destroys what a run that was killed left, and
+nothing else:
+
+```cpp
+kmipkit::ProbeOptions left{};
+left.connection.host = "kms.example.com"; // the server of the run, and its ports
+left.connection.ca_file = "/etc/kms/ca.pem";
+left.connection.certificate_file = "/etc/kms/client.pem";
+left.connection.key_file = "/etc/kms/client.key";
+left.ledger = "kmipkit-probe.ledger";
+std::cout << kmipkit::Probe::cleanup(left).report_markdown << '\n';
+```
+
+It can be repeated. Without a ledger, `run_id` finds the objects by their names,
+on a server that can look them up so.
 
 ## Running the CLI entry point
 

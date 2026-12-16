@@ -152,9 +152,9 @@ Listed here so that nobody has to find out the hard way:
   runs only where the runner has Rosetta), and the Linux x86-64 wheel
   installed and imported
   ([releases](releases.md#what-a-release-contains)).
-- **Real KMIP servers in CI.** The jobs run against the server of the
-  tests. Two real servers have been tested, by hand:
-  [Cosmian KMS 5.30.0 and Utimaco ESKM 8.50.0](interop/README.md).
+- **Real KMIP servers, on each change.** The jobs run against the server of
+  the tests. Of the [three real servers tested](interop/README.md), Cosmian KMS
+  is tried every night, on Linux; the others, by hand.
 - **The published packages themselves.** The tests run on the source of
   each commit. What a release publishes (the crate on crates.io, the jar on
   Maven Central, the wheels on PyPI, the Go module's tag, the C archives)

@@ -54,8 +54,8 @@ It writes the dependency into `Cargo.toml`:
 kmipkit = "0.4.0"
 ```
 
-While the version is 0.x, `"0.4.0"` (as `"0.3"`) takes the PATCH releases
-of 0.3 and no MINOR, which may change the interface ([stability](stability.md)). The
+While the version is 0.x, `"0.4.0"` (as `"0.4"`) takes the PATCH releases
+of 0.4 and no MINOR, which may change the interface ([stability](stability.md)). The
 release workflow publishes each release there
 ([releases](../releases.md#cratesio)), and docs.rs builds its reference:
 [docs.rs/kmipkit](https://docs.rs/kmipkit).

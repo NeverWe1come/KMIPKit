@@ -77,7 +77,7 @@ Rust, OpenSSL 3 with its headers, and the .NET 8 SDK installed,
 ```bash
 git clone https://github.com/garaguv/KMIPKit
 cd KMIPKit
-cargo build -p kmipkit-ffi --release --all-features
+cargo build -p kmipkit-ffi --release
 dotnet build bindings/csharp/src/KmipKit/KmipKit.csproj -c Release
 ```
 

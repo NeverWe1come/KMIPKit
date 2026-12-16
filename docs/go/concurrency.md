@@ -213,7 +213,8 @@ takes the requests the others build, as a `Client` does.
   ([diagnostics](diagnostics.md#checking-and-previewing-a-request))
   on a connection of the pool: each takes one, waiting as `Acquire` does,
   checks against its KMIP version without sending anything, and gives it
-  back. Rust, Java, C#, C++ and Python do the same on a client the pool lends.
+  back. Java, C#, C++ and Python do the same on a client the pool lends; Rust's
+  `Pool` does it without taking one.
 - **`Pool.Close`** closes the pool. A client still lent keeps working; the
   pool's memory goes when the last one is given back.
 - **What is changed on a lent client** (`SetSettings`, `SetTrace`,
