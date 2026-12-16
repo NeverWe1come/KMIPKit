@@ -319,7 +319,7 @@ fn start(
     let runtime = Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|error| Failure::argument(format!("cannot start the pool: {error}")))?;
+        .map_err(|error| Failure::System(format!("cannot start the pool: {error}")))?;
     let handle = runtime.handle().clone();
     let (stop, stopped) = oneshot::channel::<()>();
     let thread = thread::Builder::new()
@@ -330,7 +330,7 @@ fn start(
             // Until the pool is freed; an error is the sender dropped.
             let _ = runtime.block_on(stopped);
         })
-        .map_err(|error| Failure::argument(format!("cannot start the pool: {error}")))?;
+        .map_err(|error| Failure::System(format!("cannot start the pool: {error}")))?;
     // From here, a failure stops the thread and waits for it before this
     // returns: nothing of the pool runs after, its trace and hook included.
     let thread = Running {
@@ -342,9 +342,7 @@ fn start(
     handle.spawn(async move {
         let _ = answer.send(connect.await);
     });
-    let (pool, version) = asked
-        .recv()
-        .map_err(|_| Failure::argument("the pool's thread stopped"))??;
+    let (pool, version) = asked.recv().map_err(|_| Failure::Panicked)??;
     Ok(kmip_async_pool {
         pool,
         context: Context { version },
@@ -578,11 +576,12 @@ pub unsafe extern "C" fn kmip_async_pool_free(pool: *mut kmip_async_pool) {
         if pool.is_null() {
             return;
         }
+        // Shared until then: the functions it waits for may use the pool.
         // SAFETY: a pool this library returned, freed once (kmipkit.h).
-        let pool = unsafe { Box::from_raw(pool) };
-        pool.in_flight.wait_for_none();
+        unsafe { &*pool }.in_flight.wait_for_none();
         // Stops the thread and waits for it.
-        drop(pool);
+        // SAFETY: as above, and nobody uses it any more.
+        drop(unsafe { Box::from_raw(pool) });
     })
 }
 
@@ -630,7 +629,7 @@ pub unsafe extern "C" fn kmip_async_reply_fail(
 ) {
     guard_void(|| {
         // SAFETY: null or C text (kmipkit.h).
-        let message = unsafe { memory::text(message) }.ok().flatten();
+        let message = unsafe { memory::reason(message) };
         // SAFETY: as the header asks of `reply`.
         unsafe { answer(reply, Err(message)) };
     })
@@ -1200,6 +1199,10 @@ type BatchCallback =
 /// Sends a batch without waiting; `completion` is called with its results
 /// on the thread of the pool. The batch is left empty and can be freed or
 /// filled again at once.
+///
+/// Fails with `KMIP_STATUS_INVALID_ARGUMENT`, sends nothing and leaves the
+/// batch as it was if it was made for a client (`kmip_batch_new`) or for a
+/// pool that speaks another version of KMIP.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_async_batch_send(
     pool_pointer: *const kmip_async_pool,
@@ -1213,6 +1216,17 @@ pub unsafe extern "C" fn kmip_async_batch_send(
         let batch = batch::batch(batch_pointer)?;
         let function: BatchCallback =
             completion.ok_or_else(|| Failure::argument("a completion function is required"))?;
+        if !batch.client.is_null() {
+            return Err(Failure::argument(
+                "the batch was made for a client: send it with kmip_batch_send",
+            ));
+        }
+        if batch.context.version != pool.context.version {
+            return Err(Failure::argument(format!(
+                "the batch was made for a pool of KMIP {}, and this one speaks {}",
+                batch.context.version, pool.context.version
+            )));
+        }
         let waiting = std::mem::take(&mut batch.waiting);
         let ephemeral = std::mem::take(&mut batch.ephemeral);
         let (on_error, asynchronous) = (batch.on_error, batch.asynchronous);
@@ -1267,6 +1281,76 @@ mod tests {
     use crate::status::KMIP_STATUS_INTERNAL;
 
     static STATUS: AtomicU32 = AtomicU32::new(u32::MAX);
+
+    /// A pool with its thread and no connection.
+    fn idle(version: Version) -> kmip_async_pool {
+        let connections = kmipkit::Client::builder("localhost").pool_async(1);
+        start(async move { Ok((connections, version)) }).unwrap()
+    }
+
+    /// The functions a pool waits for before it is freed may use it. Under
+    /// Miri (`cargo +nightly miri test -p kmipkit-ffi --lib being_freed`), also
+    /// that nothing else owns the pool meanwhile.
+    #[test]
+    fn a_pool_is_used_while_it_waits_for_being_freed() {
+        let pool = Box::into_raw(Box::new(idle(Version::V2_1)));
+        // SAFETY: the pool just made, alive until it is freed below.
+        let flight = unsafe { &*pool }.in_flight.one_more();
+        let shared = std::sync::atomic::AtomicPtr::new(pool);
+        let function = thread::spawn(move || {
+            thread::sleep(std::time::Duration::from_millis(50));
+            // SAFETY: the pool is not freed while this holds its flight.
+            let count = unsafe { kmip_async_pool_in_flight(shared.into_inner()) };
+            drop(flight);
+            count
+        });
+        // SAFETY: made above, freed once.
+        unsafe { kmip_async_pool_free(pool) };
+        assert_eq!(function.join().unwrap(), 1);
+    }
+
+    /// A defect is said as one, and not as a mistake of the caller after
+    /// which nothing was sent.
+    #[test]
+    fn a_pool_whose_start_panics_is_internal() {
+        let failure = start(async { panic!("a test") }).err().unwrap();
+        assert!(matches!(failure, Failure::Panicked), "{failure:?}");
+    }
+
+    /// Only a batch made for a pool of the same version is sent: what it has
+    /// was read by the rules of that version.
+    #[test]
+    fn a_batch_of_another_is_refused_and_kept() {
+        unsafe extern "C" fn never(
+            _: *mut c_void,
+            _: kmip_status,
+            _: *const kmip_batch_results,
+            _: *const kmip_error,
+        ) {
+            unreachable!("nothing is sent");
+        }
+        let pool = idle(Version::V3_0);
+        let null = std::ptr::null_mut();
+        for (client, version, why) in [
+            (std::ptr::dangling_mut(), Version::V3_0, "kmip_batch_send"),
+            (null, Version::V2_1, "KMIP 2.1"),
+        ] {
+            let mut batch = kmip_batch::new(client, Context { version });
+            batch.ephemeral.insert(7);
+            let mut error = std::ptr::null_mut();
+            // SAFETY: the pool, the batch and the place for the error are here.
+            unsafe {
+                let status =
+                    kmip_async_batch_send(&pool, &mut batch, Some(never), null.cast(), &mut error);
+                assert_eq!(status, crate::status::KMIP_STATUS_INVALID_ARGUMENT);
+                let message = crate::status::kmip_error_message(error);
+                let message = std::ffi::CStr::from_ptr(message).to_str().unwrap();
+                assert!(message.contains(why), "{message}");
+                crate::status::kmip_error_free(error);
+            }
+            assert!(batch.ephemeral.contains(&7), "left as it was");
+        }
+    }
 
     unsafe extern "C" fn record(
         _user: *mut c_void,

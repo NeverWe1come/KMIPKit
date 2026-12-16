@@ -2420,7 +2420,9 @@ final class Native {
         Library.function("kmip_reply_set", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, JAVA_LONG));
 
     /**
-     * Gives the answer: one whole response message, in TTLV.
+     * Gives the answer: one whole response message, in TTLV. Without bytes
+     * ({@code data} null) there is no answer, also if one was given before, and the
+     * exchange fails.
      */
     static void kmip_reply_set(MemorySegment reply, MemorySegment data, long len) {
         try {
@@ -2434,7 +2436,8 @@ final class Native {
         Library.function("kmip_reply_fail", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS));
 
     /**
-     * Says why there is no answer.
+     * Says why there is no answer: the exchange fails, also if an answer was
+     * given. {@code message} is copied, and may be null.
      */
     static void kmip_reply_fail(MemorySegment reply, MemorySegment message) {
         try {
@@ -3386,6 +3389,10 @@ final class Native {
      * on the thread of the pool. The batch is left empty and can be freed or
      * filled again at once.
      *
+     * Fails with {@code KMIP_STATUS_INVALID_ARGUMENT}, sends nothing and leaves the
+     * batch as it was if it was made for a client ({@code kmip_batch_new}) or for a
+     * pool that speaks another version of KMIP.
+     *
      * Only in a library built with its feature {@code async} (the default).
      */
     static int kmip_async_batch_send(MemorySegment poolPointer, MemorySegment batchPointer, MemorySegment completion, MemorySegment user, MemorySegment error) {
@@ -3556,7 +3563,7 @@ final class Native {
     /**
      * The certificate the server presented, in DER, to tell servers apart;
      * {@code out} (from {@code KMIP_BUFFER_INIT}, to free with {@code kmip_buffer_free}) is left
-     * empty if it gave none, and as it was if its {@code size} is not set.
+     * empty if it gave none, and as it was if its {@code size} is not set or too small.
      */
     static void kmip_connection_peer_certificate(MemorySegment connectionPointer, MemorySegment out) {
         try {

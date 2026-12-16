@@ -259,16 +259,13 @@ pub(crate) mod get {
     }
 
     pub(crate) fn optional_data(c: &kmip_data, _: Context) -> Get<Option<Data>> {
-        // SAFETY: bytes of the caller (kmipkit.h).
-        let bytes = unsafe {
-            (kmip_bytes {
-                data: c.data,
-                len: c.len,
-            })
-            .read()
+        let bytes = kmip_bytes {
+            data: c.data,
+            len: c.len,
         };
         Ok(match c.kind {
-            KMIP_DATA_BYTES => bytes.map(Data::from),
+            // SAFETY: bytes of the caller (kmipkit.h).
+            KMIP_DATA_BYTES => unsafe { bytes.read() }.map(Data::from),
             KMIP_DATA_OUTPUT_OF => Some(Data::OutputOf(Enumerated::from_value(c.number as u32))),
             KMIP_DATA_INDEX => Some(Data::Index(c.number)),
             _ => return Err(Failure::argument("its kind is not one of KMIP_DATA_*")),

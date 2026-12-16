@@ -1301,8 +1301,9 @@ fn crossings(generated: &str) -> BTreeMap<(String, String), String> {
 /// The documentation of a field without what only a C programmer needs.
 fn field_docs(docs: &[String]) -> Vec<String> {
     let dropped = [
-        "`text` null if absent.",
         "`data` null if absent.",
+        "`kind` KMIP_ID_TEXT and `text` null if absent.",
+        "`kind` KMIP_DATA_BYTES and `data` null if absent.",
         "`items` null if absent.",
         "Null if absent.",
         "0 if absent.",

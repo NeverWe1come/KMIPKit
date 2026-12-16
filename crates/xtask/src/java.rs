@@ -1706,8 +1706,9 @@ const COMMON: [&str; 7] = [
 pub(crate) fn is_c_note(line: &str) -> bool {
     [
         "Null if absent.",
-        "`text` null if absent.",
         "`data` null if absent.",
+        "`kind` KMIP_ID_TEXT and `text` null if absent.",
+        "`kind` KMIP_DATA_BYTES and `data` null if absent.",
         "`items` null if absent.",
         "0 if absent.",
     ]

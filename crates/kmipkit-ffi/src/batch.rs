@@ -118,7 +118,7 @@ where
 /// must outlive it and is not to be used until the batch is sent or freed.
 pub struct kmip_batch {
     /// Null in a batch made for an asynchronous pool.
-    client: *mut kmip_client,
+    pub(crate) client: *mut kmip_client,
     pub(crate) context: Context,
     pub(crate) waiting: Vec<Box<dyn Waiting>>,
     /// The receipts of the requests `kmip_batch_set_ephemeral` marked.

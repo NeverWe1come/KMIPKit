@@ -44,7 +44,7 @@ typedef struct kmip_activate_request {
     /**
      * *Unique Identifier* of the object to activate. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
 } kmip_activate_request;
@@ -136,7 +136,7 @@ typedef struct kmip_add_attribute_request {
     /**
      * *Unique Identifier* of the object to add the attribute to. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -233,7 +233,7 @@ typedef struct kmip_adjust_attribute_request {
     /**
      * *Unique Identifier* of the object to adjust. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -340,7 +340,7 @@ typedef struct kmip_archive_request {
     /**
      * *Unique Identifier* of the object to archive. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
 } kmip_archive_request;
@@ -527,7 +527,7 @@ typedef struct kmip_certify_request {
     /**
      * *Unique Identifier* of the public key or of the certificate request
      * object to certify. If absent, the ID Placeholder is used.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -641,7 +641,7 @@ typedef struct kmip_check_request {
     /**
      * *Unique Identifier* of the object to check. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -683,7 +683,7 @@ typedef struct kmip_check_response {
     /**
      * *Unique Identifier* of the object, if the use is allowed. Absent
      * if it is not: the other fields then say what was denied.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -1196,7 +1196,7 @@ typedef struct kmip_create_split_key_request {
     /**
      * *Unique Identifier* of the key to split; a new key is generated if
      * absent.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -1612,7 +1612,7 @@ typedef struct kmip_decrypt_request {
     /**
      * *Unique Identifier* of the key. Absent, only in KMIP 2.x, means the
      * ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -1623,7 +1623,7 @@ typedef struct kmip_decrypt_request {
     const kmip_item *cryptographic_parameters;
     /**
      * *Data* to decrypt.
-     * `data` null if absent.
+     * `kind` KMIP_DATA_BYTES and `data` null if absent.
      */
     kmip_data data;
     /**
@@ -1685,7 +1685,7 @@ typedef struct kmip_decrypt_response {
     /**
      * *Unique Identifier* of the key used. Absent if the request asked
      * for an ephemeral result.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -1870,7 +1870,7 @@ typedef struct kmip_delete_attribute_request {
     /**
      * *Unique Identifier* of the object to delete the attribute from. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -2082,7 +2082,7 @@ typedef struct kmip_destroy_request {
     /**
      * *Unique Identifier* of the object to destroy. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
 } kmip_destroy_request;
@@ -2374,7 +2374,7 @@ typedef struct kmip_encrypt_request {
     /**
      * *Unique Identifier* of the key. Absent, only in KMIP 2.x, means the
      * ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -2385,7 +2385,7 @@ typedef struct kmip_encrypt_request {
     const kmip_item *cryptographic_parameters;
     /**
      * *Data* to encrypt.
-     * `data` null if absent.
+     * `kind` KMIP_DATA_BYTES and `data` null if absent.
      */
     kmip_data data;
     /**
@@ -2442,7 +2442,7 @@ typedef struct kmip_encrypt_response {
     /**
      * *Unique Identifier* of the key used. Absent if the request asked
      * for an ephemeral result.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -2530,7 +2530,7 @@ typedef struct kmip_export_request {
     /**
      * *Unique Identifier* of the object to export. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -2657,7 +2657,7 @@ typedef struct kmip_get_request {
     /**
      * *Unique Identifier* of the object to return. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -2780,7 +2780,7 @@ typedef struct kmip_get_attribute_list_request {
     /**
      * *Unique Identifier* of the object whose attributes are listed. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
 } kmip_get_attribute_list_request;
@@ -2877,7 +2877,7 @@ typedef struct kmip_get_attributes_request {
     /**
      * *Unique Identifier* of the object whose attributes are wanted. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -3067,7 +3067,7 @@ typedef struct kmip_get_usage_allocation_request {
     /**
      * *Unique Identifier* of the object whose usage is reserved. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -3168,7 +3168,7 @@ typedef struct kmip_hash_request {
     const kmip_item *cryptographic_parameters;
     /**
      * *Data* to hash.
-     * `data` null if absent.
+     * `kind` KMIP_DATA_BYTES and `data` null if absent.
      */
     kmip_data data;
     /**
@@ -4003,7 +4003,7 @@ typedef struct kmip_mac_request {
     /**
      * *Unique Identifier* of the key. Absent, only in KMIP 2.x, means the
      * ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -4014,7 +4014,7 @@ typedef struct kmip_mac_request {
     const kmip_item *cryptographic_parameters;
     /**
      * *Data* to authenticate.
-     * `data` null if absent.
+     * `kind` KMIP_DATA_BYTES and `data` null if absent.
      */
     kmip_data data;
     /**
@@ -4059,7 +4059,7 @@ typedef struct kmip_mac_response {
     /**
      * *Unique Identifier* of the key used. Absent if the request asked
      * for an ephemeral result.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -4137,7 +4137,7 @@ typedef struct kmip_mac_verify_request {
     /**
      * *Unique Identifier* of the key. Absent, only in KMIP 2.x, means the
      * ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -4148,7 +4148,7 @@ typedef struct kmip_mac_verify_request {
     const kmip_item *cryptographic_parameters;
     /**
      * *Data* that was authenticated.
-     * `data` null if absent.
+     * `kind` KMIP_DATA_BYTES and `data` null if absent.
      */
     kmip_data data;
     /**
@@ -4198,7 +4198,7 @@ typedef struct kmip_mac_verify_response {
     /**
      * *Unique Identifier* of the key used. Absent if the request asked
      * for an ephemeral result.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -4276,7 +4276,7 @@ typedef struct kmip_modify_attribute_request {
     /**
      * *Unique Identifier* of the object to modify. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -4562,7 +4562,7 @@ typedef struct kmip_obtain_lease_request {
     /**
      * *Unique Identifier* of the object to lease. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
 } kmip_obtain_lease_request;
@@ -5067,7 +5067,7 @@ typedef struct kmip_put_request {
     /**
      * *Replaced Unique Identifier* of the object this one replaces. If the
      * client does not have that object, this one is new to it.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id replaced_unique_identifier;
     /**
@@ -5430,13 +5430,13 @@ typedef struct kmip_re_certify_request {
     /**
      * *Unique Identifier* of the certificate to renew. Absent, only in
      * KMIP 2.x, means the ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
      * *Certificate Request Unique Identifier* of a certificate request
      * object.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id certificate_request_unique_identifier;
     /**
@@ -5556,7 +5556,7 @@ typedef struct kmip_re_key_request {
     /**
      * *Unique Identifier* of the key to replace. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -5665,7 +5665,7 @@ typedef struct kmip_re_key_key_pair_request {
     /**
      * The identifier of the private key of the pair to replace. Absent,
      * only in KMIP 2.x, means the ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id private_key_unique_identifier;
     /**
@@ -5828,7 +5828,7 @@ typedef struct kmip_re_provision_response {
     kmip_owner *owner;
     /**
      * *Unique Identifier* of the certificate or private key.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /** The response as it arrived, if it was TTLV; `data` null otherwise. */
@@ -5895,7 +5895,7 @@ typedef struct kmip_recover_request {
     /**
      * *Unique Identifier* of the object to recover. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
 } kmip_recover_request;
@@ -6093,7 +6093,7 @@ typedef struct kmip_revoke_request {
     /**
      * *Unique Identifier* of the object to revoke. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -6377,7 +6377,7 @@ typedef struct kmip_set_attribute_request {
     /**
      * *Unique Identifier* of the object to set the attribute of. Absent, only in KMIP
      * 2.x, means the ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -6741,7 +6741,7 @@ typedef struct kmip_sign_request {
     /**
      * *Unique Identifier* of the key. Absent, only in KMIP 2.x, means the
      * ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -6752,7 +6752,7 @@ typedef struct kmip_sign_request {
     const kmip_item *cryptographic_parameters;
     /**
      * *Data* to sign.
-     * `data` null if absent.
+     * `kind` KMIP_DATA_BYTES and `data` null if absent.
      */
     kmip_data data;
     /**
@@ -6802,7 +6802,7 @@ typedef struct kmip_sign_response {
     /**
      * *Unique Identifier* of the key used. Absent if the request asked
      * for an ephemeral result.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -6880,7 +6880,7 @@ typedef struct kmip_signature_verify_request {
     /**
      * *Unique Identifier* of the key. Absent, only in KMIP 2.x, means the
      * ID Placeholder.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**
@@ -6891,7 +6891,7 @@ typedef struct kmip_signature_verify_request {
     const kmip_item *cryptographic_parameters;
     /**
      * *Data* that was signed.
-     * `data` null if absent.
+     * `kind` KMIP_DATA_BYTES and `data` null if absent.
      */
     kmip_data data;
     /**
@@ -6946,7 +6946,7 @@ typedef struct kmip_signature_verify_response {
     /**
      * *Unique Identifier* of the key used. Absent if the request asked
      * for an ephemeral result.
-     * `text` null if absent.
+     * `kind` KMIP_ID_TEXT and `text` null if absent.
      */
     kmip_id unique_identifier;
     /**

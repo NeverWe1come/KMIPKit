@@ -356,6 +356,12 @@ fn a_program_that_speaks_first() {
             assert_eq!(set(9, None, 0), KMIP_STATUS_INVALID_ARGUMENT);
             assert_eq!(level(), KMIP_LOG_DEBUG);
         }
+        // The mistake changed nothing: the program still speaks first.
+        Ok("corrected") => {
+            assert_eq!(set(9, None, 0), KMIP_STATUS_INVALID_ARGUMENT);
+            assert_eq!(set(KMIP_LOG_OFF, None, 0), KMIP_STATUS_OK);
+            assert_eq!(level(), KMIP_LOG_OFF);
+        }
         other => panic!("{other:?}"),
     }
     line();
@@ -365,7 +371,7 @@ fn a_program_that_speaks_first() {
 fn what_the_program_says_first_is_all_there_is() {
     let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("logs-first");
     std::fs::create_dir_all(&directory).unwrap();
-    for first in ["off", "function", "versions", "mistake"] {
+    for first in ["off", "function", "versions", "mistake", "corrected"] {
         for level in ["debug", "loud"] {
             if (first, level) == ("mistake", "loud") {
                 continue;

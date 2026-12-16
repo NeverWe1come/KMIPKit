@@ -2953,12 +2953,15 @@ size_t kmip_pool_idle(const kmip_pool *pool_pointer);
 void kmip_pool_free(kmip_pool *pool);
 
 /**
- * Gives the answer: one whole response message, in TTLV.
+ * Gives the answer: one whole response message, in TTLV. Without bytes
+ * (`data` null) there is no answer, also if one was given before, and the
+ * exchange fails.
  */
 void kmip_reply_set(kmip_reply *reply, const uint8_t *data, size_t len);
 
 /**
- * Says why there is no answer.
+ * Says why there is no answer: the exchange fails, also if an answer was
+ * given. `message` is copied, and may be null.
  */
 void kmip_reply_fail(kmip_reply *reply, const char *message);
 
@@ -3773,6 +3776,10 @@ kmip_batch *kmip_async_batch_new(const kmip_async_pool *pool_pointer);
  * Sends a batch without waiting; `completion` is called with its results
  * on the thread of the pool. The batch is left empty and can be freed or
  * filled again at once.
+ *
+ * Fails with `KMIP_STATUS_INVALID_ARGUMENT`, sends nothing and leaves the
+ * batch as it was if it was made for a client (`kmip_batch_new`) or for a
+ * pool that speaks another version of KMIP.
  */
 kmip_status kmip_async_batch_send(
     const kmip_async_pool *pool_pointer,
@@ -4061,7 +4068,7 @@ char *kmip_connection_peer(kmip_connection *connection_pointer);
 /**
  * The certificate the server presented, in DER, to tell servers apart;
  * `out` (from `KMIP_BUFFER_INIT`, to free with `kmip_buffer_free`) is left
- * empty if it gave none, and as it was if its `size` is not set.
+ * empty if it gave none, and as it was if its `size` is not set or too small.
  */
 void kmip_connection_peer_certificate(kmip_connection *connection_pointer, kmip_buffer *out);
 
@@ -4450,8 +4457,8 @@ typedef struct kmip_probe_options {
     /**
      * The server and how to reach it, as for `kmip_connect`: `host`, TLS
      * (`ca_*`, `certificate_*`, `key_*`, `pkcs12*`, `server_name`,
-     * `insecure_skip_verification`, `cipher_*`, `minimum_tls_version`,
-     * `maximum_tls_version`), the waiting (`timeout_ms`,
+     * `insecure_skip_verification`, `cipher_*`, `groups`,
+     * `minimum_tls_version`, `maximum_tls_version`), the waiting (`timeout_ms`,
      * `connect_timeout_ms`, `exchange_timeout_ms`), `username` and
      * `password`, `https_path`, and in `versions` the versions of KMIP to
      * measure (none: every one the server answers in). The probe opens

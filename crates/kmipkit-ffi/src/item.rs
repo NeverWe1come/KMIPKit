@@ -575,15 +575,16 @@ pub unsafe extern "C" fn kmip_item_encode(
 ) -> kmip_status {
     guard(error, || {
         let item = required(item)?;
+        // Before there is anything to erase.
+        if out.is_null() {
+            return Err(Failure::argument("out is required"));
+        }
         let bytes = match encoding(encoding_number)? {
             Encoding::Ttlv => ttlv::encode(item).map_err(codec_failure)?,
             Encoding::Json => json::encode(item).map_err(codec_failure)?.into_bytes(),
             Encoding::Xml => xml::encode(item).map_err(codec_failure)?.into_bytes(),
             _ => return Err(unknown_encoding()),
         };
-        if out.is_null() {
-            return Err(Failure::argument("out is required"));
-        }
         // SAFETY: the caller gave a buffer (from KMIP_BUFFER_INIT).
         unsafe { kmip_buffer::give(out, bytes) }
     })
@@ -615,11 +616,11 @@ pub unsafe extern "C" fn kmip_item_decode(
 ) -> kmip_status {
     guard(error, || {
         // SAFETY: the caller's promise.
-        let bytes = unsafe { (kmip_bytes { data, len }).read() }
+        let bytes = unsafe { (kmip_bytes { data, len }).lent() }
             .ok_or_else(|| Failure::argument("data is required"))?;
-        let text = || std::str::from_utf8(&bytes).map_err(codec_failure);
+        let text = || std::str::from_utf8(bytes).map_err(codec_failure);
         let item = match encoding(encoding_number)? {
-            Encoding::Ttlv => decode_whole(&bytes).map_err(codec_failure)?,
+            Encoding::Ttlv => decode_whole(bytes).map_err(codec_failure)?,
             Encoding::Json => json::decode(text()?).map_err(codec_failure)?,
             Encoding::Xml => xml::decode(text()?).map_err(codec_failure)?,
             _ => return Err(unknown_encoding()),
@@ -717,6 +718,10 @@ pub unsafe extern "C" fn kmip_item_encode_naming(
 ) -> kmip_status {
     guard(error, || {
         let item = required(item)?;
+        // Before there is anything to erase.
+        if out.is_null() {
+            return Err(Failure::argument("out is required"));
+        }
         // SAFETY: the caller's promise.
         let names = unsafe { naming(names) }?;
         let bytes = match encoding(encoding_number)? {
@@ -729,9 +734,6 @@ pub unsafe extern "C" fn kmip_item_encode_naming(
                 .into_bytes(),
             _ => return Err(unknown_encoding()),
         };
-        if out.is_null() {
-            return Err(Failure::argument("out is required"));
-        }
         // SAFETY: the caller gave a buffer (from KMIP_BUFFER_INIT).
         unsafe { kmip_buffer::give(out, bytes) }
     })
@@ -753,12 +755,12 @@ pub unsafe extern "C" fn kmip_item_decode_naming(
 ) -> kmip_status {
     guard(error, || {
         // SAFETY: the caller's promises.
-        let (bytes, names) = unsafe { ((kmip_bytes { data, len }).read(), naming(names)?) };
+        let (bytes, names) = unsafe { ((kmip_bytes { data, len }).lent(), naming(names)?) };
         let bytes = bytes.ok_or_else(|| Failure::argument("data is required"))?;
-        let text = || std::str::from_utf8(&bytes).map_err(codec_failure);
+        let text = || std::str::from_utf8(bytes).map_err(codec_failure);
         let limits = ttlv::Limits::default();
         let item = match encoding(encoding_number)? {
-            Encoding::Ttlv => decode_whole(&bytes).map_err(codec_failure)?,
+            Encoding::Ttlv => decode_whole(bytes).map_err(codec_failure)?,
             Encoding::Json => {
                 json::decode_naming(text()?, &limits, &names).map_err(codec_failure)?
             }

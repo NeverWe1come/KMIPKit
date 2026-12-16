@@ -626,7 +626,7 @@ pub unsafe extern "C" fn kmip_connection_peer(
 
 /// The certificate the server presented, in DER, to tell servers apart;
 /// `out` (from `KMIP_BUFFER_INIT`, to free with `kmip_buffer_free`) is left
-/// empty if it gave none, and as it was if its `size` is not set.
+/// empty if it gave none, and as it was if its `size` is not set or too small.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_connection_peer_certificate(
     connection_pointer: *mut kmip_connection,
@@ -640,11 +640,12 @@ pub unsafe extern "C" fn kmip_connection_peer_certificate(
             .ok()
             .and_then(|connection| connection.peer_certificate());
         // SAFETY: the caller gave a buffer (from KMIP_BUFFER_INIT); one whose
-        // size is not set is left as it is.
+        // size is not set, or too small, is left as it is.
         unsafe {
             let _ = match certificate {
                 Some(certificate) => kmip_buffer::give(out, certificate),
-                None => memory::write_sized(out, &kmip_buffer::EMPTY),
+                None => memory::check_size(out, size_of::<kmip_buffer>())
+                    .and_then(|_| memory::write_sized(out, &kmip_buffer::EMPTY)),
             };
         }
     })
@@ -746,5 +747,25 @@ mod tests {
         );
         assert_eq!(reason(false), None);
         assert_eq!(puts, 1, "only the one that is not critical");
+    }
+
+    /// No certificate to give (here, no connection either): a buffer too
+    /// small for a pointer and a length is left as it was, not half empty.
+    #[test]
+    fn a_short_buffer_is_left_as_it_was() {
+        let mut byte = 0;
+        for (size, left) in [
+            (size_of::<kmip_buffer>(), false),
+            (2 * size_of::<usize>(), true),
+        ] {
+            let mut out = kmip_buffer {
+                size,
+                data: &mut byte,
+                len: 1,
+            };
+            // SAFETY: a buffer of at least `size` bytes, and no connection.
+            unsafe { kmip_connection_peer_certificate(std::ptr::null_mut(), &mut out) };
+            assert_eq!((out.data.is_null(), out.len), (!left, usize::from(left)));
+        }
     }
 }
