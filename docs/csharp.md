@@ -59,12 +59,15 @@ The NuGet package carries no native code. Obtain `kmipkit_c` from the archive
 release (`c-vX.Y.Z`), for `linux-x86_64`, `linux-aarch64`, `macos-arm64`,
 `macos-x86_64` or `windows-x86_64`. Point the application at that file via
 `KMIPKIT_LIBRARY`, `Kmip.LoadLibrary(path)`, or place it in
-`runtimes/<rid>/native/` next to the application:
+`runtimes/<rid>/native/` next to the application. The archive is of the release
+the package's notes name, or a newer one of its ABI: with an older
+library, a request hook or TLS groups fail, and other new options are ignored. (The package has no
+release yet, and `c-v0.4.0` is older than it: build both from source, below.)
 
 ```bash
-curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
-tar -xzf kmipkit_c-0.4.0-linux-x86_64.tar.gz
-export KMIPKIT_LIBRARY=$PWD/kmipkit_c-0.4.0-linux-x86_64/lib/libkmipkit_c.so
+curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-vA.B.C/kmipkit_c-A.B.C-linux-x86_64.tar.gz
+tar -xzf kmipkit_c-A.B.C-linux-x86_64.tar.gz
+export KMIPKIT_LIBRARY=$PWD/kmipkit_c-A.B.C-linux-x86_64/lib/libkmipkit_c.so
 dotnet run
 ```
 

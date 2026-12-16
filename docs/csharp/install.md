@@ -94,7 +94,11 @@ version ([what a release contains](../releases.md#what-a-release-contains)).
 Check what you download against the release's `SHA256SUMS` and its attestations
 first ([checking a download](../releases.md#checking-a-download)).
 
-**The native library.** Unpack `kmipkit_c-A.B.C-<platform>.tar.gz` (`.zip` on
+**The native library.** It is the release the package's notes name, or a newer
+one of its ABI: with an older library, a request hook or the TLS groups fail
+with `NotSupportedException`, and any other option it does not know is ignored. The package
+has no release yet, and `c-v0.4.0` is older than it: until the first, [build both
+from source](#building-from-source). Then, unpack `kmipkit_c-A.B.C-<platform>.tar.gz` (`.zip` on
 Windows) for `linux-x86_64`, `linux-aarch64`, `macos-arm64`, `macos-x86_64` or
 `windows-x86_64`:
 
@@ -105,9 +109,9 @@ Windows) for `linux-x86_64`, `linux-aarch64`, `macos-arm64`, `macos-x86_64` or
 | Windows | `bin/kmipkit_c.dll` | OpenSSL inside. |
 
 ```bash
-curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
-tar -xzf kmipkit_c-0.4.0-linux-x86_64.tar.gz
-export KMIPKIT_LIBRARY=$PWD/kmipkit_c-0.4.0-linux-x86_64/lib/libkmipkit_c.so
+curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-vA.B.C/kmipkit_c-A.B.C-linux-x86_64.tar.gz
+tar -xzf kmipkit_c-A.B.C-linux-x86_64.tar.gz
+export KMIPKIT_LIBRARY=$PWD/kmipkit_c-A.B.C-linux-x86_64/lib/libkmipkit_c.so
 dotnet run
 ```
 

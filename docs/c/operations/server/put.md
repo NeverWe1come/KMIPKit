@@ -33,6 +33,9 @@ static uint32_t on_put(void *user, const kmip_put_request *put, kmip_refusal *re
     (void)user;
     (void)refusal;
     kmip_bytes key = kmip_item_get_bytes(kmip_item_find(put->object, KMIP_TAG_KEY_MATERIAL));
+    if (put->unique_identifier.kind != KMIP_ID_TEXT) {
+        return KMIP_RESULT_REASON_INVALID_FIELD; /* an index, for example: `text` is null */
+    }
     if (key.data == NULL || !store_key(put->unique_identifier.text, key)) {
         return KMIP_RESULT_REASON_GENERAL_FAILURE; /* refused: the server still has it */
     }
@@ -57,6 +60,12 @@ struct store {
 static uint32_t replace_key(void *user, const kmip_put_request *put, kmip_refusal *refusal)
 {
     const struct store *store = user;
+    const bool replaces = put->put_function == KMIP_PUT_FUNCTION_REPLACE;
+    if (put->unique_identifier.kind != KMIP_ID_TEXT ||
+        (replaces && put->replaced_unique_identifier.kind != KMIP_ID_TEXT)) {
+        kmip_refusal_set_message(refusal, "an identifier is not a text");
+        return KMIP_RESULT_REASON_INVALID_FIELD; /* its `text` is null */
+    }
     const char *id = put->unique_identifier.text;
     if (kmip_item_tag(put->object) != KMIP_TAG_SYMMETRIC_KEY) {
         kmip_refusal_set_message(refusal, "only symmetric keys are accepted");
@@ -73,7 +82,7 @@ static uint32_t replace_key(void *user, const kmip_put_request *put, kmip_refusa
     }
 
     const char *old = put->replaced_unique_identifier.text;
-    if (put->put_function == KMIP_PUT_FUNCTION_REPLACE && old != NULL && strcmp(old, id) != 0 &&
+    if (replaces && old != NULL && strcmp(old, id) != 0 &&
         store->has(old)) { /* if it is not here, the new one is a new key */
         if (!store->erase(old)) {
             fprintf(stderr, "%s is replaced by %s but still stored\n", old, id);

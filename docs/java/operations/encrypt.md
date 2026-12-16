@@ -76,9 +76,15 @@ static Sealed encryptFile(Client client, String key, Path from, Path to) throws 
                 iv = answer.ivCounterNonce();
             }
             if (last) {
+                if (iv == null || answer.authenticatedEncryptionTag() == null) {
+                    throw new java.io.IOException("the server did not return the IV and the tag");
+                }
                 return new Sealed(iv, answer.authenticatedEncryptionTag());
             }
             correlation = answer.correlationValue();
+            if (correlation == null) {
+                throw new java.io.IOException("the server does not take data in parts");
+            }
             part = next;
         }
     }
@@ -87,7 +93,8 @@ static Sealed encryptFile(Client client, String key, Path from, Path to) throws 
 record Sealed(byte[] iv, byte[] tag) {}
 ```
 
-Not every server takes data in parts. Another way for large data is to
+Not every server takes data in parts. If it fails halfway, throw away what was
+written: without the IV and the tag it cannot be decrypted. Another way for large data is to
 encrypt it in the program with a key made for it, and store that key
 [wrapped](get.md#advanced-example).
 

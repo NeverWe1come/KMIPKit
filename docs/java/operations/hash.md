@@ -56,6 +56,9 @@ static byte[] hashFile(Client client, Path file) throws java.io.IOException {
                 return answer.data();
             }
             correlation = answer.correlationValue();
+            if (correlation == null) {
+                throw new java.io.IOException("the server does not take data in parts");
+            }
             part = next;
         }
     }

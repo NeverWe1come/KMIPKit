@@ -24,6 +24,8 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- The documentation of a listener says that it cannot change any listener,
+  its own or another's, as the C library now refuses.
 - The fixes of `kmipkit-agility` for stores, the central server, rotations,
   migrations, signatures and re-encryption, from an independent review
   ([its changelog](https://github.com/garaguv/KMIPKit/blob/main/crates/kmipkit-agility/CHANGELOG.md)).

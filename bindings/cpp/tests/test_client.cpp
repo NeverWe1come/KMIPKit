@@ -443,6 +443,22 @@ int main() {
             (void)error_of([&] { (void)pool.get(); });
             pool.close();
         }},
+        {"a_trace_cannot_wait_for_a_connection_of_its_pool", [&] {
+            auto options = server.tls_options();
+            options.pool_wait = std::chrono::milliseconds(100);
+            auto pool = Pool::open(options, 1);
+            auto client = pool.get();
+            int refused = 0;
+            client.set_trace([&](const auto&) {
+                try {
+                    (void)pool.get();
+                } catch (const LibraryError& error) {
+                    refused += error.kind() == ErrorKind::InvalidArgument ? 1 : 0;
+                }
+            });
+            (void)client.discover_versions(DiscoverVersionsRequest{});
+            KMIP_CHECK(refused > 0);
+        }},
         {"a_logger_may_move_or_close_the_pool_of_its_line", [&] {
             std::optional<Pool> pool(Pool::open(server.tls_options(), 1));
             std::optional<Pool> moved;

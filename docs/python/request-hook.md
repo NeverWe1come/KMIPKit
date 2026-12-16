@@ -72,7 +72,9 @@ hint: a function given to the client (`Options.request_hook`) decided not to sen
 The `Item` the hook is given, and every item read from it, is a copy:
 changing it changes nothing. A hook that adds fields builds the message to
 send, from copies of the parts it keeps, and returns it in `Fill`. This
-one puts every new key in a group, unless the program named one:
+one puts every new key in a group, unless the program named one
+(*Object Group*, which KMIP 3.0 does not have:
+[a request with it fails](../request-hook.md#filling)):
 
 <!-- python-example: bindings/python/tests/guide.py#hook-fill -->
 ```python

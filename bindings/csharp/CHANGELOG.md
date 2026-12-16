@@ -71,6 +71,8 @@ the binary interface it was generated for (`Abi.AbiVersion`).
 
 ### Fixed
 
+- `RequestHook` and `Groups` fail with a native library from before them
+  (`c-v0.4.0`), which ignored them: a request the program forbids was sent.
 - The documentation said that connecting agrees on the newest version both ends
   speak: it is the one the server prefers.
 - `AsyncPool.Dispose()` and `DisposeAsync()` were refused in any function the
@@ -132,3 +134,6 @@ the binary interface it was generated for (`Abi.AbiVersion`).
   length.
 - The comments of the generated classes said of every list that null is not the
   same as empty: it is so only of the *Protection Storage Masks*.
+- `Pool.Get()` in a callback of a call with a client of that pool throws
+  `InvalidOperationException`: it could wait for ever for the connection of that
+  call.

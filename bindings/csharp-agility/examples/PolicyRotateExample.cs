@@ -57,7 +57,12 @@ internal static class PolicyRotateExample
         CryptographicParameters gcm = new CryptographicParameters()
             .WithBlockCipherMode(BlockCipherMode.Gcm)
             .WithCryptographicAlgorithm(CryptographicAlgorithm.Aes);
-        EncryptResponse encrypted = client.Encrypt(key, order).WithParameters(gcm).Send();
+        // To encrypt, the server makes the IV, and returns it.
+        CryptographicParameters gcmRandomIv = new CryptographicParameters()
+            .WithBlockCipherMode(BlockCipherMode.Gcm)
+            .WithCryptographicAlgorithm(CryptographicAlgorithm.Aes)
+            .WithRandomIv(true);
+        EncryptResponse encrypted = client.Encrypt(key, order).WithParameters(gcmRandomIv).Send();
 
         // Just made, it is not due: nothing happens.
         Rotated? due = guard.RotateIfDue(client, "orders-dek", name);

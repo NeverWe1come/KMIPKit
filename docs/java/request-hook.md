@@ -72,7 +72,9 @@ hint: a function given to the client (`ClientOptions.requestHook`) decided not t
 An `Item` cannot change. A hook that adds fields builds the message to
 send, keeping the parts it does not change, and returns it with
 `Verdict.fill`. This one puts every new key in a group, unless the program
-named one:
+named one
+(*Object Group*, which KMIP 3.0 does not have:
+[a request with it fails](../request-hook.md#filling)):
 
 ```java
 static Item withGroup(Item item, String group) {

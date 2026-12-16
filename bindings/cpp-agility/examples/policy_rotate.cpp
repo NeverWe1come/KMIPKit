@@ -59,8 +59,11 @@ static void example(
     CryptographicParameters gcm{};
     gcm.block_cipher_mode = spec::BlockCipherMode::GCM;
     gcm.cryptographic_algorithm = spec::CryptographicAlgorithm::AES;
+    // To encrypt, the server makes the IV, and returns it.
+    auto gcm_random_iv = gcm;
+    gcm_random_iv.random_iv = true;
     const auto encrypted =
-        client.encrypt(key, order.span()).cryptographic_parameters(gcm).send();
+        client.encrypt(key, order.span()).cryptographic_parameters(gcm_random_iv).send();
 
     // Just made, it is not due: nothing happens.
     const auto due = guard.rotate_if_due(client, "orders-dek", name);

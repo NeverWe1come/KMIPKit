@@ -54,7 +54,13 @@ def example(client: Client, guard: Guard, name: str, mine: list[str]) -> None:
     gcm = CryptographicParameters(
         block_cipher_mode=BlockCipherMode.GCM, cryptographic_algorithm=CryptographicAlgorithm.AES
     ).to_item()
-    encrypted = client.encrypt(key, order, cryptographic_parameters=gcm)
+    # To encrypt, the server makes the IV, and returns it.
+    gcm_random_iv = CryptographicParameters(
+        block_cipher_mode=BlockCipherMode.GCM,
+        cryptographic_algorithm=CryptographicAlgorithm.AES,
+        random_iv=True,
+    ).to_item()
+    encrypted = client.encrypt(key, order, cryptographic_parameters=gcm_random_iv)
 
     # Just made, it is not due: nothing happens.
     due = guard.rotate_if_due(client, "orders-dek", name)

@@ -9,10 +9,10 @@ using KmipKit.Spec;
 namespace KmipKit.Examples;
 
 /// <summary>
-/// One rule for every key the program makes, in one place: a function that sees each request before it leaves
-/// (ClientOptions.RequestHook). This one refuses a Create that names any algorithm but AES, and puts every key it
-/// makes in a group when the program did not name one. It looks at no other operation: a rule for all the keys of a
-/// program would also look at Create Key Pair, Register, Import and the rest.
+/// One rule for every key the program has the server create, in one place: a function that sees each request before
+/// it leaves (ClientOptions.RequestHook). This one refuses a Create of any algorithm but AES, or of none, and every
+/// Create Key Pair, and puts every new key in a group when the program did not name one (Object Group, which KMIP 3.0
+/// does not have: there it refuses every key). It does not look at Register, Import and the rest.
 /// </summary>
 internal static class RequestHookExample
 {
@@ -60,13 +60,21 @@ internal static class RequestHookExample
         var filled = new List<Item>();
         foreach (Item item in message.Children)
         {
-            if (item.Child(Tag.Operation)?.EnumerationValue != Operation.Create)
+            uint? operation = item.Child(Tag.Operation)?.EnumerationValue;
+            if (operation == Operation.CreateKeyPair)
+            {
+                return Verdict.Refuse("key pairs are not allowed, only AES keys");
+            }
+            if (operation != Operation.Create)
             {
                 filled.Add(item);
                 continue;
             }
-            if (item.Find(Tag.CryptographicAlgorithm) ?.EnumerationValue is { } algorithm
-                && algorithm != CryptographicAlgorithm.Aes)
+            if (item.Find(Tag.CryptographicAlgorithm)?.EnumerationValue is not { } algorithm)
+            {
+                return Verdict.Refuse("the request does not say the algorithm: only AES is allowed");
+            }
+            if (algorithm != CryptographicAlgorithm.Aes)
             {
                 // Refused, not changed: the program asked for this algorithm.
                 string named = Common.NameOf(Tag.CryptographicAlgorithm, algorithm);

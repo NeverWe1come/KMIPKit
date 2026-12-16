@@ -7,7 +7,7 @@
 
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use kmipkit::Version;
 use kmipkit::codec::xml;
@@ -142,6 +142,7 @@ implemented! {
 fn oasis_operations() {
     let mut passed = 0;
     let mut not_implemented = BTreeMap::<&str, usize>::new();
+    let mut seen = BTreeSet::new();
     let mut deviations_seen = vec![0; KNOWN_DEVIATIONS.len()];
     let mut failures = Vec::new();
     common::for_each_message(|name, message| {
@@ -177,7 +178,10 @@ fn oasis_operations() {
             };
             match check_payload(operation, side, &fields, version) {
                 None => *not_implemented.entry(operation.name()).or_default() += 1,
-                Some(Ok(())) => passed += 1,
+                Some(Ok(())) => {
+                    seen.insert(operation.name());
+                    passed += 1;
+                }
                 Some(Err(e)) => {
                     let error = format!("{}: {e}", operation.name());
                     match KNOWN_DEVIATIONS.iter().position(|(d, _)| error.contains(d)) {
@@ -201,6 +205,8 @@ fn oasis_operations() {
     let skipped: usize = deviations_seen.iter().sum();
     assert!(passed > 2500, "only {passed} payloads passed");
     println!("{passed} payloads, {skipped} known deviations");
+    // What docs/testing.md and the README say the vectors have.
+    assert_eq!(seen.len(), 56, "{seen:?}");
     println!(
         "not implemented yet: {} payloads of {} operations: {not_implemented:?}",
         not_implemented.values().sum::<usize>(),

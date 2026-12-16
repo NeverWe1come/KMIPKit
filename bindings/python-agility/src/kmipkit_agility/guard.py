@@ -244,8 +244,8 @@ class Guard(Owned):
         once that returns it is called no more. It must be quick and must not
         block; what it raises is ignored. It may use its guard (a request of
         its own is decided, and its findings told, on the same thread), but
-        not change its own listener nor close it (`AgilityError` with
-        `INVALID_ARGUMENT`)."""
+        not change any listener, its own or another's, nor close it
+        (`AgilityError` with `INVALID_ARGUMENT`)."""
 
         def give(number: int) -> None:
             with self._use() as handle:

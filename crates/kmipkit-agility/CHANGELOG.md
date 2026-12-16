@@ -183,6 +183,8 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- The message of a store whose policies cannot be read says that the guards
+  that enforce refuse every request, not that every request is refused.
 - What a rule says of a value that may be a secret, as a *Password*, is
   `(hidden)`, and the central server erases the messages it receives.
 - The central server gives no response larger than the client says (*Maximum

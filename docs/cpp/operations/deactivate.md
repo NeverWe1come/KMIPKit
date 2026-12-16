@@ -34,8 +34,11 @@ Deactivate a key with an explicit reason and effective timestamp:
 ```cpp
 kmipkit::DeactivateRequest req{};
 req.unique_identifier = kmipkit::Id::of(key);
-req.deactivation_reason = kmipkit::Structures::revocation_reason(
-    kmipkit::spec::RevocationReasonCode::Superseded, "replaced by rotated key");
+req.deactivation_reason = kmipkit::Item::structure(kmipkit::Tag::DeactivationReason, {
+    kmipkit::Item::enumeration(
+        kmipkit::Tag::DeactivationReasonCode, kmipkit::spec::DeactivationReasonCode::Unspecified),
+    kmipkit::Item::text(kmipkit::Tag::DeactivationMessage, "replaced by rotated key"),
+});
 req.deactivation_date = 1767225600;
 auto res = client.deactivate(req);
 ```

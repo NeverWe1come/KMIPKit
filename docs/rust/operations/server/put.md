@@ -24,18 +24,20 @@ A handler receives each object that the server sends. `Ok(())` tells the server
 that the client has it.
 
 ```rust
+use kmipkit::protocol::Identifier;
+use kmipkit::protocol::objects::ManagedObject;
 use kmipkit::protocol::operations::{NotifyRequest, PutRequest};
 use kmipkit::s2c::{Handler, Refusal};
-use kmipkit::spec::ResultReason;
 
-struct KeyFolder;
+#[derive(Default)]
+struct Received {
+    objects: Vec<(Identifier, ManagedObject)>,
+}
 
-impl Handler for KeyFolder {
+impl Handler for Received {
     fn on_put(&mut self, put: PutRequest) -> Result<(), Refusal> {
-        let Some(bytes) = put.object.key_bytes() else {
-            return Err(Refusal::new(ResultReason::InvalidField, "only keys are kept"));
-        };
-        println!("{}: {}, {} bytes", put.unique_identifier, put.put_function, bytes.len());
+        println!("{}: {}", put.unique_identifier, put.put_function);
+        self.objects.push((put.unique_identifier, put.object));
         Ok(())
     }
 
@@ -44,7 +46,7 @@ impl Handler for KeyFolder {
     }
 }
 
-client.serve(&mut KeyFolder)?;
+client.serve(&mut Received::default())?;
 ```
 
 A program that the server connects to uses the same handler with a
@@ -59,6 +61,7 @@ before and then failed, the server would believe that the client has the key.
 ```rust
 use std::collections::HashMap;
 
+use kmipkit::protocol::Identifier;
 use kmipkit::protocol::objects::ManagedObject;
 use kmipkit::protocol::operations::{NotifyRequest, PutRequest};
 use kmipkit::s2c::{Handler, Refusal};
@@ -69,17 +72,22 @@ struct KeyStore {
     keys: HashMap<String, ManagedObject>,
 }
 
+/// The text of an identifier: KMIP has others (an index), which are not names.
+fn text(id: Option<Identifier>) -> Result<String, Refusal> {
+    match id {
+        Some(Identifier::Id(text)) => Ok(text),
+        _ => Err(Refusal::new(ResultReason::InvalidField, "an identifier is not a text")),
+    }
+}
+
 impl Handler for KeyStore {
     fn on_put(&mut self, put: PutRequest) -> Result<(), Refusal> {
         if !matches!(put.object, ManagedObject::SymmetricKey(_)) {
             return Err(Refusal::new(ResultReason::InvalidObjectType, "only symmetric keys"));
         }
-        let id = put.unique_identifier.to_string();
+        let id = text(Some(put.unique_identifier))?;
         let replaced = if put.put_function == PutFunction::Replace {
-            let Some(old) = &put.replaced_unique_identifier else {
-                return Err(Refusal::new(ResultReason::InvalidField, "which key is replaced?"));
-            };
-            Some(old.to_string())
+            Some(text(put.replaced_unique_identifier)?)
         } else {
             None
         };

@@ -33,7 +33,11 @@ static Handler Keeping(ConcurrentDictionary<string, byte[]> keys) =>
         {
             throw new KmipRefusal(ResultReason.InvalidObjectType, "only keys in the clear");
         }
-        keys[put.UniqueIdentifier!.Text!] = bytes;
+        if (put.UniqueIdentifier is not { Kind: IdKind.Text, Text: { } id }) // an index, for example, has no text
+        {
+            throw new KmipRefusal(ResultReason.InvalidField, "the identifier is not a text");
+        }
+        keys[id] = bytes;
     });
 ```
 
@@ -60,16 +64,17 @@ static Handler Storing(IKeyStore store) =>
         {
             throw new KmipRefusal(ResultReason.KeyValueNotPresent, "there is no key in the clear");
         }
-        string id = put.UniqueIdentifier!.Text!;
+        Id? replaced = put.PutFunction == PutFunction.Replace ? put.ReplacedUniqueIdentifier : null;
+        if (put.UniqueIdentifier is not { Kind: IdKind.Text, Text: { } id } || replaced is { Kind: not IdKind.Text })
+        {
+            throw new KmipRefusal(ResultReason.InvalidField, "an identifier is not a text");
+        }
         try
         {
             store.Save(id, bytes);                              // first the new one
-            if (put.PutFunction == PutFunction.Replace && put.ReplacedUniqueIdentifier?.Text is string old)
+            if (replaced?.Text is string old && old != id)
             {
-                if (old != id)
-                {
-                    store.Remove(old);                          // does nothing if it is not there
-                }
+                store.Remove(old);                              // does nothing if it is not there
             }
         }
         catch (IOException)

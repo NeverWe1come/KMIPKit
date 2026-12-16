@@ -55,7 +55,12 @@ static final class LeasedKey {
             material = client.keyBytes(client.get(id).send().object());
             changed = lease.lastChangeDate();
         }
-        ends = asked + Duration.ofSeconds(lease.leaseTime()).toNanos();
+        // 0 is no limit: this still looks for changes once an hour.
+        long seconds = lease.leaseTime() == 0 ? 3600 : lease.leaseTime();
+        ends = asked + Duration.ofSeconds(seconds).toNanos();
+        if (System.nanoTime() - ends >= 0) {
+            throw new IllegalStateException("the lease ended before the key arrived");
+        }
         return material;
     }
 }

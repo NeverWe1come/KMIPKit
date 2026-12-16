@@ -30,8 +30,9 @@ use kmipkit::spec::CryptographicUsageMask;
 
 let answer = client.check(&key).usage(CryptographicUsageMask::ENCRYPT).send()?;
 match answer.cryptographic_usage_mask {
-    None => println!("{key} may encrypt"),
     Some(denied) => println!("{key} may not be used for {denied:?}"),
+    None if answer.unique_identifier.is_some() => println!("{key} may encrypt"),
+    None => println!("the server did not say"), // an answer that names no key allows nothing
 }
 ```
 

@@ -314,8 +314,8 @@ public final class Store extends Owned {
      * the first {@link #guard}), or the connection to a central server,
      * maybe two at once. Null stops it; once this returns, or once the store
      * is freed, the old listener is called no more. It may use its store
-     * (a refresh tells its changes on the same thread), but not change its
-     * own listener ({@link AgilityException#INVALID_ARGUMENT}) nor close
+     * (a refresh tells its changes on the same thread), but not change any
+     * listener, its own or another's ({@link AgilityException#INVALID_ARGUMENT}) nor close
      * the store; what it throws is ignored.
      *
      * @param listener the listener, or null

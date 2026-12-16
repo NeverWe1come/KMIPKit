@@ -8,12 +8,13 @@ in every language: [Crypto-agility](../agility.md). The format of a policy:
 
 ```toml
 [dependencies]
-kmipkit = "0.4"
-kmipkit-agility = { path = "crates/kmipkit-agility" }
+kmipkit = { path = "KMIPKit/crates/kmipkit" }
+kmipkit-agility = { path = "KMIPKit/crates/kmipkit-agility" }
 ```
 
-The crate is not on crates.io yet: it comes from the repository until its
-first release. Its feature `tokio` adds `Guard::create_key_async`,
+The crate is not on crates.io yet: until its first release it comes from a clone
+of the repository, and `kmipkit` from the same one, because a `Client` of the
+crate of crates.io is another type. Its feature `tokio` adds `Guard::create_key_async`,
 `key_async`, `rotate_async`, `rotate_if_due_async` and `inventory_async`,
 for the asynchronous client.
 
@@ -527,12 +528,20 @@ fn example(
     // key with the data, not the name: the name will lead to another key.
     let key = guard.key(client, name)?;
     let order = b"order 1: 3 pens";
-    let gcm = || CryptographicParameters {
+    let gcm = CryptographicParameters {
         cryptographic_algorithm: Some(CryptographicAlgorithm::Aes.into()),
         block_cipher_mode: Some(BlockCipherMode::Gcm.into()),
         ..CryptographicParameters::default()
     };
-    let encrypted = client.encrypt(&key, &order[..]).parameters(gcm()).send()?;
+    // To encrypt, the server makes the IV, and returns it.
+    let random_iv = CryptographicParameters {
+        random_iv: Some(true),
+        ..gcm.clone()
+    };
+    let encrypted = client
+        .encrypt(&key, &order[..])
+        .parameters(random_iv)
+        .send()?;
 
     // Just made, it is not due: nothing happens.
     let options = RotateOptions::default();
@@ -562,7 +571,7 @@ fn example(
 
     // With the identifier kept, what the old key encrypted is still read.
     let data = encrypted.data.unwrap_or_default().to_vec();
-    let mut decrypt = client.decrypt(&key, data).parameters(gcm());
+    let mut decrypt = client.decrypt(&key, data).parameters(gcm);
     if let (Some(iv), Some(tag)) = (
         encrypted.iv_counter_nonce,
         encrypted.authenticated_encryption_tag,
@@ -773,9 +782,14 @@ fn data(
         block_cipher_mode: Some(BlockCipherMode::Gcm.into()),
         ..CryptographicParameters::default()
     };
+    // To encrypt, the server makes the IV, and returns it.
+    let random_iv = CryptographicParameters {
+        random_iv: Some(true),
+        ..gcm.clone()
+    };
     let answer = client
         .encrypt(&old.unique_identifier, &letter[..])
-        .parameters(gcm.clone())
+        .parameters(random_iv.clone())
         .additional_data(&b"shelf 7"[..])
         .send()?;
     // What the program keeps: all that Decrypt needs.
@@ -805,7 +819,7 @@ fn data(
 
     // First without the plaintext leaving the server; if it cannot, this
     // program accepts that it comes and goes back.
-    let options = ReencryptOptions::default().parameters(gcm);
+    let options = ReencryptOptions::default().parameters(random_iv);
     let moved = match guard.reencrypt(client, "archive-dek", &name, &kept, &options) {
         Err(KeyError::PlaintextNeeded(_)) => {
             println!("the server needs the plaintext to come to the program");
@@ -818,7 +832,7 @@ fn data(
         // Here a program stores `moved` whole, and only then drops `kept`.
         let mut decrypt = client
             .decrypt(&moved.unique_identifier, moved.data)
-            .parameters(moved.cryptographic_parameters.unwrap_or_default())
+            .parameters(gcm)
             .additional_data(&b"shelf 7"[..]);
         if let (Some(iv), Some(tag)) = (moved.iv_counter_nonce, moved.authenticated_encryption_tag)
         {
@@ -955,7 +969,7 @@ each new version in force in the guards it gives
 | `.floor(policy)` | A local policy whose rules come first in every policy of the store (`Policy::under`): none from outside can lower it. Its rules are named `floor/<rule>`. |
 | `.signed_by(trusted_key)` | Accepts only policies signed with the private key of `trusted_key`, or of another key given the same way: a version not signed by one is invalid. Without it, no signature is asked for. |
 | `.reconnect_between(shortest, longest)` | For `Source::central`: the waits before opening a lost connection again, doubling from `shortest` to `longest`, each less a random part of up to half. `RECONNECT_BETWEEN` by default: 1 second to 5 minutes. |
-| `.when_unavailable(WhenUnavailable::Refuse)` | When a policy cannot be had, every request of its guards is refused (a `Finding` of kind `FindingKind::Unavailable`) until it is back. The default, `WhenUnavailable::KeepLast`, keeps the last valid one in force. |
+| `.when_unavailable(WhenUnavailable::Refuse)` | When a policy cannot be had, every request of its guards in `Mode::Enforce` is refused, and in `Mode::Warn` reported and sent (a `Finding` of kind `FindingKind::Unavailable`) until it is back. The default, `WhenUnavailable::KeepLast`, keeps the last valid one in force. |
 | `store.guard(mode)` | A `Guard` that applies every policy of the store at once. The first one reads them all, and fails with `StoreError::Unavailable(why)` or `StoreError::Invalid(error)` if one cannot be had or put in force: a program does not start with part of its policies; the next ones get the policies in force. Each guard has its own mode, and is kept up to date while the program holds it or a clone of it: ask once, then clone. `set_policy` on a store's guard holds until the store's next change. |
 | `store.policies()` | Every policy the store holds, deprecated ones too: `StoredPolicy`, with `policy` (`name()`, `serial()`, `deprecated()`) and `fingerprint`. |
 | `store.refresh()` | Reads the source again, and returns the `Change`s: what changed, not what did not. |

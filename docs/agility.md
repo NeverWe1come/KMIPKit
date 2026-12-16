@@ -153,7 +153,7 @@ A rotation gives the key new material: a *Re-key*, or a *Re-key Key Pair*.
 The server makes a new key with the same attributes and moves the name to
 it in one step.
 
-- Before anything is sent, the key in use is compared with the recipe. If
+- Before the *Re-key* is sent, the key in use is compared with the recipe. If
   its type, algorithm, length or usage mask is another, the rotation is
   refused and the error says both values: *Re-key* does not change them. So
   it is if the server does not say one of them.
@@ -508,7 +508,8 @@ policy, or a KMS's every *Opaque Object* would be read.
   it found more objects than it gave; from a
   folder, also a policy whose file is gone or cannot be read, or that two
   files say), the store keeps the last valid ones in force, by default, or
-  refuses every request until they are back. Either way it is reported, when it starts and when it ends: never "no
+  refuses every request until they are back (the guards that enforce; one that
+  only warns reports it and sends). Either way it is reported, when it starts and when it ends: never "no
   policy" silently.
 - **What it does is reported** in the log, under the same target, and given
   to a function of the program's: a version applied, a version invalid, a

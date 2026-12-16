@@ -495,6 +495,10 @@ public sealed class ClientOptions
         o->InsecureSkipVerification = InsecureSkipVerification ? (byte)1 : (byte)0;
         o->CipherList = arena.WriteText(CipherList, "ClientOptions.CipherList");
         o->CipherSuites = arena.WriteText(CipherSuites, "ClientOptions.CipherSuites");
+        if (Groups is not null || RequestHook is not null)
+        {
+            Library.RequireRequestHook();
+        }
         o->Groups = arena.WriteText(Groups, "ClientOptions.Groups");
         o->MinimumTlsVersion = (uint)(MinimumTlsVersion ?? 0);
         o->MaximumTlsVersion = (uint)(MaximumTlsVersion ?? 0);

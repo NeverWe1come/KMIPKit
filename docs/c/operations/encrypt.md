@@ -64,12 +64,17 @@ struct seal {
     size_t iv_len, tag_len;
 };
 
-static void keep(uint8_t *to, size_t *len, kmip_bytes from)
+/* False if it does not fit. */
+static bool keep(uint8_t *to, size_t *len, kmip_bytes from)
 {
-    if (from.data != NULL && from.len <= 16) {
+    if (from.len > 16) {
+        return false;
+    }
+    if (from.len > 0) {
         memcpy(to, from.data, from.len);
         *len = from.len;
     }
+    return true;
 }
 
 static kmip_status encrypt_file(kmip_client *client, const char *key, FILE *in, FILE *out,
@@ -83,7 +88,7 @@ static kmip_status encrypt_file(kmip_client *client, const char *key, FILE *in, 
     memset(seal, 0, sizeof *seal);
 
     uint8_t chunk[65536];
-    kmip_encrypt_response first = KMIP_ENCRYPT_RESPONSE_INIT; /* it has the correlation value */
+    kmip_encrypt_response before = KMIP_ENCRYPT_RESPONSE_INIT; /* it has the correlation value */
     kmip_status status = parameters != NULL ? KMIP_STATUS_OK : KMIP_STATUS_INVALID_ARGUMENT;
     bool begun = false, last = false;
     while (status == KMIP_STATUS_OK && !last) {
@@ -95,38 +100,38 @@ static kmip_status encrypt_file(kmip_client *client, const char *key, FILE *in, 
         request.cryptographic_parameters = parameters;
         request.data.data = chunk;
         request.data.len = len;
-        request.correlation_value = first.correlation_value;
+        request.correlation_value = before.correlation_value;
         request.init_indicator = begun ? NULL : &yes;
         request.final_indicator = last ? &yes : NULL;
         kmip_encrypt_response part = KMIP_ENCRYPT_RESPONSE_INIT;
         status = kmip_encrypt(client, &request, &part, error);
         if (status == KMIP_STATUS_OK) {
-            keep(seal->iv, &seal->iv_len, part.iv_counter_nonce);
-            keep(seal->tag, &seal->tag_len, part.authenticated_encryption_tag);
+            if (!keep(seal->iv, &seal->iv_len, part.iv_counter_nonce) ||
+                !keep(seal->tag, &seal->tag_len, part.authenticated_encryption_tag) ||
+                (last && (seal->iv_len == 0 || seal->tag_len == 0))) {
+                status = KMIP_STATUS_INVALID_RESPONSE; /* it could not be decrypted */
+            }
             if (part.data.len > 0 && fwrite(part.data.data, 1, part.data.len, out) != part.data.len) {
                 status = KMIP_STATUS_INTERNAL; /* the disk, not the server */
             }
-            if (!begun && !last && part.correlation_value.data == NULL) {
+            if (!last && part.correlation_value.data == NULL) {
                 status = KMIP_STATUS_INVALID_RESPONSE; /* it does not work in parts */
             }
         }
-        if (begun) {
-            kmip_response_free(&part);
-        } else {
-            first = part;
-            begun = true;
-        }
+        kmip_response_free(&before);
+        before = part; /* each answer may bring another value, for the next part */
+        begun = true;
     }
     if (status == KMIP_STATUS_OK && ferror(in)) {
         status = KMIP_STATUS_INTERNAL; /* the file was not read to its end */
     }
-    kmip_response_free(&first);
+    kmip_response_free(&before);
     kmip_item_free(parameters);
     return status;
 }
 ```
 
-Not every server works in parts. The shorter way for much data is a key of
+If it fails, throw away what was written. Not every server works in parts. The shorter way for much data is a key of
 its own: encrypt the data in the program with a new key, and only that key
 here.
 

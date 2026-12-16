@@ -19,12 +19,17 @@ number of requests, a kind of use.
 
 ## Basic example
 
-Obtain a session ticket from the server:
+Obtain a session ticket from the server, and send it as the credential of the
+requests that follow:
 
 ```cpp
 kmipkit::LoginRequest req{};
 auto res = client.login(req);
-client.add_credential(res.ticket);
+client.add_credential(kmipkit::Item::structure(kmipkit::Tag::Credential, {
+    kmipkit::Item::enumeration(
+        kmipkit::Tag::CredentialType, kmipkit::spec::CredentialType::Ticket),
+    kmipkit::Item::structure(kmipkit::Tag::CredentialValue, {res.ticket}),
+}));
 ```
 
 ## Advanced example
@@ -37,9 +42,14 @@ login.lease_time = kmipkit::Item::interval(kmipkit::spec::Tag::LeaseTime, 300);
 login.request_count = 100;
 auto session = client.login(login);
 
-client.add_credential(session.ticket);
+const kmipkit::Item credential = kmipkit::Item::structure(kmipkit::Tag::Credential, {
+    kmipkit::Item::enumeration(
+        kmipkit::Tag::CredentialType, kmipkit::spec::CredentialType::Ticket),
+    kmipkit::Item::structure(kmipkit::Tag::CredentialValue, {session.ticket}),
+});
+client.add_credential(credential);
 // ... perform authenticated operations ...
-client.remove_credential(session.ticket);
+client.remove_credential(credential);
 (void)client.logout(kmipkit::LogoutRequest{.ticket = session.ticket});
 ```
 

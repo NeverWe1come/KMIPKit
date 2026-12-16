@@ -60,7 +60,7 @@ match each:
 
 | | The choices | What servers do |
 |---|---|---|
-| Version | KMIP 1.0 to 1.4, 2.0, 2.1, and 3.0 (a draft) | A client asks with *Discover Versions* and both use the newest they share. The 2.x messages are not the 1.x ones, and 3.0 changes the layout again. |
+| Version | KMIP 1.0 to 1.4, 2.0, 2.1, and 3.0 (a draft) | A client asks with *Discover Versions* and both use the first of the server's list that the client also has. The 2.x messages are not the 1.x ones, and 3.0 changes the layout again. |
 | Encoding | **TTLV**, a binary format of KMIP's own (Tag, Type, Length, Value); **JSON**; **XML** | Every server speaks TTLV. JSON and XML are the same messages as text, defined by the KMIP *Profiles*; some servers offer them. |
 | Transport | Straight over **TLS** (port 5696), or as **HTTPS** `POST` requests | Every server offers TLS. HTTPS is a profile some offer, often for JSON. |
 

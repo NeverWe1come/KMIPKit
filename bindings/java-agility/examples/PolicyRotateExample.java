@@ -74,7 +74,13 @@ public final class PolicyRotateExample {
             .blockCipherMode(BlockCipherMode.GCM)
             .cryptographicAlgorithm(CryptographicAlgorithm.AES)
             .item();
-        EncryptResponse encrypted = client.encrypt(key, order).parameters(gcm).send();
+        // To encrypt, the server makes the IV, and returns it.
+        Item gcmRandomIv = new CryptographicParameters()
+            .blockCipherMode(BlockCipherMode.GCM)
+            .cryptographicAlgorithm(CryptographicAlgorithm.AES)
+            .randomIv(true)
+            .item();
+        EncryptResponse encrypted = client.encrypt(key, order).parameters(gcmRandomIv).send();
 
         // Just made, it is not due: nothing happens.
         Rotated due = guard.rotateIfDue(client, "orders-dek", name);

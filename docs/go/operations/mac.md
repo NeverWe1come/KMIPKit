@@ -67,6 +67,9 @@ func authenticateStream(
 		if last {
 			return answer.MACData, nil
 		}
+		if answer.CorrelationValue == nil {
+			return nil, errors.New("the server does not take data in parts")
+		}
 		// What ties this part to the next one.
 		options = []kmipkit.MACOption{kmipkit.WithNextPart(answer.CorrelationValue)}
 	}

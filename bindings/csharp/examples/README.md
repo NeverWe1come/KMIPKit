@@ -20,7 +20,7 @@ examples. The full guide is [`docs/csharp.md`](../../../docs/csharp.md).
 | [`Profiles.cs`](Profiles.cs) | Standard KMIP vs a server profile (`Cosmian KMS 5.30.0`), profile detection, and per-call overrides. |
 | [`Diagnostics.cs`](Diagnostics.cs) | Tracing, `ValidateRequest`, `PreviewRequest`, server vs library exceptions, hints, details, and native logs. |
 | [`ProbeExample.cs`](ProbeExample.cs) | Measure a server with `Probe.Run` and clean up automatically on cancellation or exit. |
-| [`RequestHookExample.cs`](RequestHookExample.cs) | One rule for every key the program makes: a function that sees each request before it leaves refuses to *Create* a key of another algorithm than AES and puts every new one in a group (`ClientOptions.RequestHook`, [the guide](../../../docs/csharp/request-hook.md)). |
+| [`RequestHookExample.cs`](RequestHookExample.cs) | One rule for every key the program has the server create: a function that sees each request before it leaves refuses those that are not AES and puts every new one in a group (`ClientOptions.RequestHook`, [the guide](../../../docs/csharp/request-hook.md)). |
 | [`ListenerExample.cs`](ListenerExample.cs) | Listen for inbound server-to-client connections (*Put*, *Notify*, *Query*). |
 
 ## Running them

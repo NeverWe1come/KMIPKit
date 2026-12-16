@@ -20,7 +20,7 @@ any knowledge of the protocol. The guide that explains them is
 | [`reencrypt.rs`](reencrypt.rs) | Change the key under encrypted data in one batch, without the plaintext reaching the program: an ephemeral *Decrypt* with the old key and an *Encrypt* of its output with the new one. |
 | [`profiles.rs`](profiles.rs) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. |
 | [`diagnostics.rs`](diagnostics.rs) | Trace the messages, preview and validate a request before sending it, tell the server's errors from the library's, read the hint and the detail of an error, turn the library's logs on (`KMIPKIT_LOG=debug`). |
-| [`request_hook.rs`](request_hook.rs) | One rule for every key the program makes, in one place: a function that sees each request before it leaves refuses keys that are not AES and puts every new key in a group ([the guide](../../../docs/rust/request-hook.md)). |
+| [`request_hook.rs`](request_hook.rs) | One rule for every key the program has the server create, in one place: a function that sees each request before it leaves refuses those that are not AES and puts every new key in a group ([the guide](../../../docs/rust/request-hook.md)). |
 | [`listener.rs`](listener.rs) | The other direction: listen for a server that connects to push objects (*Put*) and notices (*Notify*). It has its own variables, [below](#the-listener). |
 
 ## Running them

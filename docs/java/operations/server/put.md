@@ -31,6 +31,9 @@ static Handler keeping(java.util.Map<String, byte[]> keys) {
         if (material == null || material.bytesValue() == null) {
             throw new KmipRefusal(ResultReason.INVALID_OBJECT_TYPE, "only keys in the clear");
         }
+        if (put.uniqueIdentifier().kind() != IdKind.TEXT) {     // an index, for example, has no text
+            throw new KmipRefusal(ResultReason.INVALID_FIELD, "the identifier is not a text");
+        }
         keys.put(put.uniqueIdentifier().text(), material.bytesValue());
     });
 }
@@ -56,14 +59,15 @@ static Handler storing(KeyStore store) {
         if (material == null || material.bytesValue() == null) {
             throw new KmipRefusal(ResultReason.KEY_VALUE_NOT_PRESENT, "there is no key in the clear");
         }
+        Id replaced = put.putFunction() == PutFunction.REPLACE ? put.replacedUniqueIdentifier() : null;
+        if (put.uniqueIdentifier().kind() != IdKind.TEXT || (replaced != null && replaced.kind() != IdKind.TEXT)) {
+            throw new KmipRefusal(ResultReason.INVALID_FIELD, "an identifier is not a text");
+        }
         String id = put.uniqueIdentifier().text();
         try {
             store.save(id, material.bytesValue());             // first the new one
-            if (put.putFunction() == PutFunction.REPLACE && put.replacedUniqueIdentifier() != null) {
-                String old = put.replacedUniqueIdentifier().text();
-                if (!old.equals(id)) {
-                    store.remove(old);                         // does nothing if it is not there
-                }
+            if (replaced != null && !replaced.text().equals(id)) {
+                store.remove(replaced.text());                 // does nothing if it is not there
             }
         } catch (java.io.IOException failure) {
             throw new KmipRefusal(ResultReason.GENERAL_FAILURE, "the key could not be stored");

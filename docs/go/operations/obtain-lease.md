@@ -56,6 +56,7 @@ func (c *cachedKey) use(ctx context.Context, client *kmipkit.Client) (kmipkit.Se
 	if c.bytes != nil && time.Now().Before(c.until) {
 		return c.bytes, nil
 	}
+	asked := time.Now() // before asking: the lease may run from then
 	lease, err := client.ObtainLease(ctx, &kmipkit.ObtainLeaseRequest{UniqueIdentifier: c.id})
 	if err != nil {
 		return nil, err // without a lease, the copy is not used
@@ -73,9 +74,12 @@ func (c *cachedKey) use(ctx context.Context, client *kmipkit.Client) (kmipkit.Se
 		c.bytes.Wipe()
 		c.bytes, c.changed = fresh, lease.LastChangeDate
 	}
-	c.until = time.Now().Add(time.Duration(lease.LeaseTime) * time.Second)
+	c.until = asked.Add(time.Duration(lease.LeaseTime) * time.Second)
 	if lease.LeaseTime == 0 { // no limit: still look for changes now and then
-		c.until = time.Now().Add(time.Hour)
+		c.until = asked.Add(time.Hour)
+	}
+	if !time.Now().Before(c.until) {
+		return nil, errors.New("the lease ended before the key arrived")
 	}
 	return c.bytes, nil
 }

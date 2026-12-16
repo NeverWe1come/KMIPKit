@@ -24,8 +24,9 @@ A key on a KMIP server has a *state*. It is created Pre-Active (nobody can
 use it yet), becomes Active, and is revoked (Deactivated or Compromised)
 when it is retired. KMIP destroys an object only in the Pre-Active or
 Deactivated state (KMIP 2.1 §6.1.15), and a Compromised one becomes
-Destroyed Compromised (the state model, §4.57), so an Active key is revoked
-first: that works with every server, and records why. The library does not
+Destroyed Compromised (the state model, §4.57), so an Active key is taken
+out of use first (*Revoke*, or *Deactivate* in KMIP 3.0): that works with
+every server. The library does not
 check the state; the server does. A server may not enforce the rule;
 Cosmian KMS 5.30.0 does (it refuses with *Wrong Key Lifecycle State*, in the
 [verification](../interop/README.md)). A key that has been re-keyed is no
@@ -63,7 +64,7 @@ client.activate(key_id)                                  # usable from now on
 # Rotate: a new key with the same attributes; the server links the two.
 rotated = client.re_key(key_id).unique_identifier
 
-# Retire: revoke says why, then destroy.
+# Retire: revoke says why (in KMIP 3.0, client.deactivate), then destroy.
 reason = RevocationReason(RevocationReasonCode.CESSATION_OF_OPERATION, "the contract ended")
 client.revoke(key_id, reason.to_item())
 client.destroy(key_id)

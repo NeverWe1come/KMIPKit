@@ -30,7 +30,11 @@ req.ticket = ticket;
 Remove the ticket from the client's attached credentials before calling *Logout*:
 
 ```cpp
-client.remove_credential(ticket);
+client.remove_credential(kmipkit::Item::structure(kmipkit::Tag::Credential, {
+    kmipkit::Item::enumeration(
+        kmipkit::Tag::CredentialType, kmipkit::spec::CredentialType::Ticket),
+    kmipkit::Item::structure(kmipkit::Tag::CredentialValue, {ticket}),
+}));
 kmipkit::LogoutRequest req{};
 req.ticket = ticket;
 (void)client.logout(req);

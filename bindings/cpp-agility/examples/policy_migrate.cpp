@@ -57,10 +57,13 @@ static void data(
     with.block_cipher_mode = spec::BlockCipherMode::GCM;
     with.cryptographic_algorithm = spec::CryptographicAlgorithm::AES;
     const Item gcm = with.to_item();
+    // To encrypt, the server makes the IV, and returns it.
+    with.random_iv = true;
+    const Item gcm_random_iv = with.to_item();
     EncryptRequest encrypt{};
     encrypt.unique_identifier = Id::of(old);
     encrypt.data = OperationData::of(letter);
-    encrypt.cryptographic_parameters = gcm;
+    encrypt.cryptographic_parameters = gcm_random_iv;
     encrypt.authenticated_encryption_additional_data = shelf;
     // What the program keeps: all that Decrypt needs.
     const auto kept = agility::Encrypted::of(client.send(encrypt), shelf, gcm);
@@ -87,7 +90,7 @@ static void data(
     // [reencrypt]
     // First without the plaintext leaving the server; if it cannot, this program accepts that it
     // comes and goes back.
-    agility::ReencryptOptions options{.cryptographic_parameters = gcm};
+    agility::ReencryptOptions options{.cryptographic_parameters = gcm_random_iv};
     std::optional<agility::Encrypted> moved;
     try {
         moved = guard.reencrypt(client, "archive-dek", name, kept, options);
@@ -104,7 +107,7 @@ static void data(
         DecryptRequest decrypt{};
         decrypt.unique_identifier = Id::of(moved->unique_identifier);
         decrypt.data = OperationData::of(moved->data);
-        decrypt.cryptographic_parameters = moved->cryptographic_parameters;
+        decrypt.cryptographic_parameters = gcm;
         decrypt.iv_counter_nonce = moved->iv_counter_nonce;
         decrypt.authenticated_encryption_tag = moved->authenticated_encryption_tag;
         decrypt.authenticated_encryption_additional_data =

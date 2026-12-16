@@ -35,20 +35,23 @@ auto res = client.import_object(req);
 
 ## Advanced example
 
-Move an object from one server to another with `replace_existing = true` so re-imports are idempotent:
+Copy an object from one server to another, with a client of each. If the other
+has an object with that identifier, the call fails: with `replace_existing =
+true` it would be replaced, and lost.
 
 ```cpp
-auto exported = client.export_object(kmipkit::ExportRequest{
-    .unique_identifier = kmipkit::Id::of(key),
-});
+void copy_object(kmipkit::Client& source, kmipkit::Client& destination, const std::string& key) {
+    auto exported = source.export_object(kmipkit::ExportRequest{
+        .unique_identifier = kmipkit::Id::of(key),
+    });
 
-kmipkit::ImportRequest imp{};
-imp.unique_identifier = exported.unique_identifier;
-imp.object_type = exported.object_type;
-imp.replace_existing = true;
-imp.attributes = exported.attributes;
-imp.object = exported.object;
-auto res = client.import_object(imp);
+    kmipkit::ImportRequest imp{};
+    imp.unique_identifier = exported.unique_identifier;
+    imp.object_type = exported.object_type;
+    imp.attributes = exported.attributes;
+    imp.object = exported.object;
+    (void)destination.import_object(imp);
+}
 ```
 
 <!-- generated: reference -->

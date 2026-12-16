@@ -140,7 +140,7 @@ fn a_store_told_to_refuse_refuses_everything_until_the_policy_is_back() {
     std::fs::remove_file(folder.join("payments.yaml")).unwrap();
     let changes = store.refresh();
     assert!(
-        changes[0].message.contains("every request is refused"),
+        changes[0].message.contains("refuse every request"),
         "{}",
         changes[0].message
     );

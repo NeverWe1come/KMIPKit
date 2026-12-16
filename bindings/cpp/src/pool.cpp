@@ -32,6 +32,20 @@ std::shared_ptr<detail::ClientState> lend(
     return client;
 }
 
+/// Adds to `lent` the clients the pool lent that are not freed, with `lent_mutex` held. Refused in
+/// a function one of them calls: what waits for that one there would wait for itself.
+void gather(
+    const detail::PoolState& pool, std::vector<std::shared_ptr<detail::ClientState>>& lent) {
+    for (const auto& weak : pool.lent) {
+        if (auto client = weak.lock()) {
+            if (detail::Inside::of(client.get())) {
+                detail::throw_inside("a Client of the Pool");
+            }
+            lent.push_back(std::move(client));
+        }
+    }
+}
+
 } // namespace
 
 Pool::Pool(std::shared_ptr<detail::PoolState> state) noexcept : state_(std::move(state)) {}
@@ -50,14 +64,7 @@ void Pool::close() {
     std::vector<std::shared_ptr<detail::ClientState>> lent;
     {
         const std::lock_guard<std::mutex> lock(state->lent_mutex);
-        for (const auto& weak : state->lent) {
-            if (auto client = weak.lock()) {
-                if (detail::Inside::of(client.get())) {
-                    detail::throw_inside("a Client of the Pool");
-                }
-                lent.push_back(std::move(client));
-            }
-        }
+        gather(*state, lent);
         state->closing = true;
     }
     // A second one waits for the first, unless it is of a logger the first calls: refused above.
@@ -104,6 +111,12 @@ Client Pool::get() const {
     const detail::Share pool(state);
     if (pool.handle() == nullptr) {
         detail::throw_closed("Pool");
+    }
+    {
+        // Let go of without the lock: one may be the last of its client.
+        std::vector<std::shared_ptr<detail::ClientState>> lent;
+        const std::lock_guard<std::mutex> lock(state->lent_mutex);
+        gather(*state, lent);
     }
     kmip_client* client = nullptr;
     kmip_error* err = nullptr;

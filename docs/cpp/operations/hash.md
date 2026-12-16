@@ -47,6 +47,10 @@ init_req.cryptographic_parameters = params;
 init_req.data = kmipkit::OperationData::of(chunk1);
 init_req.init_indicator = true;
 auto started = client.hash(init_req);
+if (!started.correlation_value) {
+    // Without it, the last part would be taken for the whole.
+    throw std::runtime_error("the server does not take data in parts");
+}
 
 kmipkit::HashRequest fin_req{};
 fin_req.cryptographic_parameters = params;

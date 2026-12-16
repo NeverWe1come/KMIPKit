@@ -33,8 +33,9 @@ Filter pending asynchronous requests by a specific correlation value:
 
 ```cpp
 kmipkit::QueryAsynchronousRequestsRequest req{};
-req.asynchronous_correlation_values = kmipkit::Item::bytes(
-    kmipkit::spec::Tag::AsynchronousCorrelationValue, correlation_value);
+req.asynchronous_correlation_values = kmipkit::Item::structure(
+    kmipkit::Tag::AsynchronousCorrelationValues,
+    {kmipkit::Item::bytes(kmipkit::Tag::AsynchronousCorrelationValue, correlation_value)});
 auto res = client.query_asynchronous_requests(req);
 ```
 

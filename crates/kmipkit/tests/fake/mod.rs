@@ -591,13 +591,13 @@ impl FakeServer {
 
     /// Adds to `from` the link `kind` to `to`, as `version` writes it.
     fn link(&mut self, from: &str, kind: LinkType, to: &str, version: Version) {
-        let to = Identifier::Id(to.to_string());
         let link = if version < Version::V3_0 {
             Attribute::Link(Link {
                 link_type: kind.into(),
-                linked_object: to,
+                linked_object: Identifier::Id(to.to_string()),
             })
         } else {
+            let to = Identifier::Reference(to.to_string());
             match kind {
                 LinkType::PublicKeyLink => Attribute::PublicKeyLink(to),
                 LinkType::PrivateKeyLink => Attribute::PrivateKeyLink(to),

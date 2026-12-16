@@ -26,7 +26,7 @@ Generate a 256-bit AES key split into 5 shares with a threshold of 3:
 
 ```cpp
 kmipkit::CreateSplitKeyRequest req{};
-req.object_type = kmipkit::spec::ObjectType::SymmetricKey;
+req.object_type = kmipkit::spec::ObjectType::SplitKey;
 req.split_key_parts = 5;
 req.split_key_threshold = 3;
 req.split_key_method = kmipkit::spec::SplitKeyMethod::PolynomialSharingGF2_8;
@@ -39,16 +39,19 @@ auto res = client.create_split_key(req);
 
 ## Advanced example
 
-Split an existing key into 3 shares (threshold 2) with explicit storage protection masks:
+Split an existing key into 3 shares (threshold 2) with explicit storage protection masks. With XOR, every
+share is needed; a threshold below the number of shares needs polynomial sharing:
 
 ```cpp
 kmipkit::CreateSplitKeyRequest req{};
-req.object_type = kmipkit::spec::ObjectType::SymmetricKey;
+req.object_type = kmipkit::spec::ObjectType::SplitKey;
 req.unique_identifier = kmipkit::Id::of(key);
 req.split_key_parts = 3;
 req.split_key_threshold = 2;
-req.split_key_method = kmipkit::spec::SplitKeyMethod::XOR;
-req.attributes = kmipkit::Attributes{}.name("master-share");
+req.split_key_method = kmipkit::spec::SplitKeyMethod::PolynomialSharingGF2_8;
+req.attributes = kmipkit::Attributes{}
+    .cryptographic_algorithm(kmipkit::spec::CryptographicAlgorithm::AES)
+    .cryptographic_length(256);
 req.protection_storage_masks = {kmipkit::spec::ProtectionStorageMask::Hardware};
 
 auto res = client.create_split_key(req);

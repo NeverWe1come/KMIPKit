@@ -29,7 +29,8 @@ auto pool = Pool::open(opts, /*size=*/8);
 Inspect capacity and idle connections with `pool.size()` and `pool.idle()`,
 and close the pool early with `pool.close()`: it waits for the calls in
 progress, and closes the clients still borrowed. `pool_wait` is how long
-`get()` waits for a free connection; zero does not wait.
+`get()` waits for a free connection; zero is one
+millisecond, and `try_get()` does not wait.
 
 What is set on a borrowed client (`set_trace`, `set_request_hook`,
 `add_credential`...) lasts until it is returned: the next one gets the pool's.

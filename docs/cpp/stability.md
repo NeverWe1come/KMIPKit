@@ -16,9 +16,11 @@ While the version is `0.x`:
 ## C ABI compatibility
 
 `kmipkit::cpp` checks compatibility against `kmipkit_c` via
-`kmipkit::kExpectedAbiVersion` (`1`) and `kmipkit::check_abi()`. Any
-`kmipkit_c` release of the same ABI major version is binary-compatible with
-`kmipkit::cpp`.
+`kmipkit::kExpectedAbiVersion` (`1`) and `kmipkit::check_abi()`. It runs with
+the `kmipkit_c` whose headers it was built with, or a newer one of the same ABI.
+An older one may lack functions it calls, or ignore an option it does not know
+([the rules](../releases.md#the-abi-of-the-c-library)). This version needs more
+than `c-v0.4.0` has: build both from the same commit.
 
 ## Supported compilers and platforms
 

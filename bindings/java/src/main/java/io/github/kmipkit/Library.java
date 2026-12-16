@@ -230,6 +230,18 @@ final class Library {
     }
 
     /**
+     * Fails if the library is from before the request hook and the groups of
+     * TLS: it would pass over those options without a word, and a request the
+     * program forbids would be sent.
+     */
+    static void requireRequestHook() {
+        if (LOOKUP != null && LOOKUP.find("kmip_client_set_request_hook").isEmpty()) {
+            throw new UnsupportedOperationException("the KMIPKit library is older than the options "
+                + "requestHook and groups, and would ignore them: use a newer release of kmipkit_c");
+        }
+    }
+
+    /**
      * The function {@code name} of the library, to call as {@code descriptor}
      * says. A function the library does not export gives a handle that fails
      * with {@link UnsupportedOperationException} when it is called; every

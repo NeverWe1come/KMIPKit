@@ -24,18 +24,21 @@ A handler that stores the object that the server sends. Returning from
 `on_put` accepts it: the library writes the answer.
 
 ```python
-from kmipkit import Handler, Item
+from kmipkit import Handler, Id, Item, Refusal
+from kmipkit.constants import ResultReason
 from kmipkit.operations import PutRequest
 
 
 class Keys(Handler):
     def __init__(self) -> None:
-        self.received: dict[str, Item] = {}
+        self.received: dict[str | Id, Item] = {}
 
     def on_put(self, request: PutRequest) -> None:
-        if request.object is not None:
-            self.received[str(request.unique_identifier)] = request.object
-            print("received", request.unique_identifier)
+        identifier = request.unique_identifier
+        if identifier is None or request.object is None:
+            raise Refusal(ResultReason.INVALID_MESSAGE, "no identifier or no object")
+        self.received[identifier] = request.object
+        print("received", identifier)
 
 
 client.serve(Keys())
@@ -54,6 +57,8 @@ the key.
 
 ```python
 import os
+import tempfile
+import threading
 from pathlib import Path
 
 from kmipkit import Handler, Refusal
@@ -63,32 +68,38 @@ from kmipkit.operations import PutRequest
 
 class KeyFolder(Handler):
     def __init__(self, folder: Path) -> None:
-        self.folder = folder
+        self.folder = folder  # of this user only
+        self.lock = threading.Lock()  # several servers may send at once
 
     def path(self, identifier: object) -> Path:
-        # The identifier comes from outside: it must not choose the folder.
-        return self.folder / str(identifier).encode().hex()
+        if not isinstance(identifier, str):  # an index, for example
+            raise Refusal(ResultReason.INVALID_FIELD, "an identifier is not a text")
+        # It comes from outside: it must not choose the folder.
+        return self.folder / identifier.encode().hex()
 
     def on_put(self, request: PutRequest) -> None:
         sent = request.object
         if sent is None or sent.tag != Tag.SYMMETRIC_KEY:
             raise Refusal(ResultReason.INVALID_OBJECT_TYPE, "only symmetric keys are stored here")
 
-        target = self.path(request.unique_identifier)
-        temporary = target.with_suffix(".new")
-        # Only this user can read it. Better still: encrypt it before writing it.
-        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(descriptor, "wb") as file:
-            # A Put does not say its version; the bytes of a symmetric key are the same in all.
-            file.write(sent.key_bytes(Version.V2_1))
-            file.flush()
-            os.fsync(file.fileno())
-        temporary.replace(target)  # all or nothing
-
+        target = old = self.path(request.unique_identifier)
         if request.put_function == PutFunction.REPLACE:
             old = self.path(request.replaced_unique_identifier)
-            if old != target:
-                old.unlink(missing_ok=True)  # it may be new to this client
+        # A new file that only this user can read. Better still: encrypt it before writing it.
+        descriptor, temporary = tempfile.mkstemp(dir=self.folder)
+        try:
+            with os.fdopen(descriptor, "wb") as file:
+                # A Put does not say its version; the bytes of a symmetric key are the same in all.
+                file.write(sent.key_bytes(Version.V2_1))
+                file.flush()
+                os.fsync(file.fileno())
+            with self.lock:
+                os.replace(temporary, target)  # all or nothing
+                if old != target:
+                    old.unlink(missing_ok=True)  # it may be new to this client
+        except BaseException:
+            Path(temporary).unlink(missing_ok=True)
+            raise
         # Returning is the answer: from here on, the server counts on it.
 ```
 

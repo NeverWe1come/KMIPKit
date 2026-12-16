@@ -19,7 +19,8 @@ use it yet), becomes *Active*, and is revoked (*Deactivated* or
 *Compromised*) when it is retired. KMIP destroys an object only in the
 Pre-Active or Deactivated state (KMIP 2.1 §6.1.15), and a Compromised one
 becomes Destroyed Compromised (the state model, §4.57), so an Active key is
-revoked first: that works with every server, and records why. The library
+taken out of use first (*Revoke*, or *Deactivate* in KMIP 3.0): that works
+with every server. The library
 does not check the state; the server does. A server may not enforce the
 rule; Cosmian KMS 5.30.0 does (it refuses with *Wrong Key Lifecycle State*, in the
 [verification](../interop/README.md)). A key that has been re-keyed is no
@@ -64,8 +65,8 @@ func lifeOfAKey(ctx context.Context, client *kmipkit.Client, name string) error 
 	}
 
 	// 4. Retire both. KMIP does not let an Active key be destroyed: Retire
-	//    reads the state (Get Attributes), revokes the key only if it is
-	//    Active, saying why, and then destroys it (Destroy).
+	//    reads the state (Get Attributes), revokes the key (in 3.0, deactivates
+	//    it) only if it is Active, and then destroys it (Destroy).
 	reason := kmipkit.RevocationReason{Code: kmipkit.RevocationReasonCodeCessationOfOperation}.Item()
 	for _, id := range []kmipkit.ID{key, rotated.UniqueIdentifier} {
 		if _, err := client.Retire(ctx, id, reason); err != nil {

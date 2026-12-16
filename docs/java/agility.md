@@ -187,7 +187,13 @@ Item gcm = new CryptographicParameters()
     .blockCipherMode(BlockCipherMode.GCM)
     .cryptographicAlgorithm(CryptographicAlgorithm.AES)
     .item();
-EncryptResponse encrypted = client.encrypt(key, order).parameters(gcm).send();
+// To encrypt, the server makes the IV, and returns it.
+Item gcmRandomIv = new CryptographicParameters()
+    .blockCipherMode(BlockCipherMode.GCM)
+    .cryptographicAlgorithm(CryptographicAlgorithm.AES)
+    .randomIv(true)
+    .item();
+EncryptResponse encrypted = client.encrypt(key, order).parameters(gcmRandomIv).send();
 
 // Just made, it is not due: nothing happens.
 Rotated due = guard.rotateIfDue(client, "orders-dek", name);
@@ -324,7 +330,7 @@ What the old key encrypted, `kept`, under the new one:
 ```java
 // First without the plaintext leaving the server; if it cannot, this
 // program accepts that it comes and goes back.
-ReencryptOptions options = new ReencryptOptions().cryptographicParameters(gcm);
+ReencryptOptions options = new ReencryptOptions().cryptographicParameters(gcmRandomIv);
 Encrypted moved;
 try {
     moved = guard.reencrypt(client, "archive-dek", name, kept, options);
@@ -340,7 +346,7 @@ if (moved != null) {
     byte[] read = client.send(new DecryptRequest()
         .uniqueIdentifier(moved.uniqueIdentifier())
         .data(moved.data())
-        .cryptographicParameters(moved.cryptographicParameters())
+        .cryptographicParameters(gcm)
         .ivCounterNonce(moved.ivCounterNonce())
         .authenticatedEncryptionTag(moved.authenticatedEncryptionTag())
         .authenticatedEncryptionAdditionalData(moved.authenticatedEncryptionAdditionalData())).data();
@@ -412,7 +418,7 @@ it must be quick, must not block, and must be safe to call from several
 threads. What it throws is ignored. `onFinding(null)` stops it: once that
 returns, or once the guard is freed, it is called no more. It may use its
 guard (a request of its own is decided, and its findings told, on the same
-thread), but not change its own listener (`AgilityException` of status
+thread), but not change any listener (`AgilityException` of status
 `INVALID_ARGUMENT`) nor close its guard (`IllegalStateException`).
 
 ## Policies kept outside the program: the store
@@ -463,7 +469,7 @@ static void told(Change change) {
 The listener of `onChange` is called on the thread that read the policy:
 the store's, the program's (`refresh`, the first `guard`), or the
 connection to a central server, maybe two at once. It may use its store
-(a refresh tells its changes on the same thread), but not change its own
+(a refresh tells its changes on the same thread), but not change any
 listener (`INVALID_ARGUMENT`) nor close the store
 (`IllegalStateException`). Closing the store stops its thread; its guards
 keep the policies they have.

@@ -206,8 +206,11 @@ const Secret order("order 1: 3 pens");
 CryptographicParameters gcm{};
 gcm.block_cipher_mode = spec::BlockCipherMode::GCM;
 gcm.cryptographic_algorithm = spec::CryptographicAlgorithm::AES;
+// To encrypt, the server makes the IV, and returns it.
+auto gcm_random_iv = gcm;
+gcm_random_iv.random_iv = true;
 const auto encrypted =
-    client.encrypt(key, order.span()).cryptographic_parameters(gcm).send();
+    client.encrypt(key, order.span()).cryptographic_parameters(gcm_random_iv).send();
 
 // Just made, it is not due: nothing happens.
 const auto due = guard.rotate_if_due(client, "orders-dek", name);
@@ -350,7 +353,7 @@ What the old key encrypted, `kept`, under the new one:
 ```cpp
 // First without the plaintext leaving the server; if it cannot, this program accepts that it
 // comes and goes back.
-agility::ReencryptOptions options{.cryptographic_parameters = gcm};
+agility::ReencryptOptions options{.cryptographic_parameters = gcm_random_iv};
 std::optional<agility::Encrypted> moved;
 try {
     moved = guard.reencrypt(client, "archive-dek", name, kept, options);
@@ -367,7 +370,7 @@ if (moved) {
     DecryptRequest decrypt{};
     decrypt.unique_identifier = Id::of(moved->unique_identifier);
     decrypt.data = OperationData::of(moved->data);
-    decrypt.cryptographic_parameters = moved->cryptographic_parameters;
+    decrypt.cryptographic_parameters = gcm;
     decrypt.iv_counter_nonce = moved->iv_counter_nonce;
     decrypt.authenticated_encryption_tag = moved->authenticated_encryption_tag;
     decrypt.authenticated_encryption_additional_data =

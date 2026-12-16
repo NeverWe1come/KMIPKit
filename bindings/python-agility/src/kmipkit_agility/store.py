@@ -315,8 +315,8 @@ class Store(Owned):
         store's thread (or the one that calls `refresh`); None stops it, and
         once that returns it is called no more. What it raises is ignored. It
         may use its store (a refresh tells its changes on the same thread),
-        but not change its own listener nor close the store (`AgilityError`
-        with `INVALID_ARGUMENT`)."""
+        but not change any listener, its own or another's, nor close the
+        store (`AgilityError` with `INVALID_ARGUMENT`)."""
 
         def give(number: int) -> None:
             with self._use() as handle:

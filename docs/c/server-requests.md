@@ -412,7 +412,8 @@ static uint32_t on_notify(void *user, const kmip_notify_request *notification,
 {
     (void)user;
     (void)refusal;
-    printf("%s changed\n", notification->unique_identifier.text);
+    const char *id = notification->unique_identifier.text; /* null if it is not a text */
+    printf("%s changed\n", id != NULL ? id : "an object");
     return 0;
 }
 

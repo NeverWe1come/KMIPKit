@@ -78,6 +78,9 @@ static kmip_status refresh(kmip_client *client, struct cached_key *cached, kmip_
     if (status == KMIP_STATUS_OK) {
         cached->changed = lease.last_change_date;
         cached->until = lease.lease_time == 0 ? 0 : asked + (time_t)lease.lease_time;
+        if (cached->until != 0 && time(NULL) >= cached->until) {
+            status = KMIP_STATUS_TIMEOUT; /* reading the key took longer than the lease */
+        }
     }
     kmip_response_free(&lease);
     return status;

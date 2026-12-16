@@ -34,8 +34,10 @@ How each language gives it: [Rust](rust/request-hook.md),
   items. Rust gives it as a `RequestMessage`; C and the bindings as the
   bytes of its TTLV, which their item functions read.
 - **Without the credentials of the header.** The hook decides on what is
-  asked, not on who asks, and never holds a password. The message that is
-  sent keeps them.
+  asked, not on who asks. The message that is sent keeps them. **The rest is
+  there**, with its secrets: the key of a *Register*, the password of a
+  *Create Credential*, the ticket of a *Logout*. A hook does not log a message
+  nor keep it.
 - **A batch as one message**, once: the hook sees all its requests
   together, and a refusal fails the whole batch.
 - **Not the agreement on the KMIP version**: the *Discover Versions* that
@@ -80,6 +82,11 @@ connection does not have fails it with `INVALID_REQUEST`. A rule that
 wants another value than the program's refuses the request and says so:
 it never changes the program's choice behind its back.
 
+The examples of these pages add an *Object Group* to each *Create*. KMIP 3.0
+does not have that attribute, so they are for 2.0 and 2.1: in 3.0 those
+requests fail. A rule for every new key also looks at *Create Key Pair*,
+*Register*, *Import*, *Derive Key* and the rest.
+
 The [trace](diagnostics.md) shows the message as it was sent, filled.
 
 ## The rules of a hook
@@ -94,7 +101,8 @@ The [trace](diagnostics.md) shows the message as it was sent, filled.
   middle of the request.
 - **What it is given lives only during the call**: the message, and in C
   the verdict. What is to be kept is copied.
-- **It fails closed.** A hook that fails (an exception, a panic), answers
+- **It fails closed.** A hook that fails (an exception, a panic in Go; in
+  Rust, a panic is not caught: it goes on through the call), answers
   something that is not a verdict, or refuses with a reason that cannot be
   read, refuses the request: a request the rule could not judge is not
   sent.

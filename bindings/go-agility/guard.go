@@ -233,7 +233,8 @@ func (g *Guard) Policies() ([]*Policy, error) {
 // returns it is called no more. It must be quick and must not block; a
 // panic of it is ignored. It may use its guard (a request of its own is
 // decided, and its findings told, on the same goroutine), but not change
-// its own listener nor close it: that is an *Error of StatusInvalidArgument.
+// any listener, its own or another's, nor close it: that is an *Error of
+// StatusInvalidArgument.
 func (g *Guard) OnFinding(listener func(Finding)) error {
 	pointer, err := g.get()
 	if err != nil {

@@ -101,6 +101,21 @@ internal static class Library
         }
     }
 
+    /// <summary>
+    /// Fails if the library is from before the request hook and the groups of TLS: it would pass over those
+    /// options without a word, and a request the program forbids would be sent.
+    /// </summary>
+    internal static void RequireRequestHook()
+    {
+        EnsureLoaded();
+        if (!NativeLibrary.TryGetExport(_handle, "kmip_client_set_request_hook", out _))
+        {
+            throw new NotSupportedException(
+                "the KMIPKit library is older than the options RequestHook and Groups, and would ignore them: "
+                + "use a newer release of kmipkit_c");
+        }
+    }
+
     internal static void RequireProbe()
     {
         if (!HasProbe)

@@ -20,24 +20,44 @@ It is new in KMIP 2.1.
 
 ## Basic example
 
-Install server-side attribute constraints on a KMIP 2.1+ server:
+Asks for 256 bits in every new symmetric key. This is for an administrator:
+the rules are for all the clients of the server.
 
 ```cpp
-kmipkit::SetConstraintsRequest req{};
-req.constraints = kmipkit::Item::structure(kmipkit::spec::Tag::Constraints, {});
+using namespace kmipkit;
+
+const Item rule = Item::structure(Tag::Constraint, {
+    Item::structure(Tag::ObjectTypes, {
+        Item::enumeration(Tag::ObjectType, spec::ObjectType::SymmetricKey)}),
+    Item::structure(Tag::Attributes, {Item::integer(Tag::CryptographicLength, 256)}),
+});
+SetConstraintsRequest req{};
+req.constraints = Item::structure(Tag::Constraints, {rule});
 (void)client.set_constraints(req);
 ```
 
+The rules in the request replace all the ones the server had.
+
 ## Advanced example
 
-Read the current constraints with *Get Constraints* before updating them with *Set Constraints*:
+Adds a rule and keeps the ones there are, read with *Get Constraints*:
 
 ```cpp
-auto current = client.get_constraints(kmipkit::GetConstraintsRequest{});
-kmipkit::SetConstraintsRequest update{};
-update.constraints = current.constraints;
+using namespace kmipkit;
+
+const Item added = Item::structure(Tag::Constraint, {
+    Item::structure(Tag::ObjectTypes, {
+        Item::enumeration(Tag::ObjectType, spec::ObjectType::PrivateKey)}),
+    Item::structure(Tag::Attributes, {Item::integer(Tag::CryptographicLength, 3072)}),
+});
+auto current = client.get_constraints(GetConstraintsRequest{});
+SetConstraintsRequest update{};
+update.constraints = current.constraints.value_or(Item::structure(Tag::Constraints));
+update.constraints->add(added);
 (void)client.set_constraints(update);
 ```
+
+A request with an empty `Constraints` removes every rule of the server.
 
 <!-- generated: reference -->
 

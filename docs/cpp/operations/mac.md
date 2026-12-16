@@ -35,6 +35,10 @@ init_req.unique_identifier = kmipkit::Id::of(key);
 init_req.data = kmipkit::OperationData::of(chunk1);
 init_req.init_indicator = true;
 auto started = client.mac(init_req);
+if (!started.correlation_value) {
+    // Without it, the last part would be taken for the whole.
+    throw std::runtime_error("the server does not take data in parts");
+}
 
 kmipkit::MACRequest fin_req{};
 fin_req.unique_identifier = kmipkit::Id::of(key);

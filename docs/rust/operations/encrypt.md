@@ -85,6 +85,7 @@ loop {
     }
     correlation = Some(answer.correlation_value.ok_or("the server takes no parts")?);
 }
+let (iv, tag) = iv.zip(tag).ok_or("the server did not return the IV and the tag")?;
 println!("store the IV and the tag too: {iv:?} {tag:?}");
 ```
 

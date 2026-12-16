@@ -40,7 +40,8 @@ func mayEncrypt(ctx context.Context, client *kmipkit.Client, key kmipkit.ID) (bo
 	if err != nil {
 		return false, err
 	}
-	return checked.CryptographicUsageMask == nil, nil // a mask in the answer is a no
+	// A mask in the answer is a no, and one that does not name the key allows nothing.
+	return checked.UniqueIdentifier != (kmipkit.ID{}) && checked.CryptographicUsageMask == nil, nil
 }
 ```
 

@@ -24,7 +24,7 @@ Every example reads connection settings from environment variables (`KMIP_HOST`,
 |---|---|
 | `quickstart.cpp` | Connect, create an AES-256 key, activate, encrypt, decrypt, retire |
 | `connect.cpp` | TLS, mTLS, HTTPS, encodings (TTLV/JSON/XML), version negotiation, what TLS agreed on |
-| `key_lifecycle.cpp` | Create, inspect attributes, activate, re-key, revoke, destroy |
+| `key_lifecycle.cpp` | Create, inspect attributes, activate, re-key, retire |
 | `encrypt.cpp` | AES-GCM encryption and decryption, with additional data |
 | `sign.cpp` | Create an EC key pair, sign bytes, verify the signature |
 | `wrap_export.cpp` | Get a symmetric key wrapped with another one |

@@ -33,7 +33,8 @@ request.unique_identifier.text = key;
 request.cryptographic_usage_mask = &usage;
 kmip_check_response checked = KMIP_CHECK_RESPONSE_INIT;
 if (kmip_check(client, &request, &checked, &error) == KMIP_STATUS_OK) {
-    bool allowed = checked.cryptographic_usage_mask == NULL;
+    /* An answer that does not name the key allows nothing. */
+    bool allowed = checked.unique_identifier.text != NULL && checked.cryptographic_usage_mask == NULL;
     printf("%s\n", allowed ? "it may encrypt" : "it may not encrypt");
 }
 kmip_response_free(&checked);

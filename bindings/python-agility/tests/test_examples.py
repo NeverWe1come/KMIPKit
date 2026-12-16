@@ -101,7 +101,8 @@ def test_the_central_server(server: Server) -> None:
     lines = run(server, "central.py")
     assert lines[0].startswith("the central server listens on 127.0.0.1:"), lines
     assert lines[1].startswith("made ") and lines[1].endswith(" as the recipe says")
-    assert lines[2] == "the server pushed 1 new version(s)"
+    # None if its own thread, which reads the folder every second, was first.
+    assert lines[2] in ("the server pushed 1 new version(s)", "the server pushed 0 new version(s)")
     assert lines[3].startswith("refused, as the new version says: ") and "ChaCha20" in lines[3]
     assert lines[4] == "what the server knows:"
     assert '"payments"' in "\n".join(lines), lines

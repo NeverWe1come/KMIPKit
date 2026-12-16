@@ -79,9 +79,14 @@ static Sealed EncryptFile(Client client, string key, string from, string to)
         iv ??= answer.IvCounterNonce;
         if (last)
         {
-            return new Sealed(iv!, answer.AuthenticatedEncryptionTag!);
+            if (iv is null || answer.AuthenticatedEncryptionTag is not { } tag)
+            {
+                throw new InvalidDataException("the server did not return the IV and the tag");
+            }
+            return new Sealed(iv, tag);
         }
-        correlation = answer.CorrelationValue;
+        correlation = answer.CorrelationValue
+            ?? throw new InvalidDataException("the server does not take data in parts");
         part = next;
     }
 }
@@ -96,7 +101,8 @@ static byte[] ReadChunk(Stream stream, int size)
 record Sealed(byte[] Iv, byte[] Tag);
 ```
 
-Not every server takes data in parts. Another way for large data is to
+Not every server takes data in parts. If it fails halfway, throw away what was
+written: without the IV and the tag it cannot be decrypted. Another way for large data is to
 encrypt it in the program with a key made for it, and store that key
 [wrapped](get.md#advanced-example).
 

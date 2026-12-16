@@ -82,7 +82,8 @@ Safety guarantees on every upcall:
   calls. Re-entering or calling `Dispose()` on the same `Client`, `Batch`, or
   `Connection` from inside its own callback throws `InvalidOperationException`
   instead of deadlocking or corrupting memory, and so does calling
-  `Pool.Dispose()` from a callback of a client it lent. Similarly, calling
+  `Pool.Dispose()` or `Pool.Get()`, which could wait for the connection of that
+  call, from a callback of a client it lent. Similarly, calling
   `AsyncPool.Dispose()` from a function that an `AsyncPool` calls, this or
   another (its trace, its request hook, its transport), or from a `LogSink`,
   throws `InvalidOperationException`, and so does calling it from what its own

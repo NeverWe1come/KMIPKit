@@ -14,17 +14,20 @@ using namespace kmipkit;
 
 CryptographicParameters gcm_params{};
 gcm_params.block_cipher_mode = spec::BlockCipherMode::GCM;
+gcm_params.random_iv = true; // the server makes the IV, and returns it
+gcm_params.tag_length = 16;
 
 auto enc = client.encrypt(key, plaintext)
     .cryptographic_parameters(gcm_params)
     .authenticated_encryption_additional_data(associated_data)
     .send();
 
-auto dec = client.decrypt(key, enc.data->span())
+// What an answer may leave out is an optional; `value()` throws if it did.
+auto dec = client.decrypt(key, enc.data.value().span())
     .cryptographic_parameters(gcm_params)
-    .iv(*enc.iv_counter_nonce)
+    .iv(enc.iv_counter_nonce.value())
     .authenticated_encryption_additional_data(associated_data)
-    .authenticated_encryption_tag(*enc.authenticated_encryption_tag)
+    .authenticated_encryption_tag(enc.authenticated_encryption_tag.value())
     .send();
 ```
 
@@ -41,7 +44,7 @@ auto sig = client.sign(private_key, message)
     .cryptographic_parameters(sig_params)
     .send();
 
-auto check = client.signature_verify(public_key, message, *sig.signature_data)
+auto check = client.signature_verify(public_key, message, sig.signature_data.value())
     .cryptographic_parameters(sig_params)
     .send();
 
@@ -53,7 +56,7 @@ bool valid = check.validity_indicator
 
 ```cpp
 auto mac_res = client.mac(hmac_key, message).send();
-auto verify_res = client.mac_verify(hmac_key, message, *mac_res.mac_data).send();
+auto verify_res = client.mac_verify(hmac_key, message, mac_res.mac_data.value()).send();
 
 kmipkit::HashRequest hreq{};
 hreq.cryptographic_parameters = kmipkit::Structures::cryptographic_parameters(
