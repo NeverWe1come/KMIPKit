@@ -268,8 +268,8 @@ a run against a server shows a check that one program lacks.
 
 Three servers have been verified
 ([the record](../docs/interop.md#servers-tested)). Every check had the
-same outcome in every program: the seven, against Cosmian KMS and against
-Utimaco ESKM, on 2026-12-16.
+same outcome in every program: the seven, against Cosmian KMS and
+Utimaco ESKM on 2026-12-16, and the PQCToday server on 2026-12-17.
 
 - **Cosmian KMS 5.30.0**, in KMIP 2.0 and 2.1, over TTLV and JSON: of 3714
   checks, 1828 pass the standard way and 807 more only the flexible way, 443
@@ -281,8 +281,8 @@ Utimaco ESKM, on 2026-12-16.
   errors, 61 wrong results, 111 not in the version and 6 transport errors
   (TLS 1.3, which the server refuses)
   ([the analysis](../docs/interop/utimaco-eskm-8.54.9.md#the-differences)).
-- **PQCToday KMIP server 0.17.0**, in KMIP 3.0, over TTLV: of 581 checks,
-  276 pass, all the standard way
+- **PQCToday KMIP server 0.17.0**, in KMIP 3.0, over TTLV: of 615 checks,
+  296 pass, all the standard way
   ([the analysis](../docs/interop/pqctoday-kmip-0.17.0.md#the-differences)).
 
 XML is accepted by the programs and has not met a server yet. What another

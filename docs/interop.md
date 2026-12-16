@@ -184,6 +184,7 @@ accommodates it is decided afterwards.
 | 2026-12-12 | Utimaco ESKM 8.54.9 (the same appliance, upgraded), measured by `kmipkit-probe` 0.1.0 | 3.0 (negotiated), 2.1, 2.0 | TTLV over TLS, port 5696 | The same one setting, now the built-in profile `utimaco_eskm`. |
 | 2026-12-12 | Utimaco ESKM 8.54.9, the complete verification in the five languages, compared with what its guide documents | 2.0, 2.1, 3.0 | TTLV over TLS, port 5696 | 367, 389 and 384 of 582 checks pass, the same in the five languages; 184 of the 206 things the guide documents pass with every check. |
 | 2026-12-16 | Utimaco ESKM 8.54.9, the complete verification in Rust, C, Java, C#, C++, Python and Go, with the table *Crypto-agility* | 2.0, 2.1, 3.0 | TTLV over TLS, port 5696 | 396, 418 and 411 of 615 checks pass, the same in the seven languages. [Report and analysis](interop/utimaco-eskm-8.54.9.md). |
+| 2026-12-17 | PQCToday KMIP server 0.17.0, the complete verification in Rust, C, Java, C#, C++, Python and Go, with the table *Crypto-agility* | 3.0 | TTLV over TLS 1.3, port 5696, a connection for each request | 296 of 615 checks pass, the same in the seven languages. [Report and analysis](interop/pqctoday-kmip-0.17.0.md). |
 
 No other server has been tested.
 
