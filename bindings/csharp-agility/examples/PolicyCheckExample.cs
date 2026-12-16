@@ -56,14 +56,15 @@ internal static class PolicyCheckExample
             Console.Error.WriteLine("usage: PolicyCheckExample <the server's folder>");
             return 2;
         }
-        ServerConnection kms = Connection(Common.Variable("KMIP_HOST") ?? "localhost", Common.Port());
         // [alone]
+        using (Client client = Client.Connect(Common.Options()))
         using (Policy policy = Policy.FromYaml(Next))
         {
-            Show("", policy.Check(kms));
+            Show("", policy.Check(client));
         }
         // [/alone]
 
+        ServerConnection kms = Connection(Common.Variable("KMIP_HOST") ?? "localhost", Common.Port());
         using CentralServer central = CentralServer.Start(new CentralOptions(
             args[0], Common.Required("CENTRAL_CERT"), Common.Required("CENTRAL_KEY"), Common.Required("KMIP_CA"))
         {

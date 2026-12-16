@@ -1969,16 +1969,60 @@ void kmip_agility_stored_free(kmip_agility_stored *stored);
  */
 
 /**
- * Whether the KMS of `connection` can make the key of each recipe of
- * `policy`: `json` receives a report (above). It connects, asks and closes
- * the connection. Fails with the KMIP_STATUS_* of the connection or of the
- * Query.
+ * Whether a KMS can make the key of each recipe of `policy`, from what it
+ * answered to a Query of its operations, its objects and its server
+ * information: `payload`, the Response Payload in TTLV, over the KMIP
+ * version `version` (KMIP_VERSION_*). `json` receives a report (above). For
+ * who sends the Query itself: kmip_agility_policy_check does it.
+ * KMIP_STATUS_INVALID_RESPONSE if the answer cannot be read.
  */
-kmip_status kmip_agility_policy_check(
+kmip_status kmip_agility_policy_report(
     const kmip_agility_policy *policy,
-    const kmip_agility_connection *connection,
+    uint32_t version,
+    const uint8_t *payload,
+    size_t len,
     char **json,
     kmip_agility_error **error);
+
+/**
+ * Whether the server of `client` can make the key of each recipe of
+ * `policy`: `json` receives a report (above), to be freed with
+ * kmip_agility_string_free. A Query is sent and nothing else; it passes the
+ * hook of the client, as any other request. On failure one of the two
+ * errors is set: `error` if the Query failed, with its status, and otherwise
+ * `agility_error`. Either may be null.
+ */
+static inline kmip_status kmip_agility_policy_check(
+    kmip_client *client,
+    const kmip_agility_policy *policy,
+    char **json,
+    kmip_agility_error **agility_error,
+    kmip_error **error)
+{
+    static const uint32_t asks[] = {KMIP_QUERY_FUNCTION_QUERY_OPERATIONS,
+                                    KMIP_QUERY_FUNCTION_QUERY_OBJECTS,
+                                    KMIP_QUERY_FUNCTION_QUERY_SERVER_INFORMATION};
+    if (policy == NULL || json == NULL) {
+        return KMIP_STATUS_INVALID_ARGUMENT;
+    }
+    kmip_query_request request = KMIP_QUERY_REQUEST_INIT;
+    request.query_functions.items = asks;
+    request.query_functions.count = sizeof asks / sizeof *asks;
+    kmip_item *payload = NULL;
+    kmip_buffer answer = KMIP_BUFFER_INIT;
+    kmip_status status =
+        kmip_send_raw(client, KMIP_OPERATION_QUERY, &request, NULL, &payload, error);
+    if (status == KMIP_STATUS_OK) {
+        status = kmip_item_encode(payload, KMIP_ENCODING_TTLV, &answer, error);
+    }
+    if (status == KMIP_STATUS_OK) {
+        status = kmip_agility_policy_report(policy, kmip_client_version(client), answer.data,
+                                            answer.len, json, agility_error);
+    }
+    kmip_buffer_free(&answer);
+    kmip_item_free(payload);
+    return status;
+}
 
 /**
  * Lets a central server check the KMS of `connection` (copied now), under

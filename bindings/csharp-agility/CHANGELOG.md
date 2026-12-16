@@ -19,5 +19,5 @@ A change to the package adds a line under **Unreleased** in the same commit.
   inventory; migration, re-encryption and two signatures; the store (`Store`,
   `Source`, `ServerConnection`); the central server (`CentralServer`) and its
   commands (`Admin`); and whether a KMS can make the keys of a policy
-  (`Policy.Check`, `Store.CheckWith`, `CentralServer.Check`,
-  `Admin.CheckWithServer`). Six examples.
+  (`Policy.Check`, with the program's client, `Store.CheckWith`,
+  `CentralServer.Check`, `Admin.CheckWithServer`). Six examples.

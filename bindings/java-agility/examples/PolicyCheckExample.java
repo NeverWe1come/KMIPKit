@@ -1,3 +1,4 @@
+import io.github.kmipkit.Client;
 import io.github.kmipkit.agility.CentralServer;
 import io.github.kmipkit.agility.CheckAnswer;
 import io.github.kmipkit.agility.CheckOutcome;
@@ -60,15 +61,15 @@ public final class PolicyCheckExample {
             System.err.println("usage: PolicyCheckExample <the server's folder>");
             System.exit(2);
         }
-        String host = Common.variable("KMIP_HOST");
-        String port = Common.variable("KMIP_PORT");
-        Connection kms = connection(host != null ? host : "localhost", port != null ? Integer.parseInt(port) : 0);
         // [alone]
-        try (Policy policy = Policy.fromYaml(NEXT)) {
-            show("", policy.check(kms));
+        try (Client client = Client.connect(Common.options()); Policy policy = Policy.fromYaml(NEXT)) {
+            show("", policy.check(client));
         }
         // [/alone]
 
+        String host = Common.variable("KMIP_HOST");
+        String port = Common.variable("KMIP_PORT");
+        Connection kms = connection(host != null ? host : "localhost", port != null ? Integer.parseInt(port) : 0);
         try (CentralServer central = CentralServer.builder(Path.of(args[0]), Common.required("CENTRAL_CERT"),
                  Common.required("CENTRAL_KEY"), Common.required("KMIP_CA")).address("127.0.0.1:0").start();
              Store store = Store.of(Source.central(connection("localhost", central.port())))) {

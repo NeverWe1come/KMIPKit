@@ -94,13 +94,14 @@ static int ask(
 }
 
 static int example(const std::string& folder) {
-    const auto kms =
-        connection(examples::variable("KMIP_HOST").value_or("localhost"), examples::port(0));
     // [alone]
+    auto client = Client::connect(examples::options());
     const auto policy = agility::Policy::from_yaml(kNext);
-    show("", policy.check(kms));
+    show("", policy.check(client));
     // [/alone]
 
+    const auto kms =
+        connection(examples::variable("KMIP_HOST").value_or("localhost"), examples::port(0));
     const auto central = agility::CentralServer::start({
         .folder = folder,
         .certificate_file = examples::required("CENTRAL_CERT"),

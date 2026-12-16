@@ -497,8 +497,8 @@ final class Native {
     static final MethodHandle STORED_FINGERPRINT =
         function("kmip_agility_stored_fingerprint", of(ADDRESS, ADDRESS, JAVA_LONG));
     static final MethodHandle STORED_FREE = function("kmip_agility_stored_free", ofVoid(ADDRESS));
-    static final MethodHandle POLICY_CHECK =
-        function("kmip_agility_policy_check", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+    static final MethodHandle POLICY_REPORT = function("kmip_agility_policy_report",
+        of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
     static final MethodHandle STORE_CHECK_WITH =
         function("kmip_agility_store_check_with", of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
     static final MethodHandle STORE_REFRESH =

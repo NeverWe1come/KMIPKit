@@ -551,7 +551,7 @@ sent to the KMS, and the policy is not applied.
 
 | Item | What it is |
 |---|---|
-| `policy.Check(connection)` | Checks the KMS of a `ServerConnection`, on a connection of its own. Returns a `KmsReport`. If the KMS cannot be asked, an `AgilityException` whose `Status` has the number of one of the core's `ErrorKind`, as `(AgilityStatus)ErrorKind.Connection`. |
+| `policy.Check(client)` | Checks the server of `client`. Returns a `KmsReport`. The *Query* passes the client's hook, as any other request. If it fails, the client's own exception; if its answer cannot be read, `AgilityException`. |
 | `store.CheckWith(name, connection)` | Lets a central server check the KMS of `connection`, under `name`. The same name again replaces it. The store connects for each check. A program that registers none answers that it has none. |
 | `central.Check(policy, cn, wait)` | Asks every program that listens and whose Common Name matches `cn` (`*` for any text), and waits at most `wait` (an hour at most; zero does not wait). Returns a `CheckAnswer` for each, and for each program it knows that is not connected. `InvalidPolicy` if the text `policy` is not valid. |
 | `Admin.CheckWithServer(state, policy, cn, wait)` | Has the server that runs with the state folder `state` do it, as [the command `check`](../agility/central-server.md#asking-what-the-kmss-can-do) does. `Failed`, and why, if the policy is not valid or no server answers. |
@@ -575,9 +575,10 @@ The example checks its own KMS, and then has a central server ask
 
 <!-- csharp-example: bindings/csharp-agility/examples/PolicyCheckExample.cs#alone -->
 ```csharp
+using (Client client = Client.Connect(Common.Options()))
 using (Policy policy = Policy.FromYaml(Next))
 {
-    Show("", policy.Check(kms));
+    Show("", policy.Check(client));
 }
 ```
 

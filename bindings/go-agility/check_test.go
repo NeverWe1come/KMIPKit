@@ -4,6 +4,8 @@ package agility_test
 // and through its state folder.
 
 import (
+	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -45,9 +47,13 @@ func TestWhetherAKMSCanMakeTheKeys(t *testing.T) {
 
 	policy := must(agility.PolicyFromYAML(asked))
 	defer policy.Close()
-	checkReport(t, must(policy.Check(kms)))
-	if _, err := policy.Check(gone); kindOf(err) != agility.Status(kmipkit.StatusConnection) {
-		t.Fatalf("a KMS that is not there: %v", err)
+	client := must(kmipkit.Connect(s.options(nil)))
+	defer client.Close()
+	checkReport(t, must(policy.Check(context.Background(), client)))
+	// The request passes the hook of the client, and its error is the client's.
+	check(t, client.SetRequestHook(func(*kmipkit.Item) kmipkit.Verdict { return kmipkit.Refuse("not now") }))
+	if _, err := policy.Check(context.Background(), client); !errors.Is(err, kmipkit.StatusRefused) || kindOf(err) != 0 {
+		t.Fatalf("refused by the hook: %v", err)
 	}
 
 	guard := must(store.Guard(agility.ModeEnforce))
@@ -115,7 +121,10 @@ func TestWhetherAKMSCanMakeTheKeys(t *testing.T) {
 			return err
 		}},
 		"a connection without a certificate": {agility.StatusInvalidArgument, func() error {
-			_, err := policy.Check(agility.Connection{Host: "localhost"})
+			return store.CheckWith("bare", agility.Connection{Host: "localhost"})
+		}},
+		"no client": {agility.StatusInvalidArgument, func() error {
+			_, err := policy.Check(context.Background(), nil)
 			return err
 		}},
 	} {

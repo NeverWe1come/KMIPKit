@@ -5,7 +5,10 @@ from __future__ import annotations
 import os
 from collections.abc import Callable, Sequence
 from ctypes import byref, c_void_p
-from typing import TYPE_CHECKING
+
+from kmipkit import Client
+from kmipkit.constants import QueryFunction
+from kmipkit.operations import QueryRequest
 
 from ._ffi import lib
 from ._owned import Owned, c_bytes, made, owned_text, wipe
@@ -13,8 +16,12 @@ from ._owned import c_text as _c
 from .checks import KmsReport, asked, report_of
 from .errors import check
 
-if TYPE_CHECKING:
-    from .store import Connection
+#: What the library reads of a *Query* to check a policy.
+_CHECK_ASKS = (
+    QueryFunction.QUERY_OPERATIONS,
+    QueryFunction.QUERY_OBJECTS,
+    QueryFunction.QUERY_SERVER_INFORMATION,
+)
 
 
 def _from_pem(function: Callable[..., int], pem: bytes | bytearray | memoryview) -> int:
@@ -106,14 +113,22 @@ class Policy(Owned):
             made(lib().kmip_agility_policy_from_signed_yaml, _c(text), keys_array(keys), len(keys))
         )
 
-    def check(self, connection: Connection) -> KmsReport:
-        """Whether the KMS of `connection` can make the key of each recipe,
-        as far as can be known without making one: only a *Query* is sent,
-        on a connection of its own, and the policy is not applied
-        (docs/agility.md#can-the-kms-do-it). `AgilityError` with one of the
-        core's statuses if the KMS cannot be asked."""
+    def check(self, client: Client) -> KmsReport:
+        """Whether the server of `client` can make the key of each recipe,
+        as far as can be known without making one: a *Query* is sent and
+        nothing else, and the policy is not applied
+        (docs/agility.md#can-the-kms-do-it). The *Query* passes the client's
+        hook, as any other request. If it fails, raises the client's own
+        exception, and `AgilityError` if its answer cannot be read."""
+        payload = client.send_raw(QueryRequest(query_functions=_CHECK_ASKS)).encode()
         return report_of(
-            asked(lib().kmip_agility_policy_check, self._handle, byref(connection._c()))
+            asked(
+                lib().kmip_agility_policy_report,
+                self._handle,
+                client.version,
+                payload,
+                len(payload),
+            )
         )
 
     @classmethod
