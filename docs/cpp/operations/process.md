@@ -47,7 +47,7 @@ auto polled = client.poll(poll);
 
 | Field | Type | What it is |
 |---|---|---|
-| `asynchronous_correlation_value` | `std::vector<std::uint8_t>` | *Asynchronous Correlation Value* of the request to process. |
+| `asynchronous_correlation_value` | `std::vector<std::uint8_t>` | **Required.** *Asynchronous Correlation Value* of the request to process. |
 
 ## The response
 

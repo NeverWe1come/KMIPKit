@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *Create Credential*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a CreateCredentialResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a CreateCredentialResponse.
 /// </summary>
 public sealed class CreateCredentialRequest : Request<CreateCredentialResponse>
 {
@@ -26,13 +26,13 @@ public sealed class CreateCredentialRequest : Request<CreateCredentialResponse>
 
     /// <summary>
     /// *Credential Type* of the credential.
-    /// Values of <c>KmipKit.Spec.CredentialType</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.CredentialType</c>.
     /// </summary>
     public uint CredentialType { get; set; }
 
     /// <summary>
     /// *Credential Type* of the credential.
-    /// Values of <c>KmipKit.Spec.CredentialType</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.CredentialType</c>.
     /// </summary>
     public CreateCredentialRequest WithCredentialType(uint value)
     {
@@ -60,7 +60,6 @@ public sealed class CreateCredentialRequest : Request<CreateCredentialResponse>
     /// The credential: a *Password Credential*, *Device Credential*, *Hashed
     /// Password Credential*, *OTP Credential* or *Certificate*.
     /// The item of the object (Symmetric Key, Certificate...).
-    /// Null if absent.
     /// </summary>
     public Item? Credential { get; set; }
 
@@ -68,7 +67,6 @@ public sealed class CreateCredentialRequest : Request<CreateCredentialResponse>
     /// The credential: a *Password Credential*, *Device Credential*, *Hashed
     /// Password Credential*, *OTP Credential* or *Certificate*.
     /// The item of the object (Symmetric Key, Certificate...).
-    /// Null if absent.
     /// </summary>
     public CreateCredentialRequest WithCredential(Item? value)
     {

@@ -55,7 +55,7 @@ auto res = client.re_certify(req);
 | `certificate_request_value` | `std::optional<std::vector<std::uint8_t>>` | *Certificate Request Value*: the certificate request. |
 | `offset` | `std::optional<std::uint32_t>` | *Offset*: seconds between the *Initial Date* and the *Activation Date* of the new certificate. |
 | `attributes` | `std::optional<Attributes>` | *Attributes* for the new certificate. |
-| `protection_storage_masks` | `std::vector<spec::ProtectionStorageMask>` | *Protection Storage Masks*: the acceptable ways of protecting the new object in storage, any of which the server may use. |
+| `protection_storage_masks` | `std::optional<std::vector<spec::ProtectionStorageMask>>` | *Protection Storage Masks*: the acceptable ways of protecting the new object in storage, any of which the server may use. |
 
 ## The response
 

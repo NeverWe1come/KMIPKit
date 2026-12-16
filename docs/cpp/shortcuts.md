@@ -10,6 +10,10 @@ request with `.send()` (returning `Response` on `Client` or
 `std::future<Response>` on `AsyncPool`). Before sending, inspect or check any
 shortcut with `.validate()`, `.preview()`, and `.request()`.
 
+A shortcut that is kept is sent where its client was open when it was made,
+also if the client has moved since; if that was closed or destroyed, it throws
+`LibraryError` and sends nothing.
+
 ```cpp
 auto key = client.create_aes_key(256)
     .name("billing")

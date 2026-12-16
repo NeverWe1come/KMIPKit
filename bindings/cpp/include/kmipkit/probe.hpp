@@ -104,6 +104,8 @@ struct ProbeOptions {
     bool record{false};
     std::optional<std::string> replay{};
     std::function<void(std::uint64_t, std::string_view)> progress{};
+    /// What stops `Probe::run`, which must not be moved or destroyed before it starts; `cleanup`
+    /// runs to its end.
     const ProbeStop* stop{nullptr};
 };
 

@@ -229,7 +229,7 @@ impl Package {
     }
 }
 
-/// The numbers of an `X.Y.Z` that `is_version` accepted.
+/// The numbers of an `X.Y.Z`.
 pub(crate) fn numbers(version: &str) -> Option<(u64, u64, u64)> {
     let mut parts = version.split('.').map(|part| part.parse::<u64>().ok());
     let found = (parts.next()??, parts.next()??, parts.next()??);
@@ -304,6 +304,7 @@ pub(crate) fn is_version(text: &str) -> bool {
         && parts
             .iter()
             .all(|part| *part == "0" || !part.starts_with('0'))
+        && numbers(text).is_some()
 }
 
 /// The sections of a changelog: the text inside the brackets of each
@@ -342,8 +343,23 @@ fn dated(text: &str, version: &str) -> bool {
                         4 | 7 => byte == b'-',
                         _ => byte.is_ascii_digit(),
                     })
+                    && is_day(date)
             })
     })
+}
+
+/// Whether a `YYYY-MM-DD` is a day of the calendar.
+fn is_day(date: &str) -> bool {
+    let number = |range: std::ops::Range<usize>| date[range].parse::<u32>().unwrap_or(0);
+    let (year, month, day) = (number(0..4), number(5..7), number(8..10));
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        2 => 28 + u32::from(leap),
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => 0,
+    };
+    year > 0 && (1..=days).contains(&day)
 }
 
 /// The lines of `release versions`: what the release workflow decides from.
@@ -464,8 +480,8 @@ fn install(package: &str, version: &str, repo: &str) -> Install {
 /// the one made with it (named in `releasing`, or its version already
 /// tagged), else the last one tagged, or none. `known` has each package
 /// with its version and its tags, oldest first. Gives the other packages,
-/// and the C library's release that Java and Go load, linked alike: the
-/// table of the other languages and the download links never disagree.
+/// and the C library's release that Java and Go load, linked alike (whoever
+/// asks leaves that one out if its interface is another, `same_interface`).
 fn linked_releases(
     package: &str,
     known: &[(&'static str, String, Vec<String>)],
@@ -488,6 +504,22 @@ fn linked_releases(
         }
     }
     (others, c)
+}
+
+/// Whether the C library released as `version` has the interface of this
+/// tree: an older one of another ABI does not load, and one of the same ABI
+/// may lack a function the binding calls.
+fn same_interface(root: &Path, version: &str) -> bool {
+    const ABI: &str = "crates/kmipkit-ffi/abi.txt";
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["show", &format!("{}:{ABI}", PACKAGES[1].tag(version))])
+        .output();
+    match (output, fs::read(root.join(ABI))) {
+        (Ok(output), Ok(here)) => output.status.success() && output.stdout == here,
+        _ => false,
+    }
 }
 
 /// The head of the notes of the release of `package` at `version`: how to
@@ -553,7 +585,7 @@ fn head(
              {c_archives}.\n"
         )),
         "cpp" => out.push_str(&format!(
-            "Download `kmipkit-cpp-{version}.tar.gz` below (CMake 3.20+ source package with \
+            "Download `kmipkit-cpp-{version}.tar.gz` below (CMake 3.21+ source package with \
              `find_package(kmipkit-cpp)` and `pkg-config` support), build and install it with \
              CMake against `kmipkit_c` of ABI {abi}, {c_archives}.\n"
         )),
@@ -799,6 +831,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
                 known.push((other.name, other.version(root)?, tagged(root, other)?));
             }
             let (others, c) = linked_releases(package.name, &known, &releasing);
+            let c = c.filter(|c| releasing.iter().any(|r| r == "c") || same_interface(root, c));
             let version = package.version(root)?;
             print!(
                 "{}",
@@ -831,6 +864,8 @@ mod tests {
         assert!(!is_version("0.1.0-rc.1"));
         assert!(!is_version("01.1.0"));
         assert!(!is_version("v0.1.0"));
+        // Past what a number holds: refused, not a panic further on.
+        assert!(!is_version("0.1.18446744073709551616"));
     }
 
     #[test]
@@ -953,6 +988,9 @@ mod tests {
             "## [0.1.0]",
             "## [0.1.0] - Unreleased",
             "## [0.1.0] - 2027-1-2",
+            "## [0.1.0] - 2027-02-29",
+            "## [0.1.0] - 2027-13-01",
+            "## [0.1.0] - 0000-00-00",
             "## 0.1.0 - 2027-01-02",
             "### [0.1.0] - 2027-01-02",
             "- [0.1.0] - 2027-01-02",
@@ -968,8 +1006,7 @@ mod tests {
     }
 
     /// The step `Decide` of the release workflow, the script itself, with
-    /// the packages `lines` (`release versions`) and the tags `tags` (and
-    /// commits between them). Gives what it writes in its output, or its error.
+    /// the packages `lines` (`release versions`) and the tags `tags`. Gives what it writes in its output, or its error.
     #[cfg(target_os = "linux")]
     fn decide(lines: &str, tags: &[&str], set: &[(&str, &str)]) -> Result<String, String> {
         use std::os::unix::fs::PermissionsExt;
@@ -1002,16 +1039,7 @@ mod tests {
         let named = ["-c", "user.name=t", "-c", "user.email=t@localhost"];
         git(&[&named[..], &["commit", "-q", "--allow-empty", "-m", "x"]].concat());
         for tag in tags {
-            // `change <file>`: a commit that changes it, between two tags.
-            if let Some(file) = tag.strip_prefix("change ") {
-                let path = dir.join(file);
-                fs::create_dir_all(path.parent().unwrap()).unwrap();
-                fs::write(path, "changed").unwrap();
-                git(&["add", file]);
-                git(&[&named[..], &["commit", "-q", "-m", "x"]].concat());
-            } else {
-                git(&["-c", "tag.gpgSign=false", "tag", tag]);
-            }
+            git(&["-c", "tag.gpgSign=false", "tag", tag]);
         }
         // `cargo xtask release versions` gives the lines of the test, and
         // `release branch` what it says of hotfix/c-0.2.1.
@@ -1040,6 +1068,7 @@ mod tests {
             .env("EVENT", "workflow_run")
             .env("RUN_BRANCH", "main")
             .env("REF_NAME", "main")
+            .env("REF_TYPE", "branch")
             .env("CHOSEN", "")
             .env("PUBLISH", "")
             .env("READY", "true");
@@ -1133,38 +1162,62 @@ mod tests {
         );
     }
 
-    /// `package=crates` publishes each crate from its own tag: one that
-    /// changed since (the other was released after it) does not stop the
-    /// other, and alone it is an error.
+    /// `package=crates` publishes each crate from its own tag, whatever
+    /// changed since, and builds nothing.
     #[cfg(target_os = "linux")]
     #[test]
-    fn the_workflow_publishes_each_crate_on_its_own() {
+    fn the_workflow_publishes_the_crates_that_are_tagged() {
         let lines = "rust 0.4.1 rust-v0.4.1 ready\nprobe 0.1.0 probe-v0.1.0 ready\n";
         let crates = [
             ("EVENT", "workflow_dispatch"),
             ("PUBLISH", "true"),
             ("CHOSEN", "crates"),
         ];
-        let tags = [
-            "probe-v0.1.0",
-            "change crates/kmipkit/a",
-            "change Cargo.lock",
-            "rust-v0.4.1",
+        let found = decide(lines, &["probe-v0.1.0", "rust-v0.4.1"], &crates).unwrap();
+        assert!(
+            found.starts_with("build=[]\nrelease=[\"rust\",\"probe\"]\npublish=true\n"),
+            "{found}"
+        );
+        let found = decide(lines, &["probe-v0.1.0"], &crates).unwrap();
+        assert!(found.contains("\nrelease=[\"probe\"]\n"), "{found}");
+    }
+
+    /// A version that does not follow the ones released is not released,
+    /// neither by itself nor by hand.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_workflow_asks_for_the_order_of_the_versions() {
+        let lines = "c 0.2.1 c-v0.2.1 ready\n";
+        let itself = [("RUN_BRANCH", "hotfix/c-0.2.1")];
+        let by_hand = [
+            ("EVENT", "workflow_dispatch"),
+            ("PUBLISH", "true"),
+            ("CHOSEN", "c"),
+            ("REF_NAME", "hotfix/c-0.2.1"),
         ];
-        let found = decide(lines, &tags, &crates).unwrap();
+        // A release of 0.2 to fix, though 0.4 is out.
+        for set in [&itself[..], &by_hand[..]] {
+            let found = decide(lines, &["c-v0.2.0", "c-v0.4.0"], set).unwrap();
+            assert!(found.contains("\nrelease=[\"c\"]\n"), "{found}");
+        }
+        for (tags, why) in [
+            (&["c-v0.4.0"][..], "there is no release of 0.2 to fix"),
+            (&["c-v0.2.0", "c-v0.2.2"][..], "it is not above 0.2.2"),
+        ] {
+            let found = decide(lines, tags, &itself).unwrap();
+            assert!(found.contains("\nrelease=[]\n"), "{found}");
+            let error = decide(lines, tags, &by_hand).unwrap_err();
+            assert!(error.contains(why), "{error}");
+        }
+        // From main, above the last one of all; and never from a tag.
+        let from_main = [&by_hand[..3], &[("REF_NAME", "main")]].concat();
+        let error = decide(lines, &["c-v0.2.0", "c-v0.4.0"], &from_main).unwrap_err();
         assert!(
-            found.starts_with("build=[\"rust\"]\nrelease=[\"rust\"]\npublish=true\n"),
-            "{found}"
+            error.contains("not above the last release, 0.4.0"),
+            "{error}"
         );
-        let both = ["rust-v0.4.1", "probe-v0.1.0", "change docs/a"];
-        let found = decide(lines, &both, &crates).unwrap();
-        assert!(
-            found.contains("\nrelease=[\"rust\",\"probe\"]\n"),
-            "{found}"
-        );
-        let changed = ["rust-v0.4.1", "probe-v0.1.0", "change Cargo.toml"];
-        let error = decide(lines, &changed, &crates).unwrap_err();
-        assert!(error.contains("publish from the tag's commit"), "{error}");
+        let from_tag = [&by_hand[..], &[("REF_TYPE", "tag")]].concat();
+        assert!(decide(lines, &["c-v0.2.0"], &from_tag).is_err());
     }
 
     #[test]
@@ -1219,6 +1272,10 @@ mod tests {
             std::process::id(),
             NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
+        // Only this test's: what an earlier process with this number left
+        // goes, and a directory of somebody else is an error.
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir(&dir).unwrap();
         fs::create_dir_all(dir.join("crates/kmipkit")).unwrap();
         fs::write(
             dir.join("crates/kmipkit/Cargo.toml"),

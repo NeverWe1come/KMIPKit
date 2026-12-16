@@ -109,6 +109,7 @@ public sealed class EncryptResponse : Response, IEquatable<EncryptResponse>
         ptr->IvCounterNonce = arena.WriteBytes(IvCounterNonce);
         ptr->CorrelationValue = arena.WriteBytes(CorrelationValue);
         ptr->AuthenticatedEncryptionTag = arena.WriteBytes(AuthenticatedEncryptionTag);
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>

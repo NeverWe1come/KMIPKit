@@ -108,7 +108,6 @@ jobs:
       release: ${{ steps.plan.outputs.release }}
       publish: ${{ steps.plan.outputs.publish }}
       versions: ${{ steps.plan.outputs.versions }}
-      older: ${{ steps.plan.outputs.older }}
     steps:
       - name: The commit
         id: commit
@@ -138,8 +137,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           SHA: ${{ steps.commit.outputs.sha }}
+          # Of this branch: the same commit on another one is checked
+          # against other versions and changelogs.
+          BRANCH: ${{ github.event.workflow_run.head_branch || github.ref_name }}
         run: |
-          runs="$(gh api --paginate "repos/$REPOSITORY/actions/runs?head_sha=$SHA&event=push&per_page=100" \
+          runs="$(gh api --paginate --method GET "repos/$REPOSITORY/actions/runs" \
+            -f head_sha="$SHA" -f branch="$BRANCH" -f event=push -F per_page=100 \
             --jq '.workflow_runs[] | [.name, .status, (.conclusion // "none"), .run_number] | @tsv')"
           ready=true
           for name in $REQUIRED; do
@@ -157,6 +160,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
           RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
           CHOSEN: ${{ inputs.package }}
           PUBLISH: ${{ inputs.publish }}
@@ -170,6 +174,7 @@ jobs:
             main | release/* | hotfix/*) from_release_branch=true ;;
             *) from_release_branch=false ;;
           esac
+          if [ "$REF_TYPE" != branch ]; then from_release_branch=false; fi
           if [ "$EVENT" = workflow_dispatch ] && [ "$PUBLISH" = true ] && [ "$from_release_branch" != true ]; then
             echo "::error::a release is made from main, a release/ or a hotfix/ branch; this run is on $branch (a dry run can be on any branch)"
             exit 1
@@ -177,7 +182,7 @@ jobs:
           if [ "$EVENT" = workflow_run ] || [ "$PUBLISH" = true ]; then
             if [ "$READY" != true ]; then
               echo "Not every required workflow has succeeded on $SHA yet: nothing to do." >> "$GITHUB_STEP_SUMMARY"
-              { echo 'build=[]'; echo 'release=[]'; echo 'publish=false'; echo 'versions={}'; echo 'older=[]'; } >> "$GITHUB_OUTPUT"
+              { echo 'build=[]'; echo 'release=[]'; echo 'publish=false'; echo 'versions={}'; } >> "$GITHUB_OUTPUT"
               if [ "$EVENT" = workflow_dispatch ]; then
                 echo "::error::the required workflows have not all succeeded on $SHA"
                 exit 1
@@ -203,7 +208,7 @@ jobs:
               ;;
           esac
           cargo xtask release versions > versions.txt
-          build=() release=() versions=() older=() changed=()
+          build=() release=() versions=()
           # Whether version $1 is above version $2.
           higher() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
           {
@@ -227,6 +232,16 @@ jobs:
             # older line follows.
             line="${version%.*}"
             last_of_line="$(printf '%s\n' "$released" | awk -F . -v line="$line" '$1 "." $2 == line' | tail -n 1)"
+            # Why the version does not follow the ones released, if it
+            # does not: asked by itself and by hand.
+            order=""
+            if [ "$kind" = hotfix ] && [ -z "$last_of_line" ]; then
+              order="there is no release of $line to fix"
+            elif [ -z "$only" ] && [ -n "$last" ] && ! higher "$version" "$last"; then
+              order="it is not above the last release, $last"
+            elif [ -n "$only" ] && [ -n "$last_of_line" ] && ! higher "$version" "$last_of_line"; then
+              order="it is not above $last_of_line, the last release of $line"
+            fi
             what=""
             if [ -n "$only" ] && [ "$package" != "$only" ]; then
               what="not the package of $branch"
@@ -237,20 +252,16 @@ jobs:
                 # crates.io's trusted publishing refuses a run started by
                 # another workflow (workflow_run), as releases from main
                 # are: their crates are published by this run, started by
-                # hand, from what is tagged, if nothing of the crate
-                # changed since. Each on its own: one may be released
-                # while the other stays at an older tag.
-                own=crates/kmipkit
-                if [ "$package" = probe ]; then own=crates/kmipkit-probe; fi
+                # hand. Nothing is built: the job `crates-io` takes each
+                # from its own tag and its own release.
                 if ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
                   what="not tagged yet: nothing to publish to crates.io"
-                elif ! git diff --quiet "$tag" HEAD -- "$own" Cargo.toml Cargo.lock; then
-                  changed+=("$package")
-                  echo "::warning::$package: the crate changed since $tag: not published from this commit"
-                  what="changed since its tag: not published from this commit"
+                elif [ "$PUBLISH" = true ]; then
+                  release+=("$package")
+                  what="tagged: to crates.io"
                 else
                   build+=("$package")
-                  if [ "$PUBLISH" = true ]; then release+=("$package"); what="tagged: to crates.io"; else what="built (dry run)"; fi
+                  what="built (dry run)"
                 fi
               elif [ "$CHOSEN" != all ] && [ "$CHOSEN" != "$package" ]; then
                 what="not chosen"
@@ -263,6 +274,12 @@ jobs:
                   echo "::error::$package: no section with a date for $version in its changelog (## [$version] - YYYY-MM-DD): not released"
                   exit 1
                 fi
+              elif [ "$PUBLISH" = true ] && [ -n "$order" ]; then
+                what="not released: $order"
+                if [ "$CHOSEN" = "$package" ]; then
+                  echo "::error::$package $version: $order: not released"
+                  exit 1
+                fi
               else
                 build+=("$package")
                 if [ "$PUBLISH" = true ]; then release+=("$package"); what="released"; else what="built (dry run)"; fi
@@ -273,29 +290,16 @@ jobs:
               what="not released: no section with a date for $version in its changelog"
             elif [ -z "$last" ]; then
               what="never released: the first release is made by hand"
-            elif [ -z "$only" ] && ! higher "$version" "$last"; then
-              echo "::warning::$package: version $version is lower than the last release, $last; not released"
-              what="lower than the last release"
-            elif [ -n "$only" ] && [ -n "$last_of_line" ] && ! higher "$version" "$last_of_line"; then
-              echo "::warning::$package: version $version is not above $last_of_line, the last release of $line; not released"
-              what="not above the last release of $line"
+            elif [ -n "$order" ]; then
+              echo "::warning::$package $version: $order; not released"
+              what="not released: $order"
             else
               build+=("$package")
               release+=("$package")
               what="released"
             fi
-            # A release below the package's last one (a hotfix of an older
-            # line) is not marked as the repository's latest release.
-            if [ -n "$last" ] && printf '%s\n' "${release[@]}" | grep -qx "$package" && higher "$last" "$version"; then
-              older+=("$package")
-              what="$what (below $last: not marked latest)"
-            fi
             echo "| $package | $version | \`$tag\` | ${last:-none} | $what |" >> "$GITHUB_STEP_SUMMARY"
           done < versions.txt
-          if [ "${#changed[@]}" -gt 0 ] && [ "${#build[@]}" -eq 0 ]; then
-            echo "::error::${changed[*]}: changed since the tag, and nothing else to publish: publish from the tag's commit"
-            exit 1
-          fi
           # The wheels carry the C library, and the jobs that build it build
           # the probe's program too, on the same platforms.
           if printf '%s\n' "${build[@]}" | grep -qxE 'python|probe' && ! printf '%s\n' "${build[@]}" | grep -qx c; then
@@ -307,7 +311,6 @@ jobs:
             echo "release=$(json "${release[@]}")"
             if [ "${#release[@]}" -gt 0 ]; then echo 'publish=true'; else echo 'publish=false'; fi
             echo "versions={$(IFS=,; echo "${versions[*]}")}"
-            echo "older=$(json "${older[@]}")"
           } >> "$GITHUB_OUTPUT"
       # A C library whose binary interface breaks the last release's must
       # have another KMIP_ABI_VERSION (decision 0021). The last one not above
@@ -326,6 +329,18 @@ jobs:
           fi
           git show "$last:crates/kmipkit-ffi/abi.txt" > "$RUNNER_TEMP/abi-$last.txt"
           cargo xtask ffi --since "$RUNNER_TEMP/abi-$last.txt"
+          # A new number is one no release has: 0.3.1 cannot take the 2 that
+          # 0.4.0 already gave to another interface.
+          number() { sed -n 's/^abi //p'; }
+          abi="$(number < crates/kmipkit-ffi/abi.txt)"
+          if [ "$abi" != "$(number < "$RUNNER_TEMP/abi-$last.txt")" ]; then
+            for tag in $(git tag --list 'c-v*'); do
+              if [ "$(git show "$tag:crates/kmipkit-ffi/abi.txt" | number)" = "$abi" ]; then
+                echo "::error::KMIP_ABI_VERSION $abi is new since $last, and $tag has it already: give it a number no release has"
+                exit 1
+              fi
+            done
+          fi
       # The notes of each release: how to install it and where the other
       # languages' releases are, the section of its changelog, and what it
       # needs of the others.
@@ -987,13 +1002,15 @@ jobs:
       attestations: write
     steps:
       # Every artifact of the run, each in a directory of its name; the
-      # notes are always there.
+      # notes are always there. `crates` releases nothing and has none.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.package != 'crates'
         with:
           path: artifacts
       # The files of each release in a directory of its own, with their
       # checksums.
       - name: Gather the files
+        if: inputs.package != 'crates'
         env:
           RELEASE: ${{ needs.plan.outputs.release }}
         run: |
@@ -1029,8 +1046,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE: ${{ needs.plan.outputs.release }}
           VERSIONS: ${{ needs.plan.outputs.versions }}
-          OLDER: ${{ needs.plan.outputs.older }}
           SHA: ${{ needs.plan.outputs.sha }}
+          CHOSEN: ${{ inputs.package }}
         run: |
           set -euo pipefail
           declare -A prefix=([rust]=rust-v [c]=c-v [java]=java-v [csharp]=csharp-v [cpp]=cpp-v [python]=python-v [go]=bindings/go/v [probe]=probe-v)
@@ -1040,10 +1057,23 @@ jobs:
             printf '%s' "$RELEASE" | grep -q "\"$package\"" || continue
             version="$(printf '%s' "$VERSIONS" | jq -r --arg p "$package" '.[$p]')"
             tag="${prefix[$package]}$version"
-            # Made already, by an earlier run for the same commit.
+            # Made already: by an earlier run for the same commit, or by the
+            # run of another commit at the same version, which planned it at
+            # the same time. The files of this run are not those of that one.
             if gh release view "$tag" > /dev/null 2>&1; then
+              commit="$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha || true)"
+              if [ "$CHOSEN" != crates ] && [ "$commit" != "$SHA" ]; then
+                echo "::warning::$tag is the release of the commit ${commit:-(not known)}, not of $SHA; no registry gets $package from this run"
+                echo "$tag: released from another commit, nothing done" >> "$GITHUB_STEP_SUMMARY"
+                continue
+              fi
               echo "$tag: released already" | tee -a "$GITHUB_STEP_SUMMARY"
               released+=("$package")
+              continue
+            fi
+            if [ "$CHOSEN" = crates ]; then
+              echo "::error::$tag has no GitHub release: its crate has nothing to be compared with, and is not published"
+              failed+=("$package")
               continue
             fi
             files=()
@@ -1054,10 +1084,15 @@ jobs:
               files=("files/$package"/*)
               shopt -u nullglob
             fi
-            # The repository's latest release is always the Rust crate's,
-            # and not a hotfix of an older line of it.
+            # The repository's latest release is always the Rust crate's
+            # highest version: not a hotfix of an older line, nor a slow
+            # run that ends after that of a newer version.
             latest=(--latest=false)
-            if [ "$package" = rust ] && ! printf '%s' "$OLDER" | grep -q '"rust"'; then latest=(--latest); fi
+            if [ "$package" = rust ] \
+              && tags="$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/rust-v" --jq '.[].ref')" \
+              && [ "$(printf '%s\n' "${tags//refs\/tags\/rust-v/}" "$version" | sort -V | tail -n 1)" = "$version" ]; then
+              latest=(--latest)
+            fi
             if gh release create "$tag" --target "$SHA" --title "${title[$package]} $version" \
               "${latest[@]}" --notes-file "artifacts/notes/$package.md" "${files[@]}"; then
               echo "$tag: released" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -1079,10 +1114,10 @@ jobs:
 
   # crates.io: the crates `kmipkit` and `kmipkit-probe`, in that order (the
   # probe needs the library), those of the two this run released. cargo
-  # cannot upload a .crate made elsewhere: it packages the tagged commit
-  # again, and the job checks that what it packages is what the jobs `rust`
-  # and `probe` made and attached to the release (cargo's archives are
-  # reproducible), before and after.
+  # cannot upload a .crate made elsewhere: the job packages the commit of
+  # each crate's tag again, whatever commit the run is on, and checks that
+  # what it packages is the file attached to the GitHub release (cargo's
+  # archives are reproducible), before and after.
   #
   # A crate crates.io does not have yet is not published by this job: its
   # first publish is made by hand (docs/releases.md, "crates.io"), and the
@@ -1114,21 +1149,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.sha }}
+          # Every tag: each crate is published from its own.
+          fetch-depth: 0
           persist-credentials: false
       - name: Install Rust
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
           rustup default "$RUST_TOOLCHAIN"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: contains(fromJSON(needs.publish.outputs.released), 'rust')
-        with:
-          name: release-rust
-          path: ${{ runner.temp }}/released
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: contains(fromJSON(needs.publish.outputs.released), 'probe')
-        with:
-          name: release-probe
-          path: ${{ runner.temp }}/released
       # Which to publish, as `<crate> <version>` lines: those this run
       # released, without a version already there (a run started again) and
       # without a crate crates.io does not know.
@@ -1159,27 +1186,6 @@ jobs:
             esac
           done
           if [ -s "$RUNNER_TEMP/publish.txt" ]; then echo "publish=true" >> "$GITHUB_OUTPUT"; else echo "publish=false" >> "$GITHUB_OUTPUT"; fi
-      - name: The crates are the ones released
-        if: steps.there.outputs.publish == 'true'
-        run: |
-          set -euo pipefail
-          options=()
-          while read -r crate _; do options+=(-p "$crate"); done < "$RUNNER_TEMP/publish.txt"
-          cargo package "${options[@]}" --locked --no-verify
-          while read -r crate version; do
-            file="$crate-$version.crate"
-            if cmp -s "target/package/$file" "$RUNNER_TEMP/released/$file"; then
-              echo "target/package/$file is the file of the release, byte for byte."
-            else
-              # Another cargo (a job started again later) may write the same
-              # files into another archive: the files are what must agree.
-              mkdir -p "$RUNNER_TEMP/here" "$RUNNER_TEMP/there"
-              tar -xzf "target/package/$file" -C "$RUNNER_TEMP/here"
-              tar -xzf "$RUNNER_TEMP/released/$file" -C "$RUNNER_TEMP/there"
-              diff -r "$RUNNER_TEMP/here/$crate-$version" "$RUNNER_TEMP/there/$crate-$version"
-              echo "::warning::$file: the same files as the release's, in an archive that is not byte for byte the same"
-            fi
-          done < "$RUNNER_TEMP/publish.txt"
       - name: How to authenticate
         id: auth
         if: steps.there.outputs.publish == 'true'
@@ -1204,14 +1210,32 @@ jobs:
         id: trusted
         if: steps.auth.outputs.with == 'trusted'
       # One after the other: cargo waits until crates.io has the first
-      # before it ends, and the second needs it.
-      - name: Publish
+      # before it ends, and the second needs it, to be packaged too.
+      - name: Publish the crates that are the ones released
         if: steps.there.outputs.publish == 'true' && steps.auth.outputs.with != 'later'
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.trusted.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          while read -r crate _; do
+          mkdir -p "$RUNNER_TEMP/released" "$RUNNER_TEMP/here" "$RUNNER_TEMP/there"
+          while read -r crate version; do
+            case "$crate" in kmipkit) tag="rust-v$version" ;; *) tag="probe-v$version" ;; esac
+            file="$crate-$version.crate"
+            git -c advice.detachedHead=false checkout --quiet "refs/tags/$tag"
+            gh release download "$tag" --pattern "$file" --dir "$RUNNER_TEMP/released" < /dev/null
+            cargo package -p "$crate" --locked --no-verify < /dev/null
+            if cmp -s "target/package/$file" "$RUNNER_TEMP/released/$file"; then
+              echo "target/package/$file is the file of the release $tag, byte for byte."
+            else
+              # Another cargo may write the same files into another archive:
+              # the files are what must agree.
+              tar -xzf "target/package/$file" -C "$RUNNER_TEMP/here"
+              tar -xzf "$RUNNER_TEMP/released/$file" -C "$RUNNER_TEMP/there"
+              diff -r "$RUNNER_TEMP/here/$crate-$version" "$RUNNER_TEMP/there/$crate-$version"
+              echo "::warning::$file: the same files as the release's, in an archive that is not byte for byte the same"
+            fi
             cargo publish -p "$crate" --locked < /dev/null
           done < "$RUNNER_TEMP/publish.txt"
       # What crates.io serves is what the release has.

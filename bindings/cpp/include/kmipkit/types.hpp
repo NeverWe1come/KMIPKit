@@ -11,11 +11,10 @@
 
 #include "kmipkit/enums.hpp"
 #include "kmipkit/generated/constants.hpp"
+#include "kmipkit/item.hpp"
 #include "kmipkit/secret.hpp"
 
 namespace kmipkit {
-
-class Item;
 
 /// A KMIP Unique Identifier, or a batch/KMIP 3.0 reference (placeholder, name, index).
 struct Id {

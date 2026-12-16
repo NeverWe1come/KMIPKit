@@ -99,6 +99,7 @@ public sealed class SignatureVerifyResponse : Response, IEquatable<SignatureVeri
         ptr->ValidityIndicator = ValidityIndicator;
         ptr->Data = arena.WriteBytes(Data);
         ptr->CorrelationValue = arena.WriteBytes(CorrelationValue);
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>

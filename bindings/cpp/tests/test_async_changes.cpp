@@ -57,6 +57,13 @@ void wait_for(const char* what, Condition&& condition) {
     }
 }
 
+/// Says to stop however its block ends: the futures of `std::async`, made before it, wait
+/// for their functions.
+struct Stops {
+    std::atomic<bool>& stop;
+    ~Stops() { stop = true; }
+};
+
 /// A count that says whether the function that holds it is still kept.
 using Count = std::shared_ptr<std::atomic<int>>;
 
@@ -219,6 +226,7 @@ int main() {
                     (void)before.get();
                 }));
             }
+            const Stops stops{stop};
             std::vector<std::weak_ptr<std::atomic<int>>> replaced;
             for (int i = 0; i < 40; ++i) {
                 Count events = count();
@@ -261,6 +269,7 @@ int main() {
                 }
                 return checks;
             });
+            const Stops stops{stop};
             std::vector<std::weak_ptr<std::atomic<int>>> replaced;
             std::vector<std::future<DiscoverVersionsResponse>> sent;
             for (int i = 0; i < 40; ++i) {

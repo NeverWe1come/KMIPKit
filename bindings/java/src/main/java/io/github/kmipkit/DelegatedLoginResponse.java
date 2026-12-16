@@ -16,7 +16,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
  *
  * A copy in Java of what the library read: nothing in it points to memory of the library. The bytes it holds may be secret (a key, a plaintext): its {@code toString} only says how many there are.
  *
- * @param ticket <em>Ticket</em>: the ticket. An item with tag {@code Ticket}. Null if absent.
+ * @param ticket <em>Ticket</em>: the ticket. An item with tag {@code Ticket}.
  * @param rawTtlv the response message as it arrived, if it was TTLV; null otherwise
  * @param rawJson the response message as it arrived, if it was JSON; null otherwise
  * @param rawXml the response message as it arrived, if it was XML; null otherwise
@@ -77,6 +77,7 @@ public record DelegatedLoginResponse(
      */
     void write(Marshal marshal, MemorySegment structure) {
         marshal.item(structure, TICKET, ticket);
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

@@ -73,7 +73,7 @@ This needs a name that no other key has.
 
 | Field | Type | What it is |
 |---|---|---|
-| `asynchronousCorrelationValue` | `byte[]` | *Asynchronous Correlation Value* of the request to cancel. |
+| `asynchronousCorrelationValue` | `byte[]` | **Required.** *Asynchronous Correlation Value* of the request to cancel. |
 
 ## The response
 

@@ -22,7 +22,11 @@ int main() {
     wrap_params.block_cipher_mode = spec::BlockCipherMode::NISTKeyWrap;
 
     auto wrap_spec = Structures::key_wrapping_specification(
-        spec::WrappingMethod::Encrypt, kek.unique_identifier.text, wrap_params);
+        spec::WrappingMethod::Encrypt,
+        kek.unique_identifier.text,
+        wrap_params,
+        std::nullopt,
+        client.version()); // KMIP 3.0 gives the identifier another type.
 
     auto wrapped = client.get(dek.unique_identifier.text)
         .key_wrapping_specification(wrap_spec)

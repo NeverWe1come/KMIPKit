@@ -97,66 +97,67 @@ mod verify;
 /// match `kmipkit::Version::ALL`.
 pub(crate) const VERSIONS: [&str; 3] = ["2.0", "2.1", "3.0"];
 
+/// The commands that write files and take only `--check`.
+const WRITERS: [&str; 9] = [
+    "codegen",
+    "go",
+    "java",
+    "csharp",
+    "cpp",
+    "python",
+    "doc-examples",
+    "operation-pages",
+    "measured",
+];
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
+    // A word that is not understood must not turn a check into a writer.
+    let checking = match args.get(1..).unwrap_or_default() {
+        [] => false,
+        [flag] if flag == "--check" => true,
+        _ if WRITERS.contains(&args[0].as_str()) => {
+            eprintln!("usage: cargo xtask {} [--check]", args[0]);
+            return ExitCode::FAILURE;
+        }
+        _ => false,
+    };
     match args.first().map(String::as_str) {
         Some("check") => check(),
-        Some("extract-spec") => match args.get(1) {
-            Some(dir) => report(extract::run(Path::new(dir), &repo_root().join("spec"))),
-            None => {
+        Some("extract-spec") => match &args[1..] {
+            [dir] if !dir.starts_with('-') => {
+                report(extract::run(Path::new(dir), &repo_root().join("spec")))
+            }
+            _ => {
                 eprintln!("usage: cargo xtask extract-spec <docs-dir>");
                 ExitCode::FAILURE
             }
         },
-        Some("codegen") => report(codegen::run(
-            &repo_root(),
-            args.get(1).map(String::as_str) == Some("--check"),
-        )),
-        Some("ffi") => match (args.get(1).map(String::as_str), args.get(2)) {
-            (Some("--since"), Some(old)) => report(abi::since(&repo_root(), Path::new(old))),
-            (Some("--since"), None) => {
-                eprintln!("usage: cargo xtask ffi --since <abi.txt of an earlier library>");
+        Some("codegen") => report(codegen::run(&repo_root(), checking)),
+        Some("ffi") => match &args[1..] {
+            [] => report(ffi::run(&repo_root(), false)),
+            [flag] if flag == "--check" => report(ffi::run(&repo_root(), true)),
+            [flag, old] if flag == "--since" => report(abi::since(&repo_root(), Path::new(old))),
+            _ => {
+                eprintln!(
+                    "usage: cargo xtask ffi [--check | --since <abi.txt of an earlier library>]"
+                );
                 ExitCode::FAILURE
             }
-            (flag, _) => report(ffi::run(&repo_root(), flag == Some("--check"))),
         },
         Some("release") => report(release::run(&repo_root(), &args[1..])),
         Some("branches") => report(branches::run(&repo_root(), &args[1..])),
-        Some("go") => report(go::run(
-            &repo_root(),
-            args.get(1).map(String::as_str) == Some("--check"),
-        )),
-        Some("java") => report(java::run(
-            &repo_root(),
-            args.get(1).map(String::as_str) == Some("--check"),
-        )),
-        Some("csharp") => report(csharp::run(
-            &repo_root(),
-            args.get(1).map(String::as_str) == Some("--check"),
-        )),
-        Some("cpp") => report(cpp::run(
-            &repo_root(),
-            args.get(1).map(String::as_str) == Some("--check"),
-        )),
-        Some("python") => report(python::run(
-            &repo_root(),
-            args.get(1).map(String::as_str) == Some("--check"),
-        )),
-        Some("doc-examples") => report(doc_examples::run(
-            &repo_root(),
-            args.get(1).map(String::as_str) == Some("--check"),
-        )),
-        Some("operation-pages") => report(operation_pages::run(
-            &repo_root(),
-            args.get(1).map(String::as_str) == Some("--check"),
-        )),
+        Some("go") => report(go::run(&repo_root(), checking)),
+        Some("java") => report(java::run(&repo_root(), checking)),
+        Some("csharp") => report(csharp::run(&repo_root(), checking)),
+        Some("cpp") => report(cpp::run(&repo_root(), checking)),
+        Some("python") => report(python::run(&repo_root(), checking)),
+        Some("doc-examples") => report(doc_examples::run(&repo_root(), checking)),
+        Some("operation-pages") => report(operation_pages::run(&repo_root(), checking)),
         Some("site") => report(site::run(&repo_root(), &args[1..])),
         Some("verify") => report(verify::run(&repo_root(), &args[1..])),
         Some("server-pages") => report(server_pages::run(&repo_root(), &args[1..])),
-        Some("measured") => report(measured::run(
-            &repo_root(),
-            args.get(1).map(String::as_str) == Some("--check"),
-        )),
+        Some("measured") => report(measured::run(&repo_root(), checking)),
         Some("changelog") => report(changelog::run(&repo_root(), &args[1..])),
         Some("help" | "--help" | "-h") | None => {
             print_help();

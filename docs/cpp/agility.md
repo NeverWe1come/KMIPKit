@@ -69,16 +69,19 @@ core's ([where](install.md#runtime-library-path)).
 | `load_profile(path)`, `load_profile_text(text)` | A [server profile](../profiles/format.md) loaded into the agility library, for `Connection::profile_product`. Each library has its own: one loaded with the core's `Profile::load` is not seen here, so a program that needs one in both loads it in both. |
 | `CentralServer`, `CentralOptions`, `validate`, `deprecate`, `restore`, `check_with_server` | The central server and its commands. |
 | `KmsReport`, `CheckAnswer` | [Whether a KMS can make the keys](#whether-a-kms-can-make-the-keys) of a policy, and what each program of a central server answered. |
-| `AgilityError` | What went wrong, a `kmipkit::Error`: its `status()` (`Status::InvalidPolicy`, `Io`, `Signature`, `Unavailable`, `Failed`, `Refused`, `Configuration`, `InvalidArgument`, `InvalidRequest`, `Internal`, [those of a rotation](#keys-by-name-rotation-and-the-inventory), [those of a migration](#migration-re-encryption-and-two-signatures)), and for a policy that cannot be read, its `line()`, `column()` and `key()`. What the server or the connection says is one of the core's errors. |
+| `AgilityError` | What went wrong. It derives from `std::runtime_error`, not from `kmipkit::Error`: its `status()` (`Status::InvalidPolicy`, `Io`, `Signature`, `Unavailable`, `Failed`, `Refused`, `Configuration`, `InvalidArgument`, `InvalidRequest`, `Internal`, [those of a rotation](#keys-by-name-rotation-and-the-inventory), [those of a migration](#migration-re-encryption-and-two-signatures)), and for a policy that cannot be read, its `line()`, `column()` and `key()`. What the server or the connection says is one of the core's errors. |
 
 Both namespaces have a `Connection`: a program that uses both writes
 `agility::Connection`.
 
 Each object frees what it holds when it is destroyed. `close()` of a `Guard`,
 a `Store` or a `CentralServer` does it before, and then every other method is
-an `AgilityError` of status `InvalidArgument`. Closing, or destroying, is safe
-while another thread is in a call: that call ends first as it began. A moved
-object is as a closed one.
+an `AgilityError` of status `InvalidArgument`, except `hook()`, which gives one
+that refuses everything. Closing is safe while another thread is in a call:
+that call ends first as it began. Destroying, moving or assigning the object
+itself is as with any other object of C++: no other thread may be using it. A
+moved object is as a closed one: as a policy floor or a signing key it is
+refused, not taken as none.
 
 - **A guard closed or destroyed refuses**: a client that still has its
   `hook()` sends nothing (`RefusedError`), never a request no policy looked
@@ -120,7 +123,8 @@ static int example(Client& client, const agility::Guard& guard) {
     // 1. A key made as the recipe "payments-dek" says: AES, 256 bits, to encrypt and decrypt. The
     //    program names no algorithm.
     const auto key = guard.create_key(client, "payments-dek", examples::unique_name("dek"));
-    std::cout << "made " << key.unique_identifier << " as the recipe payments-dek says\n";
+    std::cout << "made " << examples::escaped(key.unique_identifier)
+              << " as the recipe payments-dek says\n";
     int outcome = 1;
     try {
         // 2. A DES key: the rule "no-des" refuses it, and nothing is sent.
@@ -437,7 +441,8 @@ It is called on the thread that sends the request, maybe several at once:
 it must be quick, must not block, and must be safe to call from several
 threads. What it throws is ignored. `on_finding({})` stops it: once that
 returns, or once the guard is closed, it is called no more, so what it refers
-to may go then. It may use its guard (a request of its own is decided, and its
+to may go then; only from inside a listener, of any guard or store, do these
+not wait for the calls in progress on other threads. It may use its guard (a request of its own is decided, and its
 findings told, on the same thread), and close it, but not change its own
 listener (`AgilityError` of status `InvalidArgument`).
 
@@ -496,9 +501,11 @@ auto client = Client::connect(options);
 /// What the store tells: on the thread that read the policy.
 static void told(const agility::Change& change) {
     if (change.kind == agility::Change::Kind::Applied) {
-        std::cout << "the store put a new version of " << change.policy << " in force\n";
+        std::cout << "the store put a new version of " << examples::escaped(change.policy)
+                  << " in force\n";
     } else {
-        std::cout << "the store says of " << change.policy << ": " << change.message << '\n';
+        std::cout << "the store says of " << examples::escaped(change.policy) << ": "
+                  << examples::escaped(change.message) << '\n';
     }
 }
 ```
@@ -507,7 +514,8 @@ The listener of `on_change` is called on the thread that read the policy:
 the store's, the program's (`refresh`, the first `guard`), or the
 connection to a central server, maybe two at once. It may use its store
 (a refresh tells its changes on the same thread), and close it, but not change
-its own listener (`InvalidArgument`). Closing the store stops its thread; its
+its own listener (`InvalidArgument`). To stop it, `on_change({})`, as that of a
+guard. Closing the store stops its thread; its
 guards keep the policies they have.
 
 ## A central server
@@ -561,7 +569,7 @@ A new version, pushed:
 ```cpp
 // 3. Whoever administers the policies writes a new version, which also refuses ChaCha20, in
 //    the server's folder. The server reads it within a second and pushes it; here it is asked
-//    to now.
+//    to now, which counts none if it was first.
 std::string next = examples::read_file(folder + "/payments.yaml");
 next = examples::replaced(next, "serial: 1", "serial: 2");
 next = examples::replaced(next, "[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
@@ -618,14 +626,13 @@ store.check_with("main", kms);
 store.check_with("backup", kms);
 const auto guard = store.guard(agility::Mode::Enforce);
 
-// The server asks every program, for 30 seconds at most. Just started, the program may not
+// The server asks every program, for 10 seconds at most. Just started, the program may not
 // listen yet: asked again, for 10 seconds.
-std::vector<agility::CheckAnswer> answers;
-for (int tries = 0; tries < 100 && !checked(answers); ++tries) {
-    if (tries > 0) {
-        std::this_thread::sleep_for(100ms);
-    }
-    answers = central.check(kNext, "*", 30s);
+const auto until = std::chrono::steady_clock::now() + 10s;
+auto answers = central.check(kNext, "*", 10s);
+while (!checked(answers) && std::chrono::steady_clock::now() < until) {
+    std::this_thread::sleep_for(100ms);
+    answers = central.check(kNext, "*", 10s);
 }
 for (const auto& answer : answers) {
     std::cout << examples::escaped(answer.cn) << ": " << to_string(answer.outcome.state)

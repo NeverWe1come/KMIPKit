@@ -20,7 +20,7 @@ int main() {
     auto created = results.get(r_create);
     auto activated = results.get(r_activate);
     std::cout << "Created and activated in one round trip: "
-              << activated.unique_identifier.text << '\n';
+              << examples::escaped(activated.unique_identifier.text) << '\n';
 
     client.retire(created.unique_identifier.text);
     return 0;

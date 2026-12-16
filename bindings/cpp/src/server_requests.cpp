@@ -56,7 +56,9 @@ std::uint32_t answer(kmip_refusal* refusal, const Body& body) noexcept {
         } catch (...) {
             // The refusal goes without its message.
         }
-        return spec::to_raw(refused.reason());
+        const std::uint32_t reason = spec::to_raw(refused.reason());
+        // 0 is no reason, which for the library is no refusal.
+        return reason != 0 ? reason : spec::to_raw(spec::ResultReason::GeneralFailure);
     } catch (const std::exception& failure) {
         return failed(refusal, failure.what());
     } catch (...) {

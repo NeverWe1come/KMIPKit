@@ -15,7 +15,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 /**
  * The request payload of <em>Query</em>.
  *
- * Every field starts absent (null, or 0 for an enumeration); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link QueryResponse}.
+ * Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link QueryResponse}.
  */
 @SuppressWarnings("unused")
 public final class QueryRequest extends Request<QueryResponse> {
@@ -31,12 +31,12 @@ public final class QueryRequest extends Request<QueryResponse> {
     private List<Integer> queryFunctions;
     private Item objectGroups;
 
-    /** A request with every field absent. */
+    /** A request with every field unset. */
     public QueryRequest() {}
 
     /**
      * <em>Query Function</em>, once for each thing asked.
-     * Values of {@link io.github.kmipkit.spec.QueryFunction}; 0 if absent.
+     * Values of {@link io.github.kmipkit.spec.QueryFunction}.
      * Null if absent, which is not the same as empty.
      *
      * @return the value, as set
@@ -47,7 +47,7 @@ public final class QueryRequest extends Request<QueryResponse> {
 
     /**
      * <em>Query Function</em>, once for each thing asked.
-     * Values of {@link io.github.kmipkit.spec.QueryFunction}; 0 if absent.
+     * Values of {@link io.github.kmipkit.spec.QueryFunction}.
      * Null if absent, which is not the same as empty.
      *
      * @param value the value

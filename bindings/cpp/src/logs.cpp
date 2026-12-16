@@ -61,6 +61,7 @@ extern "C" void log_trampoline(
     void* user, std::uint32_t level, const char* target, const char* message) {
     const detail::Inside inside(&detail::kCallback);
     const detail::Inside pool(&detail::kPoolCallback);
+    const detail::Inside line(&g_own_line);
     try {
         if (const auto callback = given_callback(user)) {
             (*callback)(LogRecord{
@@ -85,18 +86,18 @@ void turn_off() noexcept {
 
 void set_logger(LogLevel level, LogCallback callback) {
     check_abi();
+    // Destroyed last, without the locks: what they let go of may be anything of the program.
+    Callback given;
+    std::map<std::uintptr_t, Callback> replaced;
     std::unique_lock<std::mutex> setting(g_setting, std::defer_lock);
     // Another thread may have it while it waits for the function this one is in.
     if (!detail::Inside::of(&detail::kCallback)) {
         setting.lock();
     }
-    Callback given;
     if (level != LogLevel::Off && callback) {
         given = std::make_shared<const LogCallback>(std::move(callback));
     }
     const auto function = given ? &log_trampoline : nullptr;
-    // Destroyed without the lock: what they let go of may be anything of the program.
-    std::map<std::uintptr_t, Callback> replaced;
     std::uintptr_t number = 0;
     bool alone = false;
     {
@@ -163,12 +164,13 @@ ScopedLogger::~ScopedLogger() noexcept {
 namespace detail {
 
 void log_failure(const char* message, const char* what) noexcept {
+    // A logger that itself answers a request is not told of it in the middle of a line, as with
+    // the lines of the library: it could be for ever.
+    if (Inside::of(&g_own_line)) {
+        return;
+    }
     try {
-        std::shared_lock<std::shared_mutex> line(g_own_line, std::defer_lock);
-        // A logger may itself answer a request, in the middle of a line.
-        if (!Inside::of(&g_own_line)) {
-            line.lock();
-        }
+        const std::shared_lock<std::shared_mutex> line(g_own_line);
         const Inside own(&g_own_line);
         const Inside inside(&kCallback);
         const LogRecord record{LogLevel::Error, "kmipkit", std::string(message) + ": " + what};
@@ -203,7 +205,7 @@ TraceEvent event_from_c(const kmip_event& ev) {
     out.attempt = ev.attempt;
     out.attempts = ev.attempts;
     if (ev.error != nullptr) {
-        out.error = translate_c_names(ev.error);
+        out.error = ev.error; // It may quote the server: only the hint is the library's alone.
     }
     if (ev.hint != nullptr) {
         out.hint = translate_c_names(ev.hint);

@@ -30,7 +30,6 @@ public sealed class ImportResponse : Response, IEquatable<ImportResponse>
 
     /// <summary>
     /// *Unique Identifier* of the object imported.
-    /// Null if absent.
     /// </summary>
     public Id? UniqueIdentifier { get; }
 
@@ -63,6 +62,7 @@ public sealed class ImportResponse : Response, IEquatable<ImportResponse>
     {
         var ptr = (NativeStruct*)pointer;
         ptr->UniqueIdentifier = arena.WriteId(UniqueIdentifier, "ImportResponse.UniqueIdentifier");
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>

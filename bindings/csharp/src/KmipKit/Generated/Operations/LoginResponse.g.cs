@@ -31,7 +31,6 @@ public sealed class LoginResponse : Response, IEquatable<LoginResponse>
     /// <summary>
     /// *Ticket*: the ticket.
     /// An item with tag <c>Ticket</c>.
-    /// Null if absent.
     /// </summary>
     public Item? Ticket { get; }
 
@@ -64,6 +63,7 @@ public sealed class LoginResponse : Response, IEquatable<LoginResponse>
     {
         var ptr = (NativeStruct*)pointer;
         ptr->Ticket = arena.WriteItem(Ticket);
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="Ticket"/> replaced.</summary>

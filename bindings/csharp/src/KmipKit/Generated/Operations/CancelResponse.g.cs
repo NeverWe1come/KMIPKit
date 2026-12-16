@@ -31,13 +31,12 @@ public sealed class CancelResponse : Response, IEquatable<CancelResponse>
 
     /// <summary>
     /// *Asynchronous Correlation Value* of the request.
-    /// Null if absent.
     /// </summary>
     public byte[]? AsynchronousCorrelationValue { get; }
 
     /// <summary>
     /// *Cancellation Result*: whether it was cancelled.
-    /// Values of <c>KmipKit.Spec.CancellationResult</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.CancellationResult</c>.
     /// </summary>
     public uint CancellationResult { get; }
 
@@ -74,6 +73,7 @@ public sealed class CancelResponse : Response, IEquatable<CancelResponse>
         var ptr = (NativeStruct*)pointer;
         ptr->AsynchronousCorrelationValue = arena.WriteBytes(AsynchronousCorrelationValue);
         ptr->CancellationResult = CancellationResult;
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="AsynchronousCorrelationValue"/> replaced.</summary>

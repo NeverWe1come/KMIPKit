@@ -7,7 +7,10 @@ int main() {
     ProbeOptions opts{};
     opts.connection = examples::options_from_env();
     opts.tls_port = opts.connection.port;
-    opts.connection.port = 0; // the probe has its own ports
+    // The probe has its own ports, and tries each transport itself.
+    opts.connection.port = 0;
+    opts.connection.https = false;
+    opts.connection.encoding = Encoding::Ttlv;
     opts.transports = {ProbeTransport::TtlvTls};
     opts.read_only = true;
     opts.progress = [](std::uint64_t step, std::string_view text) {

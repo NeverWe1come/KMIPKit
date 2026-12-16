@@ -255,6 +255,22 @@ public:
         return p;
     }
 
+    /// A list with an address, also of nothing: null is an absent one.
+    template <typename T>
+    kmip_u32_list optional_u32_list(const std::optional<std::vector<T>>& list) {
+        if (!list.has_value()) {
+            return kmip_u32_list{};
+        }
+        auto* arr = alloc_array<std::uint32_t>(list->size() + 1u);
+        for (std::size_t i = 0; i < list->size(); ++i) {
+            arr[i] = static_cast<std::uint32_t>((*list)[i]);
+        }
+        kmip_u32_list out{};
+        out.items = arr;
+        out.count = list->size();
+        return out;
+    }
+
     template <typename T>
     kmip_u32_list u32_list(const std::vector<T>& list) {
         kmip_u32_list out{};

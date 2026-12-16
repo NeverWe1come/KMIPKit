@@ -89,6 +89,7 @@ public record MacResponse(
         marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "MacResponse.uniqueIdentifier");
         marshal.bytes(structure, MAC_DATA, macData);
         marshal.bytes(structure, CORRELATION_VALUE, correlationValue);
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

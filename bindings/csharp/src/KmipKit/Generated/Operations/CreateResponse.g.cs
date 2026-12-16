@@ -31,13 +31,12 @@ public sealed class CreateResponse : Response, IEquatable<CreateResponse>
 
     /// <summary>
     /// *Object Type* of the object created.
-    /// Values of <c>KmipKit.Spec.ObjectType</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.ObjectType</c>.
     /// </summary>
     public uint ObjectType { get; }
 
     /// <summary>
     /// *Unique Identifier* of the object created.
-    /// Null if absent.
     /// </summary>
     public Id? UniqueIdentifier { get; }
 
@@ -74,6 +73,7 @@ public sealed class CreateResponse : Response, IEquatable<CreateResponse>
         var ptr = (NativeStruct*)pointer;
         ptr->ObjectType = ObjectType;
         ptr->UniqueIdentifier = arena.WriteId(UniqueIdentifier, "CreateResponse.UniqueIdentifier");
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="ObjectType"/> replaced.</summary>

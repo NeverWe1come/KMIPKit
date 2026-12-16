@@ -13,7 +13,9 @@
 //! - a function, a function type, a structure or a number added: no;
 //! - a field added at the end of a structure that starts with its `size`
 //!   (the library reads and writes only what `size` says, and sets it in a
-//!   structure it lends): no. Every structure a pointer is passed to
+//!   structure it lends): no, if it is past the bytes the structure had. In
+//!   the padding at its end, the `size` of an older program covers it, and
+//!   the library would read what the program never set. Every structure a pointer is passed to
 //!   starts with it; only the values inside other structures (`kmip_bytes`,
 //!   `kmip_id`, `kmip_data`, the lists) do not
 //!   (docs/decisions/0023-listener-close-sized-outputs-non-exhaustive.md);
@@ -235,6 +237,53 @@ fn parse(text: &str) -> Result<(u64, BTreeMap<String, Item>), String> {
     Ok((number, items))
 }
 
+/// The size and alignment of a type in the C of the platforms the library
+/// is released for, all of 64 bits; none for a type this does not know.
+fn layout(c_type: &str, items: &BTreeMap<String, Item>) -> Option<(u64, u64)> {
+    let both = |size| Some((size, size));
+    match c_type {
+        _ if c_type.ends_with('*') => both(8),
+        "bool" | "char" | "uint8_t" => both(1),
+        "uint16_t" => both(2),
+        "int32_t" | "uint32_t" | "int" => both(4),
+        "size_t" | "int64_t" | "uint64_t" => both(8),
+        _ => match items.get(c_type)? {
+            Item::Alias(target) => layout(target, items),
+            Item::FunctionType(_) => both(8),
+            Item::Structure { fields, .. } => {
+                let (end, align) = end(fields, items)?;
+                Some((end.next_multiple_of(align), align))
+            }
+            _ => None,
+        },
+    }
+}
+
+/// Where the last of `fields` ends, without the padding after it, and the
+/// alignment of the structure.
+fn end(fields: &[String], items: &BTreeMap<String, Item>) -> Option<(u64, u64)> {
+    fields.iter().try_fold((0, 1), |(end, most), field| {
+        let (size, align) = match field.split_once(" (*") {
+            Some(_) => (8, 8),
+            None => layout(field.rsplit_once(' ')?.0, items)?,
+        };
+        Some((u64::next_multiple_of(end, align) + size, most.max(align)))
+    })
+}
+
+/// Whether the fields of `after` beyond those of `before` start past the
+/// whole of `before`, its last padding included.
+fn past_the_padding(
+    before: &[String],
+    after: &[String],
+    items: &BTreeMap<String, Item>,
+) -> Option<bool> {
+    let (old_end, old_align) = end(before, items)?;
+    let (new_end, _) = end(&after[..=before.len()], items)?;
+    let first = end(&after[before.len()..=before.len()], items)?.0;
+    Some(new_end - first >= old_end.next_multiple_of(old_align))
+}
+
 /// What in `new` breaks a program compiled against `old`: one line each,
 /// empty if nothing does.
 fn breaks(old: &BTreeMap<String, Item>, new: &BTreeMap<String, Item>) -> Vec<String> {
@@ -247,7 +296,7 @@ fn breaks(old: &BTreeMap<String, Item>, new: &BTreeMap<String, Item>) -> Vec<Str
         if before == after {
             continue;
         }
-        let grows = match (before, after) {
+        match (before, after) {
             (
                 Item::Structure {
                     sized: true,
@@ -257,11 +306,14 @@ fn breaks(old: &BTreeMap<String, Item>, new: &BTreeMap<String, Item>) -> Vec<Str
                     sized: true,
                     fields: after,
                 },
-            ) => after.starts_with(before),
-            _ => false,
-        };
-        if !grows {
-            found.push(format!("{name} changed"));
+            ) if after.starts_with(before) => {
+                if past_the_padding(before, after, new) != Some(true) {
+                    found.push(format!(
+                        "{name} has its new field in what was padding at its end"
+                    ));
+                }
+            }
+            _ => found.push(format!("{name} changed")),
         }
     }
     found
@@ -350,6 +402,9 @@ struct-sized kmip_event
     uint32_t kind
 struct kmip_bytes
     const uint8_t * data
+struct kmip_id
+    uint32_t form
+    const char * text
 ";
 
     fn compared(new: &str) -> Vec<String> {
@@ -363,7 +418,7 @@ struct kmip_bytes
         assert!(compared(OLD).is_empty());
         let (number, items) = parse(OLD).unwrap();
         assert_eq!(number, 1);
-        assert_eq!(items.len(), 9);
+        assert_eq!(items.len(), 10);
     }
 
     #[test]
@@ -395,6 +450,25 @@ struct kmip_bytes
             compared(&response).is_empty(),
             "a field at the end of a response"
         );
+    }
+
+    /// `kmip_naming`, with nine booleans, has seven bytes of padding: a tenth
+    /// would be read from them, with the `size` of a program that has nine.
+    #[test]
+    fn a_field_in_the_padding_breaks() {
+        let naming = |booleans: usize, more: &str| {
+            let mut text = String::from("abi 1\nstruct-sized kmip_naming\n    size_t size\n");
+            (0..booleans).for_each(|n| text.push_str(&format!("    bool b{n}\n")));
+            parse(&format!("{text}{more}")).unwrap().1
+        };
+        let nine = naming(9, "");
+        assert_eq!(
+            breaks(&nine, &naming(10, "")),
+            ["kmip_naming has its new field in what was padding at its end"]
+        );
+        assert_eq!(breaks(&nine, &naming(9, "    uint32_t more\n")).len(), 1);
+        assert!(breaks(&nine, &naming(9, "    size_t more\n")).is_empty());
+        assert!(breaks(&naming(8, ""), &naming(9, "")).is_empty());
     }
 
     #[test]
@@ -455,5 +529,10 @@ struct kmip_bytes
             Some(Item::Structure { sized: false, .. })
         ));
         assert!(breaks(&items, &items).is_empty());
+        for (name, item) in &items {
+            if matches!(item, Item::Structure { .. }) {
+                assert!(layout(name, &items).is_some(), "{name}");
+            }
+        }
     }
 }

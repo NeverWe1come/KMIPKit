@@ -155,6 +155,8 @@ public:
     /// closed, the old listener is called no more. It may use its store (a refresh tells its
     /// changes on the same thread), but not change its own listener (`Status::InvalidArgument`);
     /// what it throws is ignored.
+    /// Called from inside a listener, of any guard or store, this does not wait for the calls in
+    /// progress on other threads.
     void on_change(std::function<void(const Change&)> listener);
 
 private:

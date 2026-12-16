@@ -83,6 +83,11 @@ int main() {
                 threw_cancel = (err.kind() == ErrorKind::Timeout);
             }
             KMIP_CHECK(threw_cancel);
+            // The token comes first, also when the request could not be written.
+            const DestroyRequest unwritable{.unique_identifier = Id::of(std::string("a\0b", 3))};
+            auto cancelled = pool.destroy(unwritable, {}, src.get_token());
+            KMIP_CHECK(error_of<TimeoutError>([&] { (void)cancelled.get(); }, ErrorKind::Timeout)
+                           .nothing_was_sent());
 
             pool.close();
             KMIP_CHECK(!pool.is_open());
@@ -121,6 +126,11 @@ int main() {
             auto answer = pool.send(query_operations(), call);
             (void)error_of<InvalidArgumentError>(
                 [&] { (void)answer.get(); }, ErrorKind::InvalidArgument);
+            const DestroyRequest unwritable{.unique_identifier = Id::of(std::string("a\0b", 3))};
+            auto typed = pool.destroy(unwritable);
+            auto raw = pool.send_raw(unwritable);
+            (void)error_of<Error>([&] { (void)typed.get(); });
+            (void)error_of<Error>([&] { (void)raw.get(); });
         }},
         {"closing_waits_for_answers_and_not_for_itself", [&] {
             AsyncPool* self = nullptr;

@@ -82,7 +82,7 @@ misbehave with the newer library:
 | Change | Breaks the ABI? |
 |---|---|
 | A function added; a structure, status, constant or event kind added | No |
-| A field added **at the end** of a structure that starts with `size` (requests, `kmip_options`, `kmip_listener_options`, `kmip_call`, `kmip_naming`, `kmip_settings`, `kmip_retry`, `kmip_vendor`, `kmip_transport`, `kmip_async_transport`, `kmip_handler`, `kmip_probe_options`) | No: the library reads no more than `size` says, and writes no more into a `kmip_settings` it fills (in a list of `kmip_vendor`, it steps by `size`) |
+| A field added **at the end** of a structure that starts with `size` (requests, `kmip_options`, `kmip_listener_options`, `kmip_call`, `kmip_naming`, `kmip_settings`, `kmip_retry`, `kmip_vendor`, `kmip_transport`, `kmip_async_transport`, `kmip_handler`, `kmip_probe_options`) | No: the library reads no more than `size` says, and writes no more into a `kmip_settings` it fills (in a list of `kmip_vendor`, it steps by `size`). **Yes** if it falls in the padding the structure had at its end (a tenth `bool` after nine): an older program's `size` covers those bytes, and it never set them |
 | A field added **at the end** of a response or `kmip_buffer` (they start with `size` too) | No: the library writes no more than `size` says |
 | A field added at the end of `kmip_event`, `kmip_profile_entry`, `kmip_probe_finding`, `kmip_probe_object` or `kmip_probe_lost` | No: the library allocates them, lends them and sets their `size` |
 | A function removed, renamed, or with another signature | **Yes** |
@@ -104,7 +104,8 @@ What holds it:
 - `cargo xtask ffi --since <old abi.txt>` fails if the interface breaks
   the old one and `KMIP_ABI_VERSION` is the same. The release workflow
   runs it against the `abi.txt` of the last C release (for a hotfix of an
-  older line, the last one not above it); `cargo xtask ffi`
+  older line, the last one not above it), and refuses a new number that
+  another release of the C library already has; `cargo xtask ffi`
   warns when a change breaks the previous headers.
 - The installed library is named for it: `libkmipkit_c.so.<abi>`
   (macOS `libkmipkit_c.<abi>.dylib`) is its file and its soname, so a
@@ -221,7 +222,7 @@ C library, of the Python package and of the probe with the fixed version.
 
 Every file of a release is listed in its `SHA256SUMS`, and has an
 attestation, signed by GitHub, that says which workflow run of this
-repository built it from which commit:
+repository built it:
 
 ```sh
 # The checksum (on macOS: shasum -a 256 -c --ignore-missing SHA256SUMS)
@@ -238,7 +239,11 @@ for a release up to 0.4.0 (0.2.0 of the probe) give the old one, as above,
 and for a later one `--repo garaguv/KMIPKit`.
 
 `gh attestation verify` succeeds only for a file built by a workflow of
-this repository, and prints the workflow and the commit. The SBOM lists
+this repository, and prints the workflow and the commit the *workflow* was
+taken from. For a release that started by itself, that is the last commit of
+`main` then, which may be a later one than the release's: what the files
+were built from is the commit of the release's tag, which its notes say too
+(*Built from*). The SBOM lists
 every crate compiled into the file, with its version and licence.
 
 What a registry serves is the same files, and each registry has a check of
@@ -320,7 +325,8 @@ depends on its name:
    yet and has been released before, builds its files and makes its
    GitHub release. On `main` and on a `release/` branch of several
    packages, a version must be above the package's last release; on a `release/<package>-X.Y.Z` or `hotfix/` branch it may be
-   below it if it is above the last release of its own MAJOR.MINOR. Only the
+   below it if it is above the last release of its own MAJOR.MINOR, which a
+   `hotfix/` branch must have. A run by hand asks the same. Only the
    Rust crate's release is ever marked as the repository's latest, and not
    when it is such a release of an older line. A package whose version did not change, or is already
    tagged, is left alone; a run that finds its tags made does nothing.
@@ -442,6 +448,9 @@ flowchart LR
   none.
 - **Apart.** No registry job needs another: one that fails, or is not
   approved, stops none of the rest, and the run is marked failed.
+- **From the release's commit.** When two commits with the same new version
+  reach `main` close together, two runs may build it. The first one makes the
+  release; the other warns, and no registry gets its files.
 - **Once.** Each job first asks its registry for the version, and does
   nothing if it is there (PyPI skips the files it has). Starting a run
   again cannot publish twice.
@@ -509,10 +518,9 @@ which needs it: those of the two that the run released. A crate that
 crates.io does not have at all is not published, and the job says so: the
 first publish of a crate is made by hand, once.
 
-The job checks out the tagged commit and runs `cargo package --locked` for
-them. cargo cannot upload a `.crate` made somewhere else, so the job
-checks that the one it makes is the one the `rust` or the `probe` job
-attached to the release: the same file byte for byte (cargo's archives are
+For each, the job checks out the commit of its tag and runs `cargo package
+--locked`. cargo cannot upload a `.crate` made somewhere else, so the job
+checks that the one it makes is the one attached to the GitHub release: the same file byte for byte (cargo's archives are
 reproducible), or at least the same files inside, else it stops before
 publishing. Then `cargo publish --locked`, one crate after the other, and it
 downloads what crates.io serves and puts both SHA-256 in its summary. docs.rs builds the documentation of
@@ -528,10 +536,10 @@ publishes nothing and its summary says to start
 gh workflow run release.yml --ref main -f package=crates -f publish=true
 ```
 
-That run takes `kmipkit` and `kmipkit-probe` as they are tagged: one that
-changed since its tag (the other was released after it) is left out with a
-warning, and the run fails if that leaves none. It makes no tag or GitHub release
-again, and publishes what crates.io has not got, after the same approval.
+That run takes `kmipkit` and `kmipkit-probe` as they are tagged, each from
+the commit of its tag, whatever `main` has since. It builds nothing else, makes
+no tag or GitHub release (a tag without its release is an error), and publishes
+what crates.io has not got, after the same approval.
 (Found with 0.4.0, the first release with trusted publishing.)
 
 **How it authenticates**: with the secret `CARGO_REGISTRY_TOKEN` of the

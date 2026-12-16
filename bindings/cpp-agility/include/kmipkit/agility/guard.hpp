@@ -145,6 +145,8 @@ public:
     /// the old listener is called no more. It must be quick and must not block; what it throws is
     /// ignored. It may use its guard (a request of its own is decided, and its findings told, on
     /// the same thread), but not change its own listener (`Status::InvalidArgument`).
+    /// Called from inside a listener, of any guard or store, this does not wait for the calls in
+    /// progress on other threads.
     void on_finding(std::function<void(const Finding&)> listener);
 
     /// What the policies say of the request message `message`: the request hook's answer.

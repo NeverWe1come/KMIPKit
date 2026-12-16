@@ -77,6 +77,7 @@ public record ProcessResponse(
      */
     void write(Marshal marshal, MemorySegment structure) {
         marshal.bytes(structure, ASYNCHRONOUS_CORRELATION_VALUE, asynchronousCorrelationValue);
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**
