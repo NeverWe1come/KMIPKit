@@ -195,18 +195,29 @@ impl Encoding {
 
 impl Encoding {
     /// Like [`Encoding::read_from`], for a stream the other end may have
-    /// closed instead of sending a message: `None` then.
+    /// closed instead of sending a message: `None` then, also if white
+    /// space came first (the line break after the previous document).
     pub(super) fn read_from_or_end(
         self,
         stream: &mut impl Read,
         limits: &Limits,
     ) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
         let mut first = [0];
-        match stream.read(&mut first) {
-            Ok(0) => return Ok(None),
-            Ok(_) => {}
-            Err(error) if super::tls::closed_without_notice(&error) => return Ok(None),
-            Err(error) => return Err(error.into()),
+        let mut blank = 0;
+        loop {
+            match stream.read(&mut first) {
+                Ok(0) => return Ok(None),
+                Ok(_) if self == Encoding::Ttlv || !first[0].is_ascii_whitespace() => break,
+                Ok(_) if blank == limits.max_message_size => {
+                    return Err(Error::Framing(ttlv::DecodeError {
+                        offset: blank,
+                        kind: ttlv::DecodeErrorKind::TooLarge,
+                    }));
+                }
+                Ok(_) => blank += 1,
+                Err(error) if super::tls::closed_without_notice(&error) => return Ok(None),
+                Err(error) => return Err(error.into()),
+            }
         }
         self.read_from(&mut first.chain(stream), limits).map(Some)
     }
@@ -216,12 +227,32 @@ impl Encoding {
     /// What finds the end of a document in this encoding on a stream that
     /// says nothing else about it; `None` for TTLV, which carries its
     /// length.
-    #[cfg(feature = "tokio")]
     pub(super) fn document_end(self) -> Option<Box<dyn DocumentEnd + Send>> {
         match self {
             Encoding::Ttlv => None,
             Encoding::Json => Some(Box::new(JsonEnd::default())),
             Encoding::Xml => Some(Box::new(XmlEnd::default())),
+        }
+    }
+}
+
+impl Encoding {
+    /// Whether `message` is a whole one, by what it says itself of where it
+    /// ends, with nothing but white space after a document: for what was
+    /// read until a connection that may have been cut.
+    pub(super) fn is_whole(self, message: &[u8]) -> bool {
+        match self.document_end() {
+            None => message.first_chunk().is_some_and(|header| {
+                let limits = Limits {
+                    max_message_size: message.len(),
+                    ..Limits::default()
+                };
+                ttlv::message_length(header, &limits) == Ok(message.len())
+            }),
+            Some(mut end) => message
+                .iter()
+                .position(|byte| end.ends_with(*byte))
+                .is_some_and(|last| message[last + 1..].trim_ascii().is_empty()),
         }
     }
 }
@@ -666,6 +697,27 @@ mod tests {
         assert!(matches!(unwritten, Err(Error::Encoding(_))));
         let not_ttlv = Encoding::Json.write(b"not TTLV", &Naming::default());
         assert!(matches!(not_ttlv, Err(Error::Encoding(_))));
+    }
+
+    /// The line break after a document may arrive after it was read: it is
+    /// not the start of another.
+    #[test]
+    fn a_line_break_after_the_last_document_is_the_end() {
+        let limits = Limits {
+            max_message_size: 8,
+            ..Limits::default()
+        };
+        let read = |encoding: Encoding, bytes: &[u8]| {
+            encoding
+                .read_from_or_end(&mut &bytes[..], &limits)
+                .map(|message| message.map(|message| message.to_vec()))
+        };
+        for encoding in [Encoding::Json, Encoding::Xml] {
+            assert_eq!(read(encoding, b"\r\n").unwrap(), None);
+            assert!(matches!(read(encoding, &[b' '; 9]), Err(Error::Framing(_))));
+        }
+        assert_eq!(read(Encoding::Json, b"\n{}").unwrap().unwrap(), b"{}");
+        assert!(read(Encoding::Ttlv, b"\n").is_err());
     }
 
     /// A JSON or XML message is read as deep as the limits allow, beyond

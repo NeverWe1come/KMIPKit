@@ -209,8 +209,10 @@ ResponseMessage
 ### What a trace never shows
 
 The text is made by `codec::describe`, which **hides every Byte String and
-Big Integer** (it shows their size) and the passwords of credentials. A
-tree cannot tell a key from a certificate, so it hides them all: keys,
+Big Integer** (it shows their size), everything a *Credential Value* holds
+but who it is for (the *Username* and the identifiers of a device), and a
+text or a number that stands where a secret goes (*Password*, *Ticket Value*,
+*OTP Seed*, *Key Material*, *Data*...). A tree cannot tell a key from a certificate, so it hides them all: keys,
 plaintext, ciphertext, IVs, signatures, digests. Tags, enumeration values,
 numbers, dates, names and identifiers are shown.
 

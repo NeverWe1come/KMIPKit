@@ -7,7 +7,7 @@
 
 use std::fmt;
 
-use super::describe::is_secret_text;
+use super::describe::{holds_secrets, is_hidden};
 use super::{Naming, Syntax, datetime, enumeration_text, hex_bytes, mask_text, tag_label};
 use crate::ttlv::{TagId, Ttlv, Value};
 
@@ -56,21 +56,23 @@ pub(crate) struct Hidden<'a>(pub(crate) &'a [Ttlv]);
 impl fmt::Debug for Hidden<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list()
-            .entries(self.0.iter().map(HiddenItem))
+            .entries(self.0.iter().map(|item| HiddenItem(item, false)))
             .finish()
     }
 }
 
-struct HiddenItem<'a>(&'a Ttlv);
+/// An item, and whether it is inside one that holds secrets.
+struct HiddenItem<'a>(&'a Ttlv, bool);
 
 impl fmt::Debug for HiddenItem<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let item = self.0;
+        let HiddenItem(item, inside) = *self;
         match &item.value {
             Value::Structure(children) => {
+                let inside = holds_secrets(item.tag, inside);
                 write!(f, "{}: ", tag_label(item.tag))?;
                 f.debug_set()
-                    .entries(children.iter().map(HiddenItem))
+                    .entries(children.iter().map(|child| HiddenItem(child, inside)))
                     .finish()
             }
             Value::ByteString(bytes) | Value::BigInteger(bytes) => {
@@ -81,7 +83,7 @@ impl fmt::Debug for HiddenItem<'_> {
                     bytes.len()
                 )
             }
-            _ if is_secret_text(item.tag) => write!(f, "{}: (hidden)", tag_label(item.tag)),
+            _ if is_hidden(item, inside) => write!(f, "{}: (hidden)", tag_label(item.tag)),
             _ => item.fmt(f),
         }
     }

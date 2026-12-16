@@ -1156,6 +1156,23 @@ mod objects {
     }
 
     #[test]
+    fn a_request_without_its_object_says_where_it_misses() {
+        use crate::protocol::operations::{Payload as _, RegisterRequest};
+        let fields = [
+            Ttlv::new(
+                Tag::ObjectType,
+                Value::Enumeration(ObjectType::SymmetricKey.value()),
+            ),
+            Ttlv::structure(Tag::Attributes, vec![]),
+        ];
+        let read = RegisterRequest::decode(&fields, Version::V2_1);
+        let Err(Error::Invalid { tag, .. }) = read else {
+            panic!("{read:?}");
+        };
+        assert_eq!(tag, Tag::RequestPayload);
+    }
+
+    #[test]
     fn material_must_match_the_format() {
         let key = ManagedObject::SymmetricKey(block(
             KeyFormatType::Raw,
@@ -1186,6 +1203,36 @@ mod objects {
         key_block[0] = Ttlv::new(
             Tag::KeyFormatType,
             Value::Enumeration(KeyFormatType::Raw.value()),
+        );
+        assert!(matches!(
+            ManagedObject::decode(&item, Version::V2_1),
+            Err(Error::WrongType { .. })
+        ));
+
+        // Bytes where it calls for a structure, written or read.
+        let key = ManagedObject::SymmetricKey(block(
+            KeyFormatType::TransparentSymmetricKey,
+            KeyMaterial::Bytes(vec![1].into()),
+        ));
+        assert!(matches!(
+            key.encode(Version::V2_1),
+            Err(Error::Invalid { .. })
+        ));
+        let mut item = ManagedObject::SymmetricKey(block(
+            KeyFormatType::Raw,
+            KeyMaterial::Bytes(vec![1].into()),
+        ))
+        .encode(Version::V2_1)
+        .unwrap();
+        let Value::Structure(object) = &mut item.value else {
+            unreachable!()
+        };
+        let Value::Structure(key_block) = &mut object[0].value else {
+            unreachable!()
+        };
+        key_block[0] = Ttlv::new(
+            Tag::KeyFormatType,
+            Value::Enumeration(KeyFormatType::TransparentSymmetricKey.value()),
         );
         assert!(matches!(
             ManagedObject::decode(&item, Version::V2_1),

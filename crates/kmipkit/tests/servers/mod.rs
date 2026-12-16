@@ -112,6 +112,8 @@ pub enum Reply {
     Close,
     /// In chunks.
     Chunked,
+    /// Without a length, closing the connection without the TLS notice.
+    Abrupt,
 }
 
 /// What the server saw: the connection and `Content-Type` of each request.
@@ -154,7 +156,8 @@ pub fn serve_deep(certificates: &Certificates, levels: usize) -> u16 {
     serve_https_as(certificates, Reply::KeepAlive, server).0
 }
 
-fn serve_https_as(
+/// Starts an HTTPS server that answers as `server` does.
+pub fn serve_https_as(
     certificates: &Certificates,
     reply: Reply,
     mut server: FakeServer,
@@ -195,6 +198,10 @@ fn serve_https_as(
                         stream.write_all(head.as_bytes()).unwrap();
                         stream.write_all(&body).unwrap();
                     }
+                    Reply::Abrupt => {
+                        stream.write_all(b"\r\n").unwrap();
+                        stream.write_all(&body).unwrap();
+                    }
                     Reply::Chunked => {
                         stream
                             .write_all(b"Transfer-Encoding: chunked\r\n\r\n")
@@ -207,7 +214,7 @@ fn serve_https_as(
                         stream.write_all(b"0\r\n\r\n").unwrap();
                     }
                 }
-                if matches!(reply, Reply::Close) {
+                if matches!(reply, Reply::Close | Reply::Abrupt) {
                     break;
                 }
             }

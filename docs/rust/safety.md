@@ -168,7 +168,7 @@ raw message or a kept unread answer. The raw trees of a response (its
 `extensions` and `unread_attributes`, and the `fields` of a `PollResponse`)
 show in its `{:?}` with the size of each byte string and big integer in its
 place. A few other typed values hold raw trees that their `{:?}` shows whole:
-`Attribute::Other`, `Credential::Other`, the `vendor_specific` items of a
+`Attribute::Vendor`, `Attribute::Other`, the `vendor_specific` items of a
 *Server Information*, the payloads of a `RequestMessage` or a
 `ResponseMessage` and the `extensions` of `CallOptions`. Print those, and any
 tree taken out of a response, with `kmipkit::codec::describe`, which hides

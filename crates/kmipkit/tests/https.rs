@@ -16,7 +16,7 @@ use kmipkit::transport::https::HttpsTransport;
 use kmipkit::transport::{self, Encoding, Transport};
 use kmipkit::{Client, Error, Version, codec, ttlv};
 use openssl::ssl::SslVersion;
-use servers::{Reply, serve_https, serve_text};
+use servers::{Reply, serve_https, serve_https_as, serve_text};
 
 /// Creates, fetches and destroys a key.
 fn use_a_key(client: &mut Client, encoding: Encoding) {
@@ -106,6 +106,47 @@ fn the_connection_is_reopened_when_the_server_closes_it() {
     let details = client.tls_details().unwrap();
     assert_eq!(details.version, "TLSv1.3");
     assert!(details.group.is_some());
+}
+
+/// A message says itself where it ends: a server that closes without the TLS
+/// notice after it has answered.
+#[test]
+fn a_response_that_ends_with_the_connection_is_read() {
+    let certificates = Certificates::new();
+    for encoding in [Encoding::Ttlv, Encoding::Json, Encoding::Xml] {
+        let (port, _) = serve_https(&certificates, Reply::Abrupt);
+        let mut client = Client::builder("localhost")
+            .port(port)
+            .tls(certificates.config())
+            .https()
+            .encoding(encoding)
+            .connect()
+            .unwrap();
+        use_a_key(&mut client, encoding);
+    }
+}
+
+/// The hint of a refusal does not advise what the builder says already.
+#[test]
+fn a_refused_negotiation_says_how_it_was_written() {
+    let certificates = Certificates::new();
+    let refuses = fake::FakeServer::new(&[Version::V2_0]);
+    let (port, _) = serve_https_as(&certificates, Reply::KeepAlive, refuses);
+    let refused = Client::builder("localhost")
+        .port(port)
+        .tls(certificates.config())
+        .https()
+        .encoding(Encoding::Json)
+        .profile(kmipkit::profiles::cosmian_kms("5.30.0").unwrap())
+        .versions([Version::V2_1])
+        .connect();
+    let Err(Error::Server {
+        sent: Some(sent), ..
+    }) = refused
+    else {
+        panic!("the server refuses every version");
+    };
+    assert!(sent.profile.is_some());
 }
 
 #[test]

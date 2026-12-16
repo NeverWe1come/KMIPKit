@@ -101,6 +101,23 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
   failure.
 - XML: the name of a vendor's tag of seven letters that starts with `x` is
   read. A mask written as an empty text is an error, not 0.
+- **Security**: a trace, a preview, the logs and the `{:?}` of a response
+  hide everything inside a *Credential Value* but who it is for, and the
+  texts and numbers that stand where a secret goes (*Ticket Value*, *OTP
+  Seed*, *Random*, *Data*...). The text of a credential of a vendor was shown.
+- The answer of a server that closes an HTTPS connection without saying so
+  (`close_notify`) is read if it is whole, and is an error if it is not.
+- A connection that fails before the request leaves, as in the TLS
+  handshake, says that nothing was sent.
+- White space after the last JSON or XML document of a connection is its
+  end, not a message cut short.
+- *Key Material* that is bytes where its format is a structure, or the other
+  way round, is refused when it is written, and when it is read.
+- What the server answers while the version is agreed on is read with the
+  profile and the settings of the builder, and its error says how the request
+  was written.
+- A request without its managed object is said to miss it in the *Request
+  Payload*, not in the response.
 
 ## [0.4.0] - 2026-12-12
 

@@ -607,7 +607,9 @@ pub(crate) fn of_builder(builder: &ClientBuilder, version: Option<Version>) -> C
 /// error only before it writes anything (the head of an HTTP request, the
 /// TLS settings of a connection it opens again), as the
 /// [`Transport`](transport::Transport) contract requires of an error after
-/// which the connection is as it was.
+/// which the connection is as it was. Nor had it written anything if what
+/// failed was opening the connection again, as HTTPS does after an answer
+/// that closed it.
 pub(crate) fn after_failure(error: &transport::Error) -> (bool, bool) {
     let usable = matches!(
         error,
@@ -615,10 +617,13 @@ pub(crate) fn after_failure(error: &transport::Error) -> (bool, bool) {
             | transport::Error::Encoding(_)
             | transport::Error::DecodeText { .. }
     );
-    let sent = !matches!(
-        error,
-        transport::Error::Configuration(_) | transport::Error::Encoding(_)
-    );
+    let sent = match error {
+        transport::Error::Configuration(_)
+        | transport::Error::Encoding(_)
+        | transport::Error::Handshake(_) => false,
+        transport::Error::Io(error) => !transport::is_opening(error),
+        _ => true,
+    };
     (usable, sent)
 }
 
@@ -759,6 +764,10 @@ mod tests {
         // The connection is in an unknown state.
         assert_eq!(after_failure(&E::Io(io())), (false, true));
         assert_eq!(after_failure(&E::Http("500".into())), (false, true));
+        // The transport could not open it again: nothing was sent.
+        let opening = transport::opening("kms.example.com", 9998, E::Io(io()));
+        assert_eq!(after_failure(&opening), (false, false));
+        assert_eq!(after_failure(&E::Handshake("x".into())), (false, false));
     }
 
     #[test]

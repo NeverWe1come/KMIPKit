@@ -514,7 +514,7 @@ impl AsyncHttpsTransport {
         lines::answered(&response);
         let keep_alive = response.keep_alive;
         // After an answer that is not a message the connection is closed.
-        let message = response.message();
+        let message = response.message(self.encoding);
         if keep_alive && message.is_ok() {
             self.stream = Some(stream);
         } else {
@@ -624,6 +624,7 @@ async fn read_response(
     // A body that grows leaves no copy behind, and one whose length is
     // known is reserved once.
     let mut body = Zeroizing::new(Vec::new());
+    let mut cut = false;
     match head.body(true, limits)? {
         Body::Chunked => loop {
             let line = read_line(&mut reader, timeout).await?;
@@ -650,10 +651,17 @@ async fn read_response(
         Body::ToTheEnd => {
             let mut chunk = Zeroizing::new([0; 8192]);
             loop {
-                let read = timed(timeout, reader.read(&mut chunk[..])).await?;
-                if read == 0 {
-                    break;
-                }
+                let read = match timed(timeout, reader.read(&mut chunk[..])).await {
+                    Ok(0) => break,
+                    Ok(read) => read,
+                    // What a connection closed without the TLS notice is
+                    // (`From<io::Error> for Error`).
+                    Err(Error::Io(error)) if error.kind() == io::ErrorKind::UnexpectedEof => {
+                        cut = true;
+                        break;
+                    }
+                    Err(error) => return Err(error),
+                };
                 if read > limits.max_message_size - body.len() {
                     return Err(too_large(limits));
                 }
@@ -667,5 +675,6 @@ async fn read_response(
         reason,
         body,
         keep_alive: head.keep_alive,
+        cut,
     })
 }

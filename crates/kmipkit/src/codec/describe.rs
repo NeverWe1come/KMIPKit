@@ -9,15 +9,50 @@ use super::{Naming, Syntax, tag_label, value_text};
 use crate::spec::Tag;
 use crate::ttlv::{TagId, Ttlv, Value};
 
-/// The text tags whose value is a secret. Byte Strings and Big Integers
-/// are always hidden, whatever their tag.
-const SECRET_TEXT: [Tag; 2] = [Tag::Password, Tag::OneTimePassword];
+/// The tags whose value is a secret, whatever its type, and whatever is
+/// inside it: those of the secret fields (docs/secrets.md). Byte Strings and
+/// Big Integers are always hidden, whatever their tag; these are for a
+/// secret that comes as a text or a number, as the *Credential Value* of a
+/// vendor's credential may.
+const SECRET: [Tag; 18] = [
+    Tag::Password,
+    Tag::OneTimePassword,
+    Tag::CredentialValue,
+    Tag::KeyValue,
+    Tag::KeyMaterial,
+    Tag::OpaqueDataValue,
+    Tag::Data,
+    Tag::TicketValue,
+    Tag::ServerHashedPassword,
+    Tag::HashedPassword,
+    Tag::SaltedPassword,
+    Tag::OtpSeed,
+    Tag::HashedUsernamePassword,
+    Tag::HashedPasswordUsername,
+    Tag::DerivationData,
+    Tag::InputKeyMaterial,
+    Tag::Random,
+    Tag::Seed,
+];
+
+/// What a credential says of who it is for, shown inside a *Credential
+/// Value*.
+const PUBLIC: [Tag; 6] = [
+    Tag::Username,
+    Tag::DeviceSerialNumber,
+    Tag::DeviceIdentifier,
+    Tag::NetworkIdentifier,
+    Tag::MachineIdentifier,
+    Tag::MediaIdentifier,
+];
 
 /// Writes `item` as indented text, one item per line, safe to put in a
 /// log: every value that may be a secret is replaced by its size.
 ///
 /// A tree cannot tell a key from a certificate, so **every** Byte String
-/// and Big Integer is hidden, and so are the passwords of credentials.
+/// and Big Integer is hidden, and so is every text and number that a
+/// credential holds, but for who it is for (the *Username* and the
+/// identifiers of a device), or that stands where a secret goes.
 /// Tags, enumeration values, numbers, dates, names and identifiers are
 /// shown. To see everything, a response keeps the message as it arrived
 /// (`raw_ttlv`, `raw_json`, `raw_xml`).
@@ -58,16 +93,39 @@ pub fn describe_naming(item: &Ttlv, names: &Naming) -> String {
         ..names.clone()
     };
     let mut out = String::new();
-    write_item(&mut out, item, 0, &names);
+    write_item(&mut out, item, 0, &names, false);
     out
 }
 
-/// Whether the text of an item with `tag` is a secret.
-pub(super) fn is_secret_text(tag: TagId) -> bool {
-    tag.known().is_some_and(|tag| SECRET_TEXT.contains(&tag))
+/// Whether what is inside an item with `tag` is secret, the item itself
+/// being `inside` one that is or not. The *Attributes* inside a *Key Value*
+/// are not.
+pub(super) fn holds_secrets(tag: TagId, inside: bool) -> bool {
+    inside || (tag != Tag::KeyValue && is_secret(tag))
 }
 
-fn write_item(out: &mut String, item: &Ttlv, depth: usize, names: &Naming) {
+/// Whether the value of `item`, which is not a structure nor bytes, is
+/// hidden.
+pub(super) fn is_hidden(item: &Ttlv, inside: bool) -> bool {
+    let public = || item.tag.known().is_some_and(|tag| PUBLIC.contains(&tag));
+    match item.value {
+        // The *Data* of a request may be the number of an earlier one.
+        Value::Integer(_) if item.tag == Tag::Data => inside,
+        Value::TextString(_)
+        | Value::Identifier(_)
+        | Value::Reference(_)
+        | Value::NameReference(_)
+        | Value::Integer(_)
+        | Value::LongInteger(_) => is_secret(item.tag) || (inside && !public()),
+        _ => false,
+    }
+}
+
+fn is_secret(tag: TagId) -> bool {
+    tag.known().is_some_and(|tag| SECRET.contains(&tag))
+}
+
+fn write_item(out: &mut String, item: &Ttlv, depth: usize, names: &Naming, inside: bool) {
     let label = match names.vendors.iter().find_map(|vendor| vendor.tag(item.tag)) {
         Some(entry) => entry.name.to_string(),
         None => tag_label(item.tag),
@@ -76,8 +134,9 @@ fn write_item(out: &mut String, item: &Ttlv, depth: usize, names: &Naming) {
     match &item.value {
         Value::Structure(children) => {
             writeln!(out, "{:indent$}{label}", "").unwrap();
+            let inside = holds_secrets(item.tag, inside);
             for child in children {
-                write_item(out, child, depth + 1, names);
+                write_item(out, child, depth + 1, names, inside);
             }
         }
         Value::ByteString(bytes) | Value::BigInteger(bytes) => {
@@ -89,7 +148,7 @@ fn write_item(out: &mut String, item: &Ttlv, depth: usize, names: &Naming) {
             )
             .unwrap();
         }
-        _ if is_secret_text(item.tag) => writeln!(out, "{:indent$}{label}: (hidden)", "").unwrap(),
+        _ if is_hidden(item, inside) => writeln!(out, "{:indent$}{label}: (hidden)", "").unwrap(),
         value => {
             let text = value_text(item.tag, value, Syntax::Xml, names);
             let text = on_one_line(&text);
@@ -175,5 +234,56 @@ mod tests {
         );
         // Other characters are as they are.
         assert_eq!(describe(&text("clé ☃")), "NameValue: clé ☃\n");
+    }
+
+    /// Neither in a trace nor in the `{:?}` of a response.
+    #[test]
+    fn a_credential_the_library_does_not_know_shows_no_secret() {
+        let vendor = crate::vendors::cosmian::VENDOR.tags[0].id();
+        let text = || Value::TextString("s3cr3t".into());
+        let values = [
+            text(),
+            Value::Structure(vec![
+                Ttlv::new(Tag::Username, Value::TextString("ana".into())),
+                Ttlv::new(vendor, text()),
+                Ttlv::new(vendor, Value::Integer(48_151)),
+                Ttlv::new(vendor, Value::Structure(vec![Ttlv::new(vendor, text())])),
+            ]),
+        ];
+        for value in values {
+            let nested = matches!(value, Value::Structure(_));
+            let credential = Ttlv::structure(
+                Tag::Credential,
+                vec![
+                    Ttlv::new(Tag::CredentialType, Value::Enumeration(0x8000_0001)),
+                    Ttlv::new(Tag::CredentialValue, value),
+                ],
+            );
+            let shown = format!(
+                "{:?}",
+                crate::codec::Hidden(std::slice::from_ref(&credential))
+            );
+            for shown in [describe(&credential), shown] {
+                assert!(!shown.contains("s3cr3t"), "{shown}");
+                assert!(!shown.contains("48151"), "{shown}");
+                assert!(shown.contains("(hidden)"), "{shown}");
+                assert_eq!(shown.contains("ana"), nested, "{shown}");
+            }
+        }
+        // What is not a secret inside one is shown.
+        let value = Ttlv::structure(
+            Tag::KeyValue,
+            vec![
+                Ttlv::new(Tag::KeyMaterial, text()),
+                Ttlv::structure(
+                    Tag::Attributes,
+                    vec![Ttlv::new(Tag::CryptographicLength, Value::Integer(256))],
+                ),
+            ],
+        );
+        assert_eq!(
+            describe(&value),
+            "KeyValue\n  KeyMaterial: (hidden)\n  Attributes\n    CryptographicLength: 256\n"
+        );
     }
 }

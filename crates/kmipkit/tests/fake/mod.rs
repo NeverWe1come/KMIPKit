@@ -137,6 +137,8 @@ pub struct FakeServer {
     pub active_keys: bool,
     /// What *Locate* does with the *Name* it is asked for.
     pub locates_names: NameSearch,
+    /// Whether Locate gives each object twice.
+    pub locates_twice: bool,
     /// Whether it refuses *Get Attributes* when the *Name* is asked for.
     /// False by default.
     pub refuses_names: bool,
@@ -301,6 +303,7 @@ impl FakeServer {
             keeps_records: false,
             active_keys: false,
             locates_names: NameSearch::Exact,
+            locates_twice: false,
             refuses_names: false,
             certifies: false,
             misnames: None,
@@ -922,6 +925,9 @@ impl FakeServer {
             })
             .map(|(id, stored)| (stored.number, id))
             .collect();
+        if self.locates_twice {
+            found.extend_from_within(..);
+        }
         found.sort();
         let located = found.len();
         let offset = match request.offset_items {

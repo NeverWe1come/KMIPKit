@@ -534,7 +534,7 @@ pub mod fuzzing {
     pub fn http_response(bytes: &[u8]) {
         let limits = Limits::default();
         if let Ok(response) = https::Response::read(&mut &bytes[..], &limits) {
-            let _ = response.message();
+            let _ = response.message(Encoding::Ttlv);
         }
     }
 
