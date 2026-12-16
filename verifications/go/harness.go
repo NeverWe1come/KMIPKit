@@ -584,6 +584,9 @@ func (s *session) refusalReason() string {
 	return s.failure.reason
 }
 
+// refusalStep is the step the server refused.
+func (s *session) refusalStep() string { return s.failure.step }
+
 // refusalMessage is the Result Message of that refusal.
 func (s *session) refusalMessage() string {
 	if !s.wasRefused() {
@@ -678,10 +681,14 @@ func (s *session) cleanUp() {
 		// Only an active object needs revoking; the result does not matter.
 		_, _ = s.client.Revoke(ctx, &kmipkit.RevokeRequest{UniqueIdentifier: id, RevocationReason: reason})
 		_, err := s.client.Destroy(ctx, &kmipkit.DestroyRequest{UniqueIdentifier: id})
-		if err != nil && failure(err).Kind != kmipkit.StatusServer {
-			// A refusal means destroyed already, with its key pair or by the
-			// check; anything else, that the object may still be there, and
-			// the ones before it too.
+		if err != nil && failure(err).Kind == kmipkit.StatusServer {
+			// Destroyed already, with its key pair or by the check, or
+			// refused and still there.
+			if exists(s.client, created[i]) {
+				s.leftBehind = append(s.leftBehind, created[i])
+			}
+		} else if err != nil {
+			// Nor were the ones before it destroyed.
 			s.leftBehind = append(append(s.leftBehind, created[:i+1]...), system...)
 			s.dropClient()
 			return
@@ -697,6 +704,21 @@ func (s *session) cleanUp() {
 			s.leftBehind = append(s.leftBehind, system[i])
 		}
 	}
+}
+
+// exists reports whether the server still has an object it did not destroy:
+// it answers for it with a State other than the destroyed ones.
+func exists(client *kmipkit.Client, id string) bool {
+	answer, err := client.GetAttributes(ctx, &kmipkit.GetAttributesRequest{
+		UniqueIdentifier:    kmipkit.TextID(id),
+		AttributeReferences: []*kmipkit.Item{makeReference(kmipkit.TagState)},
+	})
+	if err != nil {
+		return false
+	}
+	value, _ := itemsGet(attributeArray(answer.Attributes), kmipkit.TagState).AsEnumeration()
+	state := kmipkit.State(value)
+	return state != kmipkit.StateDestroyed && state != kmipkit.StateDestroyedCompromised
 }
 
 // checkBody is the body of a check: true if it passes.

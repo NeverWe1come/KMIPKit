@@ -297,7 +297,7 @@ var clientAttributes = []clientAttribute{
 		settable: settableAlways},
 	{row: "Alternative Name",
 		printed: "AlternativeName(AlternativeName { value: \"kmipkit-interop-alternative\", " +
-			"name_type: Known(UninterpretedTextString) })",
+			"name_type: UninterpretedTextString })",
 		tag:      kmipkit.TagAlternativeName,
 		kind:     valueBuilt,
 		build:    buildAlternativeName,
@@ -322,8 +322,8 @@ var clientAttributes = []clientAttribute{
 		text:     "kmipkit-interop@example.com",
 		settable: settableAlways},
 	{row: "Cryptographic Parameters",
-		printed: "CryptographicParameters(CryptographicParameters { block_cipher_mode: Some(Known(Cbc)), " +
-			"padding_method: Some(Known(Pkcs5)), hashing_algorithm: None, key_role_type: None, " +
+		printed: "CryptographicParameters(CryptographicParameters { block_cipher_mode: Some(Cbc), " +
+			"padding_method: Some(Pkcs5), hashing_algorithm: None, key_role_type: None, " +
 			"digital_signature_algorithm: None, cryptographic_algorithm: None, random_iv: None, " +
 			"iv_length: None, tag_length: None, fixed_field_length: None, " +
 			"invocation_field_length: None, counter_length: None, initial_counter_value: None, " +
@@ -360,7 +360,7 @@ var clientAttributes = []clientAttribute{
 		number:   0,
 		settable: settableAtCreation},
 	{row: "Link",
-		printed: "Link(Link { link_type: Known(ParentLink), linked_object: " +
+		printed: "Link(Link { link_type: ParentLink, linked_object: " +
 			"Id(\"kmipkit-interop-parent\") })",
 		tag:      kmipkit.TagLink,
 		kind:     valueBuilt,
@@ -368,13 +368,13 @@ var clientAttributes = []clientAttribute{
 		settable: settableAlways},
 	{row: "Name",
 		printed: "Name(Name { value: \"kmipkit-interop-named\", name_type: " +
-			"Known(UninterpretedTextString) })",
+			"UninterpretedTextString })",
 		tag:      kmipkit.TagName,
 		kind:     valueBuilt,
 		build:    buildName,
 		settable: settableAlways},
 	{row: "NIST Key Type",
-		printed:  "NistKeyType(Known(SymmetricDataEncryptionKey))",
+		printed:  "NistKeyType(SymmetricDataEncryptionKey)",
 		tag:      kmipkit.TagNISTKeyType,
 		kind:     valueEnumeration,
 		number:   int64(kmipkit.NISTKeyTypeSymmetricDataEncryptionKey),
@@ -404,7 +404,7 @@ var clientAttributes = []clientAttribute{
 		number:   attributeLater + 7200,
 		settable: settableAlways},
 	{row: "Protection Level",
-		printed:  "ProtectionLevel(Known(High))",
+		printed:  "ProtectionLevel(High)",
 		tag:      kmipkit.TagProtectionLevel,
 		kind:     valueEnumeration,
 		number:   int64(kmipkit.ProtectionLevelHigh),
@@ -441,7 +441,7 @@ var clientAttributes = []clientAttribute{
 		settable: settableAlways},
 	{row: "Rotate Name",
 		printed: "RotateName(RotateName { value: \"kmipkit-interop-rotated\", name_type: " +
-			"Known(UninterpretedTextString) })",
+			"UninterpretedTextString })",
 		tag:      kmipkit.TagRotateName,
 		kind:     valueBuilt,
 		build:    buildRotateName,
@@ -459,14 +459,14 @@ var clientAttributes = []clientAttribute{
 		number:   1,
 		settable: settableAlways},
 	{row: "Usage Limits",
-		printed:  "UsageLimits(UsageLimits { total: 1000, count: None, unit: Known(Object) })",
+		printed:  "UsageLimits(UsageLimits { total: 1000, count: None, unit: Object })",
 		tag:      kmipkit.TagUsageLimits,
 		kind:     valueBuilt,
 		build:    buildUsageLimits,
 		settable: settableAtCreation},
 	{row: "Vendor Attribute",
 		printed: "Vendor(VendorAttribute { vendor_identification: \"kmipkit\", attribute_name: " +
-			"\"interop\", attribute_value: Some(Text(\"a vendor value\")) })",
+			"\"interop\", attribute_value: Some(TextString(\"a vendor value\")) })",
 		tag:      kmipkit.TagAttribute,
 		kind:     valueBuilt,
 		build:    buildVendorAttribute,
@@ -677,8 +677,26 @@ func (s *session) revokeAsCompromised(id string) bool {
 	}, &kmipkit.RevokeResponse{})
 }
 
-// make makes the object of a fixture on the server.
-func (f fixture) make(s *session) (string, bool) {
+// make makes the object of a fixture on the server: the object, and the public
+// key it must link to ("": none), if it is made with one.
+func (f fixture) make(s *session) (id, public string, ok bool) {
+	switch f {
+	case fixtureECPrivateKey:
+		return s.createKeyPair(kmipkit.CryptographicAlgorithmEC, 256, kmipkit.RecommendedCurveP256,
+			kmipkit.CryptographicUsageMaskSign, kmipkit.CryptographicUsageMaskVerify)
+	case fixtureKeyCertificate:
+		// KMIP links the certificate to the public key it certifies (2.1,
+		// 6.1.7): only if the server holds that key. A PKCS#10 request has
+		// its key in it, which is no object of the server.
+		id, _, public, ok = s.selfSigned(attributeCertificateName)
+		return id, public, ok
+	}
+	id, ok = f.object(s)
+	return id, "", ok
+}
+
+// object makes the fixtures that are one object.
+func (f fixture) object(s *session) (string, bool) {
 	switch f {
 	case fixtureNewKey:
 		return s.createAES(256, cipherUsage)
@@ -699,16 +717,7 @@ func (f fixture) make(s *session) (string, bool) {
 		if !ok {
 			return "", false
 		}
-		replaced := &kmipkit.ReKeyResponse{}
-		if !s.send("Re-key", &kmipkit.ReKeyRequest{UniqueIdentifier: kmipkit.TextID(old)}, replaced) {
-			return "", false
-		}
-		s.track(replaced.UniqueIdentifier.Text)
-		return replaced.UniqueIdentifier.Text, true
-	case fixtureECPrivateKey:
-		private, _, ok := s.createKeyPair(kmipkit.CryptographicAlgorithmEC, 256, kmipkit.RecommendedCurveP256,
-			kmipkit.CryptographicUsageMaskSign, kmipkit.CryptographicUsageMaskVerify)
-		return private, ok
+		return s.reKey(old, nil, nil)
 	case fixtureCertificate:
 		der, ok := localCertificate(localRSA(), attributeCertificateName)
 		if !s.localOK(ok) {
@@ -719,12 +728,6 @@ func (f fixture) make(s *session) (string, bool) {
 			kmipkit.Bytes(kmipkit.TagCertificateValue, der)), nil)
 	case fixtureIssuedCertificate:
 		return s.issued(attributeCertificateName)
-	case fixtureKeyCertificate:
-		// KMIP links the certificate to the public key it certifies (2.1,
-		// 6.1.7): only if the server holds that key. A PKCS#10 request has
-		// its key in it, which is no object of the server.
-		certificate, _, _, ok := s.selfSigned(attributeCertificateName)
-		return certificate, ok
 	case fixtureOpaqueObject:
 		return s.register(kmipkit.Structure(kmipkit.TagOpaqueObject,
 			kmipkit.Enumeration(kmipkit.TagOpaqueDataType, attributeOpaqueDataType),
@@ -804,10 +807,6 @@ func isTheLocationGiven(attribute *kmipkit.Item) bool {
 	return itemEqual(attribute, keyValueLocation())
 }
 
-func isAPublicKeyLink(attribute *kmipkit.Item) bool {
-	return childEnumeration(attribute, kmipkit.TagLinkType) == uint32(kmipkit.LinkTypePublicKeyLink)
-}
-
 func isSymmetricKey(attribute *kmipkit.Item) bool {
 	return isEnumeration(attribute, uint32(kmipkit.ObjectTypeSymmetricKey))
 }
@@ -874,7 +873,7 @@ var serverAttributes = []serverAttribute{
 	{"Key Value Present", kmipkit.TagKeyValuePresent, fixtureKeyWithoutValue, isFalse},
 	{"Last Change Date", kmipkit.TagLastChangeDate, fixtureNewKey, nil},
 	{"Lease Time", kmipkit.TagLeaseTime, fixtureNewKey, nil},
-	{"Link", kmipkit.TagLink, fixtureECPrivateKey, isAPublicKeyLink},
+	{"Link", kmipkit.TagLink, fixtureECPrivateKey, nil},
 	{"Never Extractable", kmipkit.TagNeverExtractable, fixtureNewKey, isFalse},
 	{"Object Type", kmipkit.TagObjectType, fixtureNewKey, isSymmetricKey},
 	{"Opaque Data Type", kmipkit.TagOpaqueDataType, fixtureOpaqueObject, isTheOpaqueDataType},
@@ -895,7 +894,13 @@ var serverAttributes = []serverAttribute{
 
 func setByTheServerBody(wanted *serverAttribute) checkBody {
 	return func(s *session) bool {
-		id, ok := wanted.fixture.make(s)
+		// Before making an object a server may refuse to make.
+		if !wanted.tag.InVersion(s.version()) {
+			s.setFailure(outcome{kind: outcomeNotInVersion, text: fmt.Sprintf(
+				"not in this version: %s does not exist in KMIP %s", wanted.tag, versionLabel(s.version()))})
+			return false
+		}
+		id, public, ok := wanted.fixture.make(s)
 		if !ok {
 			return false
 		}
@@ -916,6 +921,11 @@ func setByTheServerBody(wanted *serverAttribute) checkBody {
 			return s.failWrong("Get Attributes does not return the attribute")
 		}
 		s.note("the server's value: %s", itemLine(attribute))
+		if wanted.tag == kmipkit.TagLink && public != "" &&
+			!s.ensure(itemsContain(found, s.makeLink(kmipkit.LinkTypePublicKeyLink, public)),
+				"no Public Key Link to the public key: %s", itemsLine(found)) {
+			return false
+		}
 		if wanted.tag == kmipkit.TagUniqueIdentifier {
 			text, ok := itemText(attribute)
 			if !s.ensure(ok && text == id, "the attribute is %s", itemLine(attribute)) {
@@ -1054,8 +1064,16 @@ func shortIdentifierByHand(s *session) bool {
 	return s.ensure(len(identifier) > 0, "the Short Unique Identifier is empty")
 }
 
-// refusedInTheClear: Get must not return the key value in the clear.
+// refusedInTheClear: Get must not return the key value in the clear, where it
+// returns that of an ordinary key.
 func (s *session) refusedInTheClear(id string) bool {
+	ordinary, ok := s.createAES(256, cipherUsage)
+	if !ok {
+		return false
+	}
+	if _, ok := s.getBytes(ordinary); !ok {
+		return false
+	}
 	if object, ok := s.get(id); ok {
 		return s.failWrong("Get returns %s", describe(object))
 	}
@@ -1162,12 +1180,14 @@ func specialCases(s *session) {
 		shortIdentifierByHand)
 
 	s.check(areaAttribute, "Sensitive", "a sensitive key is not returned in the clear",
-		"Create (AES-256, Sensitive true); Get", protectedKey(kmipkit.TagSensitive, true, 0))
+		"Create (AES-256, Sensitive true); Create (AES-256); Get of the second, which must work; Get of "+
+			"the first, which must fail", protectedKey(kmipkit.TagSensitive, true, 0))
 	s.check(areaAttribute, "Always Sensitive", "true for a key created sensitive",
 		"Create (AES-256, Sensitive true); Get Attributes (Always Sensitive)",
 		protectedKey(kmipkit.TagSensitive, true, kmipkit.TagAlwaysSensitive))
 	s.check(areaAttribute, "Extractable", "a key that is not extractable is not returned",
-		"Create (AES-256, Extractable false); Get", protectedKey(kmipkit.TagExtractable, false, 0))
+		"Create (AES-256, Extractable false); Create (AES-256); Get of the second, which must work; Get of "+
+			"the first, which must fail", protectedKey(kmipkit.TagExtractable, false, 0))
 	s.check(areaAttribute, "Never Extractable", "true for a key created not extractable",
 		"Create (AES-256, Extractable false); Get Attributes (Never Extractable)",
 		protectedKey(kmipkit.TagExtractable, false, kmipkit.TagNeverExtractable))

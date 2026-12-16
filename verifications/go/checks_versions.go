@@ -229,18 +229,28 @@ func (s *session) pendingCreate() (name string, correlation []byte, ok bool) {
 }
 
 // finish waits for a pending Create with Poll and tracks its key, found by
-// its name, whatever Poll says. It gives how many times Poll said it was
-// still pending.
+// its name, whatever Poll says. The last answer must be that of the Create
+// (KMIP 2.1 §6.1.38), with the same key. It gives how many times Poll said it
+// was still pending.
 func (s *session) finish(name string, correlation []byte) (pending int, ok bool) {
 	ended, unfinished := false, false
+	var objectType uint32
+	var id string
 	for {
 		client := s.connection()
 		if client == nil {
 			break
 		}
-		_, err := client.Poll(ctx, &kmipkit.PollRequest{AsynchronousCorrelationValue: correlation})
+		answer, err := client.Poll(ctx, &kmipkit.PollRequest{AsynchronousCorrelationValue: correlation})
 		if err == nil {
-			ended = true
+			var isType, isID bool
+			objectType, isType = itemsGet(answer.Fields, kmipkit.TagObjectType).AsEnumeration()
+			id, isID = itemText(itemsGet(answer.Fields, kmipkit.TagUniqueIdentifier))
+			ended = isType && isID
+			if !ended {
+				s.setFailure(outcomeAt(outcomeLibrary, "Poll", "library error",
+					"the response is not that of the Create: it has no Object Type or no Unique Identifier"))
+			}
 			break
 		}
 		if failure(err).Kind != kmipkit.StatusPending || pending >= 20 {
@@ -259,14 +269,17 @@ func (s *session) finish(name string, correlation []byte) (pending int, ok bool)
 		// behind, by its name.
 		s.trackSystem(name)
 	}
-	for _, id := range found.UniqueIdentifiers {
-		s.track(id.Text)
+	for _, each := range found.UniqueIdentifiers {
+		s.track(each.Text)
 	}
-	if !ended || !located {
+	if !ended || !located || !s.ensure(len(found.UniqueIdentifiers) == 1,
+		"Poll ended, and Locate finds %d keys with the Name", len(found.UniqueIdentifiers)) {
 		return 0, false
 	}
-	return pending, s.ensure(len(found.UniqueIdentifiers) == 1,
-		"Poll ended, and Locate finds %d keys with the Name", len(found.UniqueIdentifiers))
+	created := found.UniqueIdentifiers[0].Text
+	return pending, s.ensure(objectType == uint32(kmipkit.ObjectTypeSymmetricKey) && id == created,
+		"Poll answers with the %s %s, and the key created is %s",
+		enumName(kmipkit.TagObjectType, objectType), id, created)
 }
 
 // sendThenFinish sends a request about a pending Create and then finishes the
@@ -342,7 +355,10 @@ func defaultsReadBack(s *session) bool {
 	}
 	found := false
 	for _, each := range answer.DefaultsInformation.Children(kmipkit.TagObjectDefaults) {
-		found = found || itemsContain(each.Child(kmipkit.TagAttributes).Children(kmipkit.TagCryptographicLength), length)
+		types := slices.Concat(each.Children(kmipkit.TagObjectType),
+			each.Child(kmipkit.TagObjectTypes).Children(kmipkit.TagObjectType))
+		found = found || (slices.ContainsFunc(types, isSymmetricKey) &&
+			itemsContain(each.Child(kmipkit.TagAttributes).Children(kmipkit.TagCryptographicLength), length))
 	}
 	return s.ensure(found, "Query Defaults Information does not return the default that was set")
 }
@@ -355,11 +371,10 @@ func rotateLatestOfTheReplaced(s *session) bool {
 	if !ok {
 		return false
 	}
-	replacement := &kmipkit.ReKeyResponse{}
-	if !s.send("Re-key", &kmipkit.ReKeyRequest{UniqueIdentifier: kmipkit.TextID(id)}, replacement) {
+	replacement, ok := s.reKey(id, nil, nil)
+	if !ok {
 		return false
 	}
-	s.track(replacement.UniqueIdentifier.Text)
 	found, ok := s.attribute(id, kmipkit.TagRotateLatest)
 	if !ok {
 		return false
@@ -373,17 +388,18 @@ func rotateLatestOfTheReplaced(s *session) bool {
 		return false
 	}
 	// A server without the attribute does not say which is the latest.
-	latest, ok := s.attribute(replacement.UniqueIdentifier.Text, kmipkit.TagRotateLatest)
+	latest, ok := s.attribute(replacement, kmipkit.TagRotateLatest)
 	return ok && s.ensure(isTrue(latest), "Rotate Latest is not true on the replacement either")
 }
 
 func versionsSince21(s *session) {
 	s.check(areaOperation, "Query Asynchronous Requests", "a pending Create is listed",
 		"Create (Asynchronous Indicator Mandatory); Query Asynchronous Requests (its Asynchronous "+
-			"Correlation Value); Poll",
+			"Correlation Value); Poll, whose answer must be that of the Create",
 		queryPendingCreate)
 	s.check(areaOperation, "Process", "a pending Create",
-		"Create (Asynchronous Indicator Mandatory); Process; Poll, which must not answer Operation Pending",
+		"Create (Asynchronous Indicator Mandatory); Process; Poll, whose answer must be that of the "+
+			"Create, and not Operation Pending",
 		processPendingCreate)
 	s.check(areaOperation, "Set Defaults", "Query Defaults Information returns them",
 		"Set Defaults (Object Defaults: Symmetric Key, Cryptographic Length 256); Query (Query Defaults "+
@@ -687,20 +703,20 @@ func encryptCounter(s *session) bool {
 		return false
 	}
 	id, ok := s.activeAES(256, cipherUsage)
-	if !ok {
+	if !ok || !s.expectCount(id, kmipkit.TagEncryptCounter, 0) {
 		return false
 	}
-	for _, nonce := range []byte{46, 47} {
+	for i, nonce := range []byte{46, 47} {
 		if !s.send("Encrypt", &kmipkit.EncryptRequest{
 			UniqueIdentifier:        kmipkit.TextID(id),
 			CryptographicParameters: gcm(),
 			Data:                    kmipkit.DataBytes(kitBytes(43, 16)),
 			IVCounterNonce:          kitBytes(nonce, 12),
-		}, &kmipkit.EncryptResponse{}) {
+		}, &kmipkit.EncryptResponse{}) || !s.expectCount(id, kmipkit.TagEncryptCounter, int64(i+1)) {
 			return false
 		}
 	}
-	return s.expectCount(id, kmipkit.TagEncryptCounter, 2)
+	return true
 }
 
 func decryptCounter(s *session) bool {
@@ -743,7 +759,7 @@ func signCounter(s *session) bool {
 		return false
 	}
 	private, _, ok := s.rsaSigningPair()
-	if !ok {
+	if !ok || !s.expectCount(private, kmipkit.TagSignCounter, 0) {
 		return false
 	}
 	_, ok = s.signWith(private, kitBytes(44, 32), pkcs1WithSHA256())
@@ -760,11 +776,14 @@ func signatureVerifyCounter(s *session) bool {
 	}
 	data := kitBytes(44, 32)
 	signature, ok := s.signWith(private, data, pkcs1WithSHA256())
-	if !ok || !s.ensure(signature != nil, "no Signature Data") {
+	if !ok || !s.ensure(signature != nil, "no Signature Data") ||
+		!s.expectCount(public, kmipkit.TagSignatureVerifyCounter, 0) {
 		return false
 	}
-	_, ok = s.verifyWith("Signature Verify", public, data, signature, pkcs1WithSHA256())
-	return ok && s.expectCount(public, kmipkit.TagSignatureVerifyCounter, 1)
+	validity, ok := s.verifyWith("Signature Verify", public, data, signature, pkcs1WithSHA256())
+	return ok && s.ensure(validity == kmipkit.ValidityIndicatorValid, "the signature is %s",
+		maybeEnum(kmipkit.TagValidityIndicator, uint32(validity))) &&
+		s.expectCount(public, kmipkit.TagSignatureVerifyCounter, 1)
 }
 
 func certifyCounter(s *session) bool {
@@ -797,15 +816,16 @@ func versionsAttributes(s *session) {
 		"Create (AES-256); Get Attributes (Object Class)", objectClassByDefault)
 	s.check(areaAttribute, "Encrypt Counter", "goes up with each Encrypt",
 		"Create (AES-256); Activate; Encrypt (AES, GCM, IV/Counter/Nonce: 12 bytes) twice; Get Attributes "+
-			"(Encrypt Counter)",
+			"(Encrypt Counter) before and after each: 0, 1, 2",
 		encryptCounter)
 	s.check(areaAttribute, "Decrypt Counter", "0 for a key never used",
 		"Create (AES-256); Get Attributes (Decrypt Counter)", decryptCounter)
 	s.check(areaAttribute, "Sign Counter", "goes up with each Sign",
-		"Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter)", signCounter)
+		"Create Key Pair (RSA-2048); Activate; Sign once; Get Attributes (Sign Counter) before and "+
+			"after: 0, 1", signCounter)
 	s.check(areaAttribute, "Signature Verify Counter", "goes up with each Signature Verify",
-		"Create Key Pair (RSA-2048); Activate; Sign; Signature Verify once; Get Attributes (Signature "+
-			"Verify Counter)",
+		"Create Key Pair (RSA-2048); Activate; Sign; Signature Verify once (Valid); Get Attributes "+
+			"(Signature Verify Counter) before and after: 0, 1",
 		signatureVerifyCounter)
 	s.check(areaAttribute, "Certify Counter", "0 for a key never used",
 		"Create Key Pair (RSA-2048); Get Attributes (Certify Counter) of the public key", certifyCounter)
@@ -816,20 +836,37 @@ func versionsAttributes(s *session) {
 
 // ---- KMIP 3.0: key encapsulation and post-quantum keys ---------------------------
 
-// kemMechanism is a way of encapsulating a key, with the key pair it takes.
+// kemMechanism is a way of encapsulating a key, with the key pair it takes and
+// the bytes it sends to the peer.
 type kemMechanism struct {
 	variant   string
 	algorithm kmipkit.CryptographicAlgorithm
 	bits      int32
 	kem       kmipkit.KEMAlgorithm
+	length    int
 }
 
-// kemPair is Create Key Pair and Activate, for key encapsulation. KMIP has no
-// usage of its own for it; these are those of agreeing on a key.
+// What the private and the public key of an encapsulation are for. KMIP has
+// no usage of its own for it; these are those of agreeing on a key.
+const (
+	kemPrivateUsage = kmipkit.CryptographicUsageMaskUnwrapKey | kmipkit.CryptographicUsageMaskDecrypt
+	kemPublicUsage  = kmipkit.CryptographicUsageMaskWrapKey | kmipkit.CryptographicUsageMaskEncrypt
+)
+
+// sharedSecret is the secret an encapsulation made: 32 bytes for ML-KEM (FIPS
+// 203); what RSASVE gives, KMIP does not say how long.
+func (s *session) sharedSecret(id string, kem kmipkit.KEMAlgorithm) ([]byte, bool) {
+	secret, ok := s.bytesOf(id, kmipkit.ObjectTypeSecretData)
+	right := len(secret) > 0
+	if kem == kmipkit.KEMAlgorithmMLKEM {
+		right = len(secret) == 32
+	}
+	return secret, ok && s.ensure(right, "a secret of %d bytes", len(secret))
+}
+
+// kemPair is Create Key Pair and Activate, for key encapsulation.
 func (s *session) kemPair(algorithm kmipkit.CryptographicAlgorithm, bits int32) (private, public string, ok bool) {
-	return s.keyPair(algorithm, bits, 0,
-		kmipkit.CryptographicUsageMaskUnwrapKey|kmipkit.CryptographicUsageMaskDecrypt,
-		kmipkit.CryptographicUsageMaskWrapKey|kmipkit.CryptographicUsageMaskEncrypt)
+	return s.keyPair(algorithm, bits, 0, kemPrivateUsage, kemPublicUsage)
 }
 
 func (m kemMechanism) parameters() *kmipkit.Item {
@@ -861,11 +898,11 @@ func encapsulateAndGet(m kemMechanism) checkBody {
 			return false
 		}
 		s.note("%d bytes encapsulated", len(data))
-		if !s.ensure(len(data) > 0, "no encapsulated Data") {
+		if !s.ensure(len(data) == m.length, "%d bytes of Data, expected %d", len(data), m.length) {
 			return false
 		}
-		secret, ok := s.getBytes(id)
-		return ok && s.ensure(len(secret) > 0, "the new secret is empty")
+		_, ok = s.sharedSecret(id, m.kem)
+		return ok
 	}
 }
 
@@ -888,11 +925,15 @@ func decapsulateAndCompare(m kemMechanism) checkBody {
 			return false
 		}
 		s.track(received.UniqueIdentifier.Text)
-		sent, ok := s.getBytes(sentID)
+		receivedID := received.UniqueIdentifier.Text
+		if !s.ensure(sentID != receivedID, "Decapsulate answers with the object Encapsulate made") {
+			return false
+		}
+		sent, ok := s.sharedSecret(sentID, m.kem)
 		if !ok {
 			return false
 		}
-		recovered, ok := s.getBytes(received.UniqueIdentifier.Text)
+		recovered, ok := s.sharedSecret(receivedID, m.kem)
 		return ok && s.ensure(bytesEqual(sent, recovered),
 			"Decapsulate recovers another secret than Encapsulate made")
 	}
@@ -937,29 +978,25 @@ func signWithContext(s *session) bool {
 		maybeEnum(kmipkit.TagValidityIndicator, uint32(same))) {
 		return false
 	}
-	other, ok := s.verifyWith("Signature Verify (another Context String)", public, data, signature, with("another"))
-	if !ok {
-		if s.wasRefused() {
-			s.forgive()
-			return true
-		}
-		return false
-	}
-	return s.ensure(other != kmipkit.ValidityIndicatorValid, "the signature is Valid with another Context String")
+	const what = "Signature Verify (another Context String)"
+	other, ok := s.verifyWith(what, public, data, signature, with("another"))
+	return s.expectInvalid(what, ok, other)
 }
 
 func versionsEncapsulation(s *session) {
+	// The bytes each mechanism sends are fixed: FIPS 203, table 3, and the RSA
+	// modulus (SP 800-56B, 7.2.1.2).
 	for _, m := range []kemMechanism{
-		{"ML-KEM-768", kmipkit.CryptographicAlgorithmMLKEM768, 0, kmipkit.KEMAlgorithmMLKEM},
-		{"RSA-2048, RSASVE", kmipkit.CryptographicAlgorithmRSA, 2048, kmipkit.KEMAlgorithmRSASVE},
+		{"ML-KEM-768", kmipkit.CryptographicAlgorithmMLKEM768, 0, kmipkit.KEMAlgorithmMLKEM, 1088},
+		{"RSA-2048, RSASVE", kmipkit.CryptographicAlgorithmRSA, 2048, kmipkit.KEMAlgorithmRSASVE, 256},
 	} {
 		s.check(areaOperation, "Encapsulate", m.variant,
-			fmt.Sprintf("Create Key Pair (%s); Activate; Encapsulate with the public key; Get the new secret",
-				m.variant),
+			fmt.Sprintf("Create Key Pair (%s); Activate; Encapsulate with the public key (%d bytes of Data); "+
+				"Get the new Secret Data", m.variant, m.length),
 			encapsulateAndGet(m))
 		s.check(areaOperation, "Decapsulate", m.variant,
 			fmt.Sprintf("Create Key Pair (%s); Activate; Encapsulate; Decapsulate with the private key; Get "+
-				"both secrets, which must be the same", m.variant),
+				"both Secret Data, which must be two objects with the same secret", m.variant),
 			decapsulateAndCompare(m))
 	}
 	s.check(areaKeyFormat, "ML-KEM Private Key: Seed Private Key", "generated by the server",

@@ -254,6 +254,9 @@ func policyWhetherItCan(s *session, guard *agility.Guard) bool {
 	for _, recipe := range report.Recipes {
 		s.note("%s: %s (%s)", recipe.Recipe, recipe.Can, recipe.Why)
 		_, made := s.makeByRecipe(guard, recipe.Recipe, s.newName())
+		if !made && !s.wasRefused() {
+			return false
+		}
 		s.forgive()
 		did := "did not make"
 		if made {

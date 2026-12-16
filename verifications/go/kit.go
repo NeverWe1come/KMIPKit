@@ -223,6 +223,10 @@ func (s *session) linkTag(linkType kmipkit.LinkType) kmipkit.Tag {
 		return kmipkit.TagPrivateKeyLink
 	case kmipkit.LinkTypePublicKeyLink:
 		return kmipkit.TagPublicKeyLink
+	case kmipkit.LinkTypePKCS12CertificateLink:
+		return kmipkit.TagPKCS12CertificateLink
+	case kmipkit.LinkTypePKCS12PasswordLink:
+		return kmipkit.TagPKCS12PasswordLink
 	case kmipkit.LinkTypeReplacedObjectLink:
 		return kmipkit.TagReplacedObjectLink
 	case kmipkit.LinkTypeReplacementObjectLink:
@@ -458,11 +462,20 @@ func (s *session) register(object *kmipkit.Item, attributes *kmipkit.Attributes)
 	return registered.UniqueIdentifier.Text, true
 }
 
+// keyBits is the Cryptographic Length of a key of length bytes: that of a
+// 3DES key does not count the parity bit every byte has.
+func keyBits(algorithm kmipkit.CryptographicAlgorithm, length int) int32 {
+	if algorithm == kmipkit.CryptographicAlgorithmTripleDES {
+		return int32(length * 7)
+	}
+	return int32(length * 8)
+}
+
 // registerSymmetric is Register and Activate: a symmetric key the check
 // knows the bytes of.
 func (s *session) registerSymmetric(algorithm kmipkit.CryptographicAlgorithm, material []byte,
 	usage kmipkit.CryptographicUsageMask) (string, bool) {
-	bits := int32(len(material) * 8)
+	bits := keyBits(algorithm, len(material))
 	id, ok := s.register(kitSymmetricKey(material, algorithm, bits), kitKeyAttributes(algorithm, bits, usage))
 	return id, ok && s.activate(id)
 }
@@ -649,17 +662,39 @@ func (s *session) keyBytes(object *kmipkit.Item) ([]byte, bool) {
 	return key, true
 }
 
-// getBytes is Get: the key material as bytes.
+// getBytes is Get: the bytes of a Symmetric Key.
 func (s *session) getBytes(id string) ([]byte, bool) {
+	return s.bytesOf(id, kmipkit.ObjectTypeSymmetricKey)
+}
+
+// bytesOf is Get: the bytes of an object, which must be of this type.
+func (s *session) bytesOf(id string, expected kmipkit.ObjectType) ([]byte, bool) {
 	object, ok := s.get(id)
-	if !ok {
+	if !ok || !s.ensure(kitObjectType(object) == expected, "Get returned a %s, not a %s", describe(object),
+		enumName(kmipkit.TagObjectType, uint32(expected))) {
 		return nil, false
 	}
-	key, ok := s.keyBytes(object)
-	if !ok {
-		return nil, s.failWrong("Get returned no key bytes: %s", describe(object))
+	block := kitKeyBlock(object)
+	if block == nil {
+		return nil, s.failWrong("Get returned no key block")
 	}
-	return key, true
+	return s.blockBytes(block)
+}
+
+// reKey is Re-key, with an Offset and Attributes if they are not nil: the new
+// key, which must be another object.
+func (s *session) reKey(old string, offset *uint32, attributes *kmipkit.Attributes) (string, bool) {
+	answer := &kmipkit.ReKeyResponse{}
+	if !s.send("Re-key", &kmipkit.ReKeyRequest{
+		UniqueIdentifier: kmipkit.TextID(old),
+		Offset:           offset,
+		Attributes:       attributes,
+	}, answer) {
+		return "", false
+	}
+	s.track(answer.UniqueIdentifier.Text)
+	return answer.UniqueIdentifier.Text, s.ensure(answer.UniqueIdentifier.Text != old,
+		"Re-key returned the same Unique Identifier")
 }
 
 // getBlock is Get in a format (0: the server's choice): the key block.

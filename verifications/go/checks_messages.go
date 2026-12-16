@@ -124,6 +124,8 @@ func batchSeveralOperations(s *session) bool {
 	if !s.ensure(count == 3, "%d answers for 3 requests", count) {
 		return false
 	}
+	s.track(first.UniqueIdentifier.Text)
+	s.track(second.UniqueIdentifier.Text)
 	if answer := results.Err(firstReceipt); answer != nil {
 		return s.failStep("Create (1st)", answer)
 	}
@@ -133,8 +135,6 @@ func batchSeveralOperations(s *session) bool {
 	if answer := results.Err(queryReceipt); answer != nil {
 		return s.failStep("Query", answer)
 	}
-	s.track(first.UniqueIdentifier.Text)
-	s.track(second.UniqueIdentifier.Text)
 	if !s.ensure(len(queried.Operations) > 0, "Query returned no operations") {
 		return false
 	}
@@ -215,14 +215,16 @@ func batchIDPlaceholder(omitted bool) checkBody {
 			return false
 		}
 		bytes, ok := s.keyBytes(key.Object)
-		return s.ensure(ok && len(bytes) == 32, "Get returned %s", describe(key.Object))
+		return s.ensure(ok && len(bytes) == 32, "Get returned %s", describe(key.Object)) &&
+			s.expectState(id, kmipkit.StateActive)
 	}
 }
 
 // batchWithAFailure are the three requests of the checks of the Batch Error
 // Continuation Option: Create, Get of an object that does not exist, and
-// Create.
+// Create; and the Name of the last key.
 type batchWithAFailure struct {
+	lastName                  string
 	first, failed, last       error
 	firstCreated, lastCreated *kmipkit.CreateResponse
 }
@@ -233,7 +235,7 @@ func (s *session) sendBatchWithAFailure(option kmipkit.BatchErrorContinuationOpt
 	secondName := s.newName()
 	batch := kmipkit.NewBatch()
 	batch.ErrorContinuation = option
-	out := batchWithAFailure{firstCreated: &kmipkit.CreateResponse{}, lastCreated: &kmipkit.CreateResponse{}}
+	out := batchWithAFailure{lastName: secondName, firstCreated: &kmipkit.CreateResponse{}, lastCreated: &kmipkit.CreateResponse{}}
 	firstReceipt := batch.Add(batchCreate(256, firstName, 0), out.firstCreated)
 	missingReceipt := batch.Add(&kmipkit.GetRequest{UniqueIdentifier: kmipkit.TextID(noSuchObject)},
 		&kmipkit.GetResponse{})
@@ -268,7 +270,20 @@ func batchStop(option kmipkit.BatchErrorContinuationOption) checkBody {
 			return false
 		}
 		s.note("the request after the failure: %s", describeAnswer(sent.last))
-		if !s.ensure(sent.last != nil, "the server performed the request after the one that failed") {
+		if !s.ensure(answerRefused(sent.last) ||
+			(sent.last != nil && failure(sent.last).Kind == kmipkit.StatusNotPerformed),
+			"the server did not stop at the request that failed") {
+			return false
+		}
+		found, ok := s.locate(named(sent.lastName), nil, nil)
+		if !ok {
+			return false
+		}
+		for _, id := range found.UniqueIdentifiers {
+			s.track(id.Text)
+		}
+		if !s.ensure(len(found.UniqueIdentifiers) == 0,
+			"the server performed the request after the one that failed") {
 			return false
 		}
 		return s.ensure(s.objectExists(sent.firstCreated.UniqueIdentifier.Text),
@@ -297,8 +312,16 @@ func batchContinue(s *session) bool {
 	if sent.last != nil {
 		return s.failStep("Create (after the failure)", sent.last)
 	}
-	return s.ensure(s.objectExists(sent.lastCreated.UniqueIdentifier.Text),
-		"the object created after the failure does not exist")
+	first, last := sent.firstCreated.UniqueIdentifier.Text, sent.lastCreated.UniqueIdentifier.Text
+	if !s.ensure(first != last, "both Create answer with the same Unique Identifier") {
+		return false
+	}
+	for _, created := range []string{first, last} {
+		if !s.ensure(s.objectExists(created), "%s was created and does not exist", created) {
+			return false
+		}
+	}
+	return true
 }
 
 func batchUndo(s *session) bool {
@@ -343,22 +366,26 @@ func messageBatches(s *session) {
 	s.check(areaMessage, "Batch: ID Placeholder",
 		"written as the Unique Identifier Enumeration value ID Placeholder",
 		"One message with Create (AES-256), Activate and Get, the last two on the ID "+
-			"Placeholder",
+			"Placeholder; then Get Attributes (State)",
 		batchIDPlaceholder(false))
 	s.check(areaMessage, "Batch: ID Placeholder", "by leaving the Unique Identifier out",
 		"One message with Create (AES-256), Activate and Get, the last two on the ID "+
-			"Placeholder",
+			"Placeholder; then Get Attributes (State)",
 		batchIDPlaceholder(true))
 
 	s.check(areaMessage, "Batch Error Continuation Option: Stop (and the default)",
 		"no Batch Error Continuation Option",
-		"One message with Create, Get of an object that does not exist, and Create", batchStop(0))
+		"One message with Create, Get of an object that does not exist, and Create; then Get "+
+			"Attributes of the first key and Locate (the Name of the second, which must find nothing)",
+		batchStop(0))
 	s.check(areaMessage, "Batch Error Continuation Option: Stop (and the default)", "Stop",
-		"One message with Create, Get of an object that does not exist, and Create",
+		"One message with Create, Get of an object that does not exist, and Create; then Get "+
+			"Attributes of the first key and Locate (the Name of the second, which must find nothing)",
 		batchStop(kmipkit.BatchErrorContinuationOptionStop))
 
 	s.check(areaMessage, "Batch Error Continuation Option: Continue", "a failure in the middle",
-		"One message (Continue) with Create, Get of an object that does not exist, and Create",
+		"One message (Continue) with Create, Get of an object that does not exist, and Create; "+
+			"then Get Attributes of both keys",
 		batchContinue)
 
 	s.check(areaMessage, "Batch Error Continuation Option: Undo", "a failure after a Create",
@@ -418,8 +445,8 @@ func messageAsynchronous(s *session) {
 	}
 	for _, each := range indicators {
 		s.check(areaMessage, each.row, "on a Create",
-			"Create (AES-256) with the Asynchronous Indicator in the header; Poll, if the answer "+
-				"is Operation Pending",
+			"Create (AES-256) with the Asynchronous Indicator in the header; if the answer is "+
+				"Operation Pending, Poll, whose answer must be that of the Create, and Locate (the Name)",
 			asynchronousCreate(each.indicator))
 	}
 }
