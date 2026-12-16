@@ -63,7 +63,7 @@ mod vendor;
 mod wire;
 
 use std::panic::{self, AssertUnwindSafe};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
@@ -77,7 +77,7 @@ use kmipkit::spec::QueryFunction;
 use kmipkit::transport::tls::TlsConfig;
 
 use crate::knobs::{Choice, Knob};
-use crate::ledger::{Ledger, RUN_ID_RULE, is_run_id, server_text};
+use crate::ledger::{Held, Ledger, RUN_ID_RULE, is_run_id, server_text};
 use crate::method::{Asked, Cell, Measure};
 use crate::objects::{Cleaned, Place, ToClean};
 use crate::session::{Answer, Session};
@@ -138,7 +138,8 @@ pub struct Options {
     /// Where the ledger is written as the run goes: what `--cleanup` reads
     /// after a run that was killed. The file must not be there, and while it
     /// cannot be written no object is made. Without one, only the process
-    /// knows its objects. Not written with [`read_only`](Options::read_only).
+    /// knows its objects. Not written with [`read_only`](Options::read_only),
+    /// nor when a transcript is played back ([`replay`](Options::replay)).
     pub ledger: Option<PathBuf>,
     /// Keep a transcript of every exchange ([`Probe::transcript`]).
     pub record: bool,
@@ -272,8 +273,19 @@ impl Identity {
         self.server_name.as_deref().or(self.product_name.as_deref())
     }
 
-    /// Takes from `other` what this does not say.
+    /// Takes from `other` what this does not say; nothing if they say
+    /// something different: what answers there is another product.
     fn complete(&mut self, other: Identity) {
+        let agree = |mine: &Option<String>, theirs: &Option<String>| {
+            mine.is_none() || theirs.is_none() || mine == theirs
+        };
+        if !(agree(&self.vendor_identification, &other.vendor_identification)
+            && agree(&self.server_name, &other.server_name)
+            && agree(&self.product_name, &other.product_name)
+            && agree(&self.server_version, &other.server_version))
+        {
+            return;
+        }
         let fill = |mine: &mut Option<String>, theirs| *mine = mine.take().or(theirs);
         fill(&mut self.vendor_identification, other.vendor_identification);
         fill(&mut self.server_name, other.server_name);
@@ -290,9 +302,9 @@ pub struct Probe {
     pub run: String,
     /// How it ended.
     pub exit: Exit,
-    /// Whether it was told to stop ([`Options::stop`]) before it had
-    /// measured everything: the cleanup ran to its end all the same, and
-    /// there is no profile.
+    /// Whether it was told to stop ([`Options::stop`]), while it measured or
+    /// while it cleaned up: the cleanup ran to its end all the same, and there
+    /// is no profile.
     pub stopped: bool,
     /// Why it did not end with [`Exit::Done`].
     pub problems: Vec<String>,
@@ -404,11 +416,12 @@ pub fn run(options: &Options) -> Probe {
         options.progress.clone(),
     );
     let server = server_text(&address(options));
-    // A run that makes nothing needs none.
+    // A run that makes nothing needs none, and one played back has nothing on
+    // the server.
     let file = options
         .ledger
         .clone()
-        .filter(|_| !options.read_only && problems.is_empty());
+        .filter(|_| !options.read_only && options.replay.is_none() && problems.is_empty());
     let mut ledger = match Ledger::new(&run, &server, file) {
         Ok(ledger) => ledger,
         Err(problem) => {
@@ -446,18 +459,21 @@ pub fn run(options: &Options) -> Probe {
     } = match state.place {
         Some(place) => objects::clean(
             &mut session,
-            place,
             &ToClean {
                 run: &run,
+                place,
                 objects: &ledger.objects,
                 from_file: false,
                 foreign: &ledger.foreign,
                 asked: &ledger.unanswered(),
                 possible: &[],
+                elsewhere: &[],
             },
         ),
         None => Cleaned::default(),
     };
+    // Whoever asked for a stop during the cleanup is told of it too.
+    let stopped = session.interrupted();
     let left: Vec<&Checked> = objects
         .iter()
         .filter(|checked| matches!(checked.remains, Remains::Left(_)))
@@ -477,7 +493,7 @@ pub fn run(options: &Options) -> Probe {
     if let Some(why) = &ledger.failure {
         problems.push(format!("{why}; no object was made after that"));
     }
-    if interrupted {
+    if stopped {
         problems.push("the run was interrupted (Ctrl-C or SIGTERM): the cleanup ran, and the settings not measured are not probed".into());
     }
     if !interrupted
@@ -494,8 +510,8 @@ pub fn run(options: &Options) -> Probe {
     // A run that did not finish measured some settings and not others: what
     // it did not reach is not probed, and it writes no profile, which would
     // say less than the server needs.
-    let finished = !interrupted && !panicked_at_all;
-    if !finished {
+    let finished = !stopped && !panicked_at_all;
+    if interrupted || panicked_at_all {
         let why = if interrupted {
             "the run was interrupted"
         } else {
@@ -509,7 +525,14 @@ pub fn run(options: &Options) -> Probe {
     }
     let identity = state.identity.clone();
     let findings = state.findings.clone();
-    let profile = if finished {
+    // Nor does one played back that asked something else than its transcript.
+    let replay_mismatch = link.replay_mismatch();
+    if let Some(mismatch) = &replay_mismatch {
+        problems.push(format!("the run differs from the transcript: {mismatch}"));
+    }
+    let profile = if replay_mismatch.is_some() {
+        Err("the run differs from the transcript".into())
+    } else if finished {
         output::profile(options, &run, &date, &identity, &findings, &session, &state)
     } else {
         Err("the run did not finish".into())
@@ -563,7 +586,7 @@ pub fn run(options: &Options) -> Probe {
     Probe {
         run,
         exit,
-        stopped: interrupted,
+        stopped,
         problems,
         identity,
         findings,
@@ -573,7 +596,7 @@ pub fn run(options: &Options) -> Probe {
         profile,
         report,
         transcript: link.transcript(),
-        replay_mismatch: link.replay_mismatch(),
+        replay_mismatch,
     }
 }
 
@@ -583,6 +606,9 @@ pub fn run(options: &Options) -> Probe {
 pub(crate) struct State {
     pub reached: Option<Reached>,
     pub identity: Identity,
+    /// Whether one answer of the server says all of `identity` that tells the
+    /// product: what [`kmipkit::profiles`] detects it by.
+    pub identified: bool,
     pub control: Option<Channel>,
     pub cells: Vec<Cell>,
     pub findings: Vec<Finding>,
@@ -628,11 +654,18 @@ fn measure(
     };
     // A channel in JSON or XML that answered nothing: perhaps it does not
     // speak it, perhaps it reads no message in the standard forms. It is
-    // asked in the version TTLV agreed on, or, without one, in each.
+    // asked in the version TTLV agreed on, or, without one, in each. If it
+    // does not answer in that one, also in the others, unless every answer
+    // was a refusal of HTTP: nothing there reads KMIP in that encoding.
     let agreed = [Channel::TtlvTls, Channel::TtlvHttps]
         .into_iter()
         .find_map(|channel| reached.versions(channel).first().copied());
     let candidates = agreed.map_or_else(|| versions.clone(), |agreed| vec![agreed]);
+    let others: Vec<Version> = versions
+        .iter()
+        .copied()
+        .filter(|version| !candidates.contains(version))
+        .collect();
     for at in 0..reached.asked.len() {
         let (channel, Ok(_)) = &reached.asked[at] else {
             continue;
@@ -641,7 +674,15 @@ fn measure(
         if !channel.is_text() || !reached.versions(channel).is_empty() {
             continue;
         }
-        let Some((_, choice)) = measure.opening(channel, &candidates) else {
+        let mut opening = measure.opening(channel, &candidates);
+        let speaks =
+            measure.session.log.iter().any(|logged| {
+                logged.channel == channel && !matches!(logged.answer, Answer::Http(_))
+            });
+        if opening.is_none() && speaks && !others.is_empty() {
+            opening = measure.opening(channel, &others);
+        }
+        let Some((_, choice)) = opening else {
             continue;
         };
         reached.opened.push((channel, choice));
@@ -660,7 +701,7 @@ fn measure(
     // Who the server says it is, or who the options say: without its name,
     // its version and its vendor nothing is measured, since the profile
     // would be of nobody's.
-    state.identity = ask_identity(measure.session, &reached, &usable, options);
+    (state.identity, state.identified) = ask_identity(measure.session, &reached, &usable, options);
     if measure.session.interrupted() {
         return;
     }
@@ -686,6 +727,38 @@ fn measure(
             Setting::TextReading(TextReading::Lenient),
         )
     };
+    // What is asked of an object that does not exist must not reach one: the
+    // server says first, at each port asked, that there is none with that
+    // identifier.
+    let mut doors = vec![control.unwrap_or(usable[0])];
+    doors.extend(
+        usable
+            .iter()
+            .copied()
+            .find(|channel| channel.is_text() && channel.is_https() != doors[0].is_https()),
+    );
+    let mut absent = None;
+    for channel in doors {
+        let Some(version) = best(channel) else {
+            continue;
+        };
+        let door = Place {
+            channel,
+            version,
+            choice: lenient(reached.forms(channel)),
+        };
+        let (number, answer) = cases::get_absent(measure.session, door, run);
+        if answer == Answer::Done {
+            state.unidentified = vec![format!(
+                "the server says that it has an object with the identifier {}, which the probe \
+                 asks for as one that nobody has: give another --run",
+                cases::absent(run)
+            )];
+            return;
+        }
+        absent.get_or_insert((door, number, answer));
+    }
+
     let mut object = None;
     if let Some(channel) = control {
         state.place = best(channel).map(|version| Place {
@@ -708,7 +781,13 @@ fn measure(
     }
     let mut findings = Vec::new();
     for knob in Knob::WRITTEN {
-        let (outcome, evidence, details) = method::combine(knob, &state.cells);
+        let (mut outcome, mut evidence, mut details) = method::combine(knob, &state.cells);
+        if matches!(outcome, Outcome::NotProbed(_))
+            && let Some(opened) = method::opened(knob, &reached)
+        {
+            (outcome, evidence) = (opened.0, opened.1);
+            details.push(opened.2);
+        }
         findings.push(Finding {
             setting: knob.name(),
             outcome,
@@ -716,6 +795,7 @@ fn measure(
             details,
         });
     }
+    measure.together(&state.cells, &mut findings);
 
     // text_reading: every answer in JSON and XML was read strictly first.
     let text_cells = !state.cells.is_empty();
@@ -878,7 +958,17 @@ fn measure(
             if measure.session.interrupted() {
                 break;
             }
-            observed.extend(observe::server(measure.session, place, version, run));
+            // Asked already, and not twice.
+            let absent = absent
+                .take_if(|(door, ..)| door.channel == place.channel && door.version == version)
+                .map(|(_, number, answer)| (number, answer));
+            observed.extend(observe::server(
+                measure.session,
+                place,
+                version,
+                run,
+                absent,
+            ));
         }
     }
     observed.append(&mut state.observations);
@@ -897,18 +987,20 @@ fn measure(
 
 /// What the server says of itself: asked once, and again in its other
 /// versions and channels only for what the answers before left out and
-/// `options` do not say.
+/// `options` do not say. And whether one answer alone has the vendor, the name
+/// and the version of it.
 fn ask_identity(
     session: &mut Session,
     reached: &Reached,
     usable: &[Channel],
     options: &Options,
-) -> Identity {
+) -> (Identity, bool) {
     let query = QueryRequest {
         query_functions: vec![QueryFunction::QueryServerInformation.into()],
         ..QueryRequest::default()
     };
     let mut identity = Identity::default();
+    let mut whole = false;
     for channel in usable {
         let choice = reached.forms(*channel).with(
             Knob::TextReading,
@@ -916,7 +1008,7 @@ fn ask_identity(
         );
         for version in reached.versions(*channel) {
             if session.interrupted() {
-                return identity;
+                return (identity, whole);
             }
             let (_, answer) = session.send(
                 *channel,
@@ -933,19 +1025,24 @@ fn ask_identity(
                     (!text.is_empty()).then(|| text.to_string())
                 };
                 let information = answer.server_information.as_ref();
-                identity.complete(Identity {
+                let one = Identity {
                     vendor_identification: said(answer.vendor_identification.as_ref()),
                     server_name: said(information.and_then(|i| i.server_name.as_ref())),
                     product_name: said(information.and_then(|i| i.product_name.as_ref())),
                     server_version: said(information.and_then(|i| i.server_version.as_ref())),
-                });
+                };
+                identity.complete(one.clone());
+                whole |= one.vendor_identification == identity.vendor_identification
+                    && one.name() == identity.name()
+                    && one.server_version.is_some()
+                    && one.server_version == identity.server_version;
             }
             if output::unidentified(options, &identity).is_empty() {
-                return identity;
+                return (identity, whole);
             }
         }
     }
-    identity
+    (identity, whole)
 }
 
 /// Makes the probe's key at the place of `state`, unless the run is read
@@ -965,10 +1062,7 @@ fn make_object(
         return None;
     }
     let place = state.place?;
-    let made = ledger
-        .place(place)
-        .and_then(|()| objects::make_key(measure.session, place, ledger));
-    match made {
+    match objects::make_key(measure.session, place, ledger) {
         Ok((id, name)) => {
             measure.object = Some(name);
             Some(id)
@@ -1047,7 +1141,9 @@ fn negotiation(reached: &Reached) -> Finding {
 /// a certificate the server keeps no name of, with the subject the probe
 /// gives. One that cannot be proved is not touched, and is in
 /// [`Cleanup::lost`]. A ledger of a run against another server is refused:
-/// its identifiers may be of other objects here.
+/// its identifiers may be of other objects here. So are options that say to
+/// change nothing ([`Options::read_only`]) or to play a transcript back
+/// ([`Options::replay`]).
 pub fn cleanup(options: &Options, ledger: &LedgerFile) -> Cleanup {
     let here = server_text(&address(options));
     // Compared as what they say, not as they are written.
@@ -1067,6 +1163,14 @@ pub fn cleanup(options: &Options, ledger: &LedgerFile) -> Cleanup {
                 ledger.server
             )
         })
+    };
+    // What cannot change a server, or is not talking to it, cleans nothing.
+    let refused = if options.read_only {
+        Some("a cleanup destroys objects, and the options say to change nothing".to_string())
+    } else if options.replay.is_some() {
+        Some("a cleanup cannot be played back from a transcript".to_string())
+    } else {
+        refused
     };
     let vendor = options.vendor.as_deref().map(vendor_table).transpose();
     if let Some(why) = refused.or(vendor.clone().err()) {
@@ -1088,12 +1192,52 @@ pub fn cleanup(options: &Options, ledger: &LedgerFile) -> Cleanup {
         None,
         None,
     );
-    let (place, tried) = reach(options, ledger, &mut session);
-    let asked: Vec<String> = ledger
+    let mut tried = Vec::new();
+    // Each place of the ledger as it is reached now.
+    let mut places: Vec<(Option<Place>, Option<Place>)> = Vec::new();
+    for place in ledger
+        .places
+        .values()
+        .copied()
+        .map(Some)
+        .chain([ledger.place])
+    {
+        if !places.iter().any(|(known, _)| *known == place) {
+            let now = reach(options, &ledger.run, place, &mut session, &mut tried);
+            places.push((place, now));
+        }
+    }
+    // Every channel is tried for each: all of them are reached, or none.
+    let place = places.last().and_then(|(_, now)| *now);
+    let place = place.filter(|_| places.iter().all(|(_, now)| now.is_some()));
+    let now = |name: &String| {
+        let made_at = ledger.places.get(name).copied().or(ledger.place);
+        let found = places.iter().find(|(known, _)| *known == made_at);
+        (made_at, found.and_then(|(_, now)| *now).or(place))
+    };
+    let mut elsewhere = Vec::new();
+    let objects: Vec<Made> = ledger
+        .objects
+        .iter()
+        .map(|made| {
+            let (made_at, now) = now(&made.name);
+            if made_at
+                .zip(now)
+                .is_some_and(|(at, now)| !now.same_server(at))
+            {
+                elsewhere.push(made.name.clone());
+            }
+            Made {
+                place: now,
+                ..made.clone()
+            }
+        })
+        .collect();
+    let asked: Vec<(String, Place)> = ledger
         .names
         .iter()
         .filter(|name| !ledger.objects.iter().any(|made| made.name == **name))
-        .cloned()
+        .filter_map(|name| Some((name.clone(), now(name).1?)))
         .collect();
     let Cleaned {
         objects,
@@ -1102,14 +1246,15 @@ pub fn cleanup(options: &Options, ledger: &LedgerFile) -> Cleanup {
     } = match place {
         Some(place) => objects::clean(
             &mut session,
-            place,
             &ToClean {
                 run: &ledger.run,
-                objects: &ledger.objects,
+                place,
+                objects: &objects,
                 from_file: true,
-                foreign: &[],
+                foreign: &ledger.foreign,
                 asked: &asked,
                 possible: &ledger.possible,
+                elsewhere: &elsewhere,
             },
         ),
         None => Cleaned::default(),
@@ -1163,16 +1308,17 @@ pub fn cleanup(options: &Options, ledger: &LedgerFile) -> Cleanup {
 /// with each run. An error only when there is nothing to start from: the
 /// ledger cannot be read, or neither was given.
 pub fn cleanup_run(options: &Options) -> Result<Cleanup, String> {
-    let ledger = LedgerFile::to_clean(options.ledger.as_deref(), options.run_id.as_deref())?;
-    Ok(finish(options, &ledger, options.ledger.as_deref()))
+    let (held, ledger) =
+        LedgerFile::to_clean_held(options.ledger.as_deref(), options.run_id.as_deref())?;
+    Ok(finish(options, &ledger, held))
 }
 
-/// [`cleanup`], and the ledger at `path` marked when nothing is left.
-fn finish(options: &Options, ledger: &LedgerFile, path: Option<&Path>) -> Cleanup {
+/// [`cleanup`], and the file of the ledger marked when nothing is left.
+fn finish(options: &Options, ledger: &LedgerFile, held: Option<Held>) -> Cleanup {
     let mut done = cleanup(options, ledger);
     if done.exit == Exit::Done
-        && let Some(path) = path
-        && let Err(why) = LedgerFile::mark_clean(path)
+        && let Some(held) = held
+        && let Err(why) = held.mark_clean()
     {
         done.exit = Exit::Failed;
         done.problems.push(format!(
@@ -1182,15 +1328,18 @@ fn finish(options: &Options, ledger: &LedgerFile, path: Option<&Path>) -> Cleanu
     done
 }
 
-/// Where a cleanup can ask the server: the place the run made its objects
-/// at, if the server still answers there; else the first channel that
-/// answers in the standard forms, TTLV first; else the first in JSON or XML
-/// that answers in others. And what was said where none did.
+/// Where a cleanup can ask the server for what the run made at `made_at`:
+/// there, if the server still answers; else the first channel that answers in
+/// the standard forms, those of the same port and TTLV first; else the first
+/// in JSON or XML that answers in others. What was said where none did goes
+/// to `tried`.
 fn reach(
     options: &Options,
-    ledger: &LedgerFile,
+    run: &str,
+    made_at: Option<Place>,
     session: &mut Session,
-) -> (Option<Place>, Vec<String>) {
+    tried: &mut Vec<String>,
+) -> Option<Place> {
     let versions = options.asked_versions();
     let lenient = |choice: Choice| {
         choice.with(
@@ -1198,13 +1347,14 @@ fn reach(
             Setting::TextReading(TextReading::Lenient),
         )
     };
-    let mut tried = Vec::new();
-    let mut measure = Measure::new(session, &ledger.run, None);
+    let mut measure = Measure::new(session, run, None);
     let mut order = options.channels.clone();
-    order.sort_by_key(|channel| channel.is_text());
+    let other = |channel: &Channel| {
+        made_at.is_some_and(|place| place.channel.is_https() != channel.is_https())
+    };
+    order.sort_by_key(|channel| (other(channel), channel.is_text()));
     // What to try: the channel, the versions and the forms.
-    let recorded = ledger
-        .place
+    let recorded = made_at
         .filter(|place| order.contains(&place.channel) && versions.contains(&place.version))
         .map(|place| (place.channel, vec![place.version], place.choice));
     let standard = order
@@ -1223,7 +1373,7 @@ fn reach(
                 version: agreed.version,
                 choice: lenient(choice),
             };
-            return (Some(place), tried);
+            return Some(place);
         }
         tried.push(format!("{}: no version answered", channel.label()));
         if channel.is_text() && !opened.contains(&channel) {
@@ -1237,10 +1387,10 @@ fn reach(
                 version,
                 choice: lenient(choice),
             };
-            return (Some(place), tried);
+            return Some(place);
         }
     }
-    (None, tried)
+    None
 }
 
 /// Where the server of `options` is.
@@ -1307,17 +1457,23 @@ pub fn new_run_id() -> String {
     format!("{:08x}", hasher.finish() as u32)
 }
 
-/// Whether `date` is written `YYYY-MM-DD`, with a month and a day that can
-/// be: what a profile takes.
+/// Whether `date` is a day of the calendar written `YYYY-MM-DD`.
 pub(crate) fn is_date(date: &str) -> bool {
-    let within = |at, most| {
-        date.get(at)
-            .and_then(|part: &str| part.parse::<u32>().ok())
-            .is_some_and(|number| (1..=most).contains(&number))
+    let number = |at| date.get(at).and_then(|part: &str| part.parse::<u32>().ok());
+    let (Some(year), Some(month), Some(day)) = (number(0..4), number(5..7), number(8..10)) else {
+        return false;
+    };
+    let days = match month {
+        2 if year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400)) => {
+            29
+        }
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return false,
     };
     date.len() == 10
-        && within(5..7, 12)
-        && within(8..10, 31)
+        && (1..=days).contains(&day)
         && date.char_indices().all(|(at, c)| {
             if at == 4 || at == 7 {
                 c == '-'
@@ -1352,11 +1508,14 @@ mod tests {
 
     #[test]
     fn a_date_is_one_a_profile_takes() {
-        assert!(is_date("2026-12-31"));
+        assert!(is_date("2026-12-31") && is_date("2028-02-29") && is_date("2000-02-29"));
         for bad in [
             "2026-13-01",
             "2026-00-10",
             "2026-12-32",
+            "2026-02-29",
+            "2100-02-29",
+            "2026-04-31",
             "2026-1-101",
             "26-12-2026",
         ] {
@@ -1409,6 +1568,26 @@ mod tests {
         assert_eq!(found.details.len(), 4);
         let found = negotiation(&reached(unreadable()));
         assert_eq!(found.outcome, Outcome::Needs("unreadable_is_refusal"));
+    }
+
+    /// What two products say is not put together: the first says its name, and
+    /// the version is of the other.
+    #[test]
+    fn two_products_are_not_one() {
+        let said = |vendor: &str, name: &str, version: &str| {
+            let text = |text: &str| (!text.is_empty()).then(|| text.to_string());
+            Identity {
+                vendor_identification: text(vendor),
+                server_name: text(name),
+                product_name: None,
+                server_version: text(version),
+            }
+        };
+        let mut identity = said("A", "X", "");
+        identity.complete(said("B", "Y", "1.2.3"));
+        assert_eq!(identity, said("A", "X", ""));
+        identity.complete(said("A", "", "1.0.0"));
+        assert_eq!(identity, said("A", "X", "1.0.0"));
     }
 
     #[test]

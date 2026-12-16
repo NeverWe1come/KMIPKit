@@ -4,6 +4,7 @@
 //! parser for every way the probe is started ([`parse`]): it reads, it
 //! does not open files or connect.
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -202,6 +203,37 @@ pub struct Cli {
     pub run: Option<String>,
 }
 
+/// What the names of the variables of the command begin with.
+const VARIABLES: &str = "KMIPKIT_PROBE_";
+
+/// The variable of the option `name`.
+fn variable(name: &str) -> String {
+    format!("{VARIABLES}{}", name.replace('-', "_").to_uppercase())
+}
+
+/// Refuses a variable of the command that is of no option, or whose value is
+/// not a text: what it was to say (that nothing may be changed, perhaps)
+/// would be lost. Its value is not shown: it may be a password.
+pub(crate) fn check_variables(
+    variables: impl IntoIterator<Item = (OsString, OsString)>,
+) -> Result<(), String> {
+    for (name, value) in variables {
+        let name = name.to_string_lossy();
+        if !name.starts_with(VARIABLES) {
+            continue;
+        }
+        if !FLAGS.iter().any(|flag| variable(flag.name) == name) {
+            return Err(format!(
+                "{name}: no option has that variable (--help lists them)"
+            ));
+        }
+        if value.to_str().is_none() {
+            return Err(format!("{name}: its value is not a text in UTF-8"));
+        }
+    }
+    Ok(())
+}
+
 /// Reads the command line `arguments`, and the environment through
 /// `environment` (given the name of a variable, its value).
 pub fn parse(
@@ -228,9 +260,13 @@ pub fn parse(
             }
             Secret::from("yes")
         } else {
+            // The next option is not the value of this one: taking it would
+            // lose it, and one of them keeps the run from changing anything.
             inline
-                .or_else(|| arguments.next())
-                .ok_or_else(|| format!("--{name} needs a value"))?
+                .or_else(|| arguments.next().filter(|next| !next.starts_with("--")))
+                .ok_or_else(|| {
+                    format!("--{name} needs a value (--{name}=VALUE, if it begins with --)")
+                })?
         };
         given.retain(|(known, _)| *known != flag.name);
         given.push((flag.name, value));
@@ -240,28 +276,25 @@ pub fn parse(
             .iter()
             .find(|(known, _)| *known == name)
             .map(|(_, value)| value.clone())
-            .or_else(|| {
-                environment(&format!(
-                    "KMIPKIT_PROBE_{}",
-                    name.replace('-', "_").to_uppercase()
-                ))
-                .map(Secret::new)
-            })
+            .or_else(|| environment(&variable(name)).map(Secret::new))
             .filter(|value| !value.is_empty())
     };
     let option = |name: &str| secret(name).map(|value| value.to_string());
-    // A flag says yes; a variable says which. An empty one is not set.
+    // A flag says yes; a variable says which, also an empty one: nobody sets
+    // KMIPKIT_PROBE_READ_ONLY to have it ignored.
     let switch = |name: &str| -> Result<bool, String> {
-        let Some(value) = option(name) else {
+        if given.iter().any(|(known, _)| *known == name) {
+            return Ok(true);
+        }
+        let Some(value) = environment(&variable(name)) else {
             return Ok(false);
         };
         match value.trim().to_ascii_lowercase().as_str() {
             "1" | "true" | "yes" | "on" => Ok(true),
             "0" | "false" | "no" | "off" => Ok(false),
             _ => Err(format!(
-                "KMIPKIT_PROBE_{} is {value:?}: a switch is 1, true, yes or on, or 0, false, no \
-                 or off",
-                name.replace('-', "_").to_uppercase()
+                "{} is {value:?}: a switch is 1, true, yes or on, or 0, false, no or off",
+                variable(name)
             )),
         }
     };
@@ -412,7 +445,8 @@ pub fn parse(
 }
 
 /// The options that say what was measured, as a command line: no files and
-/// no secrets, so that the report can show it.
+/// no secrets (the query of a path may be one), so that the report can show
+/// it.
 fn command(option: &dyn Fn(&str) -> Option<String>, read_only: bool) -> String {
     let shown = [
         "host",
@@ -429,6 +463,10 @@ fn command(option: &dyn Fn(&str) -> Option<String>, read_only: bool) -> String {
     let mut parts = vec!["kmipkit-probe".to_string()];
     for name in shown {
         if let Some(value) = option(name) {
+            let value = match value.split_once('?') {
+                Some((path, _)) if name == "https-path" => format!("{path}?(hidden)"),
+                _ => value,
+            };
             parts.push(format!("--{name} {value}"));
         }
     }
@@ -449,7 +487,8 @@ pub fn usage() -> String {
          \x20      kmipkit-probe --host HOST --cleanup [--out DIR | --run ID] [options]\n\n\
          Every option can also be given in the environment: --tls-port is \
          KMIPKIT_PROBE_TLS_PORT, --password is KMIPKIT_PROBE_PASSWORD. A switch is then 1, \
-         true, yes or on, or 0, false, no or off.\n\n\
+         true, yes or on, or 0, false, no or off; a KMIPKIT_PROBE_ variable of no option is \
+         refused.\n\n\
          Exit code: 0 every setting was decided; 2 something needs a person (no value of a \
          setting works, or channels disagree); 1 the run could not be done (nothing says the \
          product's name, version or vendor, among others), or left an object that can still be \
@@ -511,7 +550,7 @@ mod tests {
             };
             assert!(cli.options.read_only);
         }
-        for no in ["0", "False", "no", "off", ""] {
+        for no in ["0", "False", "no", "off"] {
             for switch in ["HELP", "CLEANUP", "READ_ONLY", "INSECURE"] {
                 let Ok(Command::Probe(cli)) = with(switch, no) else {
                     panic!("{switch}={no}");
@@ -524,7 +563,59 @@ mod tests {
         for switch in ["HELP", "CLEANUP", "READ_ONLY", "INSECURE"] {
             let error = with(switch, "nope").unwrap_err();
             assert!(error.contains(switch) && error.contains("nope"), "{error}");
+            // `KMIPKIT_PROBE_READ_ONLY=$NOT_SET` does not say no.
+            assert!(with(switch, "").unwrap_err().contains(switch));
         }
+    }
+
+    /// An option that is missing its value does not take the next one for
+    /// it: `--read-only` would be lost.
+    #[test]
+    fn an_option_is_not_the_value_of_another() {
+        for text in [
+            "--host kms --product --read-only",
+            "--host kms --read-only --product",
+            "--host --read-only",
+        ] {
+            let error = parse(args(text), |_| None).unwrap_err();
+            assert!(error.contains("needs a value"), "{text}: {error}");
+        }
+        let password = "--host kms --username u --password=--x --read-only";
+        let Ok(Command::Probe(cli)) = parse(args(password), |_| None) else {
+            panic!("a probe");
+        };
+        assert!(cli.options.read_only && cli.options.credential.is_some());
+    }
+
+    /// A variable with a name of no option, or that is not a text, is said,
+    /// without its value.
+    #[test]
+    fn a_variable_that_is_not_read_is_refused() {
+        let with = |name: &str, value: OsString| check_variables([(name.into(), value)]);
+        assert!(with("KMIPKIT_PROBE_READ_ONLY", "1".into()).is_ok());
+        assert!(with("KMIPKIT_LOG", "trace".into()).is_ok());
+        let error = with("KMIPKIT_PROBE_READONLY", "hunter2".into()).unwrap_err();
+        assert!(error.contains("no option") && !error.contains("hunter2"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt as _;
+            let error = with("KMIPKIT_PROBE_READ_ONLY", OsString::from_vec(vec![0xff]));
+            assert!(error.unwrap_err().contains("not a text"));
+        }
+    }
+
+    /// The query of a path may be a credential: it is not in the command.
+    #[test]
+    fn the_query_of_the_path_is_not_in_the_command() {
+        let text = "--host kms --https-path /kmip?access_token=hunter2";
+        let Ok(Command::Probe(cli)) = parse(args(text), |_| None) else {
+            panic!("a probe");
+        };
+        assert_eq!(
+            cli.options.command,
+            "kmipkit-probe --host kms --https-path /kmip?(hidden)"
+        );
+        assert!(cli.options.https_path.ends_with("hunter2"));
     }
 
     /// The TLS of a command line without any switch.

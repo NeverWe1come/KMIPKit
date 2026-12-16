@@ -199,18 +199,21 @@ pub(crate) fn attributes(
 }
 
 /// Asks the server at `place` in `version`, with requests that create and
-/// change nothing.
+/// change nothing. `get_absent` is what [`crate::cases::get_absent`] gave
+/// there, if it was asked.
 pub(crate) fn server(
     session: &mut Session,
     place: Place,
     version: Version,
     run: &str,
+    get_absent: Option<(usize, Answer)>,
 ) -> Vec<Observation> {
     let mut look = Look {
         session,
         place,
         version,
         absent: absent(run),
+        get_absent,
         seen: Vec::new(),
     };
     let claimed = look.query();
@@ -226,6 +229,8 @@ struct Look<'a> {
     version: Version,
     /// The identifier and name no object has.
     absent: String,
+    /// The number and the answer of *Get Attributes* of it, if it was asked.
+    get_absent: Option<(usize, Answer)>,
     seen: Vec<Observation>,
 }
 
@@ -452,7 +457,12 @@ impl Look<'_> {
             final_indicator: None,
         };
         self.one(claimed, Operation::Get, &get, true);
-        self.one(claimed, Operation::GetAttributes, &get_attributes, true);
+        match self.get_absent.take() {
+            Some((number, answer)) => {
+                self.judge(claimed, Operation::GetAttributes, number, &answer, true);
+            }
+            None => self.one(claimed, Operation::GetAttributes, &get_attributes, true),
+        }
         self.one(claimed, Operation::GetAttributeList, &list, true);
         self.one(claimed, Operation::Check, &check, true);
         self.one(claimed, Operation::ObtainLease, &lease, true);
@@ -494,8 +504,20 @@ impl Look<'_> {
             Ok(_) => Answer::Done,
             Err(error) => answer_of(error),
         };
+        self.judge(claimed, operation, number, &answer, of_absent);
+    }
+
+    /// What the answer to request `number`, of `operation`, says of it.
+    fn judge(
+        &mut self,
+        claimed: Option<&[Operation]>,
+        operation: Operation,
+        number: usize,
+        answer: &Answer,
+        of_absent: bool,
+    ) {
         let claimed = claimed.map(|claimed| claimed.contains(&operation));
-        let (verdict, text) = judged(&answer, claimed, of_absent);
+        let (verdict, text) = judged(answer, claimed, of_absent);
         self.push(operation.name(), verdict, &text, vec![number]);
     }
 }

@@ -1,11 +1,11 @@
 //! The probe against the transcript of its run against the real Cosmian KMS
-//! 5.30.0 (2026-12-11): every answer is the one that server gave, so what
+//! 5.30.0 (2026-12-16): every answer is the one that server gave, so what
 //! the probe makes of them is checked without it, `extension_names`
 //! included. The run was:
 //!
 //! ```text
 //! kmipkit-probe --host localhost --vendor cosmian --run interop5300 \
-//!     --date 2026-12-11 --transcript cosmian-kms-5.30.0.jsonl
+//!     --date 2026-12-16 --transcript cosmian-kms-5.30.0.jsonl
 //! ```
 //!
 //! A change of what the probe sends makes the transcript differ, and the
@@ -23,7 +23,7 @@ fn the_real_cosmian_kms() {
     let mut options = Options::new("localhost");
     options.vendor = Some("cosmian".into());
     options.run_id = Some("interop5300".into());
-    options.date = Some("2026-12-11".into());
+    options.date = Some("2026-12-16".into());
     options.replay = Some(Transcript::parse(COSMIAN).unwrap());
     let probe = kmipkit_probe::run(&options);
     assert_eq!(probe.replay_mismatch, None);
@@ -60,6 +60,21 @@ fn the_real_cosmian_kms() {
         );
     }
     kmipkit::profiles::validate(&probe.profile.unwrap()).unwrap();
+}
+
+/// A transcript with something the run does not ask: the run failed, and
+/// there is no profile to take from it.
+#[test]
+fn a_run_that_differs_has_no_profile() {
+    let mut options = Options::new("localhost");
+    options.vendor = Some("cosmian".into());
+    options.run_id = Some("interop5300".into());
+    let more = format!("{COSMIAN}{{\"open\":\"ttlv-tls\"}}\n");
+    options.replay = Some(Transcript::parse(&more).unwrap());
+    let probe = kmipkit_probe::run(&options);
+    assert!(probe.replay_mismatch.is_some());
+    assert_eq!(probe.exit, Exit::Failed);
+    assert_eq!(probe.profile, None);
 }
 
 /// What a transcript must not have is not in this one.

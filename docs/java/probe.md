@@ -100,7 +100,7 @@ null; a list is never null.
 | Component | What it is |
 |---|---|
 | `exit` | A `ProbeExit`: `DONE` (0), `FAILED` (1) or `NEEDS_PERSON` (2), [the exit codes of the command](../probe.md#running-it). |
-| `stopped` | Whether it was stopped before it had measured everything ([below](#stopping-it)). |
+| `stopped` | Whether it was stopped while it measured or cleaned up ([below](#stopping-it)). |
 | `run` | The identifier of the run. |
 | `problems` | Why it did not end with `DONE`. |
 | `vendorIdentification`, `serverName`, `productName`, `serverVersion` | What the server said of itself. |
@@ -165,7 +165,7 @@ any moment and as many times as wanted:
 `Future.cancel(true)`, `ExecutorService.shutdownNow()`) stops it: the
 measuring is done by a thread of its own, so the one that called can be told
 while it waits. What is under way is waited for (at most the connection's
-`timeout`), no other request is sent but those of the cleanup, and
+`exchangeTimeout`), no other request is sent but those of the cleanup, and
 `Probe.run` returns a result with `stopped()`, `ProbeExit.FAILED`, no
 profile, the settings that were not reached as `NOT_PROBED`, and what
 remains of each object. It throws no `InterruptedException`, so that the

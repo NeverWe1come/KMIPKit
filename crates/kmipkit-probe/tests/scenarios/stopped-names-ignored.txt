@@ -22,5 +22,5 @@ observation	Protocol versions	1	2.1	1	2	lists 2.1, 2.0
 observation	Protocol versions	2	2.1	1	5	lists 2.1, 2.0
 observation	Protocol versions	3	2.1	1	8	lists 2.1, 2.0
 observation	Protocol versions	4	2.1	1	11	lists 2.1, 2.0
-object	fake-3	kmipkit-probe-ab12cd34-1	an AES key of 128 bits	2	Get Attributes answers State Destroyed (#22); Get gives nothing (#21)	destroyed after Revoke (#17: refused: Wrong Key Lifecycle State (fake-3 is active); #18: done; #19: done)
+object	fake-3	kmipkit-probe-ab12cd34-1	an AES key of 128 bits	2	Get Attributes answers State Destroyed (#23); Get gives nothing (#22)	destroyed after Revoke (#18: refused: Wrong Key Lifecycle State (fake-3 is active); #19: done; #20: done)
 server	untouched 0 1 Create,Destroy,DiscoverVersions,Get,GetAttributes,Locate,Query,Revoke

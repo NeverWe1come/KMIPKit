@@ -12,13 +12,19 @@
 //! another's: it was just made for the probe.
 //!
 //! One read from a ledger file is older, and the server may have been
-//! restored, or the file be another's: it is the probe's only if the server
-//! says now that the object has the name the ledger gives it and no other,
-//! and is of the same type. A server need not keep the *Name* of a
-//! certificate (Cosmian KMS 5.30.0 does not): one that the server says is a
-//! certificate is the probe's if it has the subject the probe gives
+//! restored, or the file be another's; and one that *Locate* gave is only
+//! what a search found. Either is the probe's only if the server says now
+//! that the object has the name looked for and no other, and is of the type
+//! the probe makes with it ([`Told::proves`], the one check there is). A
+//! server need not keep the *Name* of a certificate (Cosmian KMS 5.30.0
+//! does not): one of a ledger that the server says is a certificate is the
+//! probe's if it has the subject the probe gives
 //! ([`vendor::is_own_certificate`]). Anything else is not touched, and is
-//! reported.
+//! reported; and so is everything there is with the name of one object when
+//! more than one has it, since only one was made.
+//!
+//! An identifier is of the server that gave it: each object is destroyed
+//! where it was made, or proved again ([`Place::same_server`]).
 //!
 //! What *Locate* gives is never trusted either: a server that does not read
 //! the *Name* it is asked for may answer with every object its client can
@@ -26,7 +32,7 @@
 //! used ([`find`]: for a name whose answer was lost, and to check at the end
 //! that nothing has the name of an object destroyed) it is asked for a name
 //! no object has, as a control; and each object it gives is asked for its
-//! *Name*, which must be exactly the one looked for.
+//! *Name* and its type.
 //!
 //! An object counts as gone only when the server said so: an answer that
 //! did not arrive, or that could not be read, is not a *no*; and neither is
@@ -35,17 +41,18 @@
 use kmipkit::Version;
 use kmipkit::protocol::attributes::{Attribute, Name, RevocationReason};
 use kmipkit::protocol::objects::ManagedObject;
-use kmipkit::protocol::operations::AttributeReference;
 use kmipkit::protocol::operations::{
-    CreateRequest, DestroyRequest, GetAttributesRequest, GetRequest, RevokeRequest,
+    AttributeReference, CreateRequest, DestroyRequest, GetAttributesRequest, GetRequest, Operation,
+    RevokeRequest,
 };
+use kmipkit::protocol::{Enumerated, Identifier};
 use kmipkit::spec::{
-    CryptographicAlgorithm, CryptographicUsageMask, Enumeration as _, ObjectType,
+    CryptographicAlgorithm, CryptographicUsageMask, Enumeration as _, ObjectType, ResultReason,
     RevocationReasonCode, State, Tag,
 };
 
 use crate::knobs::Choice;
-use crate::ledger::Ledger;
+use crate::ledger::{Ledger, kind_of};
 use crate::session::{Answer, Session, answer_of};
 use crate::vendor;
 use crate::wire::Channel;
@@ -64,8 +71,11 @@ pub struct Made {
     pub name: String,
     /// What it is, in a few words.
     pub what: String,
-    /// Its *Object Type*; `None` for one found by its name.
+    /// Its *Object Type*.
     pub(crate) kind: Option<ObjectType>,
+    /// Where it was made, and is destroyed; `None` if its ledger does not
+    /// say.
+    pub(crate) place: Option<Place>,
 }
 
 impl Made {
@@ -77,11 +87,42 @@ impl Made {
 
 /// Where the probe's objects are made and destroyed: one channel at one
 /// version, with the settings that work there.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Place {
     pub channel: Channel,
     pub version: Version,
     pub choice: Choice,
+}
+
+impl Place {
+    /// Whether `other` is at the same port, and so is the same server: the
+    /// one behind the port of TLS and the one behind that of HTTPS may be
+    /// two, with an object of each under one identifier.
+    pub fn same_server(self, other: Place) -> bool {
+        self.channel.is_https() == other.channel.is_https()
+    }
+}
+
+/// An identifier that the server gave in the answer to a request of the
+/// probe that makes an object, and is another's: never to be touched, even
+/// if it has the name asked for.
+#[derive(Debug, Clone)]
+pub(crate) struct Foreign {
+    /// The name the probe asked for.
+    pub name: String,
+    pub id: String,
+    /// How it is known.
+    pub why: String,
+}
+
+/// The identifier of an object in the answer to a request that makes one,
+/// or empty if the server gave a name, a placeholder or a number in its
+/// place: as text it might be the identifier of another object.
+pub(crate) fn literal(id: &Identifier) -> String {
+    match id {
+        Identifier::Id(id) => id.clone(),
+        _ => String::new(),
+    }
 }
 
 /// Makes an AES key of 128 bits for encrypting and decrypting, with the
@@ -94,7 +135,7 @@ pub(crate) fn make_key(
     if session.interrupted() {
         return Err("the run was interrupted".into());
     }
-    let name = ledger.reserve()?;
+    let name = ledger.reserve(place)?;
     let request = CreateRequest {
         object_type: ObjectType::SymmetricKey.into(),
         attributes: vec![
@@ -119,12 +160,13 @@ pub(crate) fn make_key(
     );
     match result {
         Ok(response) => {
-            let id = response.unique_identifier.to_string();
+            let id = literal(&response.unique_identifier);
             let made = Made {
                 id: id.clone(),
                 name: name.clone(),
                 what: "an AES key of 128 bits".into(),
                 kind: Some(ObjectType::SymmetricKey),
+                place: Some(place),
             };
             claim(session, place, ledger, made, "Create")?;
             Ok((id, name))
@@ -139,10 +181,26 @@ pub(crate) fn make_key(
     }
 }
 
-/// The identifiers *Locate* gives for the name `name`, or why the server
-/// did not say. They are what the server says, not objects of the probe:
-/// see [`find`]. Sent even if the run was interrupted.
-fn locate(session: &mut Session, place: Place, name: &str) -> Result<Vec<String>, String> {
+/// What *Locate* gave.
+struct Located {
+    /// The identifiers, each once.
+    ids: Vec<String>,
+    /// How many more there are, which it did not give, or not as an
+    /// identifier.
+    more: usize,
+}
+
+impl Located {
+    fn count(&self) -> usize {
+        self.ids.len() + self.more
+    }
+}
+
+/// The identifiers *Locate* gives for the name `name`, or the number of the
+/// request and the answer if the server did not say. They are what the
+/// server says, not objects of the probe: see [`find`]. Sent even if the run
+/// was interrupted.
+fn locate(session: &mut Session, place: Place, name: &str) -> Result<Located, (usize, Answer)> {
     let request = crate::cases::locate(vec![Attribute::Name(Name::new(name.to_string()))], None);
     let what = format!("Locate (the Name {name})");
     let (number, result) = session.send(
@@ -154,22 +212,35 @@ fn locate(session: &mut Session, place: Place, name: &str) -> Result<Vec<String>
         place.choice.settings(),
         true,
     );
-    match result {
-        Ok(found) => Ok(found
-            .unique_identifiers
-            .iter()
-            .map(ToString::to_string)
-            .collect()),
-        Err(error) => Err(format!("#{number}: {}", answer_of(&error).describe())),
+    let found = result.map_err(|error| (number, answer_of(&error)))?;
+    let given = found.unique_identifiers.len();
+    let matching = found
+        .located_items
+        .and_then(|items| usize::try_from(items).ok())
+        .unwrap_or(0);
+    let mut located = Located {
+        ids: Vec::new(),
+        more: matching.saturating_sub(given),
+    };
+    for id in &found.unique_identifiers {
+        let id = literal(id);
+        if id.is_empty() {
+            located.more += 1;
+        } else if !located.ids.contains(&id) {
+            located.ids.push(id);
+        }
     }
+    Ok(located)
 }
 
 /// What the server says of an object.
 #[derive(Default)]
 struct Told {
-    names: Vec<String>,
-    kind: Option<ObjectType>,
+    names: Vec<Name>,
+    kinds: Vec<Enumerated<ObjectType>>,
     state: Option<State>,
+    /// Whether it said a *Name* or an *Object Type* that cannot be read.
+    unread: bool,
 }
 
 impl Told {
@@ -184,15 +255,30 @@ impl Told {
     /// Why the object cannot be `made`, if what the server says of it shows
     /// so.
     fn another(&self, made: &Made) -> Option<&'static str> {
-        if !self.names.is_empty() && self.names != [made.name.as_str()] {
+        if !self.names.is_empty() && self.names != [Name::new(made.name.as_str())] {
             Some("the server says it has another name")
-        } else if let (Some(kind), Some(wanted)) = (self.kind, made.kind)
-            && kind != wanted
+        } else if let Some(wanted) = made.kind
+            && self.kinds.iter().any(|kind| *kind != wanted)
         {
             Some("the server says it is an object of another type")
         } else {
             None
         }
+    }
+
+    /// Whether what the server says proves that the object is `made`: its
+    /// name and no other, its type, and nothing of either that cannot be
+    /// read.
+    fn proves(&self, made: &Made) -> bool {
+        self.proves_type(made) && self.names == [Name::new(made.name.as_str())]
+    }
+
+    /// The same of the type alone.
+    fn proves_type(&self, made: &Made) -> bool {
+        !self.unread
+            && made
+                .kind
+                .is_some_and(|wanted| self.kinds == [Enumerated::Known(wanted)])
     }
 }
 
@@ -219,8 +305,7 @@ fn told_of(
         &format!("Get Attributes ({which}: its Name, Object Type and State)"),
         &place.choice.forms(place.channel),
         &request,
-        // Another attribute that cannot be read does not hide the Name; a
-        // Name that cannot be read is not one.
+        // Another attribute that cannot be read does not hide the Name.
         place
             .choice
             .settings()
@@ -228,11 +313,15 @@ fn told_of(
         true,
     );
     let told = result.map_err(|error| answer_of(&error)).map(|response| {
-        let mut told = Told::default();
+        let unread = |tag: Option<Tag>| matches!(tag, Some(Tag::Name | Tag::ObjectType));
+        let mut told = Told {
+            unread: (response.unread_attributes.iter()).any(|item| unread(item.tag.known())),
+            ..Told::default()
+        };
         for attribute in response.attributes {
             match attribute {
-                Attribute::Name(name) => told.names.push(name.value),
-                Attribute::ObjectType(kind) => told.kind = kind.known(),
+                Attribute::Name(name) => told.names.push(name),
+                Attribute::ObjectType(kind) => told.kinds.push(kind),
                 Attribute::State(state) => told.state = state.known(),
                 _ => {}
             }
@@ -248,7 +337,8 @@ fn told_of(
 /// if the identifier is of an object that is not the probe's, which nothing
 /// may be done to: the one made for this name may be on the server, and is
 /// for the cleanup to find. Nothing else may be asked of the server about
-/// the object before this says it is the probe's.
+/// the object before this says it is the probe's. It is asked at `place`,
+/// where it was made.
 pub(crate) fn claim(
     session: &mut Session,
     place: Place,
@@ -259,7 +349,7 @@ pub(crate) fn claim(
     let name = made.name.clone();
     if made.id.is_empty() {
         return Err(format!(
-            "the server answered {operation} with an empty identifier for {name}"
+            "the server answered {operation} without the identifier of an object for {name}"
         ));
     }
     let foreign = |why: &str| {
@@ -270,7 +360,7 @@ pub(crate) fn claim(
     };
     if session.has_seen(&made.id) || ledger.given_before(&made) {
         let why = foreign("the server had given it before");
-        ledger.foreign(&name, why.clone());
+        ledger.foreign(&made, why.clone());
         return Err(why);
     }
     // Written first: if the process ends now, the cleanup knows of it, and
@@ -280,26 +370,26 @@ pub(crate) fn claim(
     let (number, told) = told_of(session, place, &made.id, &which);
     if let Some(why) = told.ok().and_then(|told| told.another(&made)) {
         let why = foreign(&format!("{why}, #{number}"));
-        ledger.foreign(&name, why.clone());
+        ledger.foreign(&made, why.clone());
         return Err(why);
     }
     written
 }
 
-/// What an object of a ledger file is now.
-enum Proved {
-    /// The probe's.
-    Ours,
+/// What an object is now.
+pub(crate) enum Proved {
+    /// The probe's, and its *State* if the server says it.
+    Ours(Option<State>),
     /// The server does not have it, or it is destroyed: how it said so.
     Gone(String),
     /// Not known to be the probe's, and why: it is not to be touched.
     No(String),
 }
 
-/// Whether `made`, read from a ledger file, is an object of the probe: only
+/// Whether `made` is still, or at `place` too, an object of the probe: only
 /// if the server says so now.
-fn prove(session: &mut Session, place: Place, made: &Made) -> Proved {
-    let which = format!("the object of the ledger for {}", made.name);
+pub(crate) fn prove(session: &mut Session, place: Place, made: &Made) -> Proved {
+    let which = format!("the object the ledger has for {}", made.name);
     let (number, told) = told_of(session, place, &made.id, &which);
     let told = match told {
         Ok(told) => told,
@@ -323,12 +413,14 @@ fn prove(session: &mut Session, place: Place, made: &Made) -> Proved {
     if told.is_destroyed() {
         return Proved::Gone(format!("already destroyed (#{number})"));
     }
-    if !told.names.is_empty() {
-        return Proved::Ours;
+    if told.proves(made) {
+        return Proved::Ours(told.state);
     }
-    if made.kind != Some(ObjectType::Certificate) || told.kind != Some(ObjectType::Certificate) {
+    let nameless = told.names.is_empty() && told.proves_type(made);
+    if !nameless || made.kind != Some(ObjectType::Certificate) {
         return Proved::No(format!(
-            "the object the ledger has for it has no name now (#{number}), so it was not touched"
+            "the server does not say exactly the name and the type of the object the ledger has \
+             for it (#{number}), so it was not touched"
         ));
     }
     // A certificate is public: reading it is not reading key material.
@@ -350,7 +442,7 @@ fn prove(session: &mut Session, place: Place, made: &Made) -> Proved {
             ManagedObject::Certificate(certificate)
                 if vendor::is_own_certificate(&certificate.certificate_value, &made.name) =>
             {
-                Proved::Ours
+                Proved::Ours(told.state)
             }
             _ => Proved::No(format!(
                 "the certificate the ledger has for it has no name on the server (#{number}) and \
@@ -390,125 +482,194 @@ struct Found {
     said: String,
 }
 
+/// Why a server cannot be searched by name.
+#[derive(Clone)]
+struct NoSearch {
+    why: String,
+    /// Whether it never can: it does not look at the *Name*, or does not have
+    /// *Locate*. Otherwise the answer did not come, or says nothing.
+    never: bool,
+}
+
+/// Whether the server at `place` looks for objects by their name: it is
+/// asked for one that no object has.
+fn control(session: &mut Session, place: Place, run: &str) -> Result<(), NoSearch> {
+    match locate(session, place, &crate::cases::absent(run)) {
+        Ok(located) if located.count() == 0 => Ok(()),
+        Ok(located) => Err(NoSearch {
+            why: format!(
+                "this server does not look for objects by their Name: for a name no object has, \
+                 Locate gave {}. Nothing Locate gave was used or touched",
+                located.count()
+            ),
+            never: true,
+        }),
+        Err((number, answer)) => Err(NoSearch {
+            why: format!(
+                "the server cannot be asked for a name (#{number}: {})",
+                answer.describe()
+            ),
+            never: answer.reason_is(ResultReason::OperationNotSupported),
+        }),
+    }
+}
+
 /// Looks for the objects of `work` by their names, other than those whose
-/// identifier is known: the object of a name whose answer was lost, and any
-/// other that has the name of one known. Each is destroyed as soon as it is
-/// proved to be the probe's: the search may be long, and be cut.
+/// identifier is known: the object of a name whose answer was lost, which is
+/// destroyed if it is proved to be the probe's; and any other that has the
+/// name of one known, which is only reported: the run made one with each
+/// name, so that one is not its own.
 ///
 /// An object *Locate* gives is proved to be the probe's when the server,
-/// asked for the *Name* of that identifier, answers that name and no
-/// other. If *Locate* finds something for the name no object has
-/// ([`crate::cases::absent`]), the server does not look by name, and
-/// nothing it gives is used.
-fn find(session: &mut Session, place: Place, work: &ToClean<'_>) -> Found {
+/// asked for the *Name* and the *Object Type* of that identifier, answers
+/// that name and no other, and the type the probe makes with it
+/// ([`Told::proves`]), and when nothing else may be it too. If *Locate* finds
+/// something for the name no object has ([`crate::cases::absent`]), the
+/// server does not look by name, and nothing it gives is used.
+fn find(session: &mut Session, work: &ToClean<'_>) -> Found {
     let mut found = Found::default();
-    let known: Vec<&String> = work.objects.iter().map(|made| &made.name).collect();
-    let unknown: Vec<&String> = work.asked.iter().rev().chain(work.possible).collect();
-    if known.is_empty() && unknown.is_empty() {
+    let known = work
+        .objects
+        .iter()
+        .map(|made| (&made.name, made.place.unwrap_or(work.place), true));
+    let asked = work
+        .asked
+        .iter()
+        .rev()
+        .map(|(name, place)| (name, *place, false));
+    let possible = work.possible.iter().map(|name| (name, work.place, false));
+    let names: Vec<(&String, Place, bool)> = known.chain(asked).chain(possible).collect();
+    if names.is_empty() {
         return found;
     }
-    let control = match locate(session, place, &crate::cases::absent(work.run)) {
-        Ok(given) if given.is_empty() => None,
-        Ok(given) => Some(format!(
-            "this server does not look for objects by their Name: for a name no object has, \
-             Locate gave {}. Nothing Locate gave was used or touched",
-            given.len()
-        )),
-        Err(why) => Some(format!("the server cannot be asked for a name ({why})")),
-    };
-    if let Some(why) = control {
-        found.said = format!("They could not be looked for by their names too: {why}.");
-        if !unknown.is_empty() {
-            let names = unknown.into_iter().cloned().collect();
-            found.lost.push(Lost { names, why });
-        }
-        return found;
-    }
-    let mut doubts = Vec::new();
-    for name in known.iter().chain(&unknown).copied() {
-        let is_known = known.contains(&name);
-        let given = match locate(session, place, name) {
-            Ok(given) => given,
-            Err(why) => {
-                let why = format!("the server did not say whether it has it ({why})");
-                if is_known {
-                    doubts.push(format!("{name}: {why}"));
-                } else {
-                    found.lost.push(Lost {
-                        names: vec![name.clone()],
-                        why,
-                    });
-                }
-                continue;
-            }
-        };
-        // A server may list the record of an object already destroyed, or an
-        // object twice.
-        let mut others: Vec<&String> = Vec::new();
-        for id in &given {
-            if !work.objects.iter().any(|made| made.id == *id) && !others.contains(&id) {
-                others.push(id);
-            }
-        }
-        // Of those asked: proved to be the probe's, known to be another's
-        // (it has another name), and the rest, which may be either.
-        let (mut ours, mut of_others) = (0, 0);
-        for (n, id) in others.iter().take(MAX_ASKED).enumerate() {
-            let which = format!("object {} of {} that Locate gave", n + 1, others.len());
-            match told_of(session, place, id, &which).1 {
-                Ok(told) if told.names == [name.as_str()] => {
-                    ours += 1;
-                    let made = Made {
-                        id: (*id).clone(),
-                        name: name.clone(),
-                        what: "an object found by its name".into(),
-                        kind: told.kind,
-                    };
-                    let (done, how) = destroy(session, place, &made.id);
-                    found.destroyed.push((made, done, how));
-                }
-                Ok(told) if !told.names.is_empty() && !told.names.contains(name) => {
-                    of_others += 1;
-                }
-                _ => {}
-            }
-        }
-        let doubtful = others.len() - ours - of_others;
-        let why = if doubtful > 0 {
-            format!(
-                "of {} that Locate gave for it, {doubtful} cannot be told to be the probe's or \
-                 another's (the server did not say its Name, or they are too many to ask for): \
-                 they were not touched",
-                others.len()
-            )
-        } else if ours > 0 || is_known {
-            continue;
-        } else if of_others > 0 {
-            format!(
-                "Locate gave {of_others} for it, with other names: they are not the probe's, and \
-                 they were not touched"
-            )
-        } else if work.asked.contains(name) {
-            "Locate finds nothing with that name, but not every server keeps the name of every \
-             object"
-                .into()
-        } else {
-            continue;
-        };
-        found.lost.push(Lost {
-            names: vec![name.clone()],
-            why,
+    let mut controls: Vec<(Place, Result<(), NoSearch>)> = Vec::new();
+    let mut cannot: Option<String> = None;
+    for (name, place, is_known) in names {
+        let at = controls.iter().position(|(at, _)| *at == place);
+        let at = at.unwrap_or_else(|| {
+            controls.push((place, control(session, place, work.run)));
+            controls.len() - 1
         });
+        if let Err(no) = controls[at].1.clone() {
+            // Its object was destroyed and is checked by its identifier:
+            // where no search is possible there is nothing else to ask.
+            if !(is_known && no.never) {
+                match found.lost.iter_mut().find(|lost| lost.why == no.why) {
+                    Some(lost) => lost.names.push(name.clone()),
+                    None => found.lost.push(Lost {
+                        names: vec![name.clone()],
+                        why: no.why.clone(),
+                    }),
+                }
+            }
+            cannot = Some(no.why);
+            continue;
+        }
+        if let Some(why) = search(session, work, name, place, is_known, &mut found.destroyed) {
+            found.lost.push(Lost {
+                names: vec![name.clone()],
+                why,
+            });
+        }
     }
-    found.said = if doubts.is_empty() {
-        "Then Locate was asked for each of their names, to see that no other object has one.".into()
-    } else {
-        format!(
-            "Then Locate was asked for each of their names. {}.",
-            doubts.join("; ")
-        )
+    found.said = match cannot {
+        Some(why) => format!("They could not be looked for by their names too: {why}."),
+        None => "Then Locate was asked for each of their names, to see that no other object has \
+                 one."
+            .into(),
     };
     found
+}
+
+/// Looks for `name` at `place`, as [`find`] says: the object proved to be the
+/// probe's is destroyed, and added to `destroyed`; or why one may be left.
+fn search(
+    session: &mut Session,
+    work: &ToClean<'_>,
+    name: &String,
+    place: Place,
+    is_known: bool,
+    destroyed: &mut Vec<(Made, bool, String)>,
+) -> Option<String> {
+    let located = match locate(session, place, name) {
+        Ok(located) => located,
+        Err((number, answer)) => {
+            return Some(format!(
+                "the server did not say whether it has it (#{number}: {})",
+                answer.describe()
+            ));
+        }
+    };
+    // A server may list the record of an object already destroyed. And what
+    // was once known to be another's is not the probe's for its name.
+    let others: Vec<&String> = located
+        .ids
+        .iter()
+        .filter(|id| !work.objects.iter().any(|made| made.id == **id))
+        .filter(|id| !work.foreign.iter().any(|foreign| foreign.id == **id))
+        .collect();
+    let count = others.len() + located.more;
+    // Of those asked: proved to be the probe's, known to be another's (it
+    // has another name), and the rest, which may be either.
+    let mut ours = Vec::new();
+    let mut of_others = 0;
+    for (n, id) in others.iter().take(MAX_ASKED).enumerate() {
+        let made = Made {
+            id: (*id).clone(),
+            name: name.clone(),
+            what: "an object found by its name".into(),
+            kind: kind_of(name),
+            place: Some(place),
+        };
+        let which = format!("object {} of {count} that Locate gave", n + 1);
+        match told_of(session, place, id, &which).1 {
+            Ok(told) if told.proves(&made) => ours.push(made),
+            Ok(told)
+                if !told.unread
+                    && !told.names.is_empty()
+                    && !told.names.iter().any(|told| told.value == *name) =>
+            {
+                of_others += 1;
+            }
+            _ => {}
+        }
+    }
+    let doubtful = count - ours.len() - of_others;
+    if doubtful > 0 {
+        return Some(format!(
+            "of {count} that Locate gave for it, {doubtful} cannot be told to be the probe's or \
+             another's (the server did not say exactly their Name and the type the probe makes, \
+             or they are too many): they were not touched"
+        ));
+    }
+    match &ours[..] {
+        [_, ..] if is_known => Some(format!(
+            "the run made one object with that name, and the server has {} more with it, perhaps \
+             of another run with the same identifier: not touched",
+            ours.len()
+        )),
+        [_, _, ..] => Some(format!(
+            "{} objects have that name and the run made one, so it cannot be told which: they \
+             were not touched",
+            ours.len()
+        )),
+        [made] => {
+            let (done, how) = destroy(session, place, made);
+            destroyed.push((made.clone(), done, how));
+            None
+        }
+        [] if is_known => None,
+        [] if of_others > 0 => Some(format!(
+            "Locate gave {of_others} for it, with other names: they are not the probe's, and they \
+             were not touched"
+        )),
+        [] if work.asked.iter().any(|(asked, _)| asked == name) => Some(
+            "Locate finds nothing with that name, but not every server keeps the name of every \
+             object"
+                .into(),
+        ),
+        [] => None,
+    }
 }
 
 /// What is known of an object after the cleanup.
@@ -544,18 +705,22 @@ pub struct Checked {
 pub(crate) struct ToClean<'a> {
     /// The run.
     pub run: &'a str,
+    /// Where to ask for what does not say where it was made.
+    pub place: Place,
     /// The objects of the ledger, in the order they were made.
     pub objects: &'a [Made],
     /// Whether they were read from a ledger file, and so have to be proved
     /// to be the probe's ([`prove`]); else [`claim`] took them.
     pub from_file: bool,
-    /// The names whose answer gave the identifier of another object, and how
-    /// that is known.
-    pub foreign: &'a [(String, String)],
-    /// The names asked for whose answer was lost.
-    pub asked: &'a [String],
+    /// The names whose answer gave the identifier of another object.
+    pub foreign: &'a [Foreign],
+    /// The names asked for whose answer was lost, and where.
+    pub asked: &'a [(String, Place)],
     /// The names that may have been asked for.
     pub possible: &'a [String],
+    /// The names of the objects that are not asked for at the port they were
+    /// made at: that there are none there does not say that they are gone.
+    pub elsewhere: &'a [String],
 }
 
 /// What the cleanup did.
@@ -573,13 +738,24 @@ pub(crate) struct Cleaned {
 /// will not destroy while it is active; then those that [`find`] proves to
 /// be of its names; and says what remains of each, and the names whose
 /// objects may be there. Requests are sent even if the run was interrupted.
-pub(crate) fn clean(session: &mut Session, place: Place, work: &ToClean<'_>) -> Cleaned {
+pub(crate) fn clean(session: &mut Session, work: &ToClean<'_>) -> Cleaned {
     let mut lost = Vec::new();
     let mut destroyed = Vec::new();
     for made in work.objects.iter().rev() {
+        let place = made.place.unwrap_or(work.place);
         if work.from_file {
             match prove(session, place, made) {
-                Proved::Ours => {}
+                Proved::Ours(_) => {}
+                Proved::Gone(how) if work.elsewhere.contains(&made.name) => {
+                    lost.push(Lost {
+                        names: vec![made.name.clone()],
+                        why: format!(
+                            "the server does not answer at the port it was made at, and at the \
+                             other it is {how}"
+                        ),
+                    });
+                    continue;
+                }
                 Proved::Gone(how) => {
                     destroyed.push((made.clone(), true, how));
                     continue;
@@ -593,13 +769,13 @@ pub(crate) fn clean(session: &mut Session, place: Place, work: &ToClean<'_>) -> 
                 }
             }
         }
-        let (done, how) = destroy(session, place, &made.id);
+        let (done, how) = destroy(session, place, made);
         destroyed.push((made.clone(), done, how));
     }
-    let found = find(session, place, work);
+    let found = find(session, work);
     lost.extend(found.lost);
     destroyed.extend(found.destroyed);
-    for (name, why) in work.foreign {
+    for Foreign { name, why, .. } in work.foreign {
         if destroyed.iter().any(|(made, _, _)| made.name == *name) {
             continue; // the one that was made, found by its name
         }
@@ -621,7 +797,7 @@ pub(crate) fn clean(session: &mut Session, place: Place, work: &ToClean<'_>) -> 
     let objects = destroyed
         .into_iter()
         .map(|(made, done, destroy)| Checked {
-            remains: remains(session, place, &made, done),
+            remains: remains(session, made.place.unwrap_or(work.place), &made, done),
             made,
             destroy,
         })
@@ -635,81 +811,84 @@ pub(crate) fn clean(session: &mut Session, place: Place, work: &ToClean<'_>) -> 
 
 /// *Destroy*, and if the server refuses it because the object is active,
 /// *Revoke* (*Cessation of Operation*) and *Destroy* again: whether the
-/// server said the object is gone, and how it went.
-fn destroy(session: &mut Session, place: Place, id: &str) -> (bool, String) {
-    let settings = place.choice.settings();
-    let forms = place.choice.forms(place.channel);
-    let request = DestroyRequest {
-        unique_identifier: Some(id.to_string().into()),
+/// server said the object is gone, and how it went. After any other failure
+/// the first may have been done, and the identifier be another's by now: no
+/// more is asked unless the object is proved again to be the probe's.
+fn destroy(session: &mut Session, place: Place, made: &Made) -> (bool, String) {
+    let id = &made.id;
+    let destroy = DestroyRequest {
+        unique_identifier: Some(id.clone().into()),
     };
     let what = format!("Destroy ({id}, the probe's own)");
+    let (number, first) = change(session, place, &what, &destroy);
+    if first == Answer::Done {
+        return (true, format!("destroyed (#{number})"));
+    }
+    let mut how = format!("#{number}: {}", first.describe());
+    if first.says_gone() {
+        return (true, format!("already gone ({how})"));
+    }
+    let mut revokes = true;
+    if !first.reason_is(ResultReason::WrongKeyLifecycleState) {
+        let refused = matches!(first, Answer::Refused { .. });
+        match prove(session, place, made) {
+            Proved::Ours(None | Some(State::Active)) => {}
+            // Refused for something that Revoke does not change.
+            Proved::Ours(_) if refused => return (false, format!("not destroyed ({how})")),
+            Proved::Ours(_) => revokes = false,
+            Proved::Gone(now) => return (true, format!("{now}, after Destroy ({how})")),
+            Proved::No(why) => {
+                return (
+                    false,
+                    format!("not known to be destroyed ({how}), and not asked again: {why}"),
+                );
+            }
+        }
+    }
+    if revokes {
+        let revoke = RevokeRequest {
+            unique_identifier: Some(id.clone().into()),
+            revocation_reason: Some(RevocationReason::new(
+                RevocationReasonCode::CessationOfOperation,
+            )),
+            compromise_occurrence_date: None,
+        };
+        let what = format!("Revoke ({id}, the probe's own; Cessation of Operation)");
+        let (number, revoked) = change(session, place, &what, &revoke);
+        how = format!("{how}; #{number}: {}", revoked.describe());
+    }
+    let after = if revokes { "after Revoke" } else { "again" };
+    let what = format!("Destroy ({id}, the probe's own, {after})");
+    let (number, last) = change(session, place, &what, &destroy);
+    how = format!("{how}; #{number}: {}", last.describe());
+    if last == Answer::Done || last.says_gone() {
+        (true, format!("destroyed {after} ({how})"))
+    } else {
+        (false, format!("not destroyed ({how})"))
+    }
+}
+
+/// Sends `request`, which changes an object of the probe's, at `place`, even
+/// if the run was interrupted: its number and the answer.
+fn change<O: Operation<Response: 'static>>(
+    session: &mut Session,
+    place: Place,
+    what: &str,
+    request: &O,
+) -> (usize, Answer) {
     let (number, result) = session.send(
         place.channel,
         place.version,
-        &what,
-        &forms,
-        &request,
-        settings,
+        what,
+        &place.choice.forms(place.channel),
+        request,
+        place.choice.settings(),
         true,
     );
-    let first = match result {
-        Ok(_) => return (true, format!("destroyed (#{number})")),
-        Err(error) => answer_of(&error),
-    };
-    if first.says_gone() {
-        return (
-            true,
-            format!("already gone (#{number}: {})", first.describe()),
-        );
-    }
-    let revoke = RevokeRequest {
-        unique_identifier: Some(id.to_string().into()),
-        revocation_reason: Some(RevocationReason::new(
-            RevocationReasonCode::CessationOfOperation,
-        )),
-        compromise_occurrence_date: None,
-    };
-    let what = format!("Revoke ({id}, the probe's own; Cessation of Operation)");
-    let (revoked, result) = session.send(
-        place.channel,
-        place.version,
-        &what,
-        &forms,
-        &revoke,
-        settings,
-        true,
-    );
-    let revoke_answer = match result {
-        Ok(_) => Answer::Done,
-        Err(error) => answer_of(&error),
-    };
-    let what = format!("Destroy ({id}, the probe's own, after Revoke)");
-    let (again, result) = session.send(
-        place.channel,
-        place.version,
-        &what,
-        &forms,
-        &request,
-        settings,
-        true,
-    );
-    let last = match result {
-        Ok(_) => Answer::Done,
-        Err(error) => answer_of(&error),
-    };
-    let done = last == Answer::Done || last.says_gone();
-    let how = format!(
-        "{} (#{number}: {}; #{revoked}: {}; #{again}: {})",
-        if done {
-            "destroyed after Revoke"
-        } else {
-            "not destroyed"
-        },
-        first.describe(),
-        revoke_answer.describe(),
-        last.describe()
-    );
-    (done, how)
+    (
+        number,
+        result.map_or_else(|error| answer_of(&error), |_| Answer::Done),
+    )
 }
 
 /// What remains of `made`: *Get* must give nothing; *Get Attributes* says
@@ -835,6 +1014,25 @@ impl Remains {
         match self {
             Remains::Nothing => "the server knows nothing of it",
             Remains::DestroyedRecord(how) | Remains::Unusable(how) | Remains::Left(how) => how,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An identifier of another kind is not turned into one of an object.
+    #[test]
+    fn only_an_identifier_is_one() {
+        assert_eq!(literal(&Identifier::Id("7".into())), "7");
+        for other in [
+            Identifier::Index(7),
+            Identifier::Name("7".into()),
+            Identifier::Reference("7".into()),
+            Identifier::placeholder(),
+        ] {
+            assert_eq!(literal(&other), "", "{other:?}");
         }
     }
 }

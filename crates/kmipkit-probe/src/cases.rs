@@ -11,7 +11,9 @@
 //! Each setting has a corpus of these: two masks (of one bit and of
 //! several), enumeration values whose names have an underscore and the
 //! *ID Placeholder*, and so on ([`Case::of`]). None of them names an object
-//! that exists, so none can act on one that is not the probe's.
+//! that exists, so none can act on one that is not the probe's: the server is
+//! asked first whether there is one ([`get_absent`]), and if there is nothing
+//! is measured.
 
 use kmipkit::Version;
 use kmipkit::client::UnreadableAttributes;
@@ -23,6 +25,7 @@ use kmipkit::protocol::operations::{
 use kmipkit::spec::{CertificateType, CryptographicUsageMask, KeyFormatType, QueryFunction, Tag};
 
 use crate::knobs::{Choice, Knob};
+use crate::objects::Place;
 use crate::session::{Answer, Session};
 use crate::wire::Channel;
 
@@ -194,6 +197,31 @@ pub(crate) fn locate(attributes: Vec<Attribute>, maximum_items: Option<i32>) -> 
         object_class_mask: None,
         attributes,
     }
+}
+
+/// *Get Attributes* (its *State*) at `place` of the identifier no object has
+/// ([`absent`]): the only request sent with it until the server has said that
+/// there is none.
+pub(crate) fn get_absent(session: &mut Session, place: Place, run: &str) -> (usize, Answer) {
+    let request = GetAttributesRequest {
+        unique_identifier: Some(absent(run).into()),
+        attribute_references: vec![AttributeReference::Standard(Tag::State.into())],
+    };
+    answer(
+        session.send(
+            place.channel,
+            place.version,
+            "Get Attributes (an object that does not exist)",
+            &place.choice.forms(place.channel),
+            &request,
+            // One that cannot be read is of an object too.
+            place
+                .choice
+                .settings()
+                .unreadable_attributes(UnreadableAttributes::Keep),
+            false,
+        ),
+    )
 }
 
 /// The name and identifier no object has: those of the probe's objects

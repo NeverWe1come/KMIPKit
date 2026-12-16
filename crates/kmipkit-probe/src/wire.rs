@@ -545,6 +545,9 @@ fn hide_secrets(message: &mut Ttlv) {
     hide(message, false);
 }
 
+/// What is written in place of a text that may be secret.
+const HIDDEN: &str = "(hidden)";
+
 /// Writes as zeros every Byte String and Big Integer of `item` but those of
 /// [`PUBLIC`], and every value inside one of [`SECRET`], or `inside`.
 fn hide(item: &mut Ttlv, inside: bool) {
@@ -559,18 +562,29 @@ fn hide(item: &mut Ttlv, inside: bool) {
             }
         }
         Value::ByteString(bytes) | Value::BigInteger(bytes) if !public => bytes.fill(0),
-        Value::TextString(text) | Value::Identifier(text) if inside => {
-            *text = "(hidden)".into();
+        _ if !inside => {}
+        // The whole value is replaced: the old one is erased when dropped.
+        Value::TextString(_) => item.value = Value::TextString(HIDDEN.into()),
+        Value::Identifier(_) => item.value = Value::Identifier(HIDDEN.into()),
+        Value::Reference(_) => item.value = Value::Reference(HIDDEN.into()),
+        Value::NameReference(_) => item.value = Value::NameReference(HIDDEN.into()),
+        Value::Integer(number) => *number = 0,
+        Value::LongInteger(number) | Value::DateTime(number) | Value::DateTimeExtended(number) => {
+            *number = 0;
         }
-        Value::Integer(number) if inside => *number = 0,
-        Value::LongInteger(number) if inside => *number = 0,
-        _ => {}
+        Value::Interval(number) => *number = 0,
+        Value::ByteString(_) | Value::BigInteger(_) => {}
+        // What the kind of a credential or the form of a key is.
+        Value::Enumeration(_) | Value::Boolean(_) => {}
+        // A type this version does not know.
+        other => *other = Value::TextString(HIDDEN.into()),
     }
 }
 
 /// The text of an answer in JSON or XML: as it arrived if it has nothing
-/// that may be secret, and else written again without it; `None` if it
-/// cannot be read with the names of its exchange.
+/// that may be secret, nor anything the reader passed over, and else written
+/// again without it; `None` if it cannot be read with the names of its
+/// exchange.
 fn text_without_secrets(channel: Channel, naming: Option<&Naming>, text: &[u8]) -> Option<String> {
     let text = std::str::from_utf8(text).ok()?;
     let limits = Limits::default();
@@ -585,7 +599,7 @@ fn text_without_secrets(channel: Channel, naming: Option<&Naming>, text: &[u8]) 
     .ok()?;
     let mut hidden = tree.clone();
     hide_secrets(&mut hidden);
-    if hidden == tree {
+    if hidden == tree && nothing_passed_over(text, is_json) {
         return Some(text.to_string());
     }
     if is_json {
@@ -594,6 +608,38 @@ fn text_without_secrets(channel: Channel, naming: Option<&Naming>, text: &[u8]) 
         codec::xml::encode_naming(&hidden, &naming)
     }
     .ok()
+}
+
+/// Whether all that `text`, which was read, says is in what was read: no
+/// member of an object twice in JSON (the last one counts), nor a comment or
+/// a processing instruction in XML.
+fn nothing_passed_over(text: &str, is_json: bool) -> bool {
+    fn members(json: &Json) -> usize {
+        match json {
+            Json::Object(object) => object.len() + object.values().map(members).sum::<usize>(),
+            Json::Array(items) => items.iter().map(members).sum(),
+            _ => 0,
+        }
+    }
+    if !is_json {
+        let text = text.trim_start_matches('\u{feff}');
+        let body = match text.strip_prefix("<?xml ") {
+            Some(declared) => declared.split_once("?>").map_or("", |(_, body)| body),
+            None => text,
+        };
+        return !body.contains("<!") && !body.contains("<?");
+    }
+    let (mut colons, mut quoted, mut escaped) = (0, false, false);
+    for byte in text.bytes() {
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' => escaped = true,
+            b'"' => quoted = !quoted,
+            b':' if !quoted => colons += 1,
+            _ => {}
+        }
+    }
+    serde_json::from_str(text).is_ok_and(|json| members(&json) == colons)
 }
 
 /// What an error says (`said`) of an answer, without the values it quotes if
@@ -613,7 +659,7 @@ pub(crate) fn without_quotes(about: &str, said: &str) -> String {
             '\\' if quoted => escaped = true,
             '"' => {
                 if !quoted {
-                    out.push_str("(hidden)");
+                    out.push_str(HIDDEN);
                 }
                 quoted = !quoted;
             }
@@ -786,6 +832,8 @@ mod tests {
             Ttlv::new(Tag::Data, bytes()),
             Ttlv::new(Tag::Password, text()),
             Ttlv::new(Tag::TicketValue, text()),
+            Ttlv::new(Tag::Password, Value::Reference(KEY.into())),
+            Ttlv::new(Tag::Password, Value::NameReference(KEY.into())),
             Ttlv::new(Tag::ServerHashedPassword, text()),
             Ttlv::new(Tag::OtpSeed, text()),
             Ttlv::structure(Tag::CredentialValue, vec![Ttlv::new(Tag::Username, text())]),
@@ -839,6 +887,26 @@ mod tests {
         let text = format!(" {}", codec::json::encode(&message).unwrap());
         let kept = text_without_secrets(Channel::JsonHttps, None, text.as_bytes());
         assert_eq!(kept.unwrap(), text);
+    }
+
+    /// What the reader passes over is not kept either: the first of two
+    /// members, a comment.
+    #[test]
+    fn what_is_passed_over_is_not_kept() {
+        let message = answer(vec![Ttlv::new(Tag::Data, Value::ByteString(vec![0; 2]))]);
+        let key = hex(KEY.as_bytes());
+        let json = codec::json::encode(&message).unwrap();
+        let json = json.replace(
+            r#""value":"0000""#,
+            &format!(r#""value":"{key}","value":"0000""#),
+        );
+        let xml = codec::xml::encode(&message).unwrap();
+        let xml = xml.replacen("<BatchItem", &format!("<!-- {KEY} --><BatchItem"), 1);
+        for (channel, text) in [(Channel::JsonHttps, json), (Channel::XmlHttps, xml)] {
+            assert!(has_the_key(&text), "{text}");
+            let kept = text_without_secrets(channel, None, text.as_bytes()).unwrap();
+            assert!(!has_the_key(&kept), "{kept}");
+        }
     }
 
     /// An answer that could not be read is not in the transcript, and what
