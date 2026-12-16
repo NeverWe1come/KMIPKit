@@ -168,6 +168,8 @@ extern "C" void async_close_trampoline(void* user) {
 }
 
 /// Frees the state. Not on the library's thread, for which freeing waits: on another.
+// shortcut: a program that ends at once may end before that thread frees it; wait for it at exit if a
+// pool destroyed by its own callback must always say goodbye to the server.
 void let_go(detail::AsyncPoolState* state) {
     if (detail::Inside::of(&detail::kCallback)) {
         std::thread([state] { delete state; }).detach();
