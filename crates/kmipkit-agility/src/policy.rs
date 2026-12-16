@@ -34,6 +34,9 @@ pub struct Policy {
     pub(crate) rules: Vec<Rule>,
 }
 
+/// The longest name of a policy, in bytes.
+const MAX_NAME: usize = 1024;
+
 /// How a kind of key is made: the object type and the attributes of a
 /// *Create* or, for a key pair, of a *Create Key Pair*.
 #[derive(Debug, Clone, PartialEq)]
@@ -577,6 +580,11 @@ fn parse(text: &str) -> Result<Policy, Problem> {
     if name.is_empty() {
         return Err(problem(name_at, "name", "a policy has a name"));
     }
+    // Every rule, recipe and finding has a copy of it.
+    if name.len() > MAX_NAME {
+        let why = format!("the name of a policy has at most {MAX_NAME} bytes");
+        return Err(problem(name_at, "name", why));
+    }
     let serial = match document.text("serial")? {
         None => 0,
         Some((text, at)) => text
@@ -671,6 +679,23 @@ fn read_recipe(name: String, at: Position, node: Node) -> Result<Recipe, Problem
             &key,
             "private_key_attributes and public_key_attributes are for a Key Pair",
         ));
+    }
+    for tag in [Tag::CryptographicAlgorithm, Tag::CryptographicLength] {
+        let lists = [&attributes, &private_key_attributes, &public_key_attributes];
+        let mut said = lists.into_iter().flatten().filter(|item| item.tag == tag);
+        let first = said.next();
+        if let Some(other) = said.find(|item| Some(&item.value) != first.map(|item| &item.value)) {
+            let first = first.map_or(String::new(), |item| names::show(tag, &item.value));
+            return Err(problem(
+                at,
+                &key,
+                format!(
+                    "the two keys of a pair have one {}, and it says {first} and {}",
+                    tag.name(),
+                    names::show(tag, &other.value)
+                ),
+            ));
+        }
     }
     let rotate_every = match fields.text("rotate_every")? {
         None => None,
@@ -1052,10 +1077,11 @@ fn scalar_of(field: Tag, texts: &[(String, Position)], key: &str) -> Result<Scal
 /// *Name*, or with *Name* in `when`) are left to the request itself, since
 /// the program names the key when it makes it.
 fn check_recipes(policy: &Policy, positions: &[Position]) -> Result<(), Problem> {
+    let of_the_name = |tag: Tag| [Tag::Name, Tag::NameValue].contains(&tag);
     let depends_on_the_name = |rule: &Rule| {
         !rule.names.is_empty()
-            || rule.field == Tag::Name
-            || rule.when.iter().any(|(field, _)| *field == Tag::Name)
+            || of_the_name(rule.field)
+            || rule.when.iter().any(|(field, _)| of_the_name(*field))
     };
     for (recipe, at) in policy.recipes.iter().zip(positions) {
         let key = format!("recipes.{}", recipe.name);

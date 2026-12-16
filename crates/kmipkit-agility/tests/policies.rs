@@ -1147,3 +1147,82 @@ fn a_deprecated_policy_takes_no_floor_with_it() {
     let message = RequestMessage::new(Version::V2_1, vec![item]);
     assert!(matches!(guard.decide(&message), Verdict::Refuse(_)));
 }
+
+#[test]
+fn a_password_is_not_said() {
+    let text = "format: 1
+name: credentials
+rules:
+  - rule: some
+    field: Password
+    EFFECT: \"*\"
+";
+    let payload = vec![Ttlv::structure(
+        Tag::CredentialValue,
+        vec![Ttlv::new(
+            Tag::Password,
+            Value::TextString("correct horse".into()),
+        )],
+    )];
+    let item = RequestBatchItem::new(Operation::CreateCredential, payload);
+    let message = RequestMessage::new(Version::V3_0, vec![item]);
+    for effect in ["warn", "deny"] {
+        let policy = Policy::from_yaml(&text.replace("EFFECT", effect)).unwrap();
+        let guard = guard(policy, Mode::Enforce);
+        let found = Arc::new(Mutex::new(Vec::new()));
+        let into = Arc::clone(&found);
+        guard.on_finding(move |finding| into.lock().unwrap().push(format!("{finding:?}")));
+        let verdict = format!("{:?}", guard.decide(&message));
+        let said = format!("{verdict} {:?}", found.lock().unwrap());
+        assert!(said.contains("Password (hidden)"), "{said}");
+        assert!(!said.contains("horse"), "{said}");
+    }
+}
+
+#[test]
+fn a_pair_has_one_algorithm_and_one_length() {
+    let text = "format: 1
+name: pairs
+recipes:
+  signing:
+    object_type: Key Pair
+    private_key_attributes: {Cryptographic Algorithm: RSA, Cryptographic Length: 3072}
+    public_key_attributes: {Cryptographic Algorithm: RSA, Cryptographic Length: 2048}
+";
+    let error = Policy::from_yaml(text).unwrap_err().to_string();
+    assert!(error.contains("one Cryptographic Length"), "{error}");
+    assert!(Policy::from_yaml(&text.replace("2048", "3072")).is_ok());
+}
+
+#[test]
+fn a_rule_on_the_text_of_a_name_waits_for_the_name() {
+    let text = "format: 1
+name: names
+recipes:
+  dek:
+    object_type: Symmetric Key
+    attributes: {Cryptographic Algorithm: AES, Cryptographic Length: 256}
+rules:
+  - rule: pay
+    field: Name Value
+    allow: pay-*
+";
+    assert!(Policy::from_yaml(text).is_ok());
+}
+
+#[test]
+fn a_name_has_a_limit() {
+    let text = |length| format!("format: 1\nname: {}\n", "n".repeat(length));
+    assert!(Policy::from_yaml(&text(1024)).is_ok());
+    let error = Policy::from_yaml(&text(1025)).unwrap_err().to_string();
+    assert!(error.contains("at most 1024"), "{error}");
+}
+
+#[test]
+fn the_post_quantum_sample_asks_for_the_algorithm() {
+    let text = include_str!("../../../docs/agility/samples/post-quantum.yaml");
+    let guard = guard(Policy::from_yaml(text).unwrap(), Mode::Enforce);
+    let item = RequestBatchItem::new(Operation::CreateKeyPair, Vec::new());
+    let message = RequestMessage::new(Version::V3_0, vec![item]);
+    assert!(matches!(guard.decide(&message), Verdict::Refuse(_)));
+}

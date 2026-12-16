@@ -41,7 +41,9 @@ Placeholder*), and a failure stops the batch unless the client asked to go
 on. A batch that asks to be undone (*Undo*) is refused whole, with *Feature
 Not Supported*. A version replaced lately is still read by *Get* and *Get
 Attributes* (the last two of each policy), so a store that located it just
-before reads it whole; *Locate* finds only the version in force.
+before reads it whole; *Locate* finds only the version in force. A response
+is not larger than the *Maximum Response Size* of the request, nor than the
+largest message the server takes: *Response Too Large*.
 
 The periodic refresh of the store stays on, if it was asked for, and is the
 same KMIP on the first connection: a version missed while the second

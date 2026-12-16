@@ -30,8 +30,9 @@ use kmipkit::protocol::operations::{
 };
 use kmipkit::s2c::{Refusal, default_message_extensions};
 use kmipkit::spec::{
-    BatchErrorContinuationOption, EndpointRole, HashingAlgorithm, ObjectType, Operation,
-    PutFunction, QueryFunction, ResultReason, ResultStatus,
+    BatchErrorContinuationOption, EndpointRole, HashingAlgorithm, Mask as _, ObjectClassMask,
+    ObjectType, Operation, PutFunction, QueryFunction, ResultReason, ResultStatus,
+    StorageStatusMask,
 };
 use kmipkit::transport::listener::{self, Connection, Listener, ListenerConfig};
 use kmipkit::transport::{self, Responder, Transport};
@@ -1341,7 +1342,8 @@ fn serve(state: &Arc<State>, number: u64, cn: Option<&str>, mut connection: Conn
     let limits = connection.limits();
     let version = loop {
         let request = match connection.receive() {
-            Ok(Some(request)) => request,
+            // It may have the password of a credential, or a key.
+            Ok(Some(request)) => Secret::new(request),
             Ok(None) => return,
             Err(error) => {
                 log::debug!(target: LOG_TARGET, "connection {number}: {error}");
@@ -1652,6 +1654,11 @@ fn respond(
         .and_then(|tree| RequestMessage::decode(&tree).map_err(|error| error.to_string()));
     let mut handed = None;
     let mut denied = false;
+    // What the client takes (KMIP 2.1, Maximum Response Size).
+    let asked = message.as_ref().ok();
+    let asked = asked.and_then(|message| message.header.maximum_response_size);
+    let room = asked.and_then(|size| usize::try_from(size).ok());
+    let room = room.unwrap_or(usize::MAX);
     let response = match message {
         Ok(message) => {
             let version = message.header.version;
@@ -1675,6 +1682,7 @@ fn respond(
                     .find_map(|item| default_message_extensions(&item.message_extensions).err())
             };
             let mut placeholder = None;
+            let mut room = room.min(limits.max_message_size);
             let mut items = Vec::new();
             for item in &message.batch_items {
                 let answered = match (&rejected, assigned) {
@@ -1685,6 +1693,7 @@ fn respond(
                         version,
                         &mut handed,
                         &mut placeholder,
+                        &mut room,
                         assigned,
                     ),
                     // Who it is may be asked; nothing else.
@@ -1694,7 +1703,8 @@ fn respond(
                             Some(Operation::DiscoverVersions | Operation::Query)
                         ) =>
                     {
-                        answer(state, item, version, &mut handed, &mut placeholder, &[])
+                        let (handed, placeholder) = (&mut handed, &mut placeholder);
+                        answer(state, item, version, handed, placeholder, &mut room, &[])
                     }
                     (None, None) => {
                         denied = true;
@@ -1735,14 +1745,19 @@ fn respond(
         },
     };
     let version = response.header.version;
+    let wrong = |why: String| (ResultReason::GeneralFailure, why);
     let encoded = response
         .encode()
-        .map_err(|error| error.to_string())
-        .and_then(|tree| ttlv::encode(&tree).map_err(|error| error.to_string()));
-    let reply = encoded.unwrap_or_else(|why| {
+        .map_err(|error| wrong(error.to_string()))
+        .and_then(|tree| ttlv::encode(&tree).map_err(|error| wrong(error.to_string())))
+        .and_then(|reply| match reply.len() > room {
+            true => Err(too_large()),
+            false => Ok(reply),
+        });
+    let reply = encoded.unwrap_or_else(|(reason, why)| {
         let response = ResponseMessage {
             header: ResponseHeader::new(version, now()),
-            batch_items: vec![failure(None, ResultReason::GeneralFailure, why)],
+            batch_items: vec![failure(None, reason, why)],
         };
         let tree = response
             .encode()
@@ -1769,6 +1784,20 @@ fn failure(
     }
 }
 
+fn too_large() -> (ResultReason, String) {
+    (
+        ResultReason::ResponseTooLarge,
+        "the response would be larger than the client or this server takes: ask for less in one message".to_string(),
+    )
+}
+
+/// Takes `bytes` from the `room` left for the response, before they are
+/// copied into it: a batch may ask for one policy thousands of times.
+fn take(room: &mut usize, bytes: usize) -> Result<(), (ResultReason, String)> {
+    *room = room.checked_sub(bytes).ok_or_else(too_large)?;
+    Ok(())
+}
+
 type Answered = Result<Vec<kmipkit::ttlv::Ttlv>, (ResultReason, String)>;
 
 /// The payload of the response to one request.
@@ -1778,6 +1807,7 @@ fn answer(
     version: Version,
     handed: &mut Option<Version>,
     placeholder: &mut Option<String>,
+    room: &mut usize,
     assigned: &[String],
 ) -> Answered {
     let fields = item.payload.as_slice();
@@ -1839,6 +1869,7 @@ fn answer(
             let found = locate(state, &request, assigned);
             let located = i32::try_from(found.len()).unwrap_or(i32::MAX);
             let returned: Vec<String> = found.into_iter().skip(offset).take(maximum).collect();
+            take(room, returned.iter().map(String::len).sum())?;
             // KMIP 2.1 §6.1.28: the ID Placeholder is the identifier
             // returned if one only is; it is emptied otherwise.
             *placeholder = match &returned[..] {
@@ -1861,6 +1892,7 @@ fn answer(
                 placeholder,
                 assigned,
             )?;
+            take(room, published.name.len() + published.id.len())?;
             let attributes = published
                 .attributes()
                 .into_iter()
@@ -1897,6 +1929,7 @@ fn answer(
                 placeholder,
                 assigned,
             )?;
+            take(room, published.text.len())?;
             GetResponse {
                 object_type: ObjectType::OpaqueObject.into(),
                 unique_identifier: published.id.clone().into(),
@@ -1948,9 +1981,16 @@ fn answer(
 
 /// The versions in force given to the client that match a *Locate*: by
 /// *Object Type* (Opaque Object) and *Name*. Any other attribute matches
-/// nothing held here.
+/// nothing held here, nor does a mask without what every policy is: on line,
+/// and an object of a user.
 fn locate(state: &State, request: &LocateRequest, assigned: &[String]) -> Vec<String> {
     let mut name = None;
+    let (storage, class) = (request.storage_status_mask, request.object_class_mask);
+    if storage.is_some_and(|mask| !mask.contains(StorageStatusMask::ON_LINE_STORAGE))
+        || class.is_some_and(|mask| !mask.contains(ObjectClassMask::USER))
+    {
+        return Vec::new();
+    }
     for attribute in &request.attributes {
         match attribute {
             Attribute::ObjectType(kind) if kind.known() == Some(ObjectType::OpaqueObject) => {}

@@ -183,6 +183,17 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- What a rule says of a value that may be a secret, as a *Password*, is
+  `(hidden)`, and the central server erases the messages it receives.
+- The central server gives no response larger than the client says (*Maximum
+  Response Size*) nor than the messages it takes (*Response Too Large*), and
+  finds no policy for a *Locate* of archived or system objects.
+- A name of a policy has at most 1024 bytes; a recipe whose two keys of a pair
+  would have another algorithm or length is refused; a rule on *Name Value*
+  waits for the name, as one on *Name*.
+- `Guard::inventory` is not complete if the server says a number of keys below
+  zero.
+- The sample `post-quantum.yaml` refuses a key pair without an algorithm.
 - `Guard::rotate` refuses a pair whose public key the server does not say,
   neither activates nor marks a new key that is not what the recipe says
   (`RotationProblemKind::NotAsRecipe`), and reads its state once activated.
