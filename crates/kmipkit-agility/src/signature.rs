@@ -141,7 +141,18 @@ impl SigningKey {
     /// signs a digest signs the SHA-256 of the text, and the line says
     /// `sha256:`; [`sign_with`](SigningKey::sign_with) names another.
     pub fn sign(&self, text: &str) -> Result<String, SignatureError> {
-        self.sign_with(text, default_digest(self.0.id()))
+        self.sign_again(text, None)
+    }
+
+    /// As [`sign`](SigningKey::sign), with the digest named `digest`, that of
+    /// the signature `text` had, if this key signs one.
+    pub(crate) fn sign_again(
+        &self,
+        text: &str,
+        digest: Option<&str>,
+    ) -> Result<String, SignatureError> {
+        let default = default_digest(self.0.id());
+        self.sign_with(text, default.map(|default| digest.unwrap_or(default)))
     }
 
     /// As [`sign`](SigningKey::sign), with the digest named `digest`
@@ -216,7 +227,7 @@ pub(crate) fn split(text: &str) -> Option<(&str, Signature<'_>)> {
 /// The signature of a signed policy's last line.
 pub(crate) struct Signature<'a> {
     /// The digest it names, if any.
-    digest: Option<&'a str>,
+    pub(crate) digest: Option<&'a str>,
     base64: &'a str,
 }
 

@@ -146,6 +146,30 @@ fn each_recipe_is_a_yes_a_no_or_not_known_and_why() {
 }
 
 #[test]
+fn what_only_one_key_of_a_pair_says_is_looked_at() {
+    // Cosmian KMS says its name, and its Query lists nothing here.
+    let answer = QueryResponse {
+        vendor_identification: Some("cosmian".into()),
+        server_information: Some(ServerInformation {
+            server_name: Some("Cosmian KMS".into()),
+            server_version: Some("5.30.0".into()),
+            ..ServerInformation::default()
+        }),
+        ..QueryResponse::default()
+    };
+    let can = |place: &str| {
+        let text = format!(
+            "format: 1\nname: x\nrecipes:\n  pair:\n    object_type: Key Pair\n    {place}: {{Cryptographic Algorithm: RSA, Cryptographic Length: 3072}}\n"
+        );
+        let policy = Policy::from_yaml(&text).unwrap();
+        found(&policy.check_answer(&answer, Version::V2_1), "pair").0
+    };
+    assert_eq!(can("attributes"), Capability::Yes);
+    assert_eq!(can("private_key_attributes"), Capability::Yes);
+    assert_eq!(can("public_key_attributes"), Capability::Yes);
+}
+
+#[test]
 fn another_version_of_the_product_is_compared_and_said() {
     let policy = Policy::from_yaml(RECIPES).unwrap();
     let kms = cosmian("5.99.0");

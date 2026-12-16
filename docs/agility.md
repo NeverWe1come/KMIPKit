@@ -227,7 +227,7 @@ public keys, and secret data. It only reads. Of each key it says:
 |---|---|
 | Which policies it was made under, from its mark | Those in force; others (another version, usually older, or another set of policies); none, if it has no mark; unknown, if the mark cannot be read. |
 | Whether the rules would allow it to be made today | Allowed; refused, by which rule and why; unknown, and what was missing, or that no policy is in force. |
-| Whether it is due to rotate | Yes; no; or not known. Only an *Active* key with a name is due, and a public key never is: it rotates with its private key. A key a rotation would refuse is not due, however old: one that is not what its recipe says now needs a new key, not a rotation. |
+| Whether it is due to rotate | Yes; no; or not known. Only an *Active* key with a name is due, and a public key never is: it rotates with its private key. A key a rotation would refuse is not due, however old: one that is not what its recipe says now needs a new key, not a rotation. Of a pair only the private key is looked at here; the rotation looks at both. |
 
 The rules are the same engine that judges a request: the key is put as the
 *Create*, or the *Create Key Pair*, that would make it. What the server did

@@ -29,3 +29,20 @@ A change to the package adds a line under **Unreleased** in the same commit.
 - A CMake package and a pkg-config file, `kmipkit-agility-cpp`, and the
   examples `policy`, `store`, `central`, `policy_check`, `policy_rotate` and
   `policy_migrate`.
+
+### Fixed
+
+- A guard that refuses because its policies cannot be had went on sending
+  once another version was put in force in its store. It refuses until the
+  store can read them all again.
+- What a policy says of a key is read whole: a rule on one key of a pair
+  does not take the name of the other; a rotation and a migration look at
+  the public key too, and a rotation says if an old key kept its name; the
+  name of how it is signed is known from the hash and the padding; and what
+  the server does not say of a key matters only to the rules that may be
+  about it.
+- A policy with a rule without a name, or with a `fill` of nothing or of what
+  the server sets, is refused, and so is `clients.yaml` with a policy twice in
+  a line. A signed text is not looked at if it is over the limit of size.
+- The central server publishes nothing if it cannot start, and refuses whole a
+  batch that asks to be undone (*Feature Not Supported*).

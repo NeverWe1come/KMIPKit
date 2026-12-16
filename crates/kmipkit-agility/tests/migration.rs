@@ -939,3 +939,21 @@ fn the_mark_follows_the_policies_in_force() {
     let mark = format!("{mark:?}");
     assert!(mark.contains(r#"\"serial\":2"#) && mark.contains(r#"\"recipe\":\"dek\""#));
 }
+
+#[test]
+fn a_public_key_of_another_recipe_is_not_replaced() {
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    let old = active(&mut client, &guard, "signing", "k");
+    let other = active(&mut client, &guard, "dek", "k-public").unique_identifier;
+    // The link of the pair leads to a key that is not its public key.
+    let link = Attribute::Link(Link::new(LinkType::PublicKeyLink, other));
+    set(&mut client, &old.unique_identifier, link);
+    guard.set_policy(after());
+    shared.0.lock().unwrap().received.clear();
+    let error = guard.migrate(&mut client, "signing", "k").unwrap_err();
+    assert!(
+        matches!(&error, KeyError::NotAsRecipe(why) if why.contains("another key")),
+        "{error}"
+    );
+    assert!(!sent(&shared).contains(&Operation::CreateKeyPair));
+}

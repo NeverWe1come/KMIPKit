@@ -9,7 +9,7 @@ use kmipkit::Version;
 use kmipkit::protocol::attributes::{ApplicationSpecificInformation, Attribute, VendorAttribute};
 use kmipkit::protocol::message::RequestMessage;
 use kmipkit::protocol::operations::AttributeReference;
-use kmipkit::spec::Tag;
+use kmipkit::spec::{Operation, Tag};
 use kmipkit::ttlv::{Ttlv, Value};
 
 use crate::Policy;
@@ -34,7 +34,9 @@ pub enum PolicyTag {
     /// A *Vendor Attribute*, [`TAG_VENDOR`], for a server that refuses the
     /// other.
     VendorAttribute,
-    /// *Description*, only if the request has none.
+    /// *Description*, only if the request has none. A key
+    /// [`create_key`](crate::Guard::create_key) makes has the mark there,
+    /// so a `fill` rule on *Description* adds nothing to it.
     Description,
     /// No mark.
     Off,
@@ -242,21 +244,21 @@ fn own(tag: PolicyTag, attributes: &[Ttlv]) -> bool {
 
 /// Adds the mark `text` to each item of `message` that makes an object and
 /// has attributes (*Attributes*, or the *Common Attributes* of a key
-/// pair), unless its place is taken. Whether anything was added, and, if
-/// an item was not marked because the program wrote the attribute itself,
-/// its name.
+/// pair), unless its place is taken. Whether anything was added, and, for
+/// each item not marked because the program wrote the attribute itself, its
+/// operation and the attribute's name.
 pub(crate) fn mark(
     message: &mut RequestMessage,
     tag: PolicyTag,
     text: &str,
-) -> (bool, Option<&'static str>) {
+) -> (bool, Vec<(Option<Operation>, &'static str)>) {
     let version: Version = message.header.version;
     let Some(added) = attribute(tag, text.to_string()).and_then(|mark| mark.encode(version).ok())
     else {
-        return (false, None);
+        return (false, Vec::new());
     };
     let mut any = false;
-    let mut not_marked = None;
+    let mut not_marked = Vec::new();
     for item in &mut message.batch_items {
         if !crate::engine::makes_object(item.operation.known()) {
             continue;
@@ -284,11 +286,12 @@ pub(crate) fn mark(
         }
         if lists().any(|items| own(tag, items)) {
             // A Description of the program's is `taken`: never here.
-            not_marked = Some(if tag == PolicyTag::VendorAttribute {
+            let attribute = if tag == PolicyTag::VendorAttribute {
                 "Vendor Attribute"
             } else {
                 "Application Specific Information"
-            });
+            };
+            not_marked.push((item.operation.known(), attribute));
             continue;
         }
         if let Some(attributes) = crate::engine::attributes(&mut item.payload) {

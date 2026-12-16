@@ -342,6 +342,40 @@ fn an_attribute_the_program_wrote_where_the_mark_goes_is_left_unmarked_and_repor
     let sent = format!("{:?}", shared.0.lock().unwrap().received.last().unwrap());
     assert!(!sent.contains("agility-policy"), "{sent}");
     assert_eq!(not_marked(&findings.lock().unwrap()).len(), 2);
+
+    // Each request of a batch is told of, with its own operation.
+    use kmipkit::spec::Operation;
+    let sent = shared.0.lock().unwrap().received.last().unwrap().clone();
+    let mut batch = sent.clone();
+    batch.batch_items.push(sent.batch_items[0].clone());
+    batch.batch_items[1].operation = Operation::Register.into();
+    findings.lock().unwrap().clear();
+    guard.decide(&batch);
+    let found = findings.lock().unwrap();
+    let found = found
+        .iter()
+        .filter(|one| one.kind == FindingKind::NotMarked);
+    assert_eq!(
+        found.map(|one| one.operation).collect::<Vec<_>>(),
+        [Some(Operation::Create), Some(Operation::Register)]
+    );
+}
+
+#[test]
+fn a_description_is_not_filled_in_beside_the_mark() {
+    let text = format!(
+        "{}  - rule: describe\n    operations: [Create]\n    field: Description\n    fill: ours\n",
+        policy("payments", 1)
+    );
+    let guard = Guard::new(Policy::from_yaml(&text).unwrap(), Mode::Enforce);
+    guard.set_tag(PolicyTag::Description);
+    let (mut client, shared) = client(&guard);
+    guard.create_key(&mut client, "payments-dek", "k").unwrap();
+    let sent = format!("{:?}", shared.0.lock().unwrap().received.last().unwrap());
+    assert!(
+        sent.contains("payments-dek") && !sent.contains("ours"),
+        "{sent}"
+    );
 }
 
 #[test]

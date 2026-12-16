@@ -629,3 +629,38 @@ fn a_key_that_cannot_be_read_is_listed_with_the_error() {
     shared.0.lock().unwrap().refuses = vec![Operation::Locate];
     inventory_of(&guard, &mut client).unwrap_err();
 }
+
+#[test]
+fn what_is_not_known_matters_only_to_a_key_the_rule_may_be_about() {
+    let (mut client, shared, guard) = connected(Version::V2_1);
+    let id = active(&mut client, &guard, "dek", "k", LONG_AGO);
+    let today = |client: &mut Client, rule: &str| {
+        let rules = format!(
+            "format: 1\nname: payments\nrules:\n  - rule: r\n    operations: [Create]\n    {rule}\n"
+        );
+        guard.set_policy(Policy::from_yaml(&rules).unwrap());
+        one(&inventory_of(&guard, client).unwrap(), &id)
+            .today
+            .clone()
+    };
+    let length = |of: &str| {
+        format!(
+            "when: {{Cryptographic Algorithm: {of}}}\n    field: Cryptographic Length\n    allow: {{at_least: 3072}}"
+        )
+    };
+    let masks =
+        |of: &str| format!("names: [{of}]\n    field: Protection Storage Masks\n    require: true");
+    shared.0.lock().unwrap().hides = vec![Tag::CryptographicLength];
+    let unknown = |today: RulesToday| matches!(today, RulesToday::Unknown(_));
+    assert_eq!(today(&mut client, &length("RSA")), RulesToday::Allowed);
+    assert!(unknown(today(&mut client, &length("AES"))));
+    assert_eq!(
+        today(&mut client, &masks("payments-*")),
+        RulesToday::Allowed
+    );
+    assert!(unknown(today(&mut client, &masks("k"))));
+    // The scope itself is not known.
+    let both = vec![Tag::CryptographicLength, Tag::CryptographicAlgorithm];
+    shared.0.lock().unwrap().hides = both;
+    assert!(unknown(today(&mut client, &length("RSA"))));
+}

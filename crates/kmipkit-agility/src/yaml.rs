@@ -204,15 +204,21 @@ fn node<'a>(
     }
 }
 
-/// The one document of `text`.
-pub fn document(text: &str) -> Result<Node, Problem> {
-    if text.len() > MAX_BYTES {
+/// Fails if a text of `bytes` bytes is over [`MAX_BYTES`].
+pub fn check_size(bytes: usize) -> Result<(), Problem> {
+    if bytes > MAX_BYTES {
         return Err(problem(
             Position::default(),
             "",
-            format!("the policy has {} bytes; at most {MAX_BYTES}", text.len()),
+            format!("the policy has {bytes} bytes; at most {MAX_BYTES}"),
         ));
     }
+    Ok(())
+}
+
+/// The one document of `text`.
+pub fn document(text: &str) -> Result<Node, Problem> {
+    check_size(text.len())?;
     let mut events = Events {
         parser: Parser::new_from_str(text),
     };

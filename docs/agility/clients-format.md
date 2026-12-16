@@ -31,7 +31,7 @@ clients:
 | `format` | yes | `1`: the version of this format. |
 | `clients` | yes | The lines, in order. |
 | `clients[].cn` | yes | A Common Name, or a list of them; `*` in one is any text, none included (`pay-*`, `*-eu`, `*`). Quote `"*"` alone: YAML reads a bare `*` as something else. |
-| `clients[].policies` | yes | The names of the policies given (the `name:` inside each), one or a list; `[]` for none. |
+| `clients[].policies` | yes | The names of the policies given (the `name:` inside each), one or a list, each once; `[]` for none. |
 
 A key the format does not have is a mistake, as in a policy.
 

@@ -62,13 +62,21 @@ impl Clients {
                     "a Common Name, or a pattern with *",
                 ));
             }
-            let (_, given) = line
+            let (given_at, given) = line
                 .take("policies")
                 .ok_or_else(|| problem(at, &format!("{key}.policies"), "required: [] for none"))?;
-            let policies = texts(given, &format!("{key}.policies"))?
+            let policies: Vec<String> = texts(given, &format!("{key}.policies"))?
                 .into_iter()
                 .map(|(text, _)| text)
                 .collect();
+            let twice = |(index, name): (usize, &String)| policies[..index].contains(name);
+            if policies.iter().enumerate().any(twice) {
+                return Err(problem(
+                    given_at,
+                    &format!("{key}.policies"),
+                    "a policy is named twice",
+                ));
+            }
             line.done_of(PAGE)?;
             lines.push(Line { patterns, policies });
         }
@@ -212,6 +220,10 @@ clients:
             (
                 "format: 1\nclients:\n  - cn: a\n    policies: []\n    extra: 1\n",
                 "no such key",
+            ),
+            (
+                "format: 1\nclients:\n  - cn: a\n    policies: [b, c, b]\n",
+                "clients[0].policies: a policy is named twice",
             ),
             (
                 "format: 1\nclients:\n  - cn: []\n    policies: []\n",

@@ -529,3 +529,32 @@ fn an_encrypted_signing_key_is_refused_without_asking_for_its_password() {
     let error = SigningKey::from_pem(&pem).unwrap_err();
     assert!(error.to_string().contains("encrypted"), "{error}");
 }
+
+#[test]
+fn a_signed_text_over_the_limit_is_refused_before_its_signature() {
+    let (_, trusted) = keys();
+    let long = format!(
+        "{POLICY}#{}\n{SIGNATURE_PREFIX}AAAA\n",
+        "x".repeat(1024 * 1024)
+    );
+    let why = invalid(Policy::from_signed_yaml(&long, &[trusted]));
+    assert!(why.contains("at most"), "{why}");
+}
+
+#[test]
+fn a_first_read_that_fails_remembers_no_serial() {
+    let (signing, trusted) = keys();
+    let folder = folder("half-read");
+    let serials = folder.join("serials");
+    write(&folder, "a", &version(&signing, 5, "[DES]"));
+    write(&folder, "b", "format: 1\nname: other\nrules: 3\n");
+    let store = Store::builder(Source::folder(&folder))
+        .signed_by(trusted)
+        .remember_serials(&serials)
+        .build();
+    store.guard(Mode::Enforce).unwrap_err();
+    assert!(!serials.exists());
+    std::fs::remove_file(folder.join("b.yaml")).unwrap();
+    store.guard(Mode::Enforce).unwrap();
+    assert!(std::fs::read_to_string(&serials).unwrap().contains('5'));
+}

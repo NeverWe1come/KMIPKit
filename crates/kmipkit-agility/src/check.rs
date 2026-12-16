@@ -313,11 +313,15 @@ fn outside(recipe: &Recipe, version: Version) -> Option<String> {
 /// say a curve: no attribute that holds one is a single value.
 fn key_of(recipe: &Recipe) -> Key {
     let value = |tag: Tag| {
-        recipe
-            .attributes()
-            .iter()
-            .find(|item| item.tag == tag)
-            .map(|item| &item.value)
+        [
+            recipe.attributes(),
+            recipe.private_key_attributes(),
+            recipe.public_key_attributes(),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|item| item.tag == tag)
+        .map(|item| &item.value)
     };
     let algorithm = match value(Tag::CryptographicAlgorithm) {
         Some(Value::Enumeration(number)) => CryptographicAlgorithm::from_value(*number),

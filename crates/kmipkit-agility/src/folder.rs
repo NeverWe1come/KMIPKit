@@ -39,16 +39,40 @@ pub(crate) fn files(folder: &Path) -> Result<Vec<File>, String> {
 }
 
 fn read(path: PathBuf) -> File {
+    match read_bytes(&path, MAX_BYTES) {
+        Ok(bytes) => File {
+            path,
+            name: name_of(&bytes),
+            bytes,
+        },
+        Err(error) => File {
+            path,
+            name: Err(error.to_string()),
+            bytes: Vec::new(),
+        },
+    }
+}
+
+/// The bytes of the file at `path`, at most one more than `most`. A pipe,
+/// which would block, or anything else that is not a file is an error.
+fn read_bytes(path: &Path, most: usize) -> std::io::Result<Vec<u8>> {
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(std::io::Error::other("not a file"));
+    }
     let mut bytes = Vec::new();
-    let name = match std::fs::metadata(&path) {
-        Ok(metadata) if metadata.is_file() => std::fs::File::open(&path)
-            .and_then(|file| file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes))
-            .map_err(|error| error.to_string())
-            .and_then(|_| name_of(&bytes)),
-        Ok(_) => Err("not a file".to_string()),
-        Err(error) => Err(error.to_string()),
-    };
-    File { path, name, bytes }
+    std::fs::File::open(path)?
+        .take(most as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// The text of the file at `path`, of at most `most` bytes.
+pub(crate) fn read_text(path: &Path, most: usize) -> std::io::Result<String> {
+    let bytes = read_bytes(path, most)?;
+    if bytes.len() > most {
+        return Err(std::io::Error::other(format!("over {most} bytes")));
+    }
+    String::from_utf8(bytes).map_err(|_| std::io::Error::other("not UTF-8 text"))
 }
 
 /// The `name:` of the policy in `bytes`.

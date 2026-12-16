@@ -28,7 +28,7 @@ use kmipkit::protocol::operations::{
     Payload, ProtocolVersion, PutRequest, QueryRequest, QueryResponse, SetEndpointRoleRequest,
     SetEndpointRoleResponse,
 };
-use kmipkit::s2c::default_message_extensions;
+use kmipkit::s2c::{Refusal, default_message_extensions};
 use kmipkit::spec::{
     BatchErrorContinuationOption, EndpointRole, HashingAlgorithm, ObjectType, Operation,
     PutFunction, QueryFunction, ResultReason, ResultStatus,
@@ -313,23 +313,10 @@ impl State {
     /// says, and is new, puts it in force and returns the assignments it
     /// replaces and itself.
     fn read_clients(&self, seen: &[String]) -> Result<Option<Reassigned>, String> {
-        let path = self.clients_path.display();
-        let clients = self.load_clients()?;
         // A policy published stays nameable when its file is gone or
         // wrong: the history publishes it.
-        let published = lock(&self.policies);
-        let unknown: Vec<&str> = clients
-            .names()
-            .into_iter()
-            .filter(|name| !seen.iter().any(|seen| seen == name) && !published.contains_key(*name))
-            .collect();
-        drop(published);
-        if !unknown.is_empty() {
-            return Err(format!(
-                "{path} names policies no file says: {}",
-                unknown.join(", ")
-            ));
-        }
+        let published: Vec<String> = lock(&self.policies).keys().cloned().collect();
+        let clients = self.load_clients(&[seen, &published].concat())?;
         self.mended(CLIENTS_KEY);
         let mut current = lock(&self.clients);
         if **current == clients {
@@ -340,12 +327,33 @@ impl State {
         Ok(Some((old, new)))
     }
 
-    /// `clients.yaml`, read and valid, but not checked against the folder.
-    fn load_clients(&self) -> Result<Clients, String> {
+    /// `clients.yaml`, if it is valid and names only policies of `known`.
+    fn load_clients(&self, known: &[String]) -> Result<Clients, String> {
         let path = self.clients_path.display();
-        let text = std::fs::read_to_string(&self.clients_path)
+        let text = crate::folder::read_text(&self.clients_path, MAX_BYTES)
             .map_err(|error| format!("{path}: {error}"))?;
-        Clients::from_yaml(&text).map_err(|problem| format!("{path}: {problem}"))
+        let clients = Clients::from_yaml(&text).map_err(|problem| format!("{path}: {problem}"))?;
+        let mut unknown = clients.names();
+        unknown.retain(|name| !known.iter().any(|known| known == name));
+        if !unknown.is_empty() {
+            let unknown: Vec<&str> = unknown.into_iter().collect();
+            return Err(format!(
+                "{path} names policies no file says: {}",
+                unknown.join(", ")
+            ));
+        }
+        Ok(clients)
+    }
+
+    /// The files of the folder that may hold a policy: not `clients.yaml`.
+    fn files(&self) -> Result<Vec<crate::folder::File>, String> {
+        let mut files = crate::folder::files(&self.folder)?;
+        let assignments = std::fs::canonicalize(&self.clients_path).ok();
+        files.retain(|file| {
+            file.path != self.clients_path
+                && (assignments.is_none() || std::fs::canonicalize(&file.path).ok() != assignments)
+        });
+        Ok(files)
     }
 
     /// Tells each connection that listens what `new` gives it that `old`
@@ -389,7 +397,7 @@ impl State {
     /// Reads the folder and publishes each valid new version. Returns
     /// the names of those, and every name a file says.
     fn read_folder(&self) -> (Vec<String>, Vec<String>) {
-        let mut files = match crate::folder::files(&self.folder) {
+        let files = match self.files() {
             Ok(files) => files,
             Err(error) => {
                 log::warn!(target: LOG_TARGET, "{error}; the policies published stay");
@@ -397,11 +405,6 @@ impl State {
                 return (Vec::new(), seen);
             }
         };
-        let assignments = std::fs::canonicalize(&self.clients_path).ok();
-        files.retain(|file| {
-            file.path != self.clients_path
-                && (assignments.is_none() || std::fs::canonicalize(&file.path).ok() != assignments)
-        });
         // A file that says a name now, or is gone, is no longer a problem;
         // one that still says none stays one, logged once. The key of
         // clients.yaml is `read_clients`'.
@@ -904,21 +907,25 @@ impl CentralBuilder {
         if self.ping >= Duration::from_secs(30) {
             log::warn!(target: LOG_TARGET, "asking every {:?} whether each store is there: a store whose client waits 30 seconds, the default, opens its connection again before", self.ping);
         }
-        // The assignments first, unchecked: what they name is published
-        // again from the history if its file is gone or wrong (0037,
-        // point 4). They are checked against the folder next.
-        if let Ok(clients) = state.load_clients() {
-            *lock(&state.clients) = Arc::new(clients);
-        }
-        let (_, seen) = state.read_folder();
-        if let Err(why) = state.read_clients(&seen) {
-            let mut names = seen;
+        let invalid = |why: String, mut names: Vec<String>| {
             names.sort();
             names.dedup();
-            return Err(transport::Error::Configuration(format!(
+            transport::Error::Configuration(format!(
                 "{why}: the server does not start without valid assignments; the shortest gives every program every policy:\n\nformat: 1\nclients:\n  - cn: \"*\"\n    policies: [{}]\n",
                 names.join(", ")
-            )));
+            ))
+        };
+        // The assignments first: what they name is published again from the
+        // history if its file is gone or wrong (0037, point 4).
+        let files = state.files().unwrap_or_default();
+        let names: Vec<String> = files
+            .into_iter()
+            .filter_map(|file| file.name.ok())
+            .collect();
+        let published: Vec<String> = lock(&state.journal).keys().cloned().collect();
+        match state.load_clients(&[&names[..], &published].concat()) {
+            Ok(clients) => *lock(&state.clients) = Arc::new(clients),
+            Err(why) => return Err(invalid(why, names)),
         }
         let address = self
             .address
@@ -930,6 +937,12 @@ impl CentralBuilder {
             .handshake_timeout(Some(self.handshake_timeout));
         let listener = Arc::new(Listener::bind(&address[..], &listener)?);
         let local = listener.local_addr()?;
+        // Only once the server can start: what is published stays in the
+        // history, and no other version with its serial is taken.
+        let (_, seen) = state.read_folder();
+        if let Err(why) = state.read_clients(&seen) {
+            return Err(invalid(why, seen));
+        }
         let mut threads: Vec<JoinHandle<()>> = vec![{
             let (state, listener) = (Arc::clone(&state), Arc::clone(&listener));
             std::thread::Builder::new()
@@ -1446,6 +1459,12 @@ fn send_refused(
     true
 }
 
+/// What a client says of itself, cut: it may be as long as a message, and it
+/// is kept, logged and written in `status.json`.
+fn cut(why: String) -> String {
+    why.chars().take(500).collect()
+}
+
 /// Sends the version in force of `name`, unless it was sent already and not
 /// refused, and keeps the answer. Whether the connection is still usable.
 fn send(
@@ -1485,8 +1504,10 @@ fn send(
     };
     let (answer, usable) = match client.send(&put) {
         Ok(_) => (Answer::Applied, true),
-        Err(Error::Server { message, .. }) => (Answer::Refused(message.unwrap_or_default()), true),
-        Err(error) => (Answer::Failed(error.to_string()), false),
+        Err(Error::Server { message, .. }) => {
+            (Answer::Refused(cut(message.unwrap_or_default())), true)
+        }
+        Err(error) => (Answer::Failed(cut(error.to_string())), false),
     };
     match &answer {
         Answer::Applied => {
@@ -1534,7 +1555,7 @@ fn withdraw(state: &State, number: u64, client: &mut Client, sent: &mut Sent, na
             true
         }
         Err(Error::Server { message, .. }) => {
-            let why = message.unwrap_or_default();
+            let why = cut(message.unwrap_or_default());
             log::warn!(target: LOG_TARGET, "connection {number}: policy {name:?}: told it is no longer given, keeps it: {why:?}");
             state.update(number, |entry| {
                 let deliveries = &mut entry.report.deliveries;
@@ -1579,19 +1600,25 @@ fn respond(
     let response = match message {
         Ok(message) => {
             let version = message.header.version;
-            // Unless told to go on, a failure stops the batch: the items
-            // after it are not done (Batch Error Continuation Option).
-            let go_on = message
+            let on_error = message
                 .header
                 .batch_error_continuation_option
-                .and_then(|option| option.known())
-                == Some(BatchErrorContinuationOption::Continue);
-            // The server understands no extension: a critical one rejects the
-            // whole message, as in the core's s2c.
-            let rejected = message
-                .batch_items
-                .iter()
-                .find_map(|item| default_message_extensions(&item.message_extensions).err());
+                .and_then(|option| option.known());
+            // Unless told to go on, a failure stops the batch: the items
+            // after it are not done (Batch Error Continuation Option).
+            let go_on = on_error == Some(BatchErrorContinuationOption::Continue);
+            // Both reject the whole message, as in the core's s2c: Undo, "as
+            // not supported" (KMIP 3.0 §11.5), and a critical extension, since
+            // the server understands none.
+            let rejected = if on_error == Some(BatchErrorContinuationOption::Undo) {
+                let why = "the server does not undo the requests of a batch";
+                Some(Refusal::new(ResultReason::FeatureNotSupported, why))
+            } else {
+                message
+                    .batch_items
+                    .iter()
+                    .find_map(|item| default_message_extensions(&item.message_extensions).err())
+            };
             let mut placeholder = None;
             let mut items = Vec::new();
             for item in &message.batch_items {
@@ -2153,6 +2180,7 @@ impl Status {
 
 impl std::fmt::Display for Status {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use checks::shown;
         let ago = |since: i64| {
             let seconds = (now() - since).max(0);
             match seconds {
@@ -2172,15 +2200,15 @@ impl std::fmt::Display for Status {
             writeln!(
                 f,
                 "  {}  {}  serial {}  {state}  for {}",
-                policy.name,
-                policy.version,
+                shown(&policy.name),
+                shown(&policy.version),
                 policy.serial,
                 ago(policy.since)
             )?;
         }
         writeln!(f, "\nCLIENTS")?;
         for client in &self.clients {
-            let who = client.cn.clone().unwrap_or_else(|| client.identity.clone());
+            let who = shown(client.cn.as_ref().unwrap_or(&client.identity));
             let line = client
                 .line
                 .map_or("no line".to_string(), |line| format!("line {line}"));
@@ -2194,9 +2222,9 @@ impl std::fmt::Display for Status {
                 write!(f, "  refused")?;
             }
             for (name, state) in &client.policies {
-                write!(f, "  {name}: {}", state.word())?;
+                write!(f, "  {}: {}", shown(name), state.word())?;
                 if let Some(why) = state.why() {
-                    write!(f, " ({why})")?;
+                    write!(f, " ({})", shown(why))?;
                 }
             }
             writeln!(f)?;
@@ -2204,7 +2232,7 @@ impl std::fmt::Display for Status {
         if !self.problems.is_empty() {
             writeln!(f, "\nPROBLEMS")?;
             for problem in &self.problems {
-                writeln!(f, "  {problem}")?;
+                writeln!(f, "  {}", shown(problem))?;
             }
         }
         Ok(())

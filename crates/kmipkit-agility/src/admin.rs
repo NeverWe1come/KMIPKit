@@ -183,8 +183,16 @@ pub fn validate(
             continue;
         }
         let path = file.path.display().to_string();
-        let checked = std::str::from_utf8(&file.bytes)
-            .map_err(|_| "not UTF-8 text".to_string())
+        // Without bytes, why there are none: not a file, or not readable.
+        if let (Err(why), []) = (&file.name, &file.bytes[..]) {
+            mistakes.push(format!("{path}: {why}"));
+            continue;
+        }
+        let checked = crate::yaml::check_size(file.bytes.len())
+            .map_err(|problem| problem.to_string())
+            .and_then(|()| {
+                std::str::from_utf8(&file.bytes).map_err(|_| "not UTF-8 text".to_string())
+            })
             .and_then(|text| {
                 if trusted.is_empty() {
                     Policy::from_yaml(text)
@@ -254,7 +262,7 @@ pub fn validate(
         }
     }
     let path = clients_path.display();
-    let assigned = std::fs::read_to_string(&clients_path)
+    let assigned = crate::folder::read_text(&clients_path, crate::yaml::MAX_BYTES)
         .map_err(|error| format!("{path}: {error}"))
         .and_then(|text| {
             Clients::from_yaml(&text).map_err(|problem| format!("{path}{}", located(&problem)))
@@ -356,11 +364,11 @@ fn mark(
     };
     let path = file.path.display();
     let text = std::str::from_utf8(&file.bytes).map_err(|_| format!("{path}: not UTF-8 text"))?;
-    let (body, signed) = match crate::signature::split(text) {
-        Some((body, _)) => (body, true),
-        None => (text, false),
+    let (body, signature) = match crate::signature::split(text) {
+        Some((body, signature)) => (body, Some(signature)),
+        None => (text, None),
     };
-    if signed && signing.is_none() {
+    if signature.is_some() && signing.is_none() {
         return Err(format!(
             "{path} is signed: give the signing key (--sign-with) to sign the new version"
         ));
@@ -413,7 +421,10 @@ fn mark(
         ));
     }
     if let Some(signing) = signing {
-        new = signing.sign(&new).map_err(|error| error.to_string())?;
+        let digest = signature.and_then(|signature| signature.digest);
+        new = signing
+            .sign_again(&new, digest)
+            .map_err(|error| error.to_string())?;
     }
     write_whole(&file.path, new.as_bytes()).map_err(|error| format!("{path}: {error}"))?;
     Ok(file.path.clone())
@@ -435,5 +446,31 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
         assert!(std::fs::symlink_metadata(&path).unwrap().is_file());
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_policy_signed_again_keeps_the_digest_its_key_signs() {
+        let of = |key: openssl::pkey::PKey<openssl::pkey::Private>| {
+            SigningKey::from_pem(&key.private_key_to_pem_pkcs8().unwrap()).unwrap()
+        };
+        let rsa =
+            of(openssl::pkey::PKey::from_rsa(openssl::rsa::Rsa::generate(2048).unwrap()).unwrap());
+        let text = "format: 1\nname: payments\n";
+        let signed = rsa.sign_with(text, Some("sha384")).unwrap();
+        let digest = |text: &str| {
+            let (_, signature) = crate::signature::split(text).unwrap();
+            signature.digest.map(str::to_string)
+        };
+        assert_eq!(digest(&rsa.sign(text).unwrap()).as_deref(), Some("sha256"));
+        assert_eq!(
+            digest(&rsa.sign_again(&signed, digest(&signed).as_deref()).unwrap()).as_deref(),
+            Some("sha384")
+        );
+        // A key that signs the text itself has none.
+        let ed25519 = of(openssl::pkey::PKey::generate_ed25519().unwrap());
+        assert_eq!(
+            digest(&ed25519.sign_again(text, Some("sha384")).unwrap()),
+            None
+        );
     }
 }

@@ -38,9 +38,10 @@ read its set again.
 The server also answers batches as KMIP says: a *Get* or *Get Attributes*
 without an identifier reads what the *Locate* before it found (the *ID
 Placeholder*), and a failure stops the batch unless the client asked to go
-on. A version replaced lately is still read by *Get* and *Get Attributes*
-(the last two of each policy), so a store that located it just before
-reads it whole; *Locate* finds only the version in force.
+on. A batch that asks to be undone (*Undo*) is refused whole, with *Feature
+Not Supported*. A version replaced lately is still read by *Get* and *Get
+Attributes* (the last two of each policy), so a store that located it just
+before reads it whole; *Locate* finds only the version in force.
 
 The periodic refresh of the store stays on, if it was asked for, and is the
 same KMIP on the first connection: a version missed while the second
@@ -168,7 +169,7 @@ How it travels:
 | Step | How |
 |---|---|
 | The command asks the server | A file in `checks/`, in the state folder: the server takes no orders over the network. The answers come back in another, and both are removed |
-| The server asks each program | *Query* with a *Message Extension*, not critical, of the vendor `kmipkit_agility`: one Text String (*Attribute Value*) of JSON, `{"check": <number>, "policy": <text>}` |
+| The server asks each program | *Query* with a *Message Extension*, not critical, of the vendor `kmipkit_agility`: one Text String (*Attribute Value*) of JSON, `{"check": <text>, "policy": <text>}`; `check` is the number of the question, in hexadecimal |
 | The program checks | On a thread of its own, one check at a time, each KMS with a *Query* |
 | It answers | In a *Message Extension* too: `{"state": "pending"}` until it ends, and the server asks again, 100 milliseconds later and up to a second; then `checked`, with a report for each KMS, `no connections`, or `invalid` and why |
 
@@ -253,8 +254,9 @@ policies/
 - **`status.json`**: what the server knows now (below), rewritten whole
   within a second of each change.
 - **`checks/`**: the questions of the command `check` and their answers,
-  for as long as they last. A file there that is no question is removed
-  with a line in the log, and one left for two hours is removed too.
+  for as long as they last. A question (`*.question.json`) that cannot be
+  read is removed with a line in the log; any other file left there for two
+  hours is removed too.
 
 A version is **in force** if it is the last of its policy and not
 deprecated, **deprecated** if it is the last and says so, and
