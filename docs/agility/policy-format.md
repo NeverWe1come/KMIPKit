@@ -420,7 +420,9 @@ an attacker who controls the folder or the server could put back, is
 refused. Raise `serial` with every version. The store remembers the serial
 in force while it runs. A program that starts again takes the signed
 version it finds, unless it keeps its serials in a file of its own
-(`remember_serials` in Rust): then it takes only the version it had, or a
+(`remember_serials` in Rust; a version is put in force once its serial is
+written there, and while it cannot be, the policies count as unavailable):
+then it takes only the version it had, or a
 later one, and a policy it applied is not dropped because its file or its
 object is gone: the source counts as unavailable until it is given again,
 unless its last version taken was a deprecation. Off by default, since the library writes no file it was not

@@ -1126,3 +1126,24 @@ fn a_rotate_name_is_set_and_filled_in_as_the_version_writes_it() {
     // Object Group is not in 3.0, and 2.1 has both.
     Policy::from_yaml(&recipe.replace("Rotate", "Object Group: g, Rotate")).unwrap();
 }
+
+#[test]
+fn a_deprecated_policy_takes_no_floor_with_it() {
+    let floor = "format: 1\nname: floor\nrules:\n  - rule: no-des\n    field: Cryptographic Algorithm\n    deny: DES\n";
+    let floor = Policy::from_yaml(floor).unwrap();
+    let outside = Policy::from_yaml("format: 1\nname: payments\ndeprecated: true\n").unwrap();
+    let guard = Guard::new(outside.under(&floor).unwrap(), Mode::Enforce);
+    assert_eq!(guard.policies()[0].name(), "floor");
+    let item = RequestBatchItem::new(
+        Operation::Create,
+        vec![Ttlv::structure(
+            Tag::Attributes,
+            vec![Ttlv::new(
+                Tag::CryptographicAlgorithm,
+                Value::Enumeration(CryptographicAlgorithm::Des.value()),
+            )],
+        )],
+    );
+    let message = RequestMessage::new(Version::V2_1, vec![item]);
+    assert!(matches!(guard.decide(&message), Verdict::Refuse(_)));
+}

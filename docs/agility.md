@@ -450,7 +450,8 @@ gives the program, all applied at once
   out of the set: its rules no longer apply and its recipes are gone. The
   store keeps its name and serial, so an older version cannot bring it
   back if it is signed. A later version without the mark restores it. A
-  deprecated policy given to a guard by hand is not applied either.
+  deprecated policy given to a guard by hand is not applied either; put
+  under a floor first (`Policy::under` in Rust), it leaves the floor in force.
 - **Taken away**: a policy a central server no longer gives the program is
   no longer applied. With signatures, only a signed deprecation takes one
   away: the store keeps it and reports it, and, if it remembers its
@@ -487,7 +488,8 @@ policy, or a KMS's every *Opaque Object* would be read.
   one is reported once, and the previous one stays. It is tried again when
   another policy of the set changes, since it may have been refused for that
   one: a recipe can move from one policy to another, whichever of the two
-  versions comes first. Versions that only go together go in together.
+  versions comes first. Versions that only go together go in together. A
+  request never sees half of a refresh: the guards get all it changed at once.
 - **A local floor**, a policy of the program's own, is put under every
   policy of the store: its rules come first and always apply, so no policy
   from outside can lower it, and a policy whose recipes break it is
@@ -500,7 +502,8 @@ policy, or a KMS's every *Opaque Object* would be read.
   policy's last line ([its format](agility/policy-format.md#signed-policies)).
   Trusting two keys at once lets the signing key be changed.
 - **When the policies cannot be had** (the folder or the server cannot be
-  read, the folder holds none, or two objects have one name; from a
+  read, the folder holds none, two objects have one name, or the server says
+  it found more objects than it gave; from a
   folder, also a policy whose file is gone or cannot be read, or that two
   files say), the store keeps the last valid ones in force, by default, or
   refuses every request until they are back. Either way it is reported, when it starts and when it ends: never "no

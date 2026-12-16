@@ -102,7 +102,7 @@ kmipkit-agility-server check next.yaml --cn 'pay-*' --state /var/lib/kmipkit
 | Command | What it does | Exit code |
 |---|---|---|
 | `validate --folder <f> [--clients <file>] [--trusted <key>]... [--state <s>]` | Checks the folder as the server would publish it: each file (format, names, rules, recipes, and the signature with `--trusted`), two files with one `name:`, `clients.yaml` and that each policy it names exists, each set of policies it gives a program (two recipes of one name, a recipe another policy refuses), and, with `--state`, that no serial goes below the one published last. It writes nothing, not even in `--state`. One line per mistake, as a compiler writes them (`policies/payments.yaml:14:17: rules[0].deny: "ECD" is not a value of ...`): for CI, before publishing | 0 if all is valid, 1 if not |
-| `deprecate <policy> --folder <f> [--sign-with <key>]` | Writes a new version of the file whose `name:` is the policy: `serial` raised by one (refused at the largest serial there is), `deprecated: true` added; its rules and recipes stay. A signed file is signed again with `--sign-with`, which it then needs. Written whole; the server in force sees it at its next read | 0, or 2 with why |
+| `deprecate <policy> --folder <f> [--sign-with <key>]` | Writes a new version of the file whose `name:` is the policy: `serial` raised by one (refused at the largest serial there is), `deprecated: true` added; its rules and recipes stay. A signed file is signed again with `--sign-with`, which it then needs: the key that signed it, since what the file says is checked against its signature first. With `--sign-with`, a file not signed by that key, or changed since, is refused: read it, and sign it yourself if it is right. Written whole; the server in force sees it at its next read | 0, or 2 with why |
 | `restore <policy> --folder <f> [--sign-with <key>]` | The same, taking `deprecated` away | 0, or 2 with why |
 | `status (--state <s> \| --folder <f>)` | Shows what the running server knows (its `status.json`): each policy, each program and where it stands with each policy it is given, and what is wrong | 1 if a version or a program was refused, or something is wrong: ready for an alarm |
 | `check <file.yaml> --cn <pattern> (--state <s> \| --folder <f>) [--wait <seconds>]` | Has the running server ask the programs whose Common Name matches the pattern (`*` for any text) whether their KMSs can make the keys of the policy ([below](#asking-what-the-kmss-can-do)). `--wait` is how long to wait for them: 30 seconds by default, an hour at most | 0 if every program asked answered and no answer is *no*; 1 if not, if no program matches, or if no server runs; 2 if the policy is not valid |
@@ -248,6 +248,8 @@ policies/
   included, named by its serial and the start of its SHA-256. Plain
   files: open them, compare them, copy them. Nothing is removed from it;
   whoever administers the server prunes it if it grows.
+- A version that cannot be written there is **not published**: the last one
+  stays, the log and `status` say why, and it is tried again at each read.
 - **`journal.jsonl`**: a line for each version published: when, the
   policy, the version, its serial, whether it is a deprecation, and the
   file it came from. The server reads it at start to know the last

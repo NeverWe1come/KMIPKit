@@ -183,6 +183,24 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- A store gives its guards all a refresh changed at once, and looks at the
+  first set whole: the order of its policies does not matter. `validate`
+  puts them together by name too, as a program does.
+- `StoreBuilder::remember_serials`: a version whose serial cannot be written
+  is not put in force, and is tried again; the policies are `Unavailable`
+  until then, or the first guard fails.
+- A store that reads a KMIP server takes no policy away for a *Locate* that
+  gave less than it found, reads the list again if a policy went while it was
+  read (it said the policies could not be had), and reads its set again when a
+  central server that refused it talks to it.
+- `Policy::under` of a deprecated policy gives the floor, in force.
+- The central server does not publish a version it could not keep in its state
+  folder, starts with a journal cut inside a character, and never answers that
+  a version being replaced does not exist.
+- `deprecate` and `restore` with a signing key refuse a file that key did not
+  sign, or changed since, and a new version over the size limit.
+- A file written whole has a file of its own beside it: two writers at once
+  do not spoil each other's.
 Found in review before the first release:
 
 - Assignments (`clients.yaml`) that name a policy whose file cannot be

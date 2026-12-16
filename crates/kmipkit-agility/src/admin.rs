@@ -29,20 +29,25 @@ pub(crate) type Published = HashMap<String, (u64, String)>;
 /// its version is recorded again when it is published again.
 pub(crate) fn read_journal(state: &Path, repair: bool) -> Result<Published, String> {
     let path = state.join(JOURNAL);
-    let mut text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
+    let mut bytes = match std::fs::read(&path) {
+        Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(HashMap::new()),
         Err(error) => return Err(format!("{}: {error}", path.display())),
     };
-    if !text.is_empty() && !text.ends_with('\n') {
-        let whole = text.rfind('\n').map_or(0, |end| end + 1);
-        text.truncate(whole);
+    // Before the text: the line may be cut inside a character.
+    let whole = bytes
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |end| end + 1);
+    if whole < bytes.len() {
+        bytes.truncate(whole);
         if repair {
             log::warn!(target: crate::LOG_TARGET, "{}: its last line was cut short; it is taken away", path.display());
-            write_whole(&path, text.as_bytes())
-                .map_err(|error| format!("{}: {error}", path.display()))?;
+            write_whole(&path, &bytes).map_err(|error| format!("{}: {error}", path.display()))?;
         }
     }
+    let text =
+        String::from_utf8(bytes).map_err(|_| format!("{}: not UTF-8 text", path.display()))?;
     let mut last = HashMap::new();
     for (index, line) in text.lines().enumerate() {
         if line.trim().is_empty() {
@@ -108,7 +113,14 @@ pub(crate) fn record(state: &Path, entry: &Entry<'_>) -> std::io::Result<()> {
         .create(true)
         .append(true)
         .open(state.join(JOURNAL))?;
-    writeln!(journal, "{line}")
+    let length = journal.metadata()?.len();
+    journal
+        .write_all(format!("{line}\n").as_bytes())
+        .and_then(|()| journal.sync_all())
+        .inspect_err(|_| {
+            // Half a line would spoil the next one.
+            let _ = journal.set_len(length);
+        })
 }
 
 /// Where the history keeps the version `version` (its *Unique
@@ -138,17 +150,22 @@ pub(crate) fn file_name(name: &str) -> String {
 }
 
 /// Writes `bytes` to `path` whole: to a file beside it, then renamed. The
-/// file beside it is always a new one: others may be able to write in the
-/// folder, and a link left there would have its target overwritten.
+/// file beside it is always a new one, with a name of its own: another may
+/// be writing the same file, and a link left there would have its target
+/// overwritten.
 pub(crate) fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut random = [0u8; 8];
+    openssl::rand::rand_bytes(&mut random)?;
     let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".new");
-    match std::fs::remove_file(&temporary) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
-        _ => {}
-    }
-    std::fs::File::create_new(&temporary)?.write_all(bytes)?;
-    std::fs::rename(&temporary, path)
+    temporary.push(format!(".{}.new", crate::store::hex(&random)));
+    let mut file = std::fs::File::create_new(&temporary)?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    written
+        .and_then(|()| std::fs::rename(&temporary, path))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&temporary);
+        })
 }
 
 /// Checks a folder of policies as a central server would publish it,
@@ -326,7 +343,10 @@ fn located(problem: &Problem) -> String {
 /// with `deprecated: true` and its `serial` raised by one, written whole.
 /// Its rules and recipes stay in the file, so that [`restore`] brings it
 /// back as it was. A signed file is signed again with `signing`, which is
-/// then required. Returns the file written.
+/// then required, and must be the key that signed it: what it says is
+/// checked before it is signed again. Given `signing`, a file that is not
+/// signed by it is refused: whoever can change the file could have taken its
+/// signature away. Returns the file written.
 pub fn deprecate(
     folder: impl AsRef<Path>,
     name: &str,
@@ -372,6 +392,14 @@ fn mark(
         return Err(format!(
             "{path} is signed: give the signing key (--sign-with) to sign the new version"
         ));
+    }
+    if let Some(signing) = signing {
+        let key = signing.trusted().map_err(|error| error.to_string())?;
+        crate::signature::verified(text, &[key]).map_err(|why| {
+            format!(
+                "{path}: {why}; it is not signed again: read what it says, and sign it yourself (SigningKey::sign) if it is right"
+            )
+        })?;
     }
     let policy = Policy::from_yaml(body).map_err(|error| format!("{path}: {error}"))?;
     if policy.deprecated() == deprecated {
@@ -429,6 +457,9 @@ fn mark(
             .sign_again(&new, digest)
             .map_err(|error| error.to_string())?;
     }
+    // The signature counts too: a server would not read it.
+    crate::yaml::check_size(new.len())
+        .map_err(|problem| format!("{path}: the new version cannot be written: {problem}"))?;
     write_whole(&file.path, new.as_bytes()).map_err(|error| format!("{path}: {error}"))?;
     Ok(file.path.clone())
 }

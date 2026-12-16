@@ -253,13 +253,11 @@ fn a_policy_no_longer_assigned_is_withdrawn_or_with_signatures_kept() {
     store.on_change(move |change| {
         let _ = sender.send((change.policy.clone(), change.kind));
     });
-    eventually("the store listens", || {
-        server
-            .clients()
-            .iter()
-            .any(|client| client.listening)
-            .then_some(())
-    });
+    // Each was sent to it once: what changes from here on is told apart.
+    for name in ["billing", "payments"] {
+        let version = version_of(&server, name);
+        eventually("the answer", || answered(&server, &version));
+    }
     // No longer given to it: told (Notify), and it reads its set again.
     everyone(&folder, &["payments"]);
     server.refresh();

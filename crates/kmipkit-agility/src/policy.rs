@@ -315,7 +315,9 @@ impl Policy {
     /// This policy under `floor`: the floor's rules come first and are
     /// always applied, so no rule of this policy can lower them; then this
     /// policy's own. The floor's recipes are not used. Its rules keep their
-    /// names with `floor/` before them. Fails if a recipe of this policy
+    /// names with `floor/` before them. A policy that says `deprecated: true`
+    /// is not applied, but the floor is: it gives the floor alone, with its
+    /// name, in force. Fails if a recipe of this policy
     /// breaks a rule of the floor, or if a rule of this policy has a name
     /// that starts with `floor/`.
     pub fn under(&self, floor: &Policy) -> Result<Policy, Problem> {
@@ -330,21 +332,31 @@ impl Policy {
                 ),
             });
         }
+        // Who the rules are of, once merged.
+        let owner = if self.deprecated { floor } else { self };
         let mut rules: Vec<Rule> = floor
             .rules
             .iter()
             .map(|rule| Rule {
                 id: format!("floor/{}", rule.id),
-                owner: self.name.clone(),
+                owner: owner.name.clone(),
                 ..rule.clone()
             })
             .collect();
+        if self.deprecated {
+            return Ok(Policy {
+                deprecated: false,
+                recipes: Vec::new(),
+                rules,
+                ..floor.clone()
+            });
+        }
         rules.extend(self.rules.iter().cloned());
         let policy = Policy {
             name: self.name.clone(),
             version: self.version.clone(),
             serial: self.serial,
-            deprecated: self.deprecated,
+            deprecated: false,
             recipes: self.recipes.clone(),
             rules,
         };
@@ -367,7 +379,8 @@ fn version_of(text: &str) -> String {
 }
 
 /// The policies of a set in force at once (decision 0037), as one: the
-/// floor's rules first, then each policy's, in the order given; a request
+/// floor's rules first, then each policy's, by name, so that whoever combines
+/// them gets the same; a request
 /// must pass them all, and the first `fill` of a field wins. The recipes
 /// are those of every policy, each checked against every rule. Fails if
 /// two policies have a recipe of the same name, if a recipe breaks a rule
@@ -379,6 +392,8 @@ pub(crate) fn combine(members: &[&Policy], floor: Option<&Policy>) -> Result<Pol
         key: String::new(),
         message,
     };
+    let mut members = members.to_vec();
+    members.sort_by(|a, b| a.name.cmp(&b.name));
     let mut combined = Policy {
         name: members
             .iter()

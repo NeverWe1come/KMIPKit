@@ -441,7 +441,9 @@ impl State {
             if let [file] = files[..] {
                 if let Some(published) = self.read_policy(name, &file.path, &file.bytes) {
                     changed.push(published.name.clone());
-                    let replaced = lock(&self.policies).insert(name.to_string(), published);
+                    // Both under one lock: a client never finds neither.
+                    let mut policies = lock(&self.policies);
+                    let replaced = policies.insert(name.to_string(), published);
                     self.retire(replaced);
                 }
                 continue;
@@ -492,22 +494,14 @@ impl State {
                 lock(&self.policies).insert(name, published);
             }
         }
-        let gone: Vec<Published> = {
-            let mut policies = lock(&self.policies);
-            let gone = policies
-                .values()
-                .filter(|published| {
-                    !seen.contains(&published.name) && !named.contains(&published.name)
-                })
-                .cloned()
-                .collect();
-            policies.retain(|name, _| seen.contains(name) || named.contains(name));
-            gone
-        };
-        for published in gone {
-            log::info!(target: LOG_TARGET, "policy {:?}: its file is gone; no program is given it", published.name);
-            self.retire(Some(published));
-        }
+        lock(&self.policies).retain(|name, published| {
+            let given = seen.contains(name) || named.contains(name);
+            if !given {
+                log::info!(target: LOG_TARGET, "policy {name:?}: its file is gone; no program is given it");
+                self.retire(Some(published.clone()));
+            }
+            given
+        });
         changed
     }
 
@@ -653,7 +647,6 @@ impl State {
                 return None;
             }
         };
-        self.mended(name);
         let published = Published {
             name: name.to_string(),
             serial: policy.serial(),
@@ -676,11 +669,22 @@ impl State {
                 file: path,
                 text: bytes,
             };
+            // Not published until it is kept: after a restart, an older one
+            // could take its place. Tried again at each reading.
             if let Err(error) = admin::record(&self.state, &entry) {
-                log::error!(target: LOG_TARGET, "policy {name:?}: version {} could not be kept in {}: {error}", published.id, self.state.display());
+                let why = format!(
+                    "version {} could not be kept in {}: {error}",
+                    published.id,
+                    self.state.display()
+                );
+                self.left_out(name, why.clone(), || {
+                    format!("policy {name:?}: {why}; not published")
+                });
+                return None;
             }
             lock(&self.journal).insert(name.to_string(), (published.serial, published.id.clone()));
         }
+        self.mended(name);
         let what = if published.deprecated {
             "deprecated"
         } else {
@@ -988,7 +992,10 @@ impl CentralBuilder {
         // Only once the server can start: what is published stays in the
         // history, and no other version with its serial is taken.
         state.read_folder();
-        if let Err(why) = state.read_clients() {
+        if let Err(mut why) = state.read_clients() {
+            for problem in lock(&state.problems).values() {
+                why.push_str(&format!("; {problem}"));
+            }
             return Err(invalid(why, names));
         }
         let mut threads: Vec<JoinHandle<()>> = vec![{

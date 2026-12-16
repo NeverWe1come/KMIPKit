@@ -376,3 +376,73 @@ fn a_version_refused_does_not_go_in_once_its_file_is_gone() {
     write(&folder, "a", &with_recipe("a", 1, "RC4", "shared"));
     assert_eq!(kinds(&store), [("a".to_string(), ChangeKind::Applied)]);
 }
+
+/// A policy `name` with `recipes` and `rules` as written.
+fn written(name: &str, recipes: &str, rules: &str) -> String {
+    format!("format: 1\nname: {name}\n{recipes}{rules}")
+}
+
+/// What fills the length in with `bits`.
+fn fills(bits: u32) -> String {
+    format!(
+        "rules:\n  - rule: length\n    operations: [Create]\n    field: Cryptographic Length\n    fill: {bits}\n"
+    )
+}
+
+const RECIPE: &str = "recipes:
+  dek:
+    object_type: Symmetric Key
+    attributes:
+      Cryptographic Algorithm: AES
+";
+
+#[test]
+fn the_first_read_looks_at_the_whole_set() {
+    let folder = folder("whole-set");
+    // a requires what only c fills in the recipe of b.
+    write(
+        &folder,
+        "a",
+        &written(
+            "a",
+            "",
+            "rules:\n  - rule: length\n    operations: [Create]\n    field: Cryptographic Length\n    require: true\n",
+        ),
+    );
+    write(&folder, "b", &written("b", RECIPE, ""));
+    write(&folder, "c", &written("c", "", &fills(256)));
+    let store = Store::builder(Source::folder(&folder)).build();
+    assert_eq!(store.guard(Mode::Enforce).unwrap().policies().len(), 3);
+}
+
+#[test]
+fn a_refresh_changes_the_guards_once() {
+    let folder = folder("at-once");
+    let bans = |a: &str, b: &str| {
+        write(&folder, "a", &policy("a", 1, a, ""));
+        write(&folder, "b", &policy("b", 1, b, ""));
+    };
+    bans("DES, RC4", "DES");
+    let store = Store::builder(Source::folder(&folder)).build();
+    let guard = store.guard(Mode::Enforce).unwrap();
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let asking = scope.spawn(|| {
+            let mut sent = 0;
+            while !done.load(std::sync::atomic::Ordering::SeqCst) {
+                sent += u32::from(refusal(&guard, CryptographicAlgorithm::Rc4).is_none());
+            }
+            sent
+        });
+        // The ban goes from one policy to the other, and back.
+        for round in 0..100 {
+            match round % 2 {
+                0 => bans("DES", "DES, RC4"),
+                _ => bans("DES, RC4", "DES"),
+            }
+            assert_eq!(store.refresh().len(), 2);
+        }
+        done.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(asking.join().unwrap(), 0);
+    });
+}

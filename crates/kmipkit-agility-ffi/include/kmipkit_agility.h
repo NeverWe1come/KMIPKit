@@ -2155,8 +2155,10 @@ kmip_status kmip_agility_validate(
  * Deprecates the policy `name` of `folder`: a new version of its file,
  * with `deprecated: true` and its serial raised by one; its rules and
  * recipes stay. A signed file is signed again with `signing`, then
- * required (null otherwise). `written`, if not null, receives the path of
- * the file, for the caller to free with kmip_agility_string_free.
+ * required (null otherwise), and the key that signed it: with `signing`, a
+ * file not signed by it, or changed since, is refused. `written`, if not
+ * null, receives the path of the file, for the caller to free with
+ * kmip_agility_string_free.
  */
 kmip_status kmip_agility_deprecate(
     const char *folder,

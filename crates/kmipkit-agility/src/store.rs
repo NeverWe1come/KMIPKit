@@ -10,9 +10,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use kmipkit::protocol::Identifier;
 use kmipkit::protocol::attributes::Attribute;
 use kmipkit::protocol::objects::ManagedObject;
-use kmipkit::spec::{ObjectType, Tag};
+use kmipkit::protocol::operations::LocateResponse;
+use kmipkit::spec::{ObjectType, ResultReason, Tag};
 use kmipkit::{Client, Error};
 
 use crate::check::Checks;
@@ -182,7 +184,7 @@ impl Source {
                 if names.is_empty() && !*listen {
                     return Err("Source::kmip names no policy: it reads the policies it is given the names of".into());
                 }
-                let read = |client: &mut Client| -> Result<Listing, (String, bool)> {
+                let once = |client: &mut Client| -> Result<Listing, Failed> {
                     let names = if names.is_empty() {
                         given(client)?
                     } else {
@@ -195,6 +197,18 @@ impl Source {
                     }
                     Ok(listing)
                 };
+                let read = |client: &mut Client| {
+                    let mut result = once(client);
+                    // What a central server gives may change between its list
+                    // and the reading of it: the list is read again.
+                    for _ in 0..2 {
+                        if !*listen || !matches!(result, Err(Failed::Gone(_))) {
+                            break;
+                        }
+                        result = once(client);
+                    }
+                    result
+                };
                 let mut slot = client
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -205,21 +219,21 @@ impl Source {
                     ));
                 }
                 let mut result = read(slot.as_mut().expect("just set"));
-                if reused && let Err((_, true)) = &result {
+                if reused && let Err(Failed::Broken(_)) = &result {
                     // Servers close connections left idle: once more, on a
                     // new one, before saying the policies cannot be had.
                     *slot = None;
                     let client = connect().map_err(|error| format!("cannot connect: {error}"))?;
                     result = read(slot.insert(Box::new(client)));
                 }
-                if let Err((error, broken)) = &result
-                    && *broken
-                {
-                    // Connect again at the next refresh.
-                    *slot = None;
-                    return Err(error.clone());
-                }
-                result.map_err(|(error, _)| error)
+                result.map_err(|failed| match failed {
+                    Failed::Broken(error) => {
+                        // Connect again at the next refresh.
+                        *slot = None;
+                        error
+                    }
+                    Failed::Gone(error) | Failed::Answer(error) => error,
+                })
             }
         }
     }
@@ -241,26 +255,59 @@ enum Fetched {
     New(String, String),
 }
 
+/// Why a policy could not be read from a KMIP server.
+enum Failed {
+    /// Not an answer: the connection is not to be used again.
+    Broken(String),
+    /// The server does not have the object.
+    Gone(String),
+    /// Any other answer, the server's or the program's hook.
+    Answer(String),
+}
+
+impl Failed {
+    /// The request `what` failed with `error`.
+    fn of(what: &str, error: Error) -> Failed {
+        let why = format!("{what}: {error}");
+        match error {
+            Error::Server {
+                reason: Some(reason),
+                ..
+            } if reason.known() == Some(ResultReason::ItemNotFound) => Failed::Gone(why),
+            Error::Server { .. } | Error::Refused(_) => Failed::Answer(why),
+            _ => Failed::Broken(why),
+        }
+    }
+}
+
+/// What a *Locate* found, if the server gave all of it: a policy missing
+/// from a part would pass for one taken away.
+fn located(found: LocateResponse) -> Result<Vec<Identifier>, Failed> {
+    let given = found.unique_identifiers.len();
+    match found.located_items {
+        Some(all) if usize::try_from(all).map_or(true, |all| all > given) => Err(Failed::Answer(
+            format!("Locate: the server says it found {all} objects, and gave {given}"),
+        )),
+        _ => Ok(found.unique_identifiers),
+    }
+}
+
 /// The names of the policies a central server gives this program: the
 /// *Name* of each *Opaque Object* its *Locate* finds.
-fn given(client: &mut Client) -> Result<Vec<String>, (String, bool)> {
-    let failed = |what: &str, error: Error| {
-        let broken = !matches!(error, Error::Server { .. } | Error::Refused(_));
-        (format!("{what}: {error}"), broken)
-    };
+fn given(client: &mut Client) -> Result<Vec<String>, Failed> {
     let found = client
         .locate()
         .attribute(Attribute::ObjectType(ObjectType::OpaqueObject.into()))
         .send()
-        .map_err(|error| failed("Locate", error))?
-        .unique_identifiers;
+        .map_err(|error| Failed::of("Locate", error))
+        .and_then(located)?;
     let mut names = Vec::new();
     for id in found {
         let attributes = client
             .get_attributes(&id)
             .attribute(Tag::Name)
             .send()
-            .map_err(|error| failed("Get Attributes", error))?
+            .map_err(|error| Failed::of("Get Attributes", error))?
             .attributes;
         let name = attributes.iter().find_map(|attribute| match attribute {
             Attribute::Name(name) => Some(name.value.clone()),
@@ -269,39 +316,29 @@ fn given(client: &mut Client) -> Result<Vec<String>, (String, bool)> {
         match name {
             Some(name) if !names.contains(&name) => names.push(name),
             Some(_) => {}
-            None => return Err((format!("the object {id} has no Name"), false)),
+            None => return Err(Failed::Answer(format!("the object {id} has no Name"))),
         }
     }
     Ok(names)
 }
 
-/// The policy `name` from a KMIP server; the error says whether the
-/// connection is worth dropping.
-fn from_kmip(client: &mut Client, name: &str, held: &[String]) -> Result<Fetched, (String, bool)> {
-    let failed = |what: &str, error: Error| {
-        // Anything but an answer, the server's or the program's hook, may
-        // have left the connection unusable.
-        let broken = !matches!(error, Error::Server { .. } | Error::Refused(_));
-        (format!("{what}: {error}"), broken)
-    };
+/// The policy `name` from a KMIP server.
+fn from_kmip(client: &mut Client, name: &str, held: &[String]) -> Result<Fetched, Failed> {
     let found = client
         .locate()
         .attribute(Attribute::ObjectType(ObjectType::OpaqueObject.into()))
         .name(name)
         .send()
-        .map_err(|error| failed("Locate", error))?
-        .unique_identifiers;
+        .map_err(|error| Failed::of("Locate", error))
+        .and_then(located)?;
     let id = match &found[..] {
         [id] => id.clone(),
-        [] => return Err((format!("no object is named {name:?}"), false)),
+        [] => return Err(Failed::Gone(format!("no object is named {name:?}"))),
         more => {
-            return Err((
-                format!(
-                    "{} objects are named {name:?}: names are unique on a server that follows KMIP, and the store reads only one",
-                    more.len()
-                ),
-                false,
-            ));
+            return Err(Failed::Answer(format!(
+                "{} objects are named {name:?}: names are unique on a server that follows KMIP, and the store reads only one",
+                more.len()
+            )));
         }
     };
     // A server that cannot give these is read in full instead.
@@ -320,31 +357,25 @@ fn from_kmip(client: &mut Client, name: &str, held: &[String]) -> Result<Fetched
     let object = client
         .get(&id)
         .send()
-        .map_err(|error| failed("Get", error))?
+        .map_err(|error| Failed::of("Get", error))?
         .object;
     let ManagedObject::OpaqueObject(object) = object else {
-        return Err((
-            format!("the object named {name:?} ({id}) is not an Opaque Object"),
-            false,
-        ));
+        return Err(Failed::Answer(format!(
+            "the object named {name:?} ({id}) is not an Opaque Object"
+        )));
     };
     let bytes = &object.opaque_data_value[..];
     if bytes.len() > MAX_BYTES {
-        return Err((
-            format!("the object named {name:?} is over {MAX_BYTES} bytes"),
-            false,
-        ));
+        return Err(Failed::Answer(format!(
+            "the object named {name:?} is over {MAX_BYTES} bytes"
+        )));
     }
     let fingerprint = kept.unwrap_or_else(|| value_fingerprint(&id.to_string(), bytes));
     if held.contains(&fingerprint) {
         return Ok(Fetched::Held(fingerprint));
     }
-    let text = String::from_utf8(bytes.to_vec()).map_err(|_| {
-        (
-            format!("the object named {name:?} is not UTF-8 text"),
-            false,
-        )
-    })?;
+    let text = String::from_utf8(bytes.to_vec())
+        .map_err(|_| Failed::Answer(format!("the object named {name:?} is not UTF-8 text")))?;
     Ok(Fetched::New(fingerprint, text))
 }
 
@@ -480,6 +511,7 @@ type Listener = Arc<dyn Fn(&Change) + Send + Sync>;
 pub const SHORTEST_INTERVAL: Duration = Duration::from_millis(10);
 
 /// A policy of the store's set: the version in force, deprecated or not.
+#[derive(Clone)]
 struct Member {
     name: String,
     policy: Arc<Policy>,
@@ -491,7 +523,7 @@ struct Member {
 }
 
 /// The policies of a store, and the guards they are in force in.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Set {
     /// Whether the source was read whole once: the first guard reads it.
     read: bool,
@@ -524,6 +556,15 @@ struct Set {
 type Remembered = (u64, String, bool);
 
 impl Set {
+    /// The set as it is, without its guards: what [`Shared::commit`] goes
+    /// back to.
+    fn before(&mut self) -> Set {
+        let guards = std::mem::take(&mut self.guards);
+        let before = self.clone();
+        self.guards = guards;
+        before
+    }
+
     /// The policies held that are deprecated.
     fn deprecated(&self) -> Vec<Arc<Policy>> {
         self.members
@@ -662,24 +703,9 @@ impl Shared {
         sha256(signed.unwrap_or(text))
     }
 
-    /// The policy in `text`, given as `name`, if it can be put in the set:
-    /// valid, signed if the store wants it, later than the version in
-    /// force (or than the one remembered) if signed, and at peace with the
-    /// other policies and the floor.
-    fn candidate(
-        &self,
-        set: &Set,
-        name: &str,
-        text: &str,
-        content: &str,
-    ) -> Result<Policy, PolicyError> {
-        let policy = self.version(set, name, text, content)?;
-        self.fits(set, &[&policy])?;
-        Ok(policy)
-    }
-
-    /// [`candidate`](Shared::candidate), without looking at the other
-    /// policies.
+    /// The policy in `text`, given as `name`, if it can be put in the set as
+    /// far as it goes alone: valid, signed if the store wants it, and later
+    /// than the version in force (or than the one remembered) if signed.
     fn version(
         &self,
         set: &Set,
@@ -747,10 +773,27 @@ impl Shared {
             .filter(|member| new.iter().all(|new| new.name() != member.name()))
             .collect();
         members.extend(new.iter().filter(|new| !new.deprecated()));
-        members.sort_by(|a, b| a.name().cmp(b.name()));
         combine(&members, self.floor.as_ref())
             .map(drop)
             .map_err(PolicyError::Invalid)
+    }
+
+    /// Puts `versions` (each its policy, content and fingerprint) in the set,
+    /// all or none: whether they go together is asked once they are all
+    /// there, so their order does not matter.
+    fn put_together(
+        &self,
+        set: &mut Set,
+        versions: Vec<(Policy, String, String)>,
+    ) -> Result<Vec<Change>, PolicyError> {
+        let policies: Vec<&Policy> = versions.iter().map(|(policy, ..)| policy).collect();
+        self.fits(set, &policies)?;
+        let changes = versions
+            .into_iter()
+            .map(|(policy, content, fingerprint)| self.put(set, policy, content, fingerprint))
+            .collect();
+        self.recombine(set);
+        Ok(changes)
     }
 
     /// Takes the policies `gone` out of the set, all at once or, if the rest
@@ -794,8 +837,7 @@ impl Shared {
     }
 
     /// Keeps `serial` as the highest taken of `name`, if the store remembers
-    /// serials. The file is written once the first read is whole: if it
-    /// fails, nothing of it was taken.
+    /// serials: [`commit`](Shared::commit) writes them.
     fn remember(&self, set: &mut Set, name: &str, policy: &Policy, content: &str) {
         let serial = policy.serial();
         if self.serials.is_none()
@@ -811,24 +853,9 @@ impl Shared {
             name.to_string(),
             (serial, content.to_string(), policy.deprecated()),
         );
-        if set.read {
-            self.save(set);
-        }
     }
 
-    /// Writes the serials remembered in their file, if there are any. A file
-    /// that cannot be written is logged: the policies are in force all the
-    /// same.
-    fn save(&self, set: &Set) {
-        if let Some(path) = &self.serials
-            && !set.remembered.is_empty()
-            && let Err(error) = save_serials(path, &set.remembered)
-        {
-            log::error!(target: LOG_TARGET, "the serials cannot be kept in {}: {error}; a restart may take an older signed version", path.display());
-        }
-    }
-
-    /// Puts the members in force in the guards, as one.
+    /// Works out the members in force as one.
     fn recombine(&self, set: &mut Set) {
         let in_force: Vec<Arc<Policy>> = set
             .members
@@ -839,14 +866,8 @@ impl Shared {
         let members: Vec<&Policy> = in_force.iter().map(AsRef::as_ref).collect();
         match combine(&members, self.floor.as_ref()) {
             Ok(combined) => {
-                let combined = Arc::new(combined);
-                let deprecated = set.deprecated();
-                set.guards.retain(Guard::in_use);
-                for guard in &set.guards {
-                    guard.set_set(in_force.clone(), Arc::clone(&combined), deprecated.clone());
-                }
                 set.in_force = in_force;
-                set.combined = Some(combined);
+                set.combined = Some(Arc::new(combined));
             }
             // Each version was checked with the others before it went in.
             Err(problem) => {
@@ -855,20 +876,49 @@ impl Shared {
         }
     }
 
+    /// Puts what changed in the set since `before` in force in the guards,
+    /// at once, when the serials taken are in their file. If they cannot be
+    /// kept there, the set is `before` again, and the error says why: a
+    /// version in force and not remembered could be taken back by an older
+    /// one after a restart.
+    fn commit(&self, set: &mut Set, before: Set) -> Result<(), String> {
+        if let Some(path) = &self.serials
+            && set.remembered != before.remembered
+            && let Err(error) = save_serials(path, &set.remembered)
+        {
+            let guards = std::mem::take(&mut set.guards);
+            *set = Set { guards, ..before };
+            return Err(format!(
+                "the serials cannot be kept in {}: {error}; no new version is put in force without them",
+                path.display()
+            ));
+        }
+        let same = match (&set.combined, &before.combined) {
+            (Some(now), Some(before)) => Arc::ptr_eq(now, before),
+            (now, _) => now.is_none(),
+        };
+        if !same && let Some(combined) = &set.combined {
+            let deprecated = set.deprecated();
+            set.guards.retain(Guard::in_use);
+            for guard in &set.guards {
+                guard.set_set(
+                    set.in_force.clone(),
+                    Arc::clone(combined),
+                    deprecated.clone(),
+                );
+            }
+        }
+        Ok(())
+    }
+
     /// What the version `fingerprint` of `name` changes in the set.
-    fn apply(
-        &self,
-        set: &mut Set,
-        name: &str,
-        result: Result<Fetched, String>,
-        strict: bool,
-    ) -> Result<Option<Change>, StoreError> {
-        let change = |kind, message: String| {
-            Ok(Some(Change {
+    fn apply(&self, set: &mut Set, name: &str, result: Result<Fetched, String>) -> Option<Change> {
+        let invalid = |message: String| {
+            Some(Change {
                 policy: name.to_string(),
-                kind,
+                kind: ChangeKind::Invalid,
                 message,
-            }))
+            })
         };
         let in_force = set.member(name).is_some();
         let kept = if in_force {
@@ -878,20 +928,17 @@ impl Shared {
         };
         match result {
             Err(why) => {
-                if strict {
-                    return Err(StoreError::Unavailable(why));
-                }
                 if set
                     .reported
                     .get(name)
                     .is_some_and(|(reported, _)| *reported == why)
                 {
-                    return Ok(None);
+                    return None;
                 }
                 let message = format!("{why}; {kept}");
                 set.reported
                     .insert(name.to_string(), (why, message.clone()));
-                change(ChangeKind::Invalid, message)
+                invalid(message)
             }
             Ok(Fetched::Held(fingerprint)) => {
                 if set
@@ -902,7 +949,7 @@ impl Shared {
                     // is reported again, even the same one.
                     set.reported.remove(name);
                 }
-                Ok(None)
+                None
             }
             Ok(Fetched::New(fingerprint, text)) => {
                 let content = self.content(&text);
@@ -915,24 +962,25 @@ impl Shared {
                 {
                     member.fingerprint = fingerprint;
                     set.reported.remove(name);
-                    return Ok(None);
+                    return None;
                 }
-                match self.candidate(set, name, &text, &content) {
+                let policy = self.version(set, name, &text, &content).and_then(|policy| {
+                    self.fits(set, &[&policy])?;
+                    Ok(policy)
+                });
+                match policy {
                     Err(error) => {
-                        if strict {
-                            return Err(StoreError::Invalid(error));
-                        }
                         let message = format!("{error}; {kept}");
                         set.refused
                             .insert(name.to_string(), (fingerprint.clone(), text));
                         set.reported
                             .insert(name.to_string(), (fingerprint, message.clone()));
-                        change(ChangeKind::Invalid, message)
+                        invalid(message)
                     }
                     Ok(policy) => {
                         let change = self.put(set, policy, content, fingerprint);
                         self.recombine(set);
-                        Ok(Some(change))
+                        Some(change)
                     }
                 }
             }
@@ -940,7 +988,7 @@ impl Shared {
     }
 
     /// Makes `policy` a member of the set, in the place of its version
-    /// before. The guards have it after [`recombine`](Shared::recombine).
+    /// before. The guards have it after [`commit`](Shared::commit).
     fn put(&self, set: &mut Set, policy: Policy, content: String, fingerprint: String) -> Change {
         let name = policy.name().to_string();
         let was_deprecated = set
@@ -998,14 +1046,14 @@ impl Shared {
             let mut gone_in: Vec<Change> = Vec::new();
             for (name, fingerprint, text) in &waiting {
                 let version = Ok(Fetched::New(fingerprint.clone(), text.clone()));
-                let change = self.apply(set, name, version, false).unwrap_or_default();
+                let change = self.apply(set, name, version);
                 gone_in.extend(change.filter(|change| change.kind != ChangeKind::Invalid));
             }
             if gone_in.is_empty() {
                 // shortcut: all that are valid or none, so one that can never
                 // go in keeps out two that need each other; try the subsets
                 // if that is ever seen.
-                let together: Vec<(Policy, String, String)> = waiting
+                let together: Vec<_> = waiting
                     .into_iter()
                     .filter_map(|(name, fingerprint, text)| {
                         let content = self.content(&text);
@@ -1013,12 +1061,8 @@ impl Shared {
                         Some((policy, content, fingerprint))
                     })
                     .collect();
-                let policies: Vec<&Policy> = together.iter().map(|(policy, ..)| policy).collect();
-                if policies.len() > 1 && self.fits(set, &policies).is_ok() {
-                    for (policy, content, fingerprint) in together {
-                        gone_in.push(self.put(set, policy, content, fingerprint));
-                    }
-                    self.recombine(set);
+                if together.len() > 1 {
+                    gone_in = self.put_together(set, together).unwrap_or_default();
                 }
             }
             if gone_in.is_empty() {
@@ -1033,13 +1077,15 @@ impl Shared {
     }
 
     /// What reading the source changes in the set. `strict`, for the first
-    /// read: anything that cannot be had or put in force is an error.
+    /// read: anything that cannot be had or put in force is an error. The
+    /// guards get all of it at once, at the end ([`commit`](Shared::commit)).
     fn update(
         &self,
         set: &mut Set,
         listing: Result<Listing, String>,
         strict: bool,
     ) -> Result<Vec<Change>, StoreError> {
+        let before = set.before();
         let mut changes = Vec::new();
         let listing = match listing {
             Ok(listing) => listing,
@@ -1087,8 +1133,28 @@ impl Shared {
                 )));
             }
         }
-        for (name, result) in listing.policies {
-            changes.extend(self.apply(set, &name, result, strict)?);
+        if strict {
+            let mut versions = Vec::new();
+            for (name, result) in listing.policies {
+                match result.map_err(StoreError::Unavailable)? {
+                    Fetched::New(fingerprint, text) => {
+                        let content = self.content(&text);
+                        let policy = self
+                            .version(set, &name, &text, &content)
+                            .map_err(StoreError::Invalid)?;
+                        versions.push((policy, content, fingerprint));
+                    }
+                    // Nothing is held before the first read.
+                    Fetched::Held(_) => {}
+                }
+            }
+            changes = self
+                .put_together(set, versions)
+                .map_err(StoreError::Invalid)?;
+        } else {
+            for (name, result) in listing.policies {
+                changes.extend(self.apply(set, &name, result));
+            }
         }
         let gone: Vec<String> = set
             .members
@@ -1184,6 +1250,11 @@ impl Shared {
             self.retry(set, &mut changes);
         }
         set.given = given;
+        match self.commit(set, before) {
+            Ok(()) => {}
+            Err(why) if strict => return Err(StoreError::Unavailable(why)),
+            Err(why) => return Ok(self.unavailable(set, why)),
+        }
         if !lost.is_empty() && self.when_unavailable == WhenUnavailable::Refuse {
             changes.extend(self.unavailable(set, lost.join("; ")));
         } else if set.unavailable.take().is_some() {
@@ -1229,6 +1300,11 @@ impl Shared {
         };
         set.unavailable = Some(why);
         vec![change]
+    }
+
+    /// Whether the policies cannot be had now.
+    pub(crate) fn lost(&self) -> bool {
+        lock(&self.set).unavailable.is_some()
     }
 
     /// Whether the store still applies the policy of the central server's
@@ -1278,12 +1354,18 @@ impl Shared {
         {
             return Err(Pushed::Invalid(why.clone()));
         }
-        let change = self
-            .apply(&mut set, name, Ok(Fetched::New(fingerprint, text)), false)
-            .unwrap_or_default();
+        let before = set.before();
+        let change = self.apply(&mut set, name, Ok(Fetched::New(fingerprint, text)));
         let mut changes: Vec<Change> = change.into_iter().collect();
         if !changes.is_empty() {
             self.retry(&mut set, &mut changes);
+        }
+        if let Err(why) = self.commit(&mut set, before) {
+            changes = vec![Change {
+                policy: name.to_string(),
+                kind: ChangeKind::Invalid,
+                message: why,
+            }];
         }
         drop(set);
         drop(reading);
@@ -1409,9 +1491,12 @@ impl StoreBuilder {
     /// is not dropped because it is no longer given: unless its last version
     /// taken was a deprecation, the first guard fails then
     /// ([`StoreError::Unavailable`]). The file is JSON, written whole each
-    /// time a serial rises; a missing file is a first start, and one that
-    /// cannot be read makes the first guard fail. Off by default: the
-    /// library writes no file it was not asked for.
+    /// time a serial rises, before the version is put in force: while it
+    /// cannot be written, the versions in force stay, and the policies are
+    /// [`Unavailable`](ChangeKind::Unavailable). A missing file is a first
+    /// start, and one that cannot be read, or written the first time, makes
+    /// the first guard fail. Off by default: the library writes no file it
+    /// was not asked for.
     pub fn remember_serials(mut self, path: impl Into<PathBuf>) -> StoreBuilder {
         self.serials = Some(path.into());
         self
@@ -1548,8 +1633,6 @@ impl Store {
                 }
             };
             set.read = true;
-            self.shared.save(&set);
-            self.shared.recombine(&mut set);
         }
         let guard = {
             let mut set = lock(&self.shared.set);

@@ -1290,7 +1290,7 @@ policies signed with its private key
 | `signing_key.sign_with(text, Some("sha384"))` | The same with another digest, by the name OpenSSL knows it by, for a key that signs a digest; `None` for one that signs the text itself. |
 | `Policy::from_signed_yaml(text, &keys)` | Reads a signed policy without a store: what is checked is what was signed. Fails with `PolicyError::Invalid` if it is not signed by one of `keys`. |
 | `Store::builder(source).signed_by(key)` | The store asks every policy for a signature of `key` (or of another key given), and takes a new version only if its `serial` is higher than the one in force. |
-| `.remember_serials(path)` | With `signed_by`: keeps the highest serial taken of each policy, and the content of that version, in the JSON file at `path`, written whole (to a file beside it, then renamed) each time a serial rises. A program that starts again takes only the version it had, or a later one, and its first guard fails with `StoreError::Unavailable` if a policy it applied, not deprecated, is no longer given. The file says whether each was deprecated. A missing file is a first start; one that cannot be read makes the first guard fail with `StoreError::Unavailable`. Off by default. |
+| `.remember_serials(path)` | With `signed_by`: keeps the highest serial taken of each policy, and the content of that version, in the JSON file at `path`, written whole (to a file beside it, then renamed) each time a serial rises, before the version is put in force: while it cannot be written, the versions in force stay and the policies are `Unavailable`. A program that starts again takes only the version it had, or a later one, and its first guard fails with `StoreError::Unavailable` if a policy it applied, not deprecated, is no longer given. The file says whether each was deprecated. A missing file is a first start; one that cannot be read, or written the first time, makes the first guard fail with `StoreError::Unavailable`. Off by default. |
 | `policy.serial()` | The policy's `serial`, 0 if it has none. |
 
 A version changed without the private key is refused and the signed one
@@ -1457,7 +1457,7 @@ these functions too:
 | Item | What it is |
 |---|---|
 | `kmipkit_agility::validate(folder, clients, trusted, state)` | Checks a folder as the server would publish it, without the network: each file (and its signature if `trusted` keys are given), two files with one name, the assignments (`clients`: the folder's `clients.yaml` if `None`) and each set of policies they give, and, with the server's `state` folder, that no serial goes down. Returns one line per mistake, as a compiler writes them; none if the folder can be published. It writes nothing. |
-| `kmipkit_agility::deprecate(folder, name, signing)` | Writes a new version of the policy `name`'s file: `serial` raised by one, `deprecated: true`; its rules and recipes stay. A signed file is signed again with `signing` (a `SigningKey`), which it then needs. Returns the file written. |
+| `kmipkit_agility::deprecate(folder, name, signing)` | Writes a new version of the policy `name`'s file: `serial` raised by one, `deprecated: true`; its rules and recipes stay. A signed file is signed again with `signing` (a `SigningKey`), which it then needs, and which must be the key that signed it: with `signing`, a file not signed by it, or changed since, is refused. Returns the file written. |
 | `kmipkit_agility::restore(folder, name, signing)` | The same, taking `deprecated` away. |
 
 The example deprecates the policy of a central server, sees the store stop
