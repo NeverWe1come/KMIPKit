@@ -20,7 +20,8 @@
 
 #include "kmipkit.h"
 
-static int failures = 0;
+/* The threads of a test count in it too. */
+static _Atomic int failures = 0;
 
 #define CHECK(condition)                                                      \
     do {                                                                      \

@@ -577,9 +577,9 @@ fn rust_structure(out: &mut String, snake: &str, payload: &Payload, response: bo
     }
     if response {
         out.push_str(
-            "self.raw_ttlv = put::raw(rust.raw_ttlv.bytes(), owner);\n\
-             self.raw_json = put::raw(rust.raw_json.bytes(), owner);\n\
-             self.raw_xml = put::raw(rust.raw_xml.bytes(), owner);\n\
+            "self.raw_ttlv = put::raw(&rust.raw_ttlv, owner);\n\
+             self.raw_json = put::raw(&rust.raw_json, owner);\n\
+             self.raw_xml = put::raw(&rust.raw_xml, owner);\n\
              self.extensions = put::items(&rust.extensions, owner, context)?;\n\
              self.unread_attributes = put::items(&rust.unread_attributes, owner, context)?;\n",
         );

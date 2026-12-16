@@ -106,12 +106,19 @@ pub fn generate(root: &Path) -> Result<String, String> {
     }
 
     out.push_str("/* ---- The objects C only sees pointers to ---- */\n\n");
-    for (_, items) in &modules {
+    for (module, items) in &modules {
+        let optional = OPTIONAL.iter().find(|(name, _, _)| name == module);
+        if let Some((_, _, without)) = optional {
+            let _ = writeln!(out, "#ifndef {without}\n");
+        }
         for documented in items {
             if let Item::Opaque(name) = &documented.item {
                 comment(&mut out, "", &documented.docs);
                 let _ = writeln!(out, "typedef struct {name} {name};\n");
             }
+        }
+        if let Some((_, _, without)) = optional {
+            let _ = writeln!(out, "#endif /* {without} */\n");
         }
     }
     list(&mut out, "u32");

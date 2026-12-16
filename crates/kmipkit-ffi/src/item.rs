@@ -504,10 +504,14 @@ pub unsafe extern "C" fn kmip_item_get_text(item: *const kmip_item) -> kmip_byte
 }
 
 /// The same text as C text, for the caller to free with
-/// `kmip_string_free`; null if the item has no text.
+/// `kmip_string_free`; null if the item has no text, or one with a zero
+/// byte, which C text cannot hold (`kmip_item_get_text` gives it whole).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_item_copy_text(item: *const kmip_item) -> *mut c_char {
-    guard_pointer(|| Some(memory::owned_text(text_of(borrowed(item)?)?)))
+    guard_pointer(|| {
+        let text = text_of(borrowed(item)?).filter(|text| !text.contains('\0'))?;
+        Some(memory::owned_text(text))
+    })
 }
 
 /// The bytes of a Byte String or Big Integer, which belong to the item;

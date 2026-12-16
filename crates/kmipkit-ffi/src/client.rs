@@ -150,8 +150,10 @@ pub struct kmip_verdict {
 /// call), and the verdict to fill. It is not asked about the messages that
 /// agree on the KMIP version. It is called by the thread that makes the
 /// call; the clients of a pool each call it, perhaps at the same time, and
-/// those of an asynchronous client or pool call it on the thread of the
-/// pool. So it must be quick and must not block. The function and its
+/// those of an asynchronous pool call it on the thread of the pool, except
+/// `kmip_async_request_validate` and `kmip_async_request_preview`, which call
+/// it on the thread that calls them, perhaps at the same time. So it must be
+/// quick, must not block, and must lock what it shares. The function and its
 /// `user` must stay valid as long as the client or the pool they were
 /// given to; `kmip_async_pool_set_request_hook` says when those it replaces
 /// are no longer used. `kmipkit-agility` gives one; a program can write its own.

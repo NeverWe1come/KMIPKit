@@ -76,7 +76,7 @@ treat it as a failure about which nothing is known.
 | `kmip_error_nothing_was_sent` | Whether it is certain that the server received nothing. | |
 | `kmip_error_is_connection_failure` | Whether the connection is what failed, and connecting again may help. | |
 | `kmip_error_is_not_in_version` | Whether the request was refused because it uses something the KMIP version of the connection does not have. | |
-| `kmip_error_result_status` | The *Result Status* of the server's answer: `KMIP_RESULT_STATUS_OPERATION_FAILED`... | 0 |
+| `kmip_error_result_status` | The *Result Status* of the server's answer: `KMIP_RESULT_STATUS_OPERATION_FAILED`, `KMIP_RESULT_STATUS_OPERATION_PENDING` (a `KMIP_STATUS_PENDING`)... | 0 |
 | `kmip_error_result_reason` | Its *Result Reason*: `KMIP_RESULT_REASON_ITEM_NOT_FOUND`... | 0 |
 | `kmip_error_result_message` | Its *Result Message*: the server's own words. | Null. |
 | `kmip_error_correlation_value` | The *Asynchronous Correlation Value* of a `KMIP_STATUS_PENDING`: what to give to Poll. | Empty. |

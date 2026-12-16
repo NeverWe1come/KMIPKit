@@ -438,7 +438,7 @@ read with:
 | `kmip_item_count`, `kmip_item_at` | The items of a structure, by position |
 | `kmip_item_get_integer`, `kmip_item_get_long_integer`, `kmip_item_get_enumeration`, `kmip_item_get_boolean`, `kmip_item_get_date_time`, `kmip_item_get_interval` | The value, through a pointer; `false`, and the pointer untouched, if the item is null or of another type |
 | `kmip_item_get_text`, `kmip_item_get_bytes` | The text or the bytes inside the item, as a `kmip_bytes` (no zero byte at the end of a text); `.data` null if the item has none |
-| `kmip_item_copy_text` | The text as C text, to free with `kmip_string_free` |
+| `kmip_item_copy_text` | The text as C text, to free with `kmip_string_free`; null if it has a zero byte, which C text cannot hold |
 | `kmip_item_describe` | The whole item as text for a person, with what may be secret hidden; to free with `kmip_string_free` |
 
 Every one of them accepts a null item, so a path can be followed without

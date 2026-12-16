@@ -116,7 +116,7 @@ An identifier is `request.unique_identifier.text = id` (a `kmip_id`,
 | `kmip_item_object_type` | the `KMIP_OBJECT_TYPE_*` of an object item | 0 for anything else |
 | `kmip_link_tag` | the tag of the attribute a link of a type is in a version: `KMIP_TAG_LINK` in 2.x, the attribute of its kind in 3.0 | the type has no attribute in 3.0, or the version is not known (0) |
 | `kmip_item_link` | the attribute of a link for a version | as above (null) |
-| `kmip_item_link_type`, `kmip_item_copy_linked_object` | the *Link Type* and the linked object of a link attribute, in either form | the item is not a link (0, null) |
+| `kmip_item_link_type`, `kmip_item_copy_linked_object` | the *Link Type* and the linked object of a link attribute, in either form | the item is not a link (0, null); the identifier has a zero byte (null) |
 
 The header documents each.
 

@@ -101,8 +101,18 @@ says so, and the heading of the release gives the new number.
   `_INVALID_REQUEST`, as if nothing had been sent.
 - What the server sends in a version other than the connection's is given
   as it was received, if any version of KMIP defines it.
-- A zero byte inside a text of a server is given as U+FFFD. The text was cut
-  there, and a cut identifier could be that of another object.
+- A zero byte inside a text of a server is given as U+FFFD; the text was cut
+  there. An identifier with one, which cut or changed could be that of another
+  object, is `KMIP_STATUS_INVALID_RESPONSE`; `kmip_item_copy_text`,
+  `kmip_attributes_copy_name` and `kmip_item_copy_linked_object` give null, and
+  a `kmip_probe_object` an empty `unique_identifier`.
+- The responses of a batch share one copy of the raw message. Each had its own.
+- `kmip_error_result_status` is `KMIP_RESULT_STATUS_OPERATION_PENDING` for a
+  `KMIP_STATUS_PENDING`. It was 0, *Success*.
+- The header with `KMIP_NO_ASYNC` or `KMIP_NO_PROBE` does not declare the types
+  of those modules either. It says that the logs and the profiles loaded are
+  the whole program's, which thread checks a request of an asynchronous pool,
+  and that a handshake under way has `handshake_timeout_ms`.
 - An empty `kmip_buffer` has a null `data`, as the header says.
 - `kmip_object_key_bytes`, `kmip_client_add_credential`,
   `kmip_client_remove_credential` and `kmip_profile_identify` return

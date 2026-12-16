@@ -5,6 +5,7 @@ use std::ffi::{CString, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 
+use kmipkit::spec::{Enumeration, ResultStatus};
 use kmipkit::transport::Encoding;
 use kmipkit::{Error, ErrorKind, Origin, Secret, protocol, transport};
 
@@ -197,6 +198,7 @@ impl kmip_error {
                 details.server_message = message.as_deref().map(memory::c_string);
             }
             Error::Pending(correlation_value) => {
+                details.result_status = ResultStatus::OperationPending.value();
                 details.correlation_value = correlation_value.clone();
             }
             _ => {}

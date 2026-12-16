@@ -231,7 +231,8 @@ pub struct kmip_probe_observation {
 pub struct kmip_probe_object {
     /// `sizeof(kmip_probe_object)` of the library that made it.
     pub size: usize,
-    /// Its *Unique Identifier*.
+    /// Its *Unique Identifier*; empty if it has a zero byte, which C text
+    /// cannot hold.
     pub unique_identifier: *const c_char,
     /// Its name, `kmipkit-probe-<run>-<n>`.
     pub name: *const c_char,
@@ -615,7 +616,11 @@ fn observation(owner: &mut kmip_owner, seen: &Observation) -> kmip_probe_observa
 fn object(owner: &mut kmip_owner, checked: &Checked) -> kmip_probe_object {
     kmip_probe_object {
         size: size_of::<kmip_probe_object>(),
-        unique_identifier: owner.text(&checked.made.id),
+        unique_identifier: owner.text(if checked.made.id.contains('\0') {
+            ""
+        } else {
+            &checked.made.id
+        }),
         name: owner.text(&checked.made.name),
         kind: owner.text(&checked.made.what),
         destroyed: owner.text(&checked.destroy),

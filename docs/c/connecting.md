@@ -555,7 +555,7 @@ for a certificate fails the same way every time, so a long
 ## Closing
 
 `kmip_client_free` closes the connection. There is nothing else to shut
-down: the library has no global state, nothing to initialise before the
+down: the library has nothing to initialise before the
 first call and nothing to clean up after the last.
 
 A client is for one thread at a time. For several threads, see
