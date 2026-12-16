@@ -21,5 +21,5 @@ finding	negotiation	2	unreadable_is_refusal		needs unreadable_is_refusal	1,2,3,4
 observation	Protocol versions	1	2.1	1	2	lists 2.1, 2.0
 observation	Protocol versions	2	2.1	1	5	lists 2.1, 2.0
 observation	Protocol versions	3	2.1	1	8	lists 2.1, 2.0
-object	fake-3	kmipkit-probe-ab12cd34-1	an AES key of 128 bits	2	Get Attributes answers State Destroyed (#38); Get gives nothing (#37)	destroyed after Revoke (#32: refused: Wrong Key Lifecycle State (fake-3 is active); #33: done; #34: done)
+object	fake-3	kmipkit-probe-ab12cd34-1	an AES key of 128 bits	2	Get Attributes answers State Destroyed (#39); Get gives nothing (#38)	destroyed after Revoke (#33: refused: Wrong Key Lifecycle State (fake-3 is active); #34: done; #35: done)
 server	untouched 0 1 Create,Destroy,DiscoverVersions,Get,GetAttributes,Locate,Query,Revoke

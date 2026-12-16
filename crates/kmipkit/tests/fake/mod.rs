@@ -367,6 +367,13 @@ impl FakeServer {
         self.described(|state| state == State::Destroyed)
     }
 
+    /// Gives the object `id` the identifier `to`, as a client of some servers
+    /// may choose it.
+    pub fn renumber(&mut self, id: &str, to: &str) {
+        let object = self.objects.remove(id).expect("an object");
+        self.objects.insert(to.into(), object);
+    }
+
     fn described(&self, wanted: impl Fn(State) -> bool) -> Vec<String> {
         let mut found: Vec<_> = self
             .objects

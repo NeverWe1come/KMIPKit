@@ -28,6 +28,7 @@ use crate::cases::Case;
 use crate::knobs::{Choice, Knob};
 use crate::session::{Answer, Session};
 use crate::wire::Channel;
+use crate::{Finding, Reached};
 
 /// What was found for one setting, over every channel and version.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,8 +95,10 @@ pub(crate) struct Cell {
     /// The settings that work there: the fixed point.
     pub baseline: Choice,
     pub knobs: BTreeMap<Knob, KnobCell>,
-    /// How many rounds the fixed point took, and the pairs adopted.
+    /// How many rounds the fixed point took, whether the last changed
+    /// nothing, and the pairs adopted.
     pub rounds: usize,
+    pub settled: bool,
     pub pairs: Vec<String>,
 }
 
@@ -417,6 +420,7 @@ impl<'a> Measure<'a> {
         let mut baseline = start;
         let mut results: BTreeMap<Knob, KnobCell> = BTreeMap::new();
         let mut rounds = 0;
+        let mut settled = false;
         while rounds < MAX_ROUNDS {
             rounds += 1;
             let mut changed = false;
@@ -433,7 +437,8 @@ impl<'a> Measure<'a> {
                 }
                 results.insert(*knob, found);
             }
-            if !changed || self.session.interrupted() {
+            settled = !changed;
+            if settled || self.session.interrupted() {
                 break;
             }
         }
@@ -467,7 +472,77 @@ impl<'a> Measure<'a> {
             baseline,
             knobs: results,
             rounds,
+            settled,
             pairs,
+        }
+    }
+
+    /// Whether the settings the server needs, each found in some cell, work
+    /// all together in every one, as the profile will give them. Where they
+    /// do not, those that the cell does without are a conflict. Only a cell
+    /// that was not measured with just those is asked again.
+    pub fn together(&mut self, cells: &[Cell], findings: &mut [Finding]) {
+        if findings.iter().any(|found| found.outcome.needs_a_person()) {
+            return; // a person decides already
+        }
+        let needed: Vec<(Knob, Setting)> = Knob::WRITTEN
+            .into_iter()
+            .filter_map(|knob| {
+                let found = findings.iter().find(|found| found.setting == knob.name())?;
+                let Outcome::Needs(value) = found.outcome else {
+                    return None;
+                };
+                let values = knob.values();
+                Some((knob, values.into_iter().find(|v| v.value() == value)?))
+            })
+            .collect();
+        for cell in cells {
+            let mut choice = Choice::standard();
+            for (knob, value) in &needed {
+                if knob.applies(cell.channel) {
+                    choice = choice.with(*knob, *value);
+                }
+            }
+            if cell.settled && choice.forms(cell.channel) == cell.baseline.forms(cell.channel) {
+                continue;
+            }
+            let mut refused = Vec::new();
+            let mut evidence = Vec::new();
+            for knob in cell.knobs.keys() {
+                if let Ok((false, numbers)) = self.works(cell.channel, cell.version, *knob, choice)
+                {
+                    refused.push(knob.name());
+                    evidence.extend(numbers);
+                }
+            }
+            if refused.is_empty() {
+                continue;
+            }
+            let mut guilty: Vec<&str> = (needed.iter())
+                .filter(|(knob, value)| {
+                    knob.applies(cell.channel) && *value != cell.baseline.get(*knob)
+                })
+                .map(|(knob, _)| knob.name())
+                .collect();
+            if guilty.is_empty() {
+                guilty.clone_from(&refused);
+            }
+            let why = format!(
+                "{} {} does not answer with every setting that is needed somewhere together \
+                 ({}): the requests of {} fail",
+                cell.channel.label(),
+                cell.version,
+                choice.forms(cell.channel),
+                refused.join(", ")
+            );
+            for found in findings.iter_mut() {
+                if guilty.contains(&found.setting) {
+                    found.outcome = Outcome::Conflict(why.clone());
+                    found.evidence.extend(&evidence);
+                    found.details.push(why.clone());
+                }
+            }
+            return;
         }
     }
 
@@ -576,6 +651,40 @@ fn in_pairs(
         }
     }
     (choice, pairs)
+}
+
+/// What opening a channel shows of `knob`, where there is no TTLV to compare
+/// with: the server answered no message over it in the standard forms, nor
+/// with fewer changes than those it answered to. The outcome, the numbers of
+/// the requests and a line for the report; `None` if no channel needed it.
+pub(crate) fn opened(knob: Knob, reached: &Reached) -> Option<(Outcome, Vec<usize>, String)> {
+    let standard = knob.standard();
+    let (channel, choice) = (reached.opened.iter())
+        .find(|(channel, choice)| knob.applies(*channel) && choice.get(knob) != standard)?;
+    let value = choice.get(knob).value();
+    let mut evidence = Vec::new();
+    for (asked_over, asked) in &reached.asked {
+        if asked_over == channel {
+            evidence.extend(asked.iter().flatten().map(|asked| asked.number));
+        }
+    }
+    let other = (reached.usable().into_iter())
+        .find(|other| knob.applies(*other) && reached.forms(*other).get(knob) == standard);
+    let outcome = match other {
+        Some(other) => Outcome::Conflict(format!(
+            "{} needs {value}, and {} answers without it: there is no channel in TTLV to see \
+             whether it also does with it",
+            channel.label(),
+            other.label()
+        )),
+        None => Outcome::Needs(value),
+    };
+    let line = format!(
+        "{}: the server answered no message in the standard forms, and did with {}",
+        channel.label(),
+        choice.forms(*channel)
+    );
+    Some((outcome, evidence, line))
 }
 
 /// What the cells found for one setting of how a request is written, put

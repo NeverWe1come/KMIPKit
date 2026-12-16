@@ -104,7 +104,7 @@ A copy in Go, with nothing to close. A text that is not there is `""`.
 | Field | What it is |
 |---|---|
 | `Exit` | A `ProbeExit`: `ProbeExitDone` (0), `ProbeExitFailed` (1) or `ProbeExitNeedsPerson` (2), [the exit codes of the command](../probe.md#running-it). |
-| `Stopped` | Whether the end of the context stopped it before it had measured everything ([below](#stopping-it)). |
+| `Stopped` | Whether the end of the context stopped it while it measured or cleaned up ([below](#stopping-it)). |
 | `Run` | The identifier of the run. |
 | `Problems` | Why it did not end with `ProbeExitDone`. |
 | `VendorIdentification`, `ServerName`, `ProductName`, `ServerVersion` | What the server said of itself. |
@@ -162,7 +162,7 @@ can be asked at any moment:
 [the rule is that of every language](../probe.md#stopping-a-run).
 
 The end of the context stops it: what is under way is waited for (at most
-`Connection.Timeout`), no other request is sent but those of the cleanup, and
+`Connection.ExchangeTimeout`), no other request is sent but those of the cleanup, and
 `Probe` returns **both** a result and an error, also if the context had ended
 before the call, when nothing is sent. The error is the context's for
 `errors.Is` (`context.Canceled`, `context.DeadlineExceeded`); the result has

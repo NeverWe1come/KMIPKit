@@ -4,7 +4,8 @@
 [0031](0031-discovering-and-loading-server-profiles.md). Amended 2026-12-11:
 the probe in every language, and a release package of its own (amends
 [0021](0021-versions-and-releases.md) and
-[0025](0025-publishing-to-registries.md))
+[0025](0025-publishing-to-registries.md)); and 2026-12-16: one proof before
+anything is destroyed
 
 ## Context
 
@@ -242,3 +243,33 @@ none. And it said nothing of an answer to *Query* that no client can read.
 - **It does not take the place of the verification.** What each operation
   does with real objects needs hundreds of objects of every kind; the probe
   makes one key.
+
+## Amendment, 2026-12-16: one proof before anything is destroyed
+
+A review from outside found ways left to destroy what is not the run's, or to
+say that a server is clean without knowing it. One rule replaces the checks
+that each place had:
+
+- **The proof is one.** An object the run did not just make (read from a
+  ledger, found by *Locate*, or whose *Destroy* ended in doubt) is the
+  probe's only if the server says exactly its *Name* and no other, and its
+  *Object Type*, both readable. The type follows from the number in the
+  name. The exception is still the nameless certificate with the probe's
+  subject.
+- **One name, one object.** A second object with the name of the run's was
+  destroyed too, as the result of a *Create* sent twice by a proxy. It may as
+  well be of another run given the same `--run`, so now it is left and
+  reported, and so are all of them when the answer to *Create* was lost.
+- **An identifier refused stays refused**, and the ledger keeps it.
+- **An object is of the port that made it.** TLS and HTTPS may be two servers
+  with the same identifiers. The three encodings over HTTPS are one: they
+  share the host, the port and the path.
+- **What is not known counts as left**: a *Locate* that is not answered, or
+  that counts more objects than it gives; a status that is neither success
+  nor failure; a ledger that changed while it was being worked from.
+- **The identifier nobody has is checked to be nobody's** before any request
+  that would read or use a key. *Get Attributes* of it goes first; where it
+  finds an object, the run ends there.
+- **`--read-only` is not lost in silence**: a missing value, an empty or
+  unreadable variable and a variable of no option are refused, and the
+  cleanup of the library refuses it as the command does.
