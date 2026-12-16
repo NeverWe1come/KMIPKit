@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *Decapsulate*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a DecapsulateResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a DecapsulateResponse.
 /// </summary>
 public sealed class DecapsulateRequest : Request<DecapsulateResponse>
 {
@@ -27,13 +27,11 @@ public sealed class DecapsulateRequest : Request<DecapsulateResponse>
 
     /// <summary>
     /// *Unique Identifier* of the private key.
-    /// Null if absent.
     /// </summary>
     public Id? UniqueIdentifier { get; set; }
 
     /// <summary>
     /// *Unique Identifier* of the private key.
-    /// Null if absent.
     /// </summary>
     public DecapsulateRequest WithUniqueIdentifier(Id? value)
     {
@@ -43,7 +41,6 @@ public sealed class DecapsulateRequest : Request<DecapsulateResponse>
 
     /// <summary>
     /// *Unique Identifier* of the private key.
-    /// Null if absent.
     /// </summary>
     public DecapsulateRequest WithUniqueIdentifier(string? value)
     {
@@ -73,13 +70,11 @@ public sealed class DecapsulateRequest : Request<DecapsulateResponse>
 
     /// <summary>
     /// *Data*: the encapsulated secret received from the peer.
-    /// Null if absent.
     /// </summary>
     public byte[]? Data { get; set; }
 
     /// <summary>
     /// *Data*: the encapsulated secret received from the peer.
-    /// Null if absent.
     /// </summary>
     public DecapsulateRequest WithData(byte[]? value)
     {

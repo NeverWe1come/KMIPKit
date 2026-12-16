@@ -87,6 +87,7 @@ public sealed class DecryptResponse : Response, IEquatable<DecryptResponse>
         ptr->UniqueIdentifier = arena.WriteId(UniqueIdentifier, "DecryptResponse.UniqueIdentifier");
         ptr->Data = arena.WriteBytes(Data);
         ptr->CorrelationValue = arena.WriteBytes(CorrelationValue);
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>

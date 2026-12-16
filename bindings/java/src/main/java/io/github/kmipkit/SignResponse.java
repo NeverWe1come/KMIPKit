@@ -89,6 +89,7 @@ public record SignResponse(
         marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "SignResponse.uniqueIdentifier");
         marshal.bytes(structure, SIGNATURE_DATA, signatureData);
         marshal.bytes(structure, CORRELATION_VALUE, correlationValue);
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

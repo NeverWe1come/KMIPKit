@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *Hash*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a HashResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a HashResponse.
 /// </summary>
 public sealed class HashRequest : Request<HashResponse>
 {
@@ -29,14 +29,12 @@ public sealed class HashRequest : Request<HashResponse>
     /// <summary>
     /// *Cryptographic Parameters*: the hashing algorithm.
     /// An item with tag <c>CryptographicParameters</c>.
-    /// Null if absent.
     /// </summary>
     public Item? CryptographicParameters { get; set; }
 
     /// <summary>
     /// *Cryptographic Parameters*: the hashing algorithm.
     /// An item with tag <c>CryptographicParameters</c>.
-    /// Null if absent.
     /// </summary>
     public HashRequest WithCryptographicParameters(Item? value)
     {

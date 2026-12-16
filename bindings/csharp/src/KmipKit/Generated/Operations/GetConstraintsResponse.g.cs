@@ -64,6 +64,7 @@ public sealed class GetConstraintsResponse : Response, IEquatable<GetConstraints
     {
         var ptr = (NativeStruct*)pointer;
         ptr->Constraints = arena.WriteItem(Constraints);
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="Constraints"/> replaced.</summary>

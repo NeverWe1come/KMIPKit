@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *Delegated Login*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a DelegatedLoginResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a DelegatedLoginResponse.
 /// </summary>
 public sealed class DelegatedLoginRequest : Request<DelegatedLoginResponse>
 {
@@ -80,14 +80,12 @@ public sealed class DelegatedLoginRequest : Request<DelegatedLoginResponse>
     /// <summary>
     /// *Rights* the ticket gives its holder.
     /// An item with tag <c>Rights</c>.
-    /// Null if absent.
     /// </summary>
     public Item? Rights { get; set; }
 
     /// <summary>
     /// *Rights* the ticket gives its holder.
     /// An item with tag <c>Rights</c>.
-    /// Null if absent.
     /// </summary>
     public DelegatedLoginRequest WithRights(Item? value)
     {

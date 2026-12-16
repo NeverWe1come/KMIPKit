@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *Add Attribute*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a AddAttributeResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a AddAttributeResponse.
 /// </summary>
 public sealed class AddAttributeRequest : Request<AddAttributeResponse>
 {
@@ -55,14 +55,12 @@ public sealed class AddAttributeRequest : Request<AddAttributeResponse>
     /// <summary>
     /// *New Attribute*: the attribute to add.
     /// The item of one attribute.
-    /// Null if absent.
     /// </summary>
     public Item? NewAttribute { get; set; }
 
     /// <summary>
     /// *New Attribute*: the attribute to add.
     /// The item of one attribute.
-    /// Null if absent.
     /// </summary>
     public AddAttributeRequest WithNewAttribute(Item? value)
     {

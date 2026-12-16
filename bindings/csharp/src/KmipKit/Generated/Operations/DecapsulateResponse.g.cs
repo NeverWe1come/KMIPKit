@@ -30,7 +30,6 @@ public sealed class DecapsulateResponse : Response, IEquatable<DecapsulateRespon
 
     /// <summary>
     /// *Unique Identifier* of the new secret data.
-    /// Null if absent.
     /// </summary>
     public Id? UniqueIdentifier { get; }
 
@@ -63,6 +62,7 @@ public sealed class DecapsulateResponse : Response, IEquatable<DecapsulateRespon
     {
         var ptr = (NativeStruct*)pointer;
         ptr->UniqueIdentifier = arena.WriteId(UniqueIdentifier, "DecapsulateResponse.UniqueIdentifier");
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>

@@ -16,7 +16,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
  *
  * A copy in Java of what the library read: nothing in it points to memory of the library. The bytes it holds may be secret (a key, a plaintext): its {@code toString} only says how many there are.
  *
- * @param uniqueIdentifier <em>Unique Identifier</em> of the object. Null if absent.
+ * @param uniqueIdentifier <em>Unique Identifier</em> of the object.
  * @param attributes <em>Attributes</em>: those of the requested attributes that the object has. Null if absent.
  * @param rawTtlv the response message as it arrived, if it was TTLV; null otherwise
  * @param rawJson the response message as it arrived, if it was JSON; null otherwise
@@ -83,6 +83,7 @@ public record GetAttributesResponse(
     void write(Marshal marshal, MemorySegment structure) {
         marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "GetAttributesResponse.uniqueIdentifier");
         marshal.attributes(structure, ATTRIBUTES, attributes);
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

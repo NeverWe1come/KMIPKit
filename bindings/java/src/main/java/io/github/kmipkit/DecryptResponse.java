@@ -89,6 +89,7 @@ public record DecryptResponse(
         marshal.id(structure, UNIQUE_IDENTIFIER, uniqueIdentifier, "DecryptResponse.uniqueIdentifier");
         marshal.bytes(structure, DATA, data);
         marshal.bytes(structure, CORRELATION_VALUE, correlationValue);
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

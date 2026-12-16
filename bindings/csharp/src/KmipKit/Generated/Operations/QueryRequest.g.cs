@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *Query*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a QueryResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a QueryResponse.
 /// </summary>
 public sealed class QueryRequest : Request<QueryResponse>
 {
@@ -25,14 +25,14 @@ public sealed class QueryRequest : Request<QueryResponse>
 
     /// <summary>
     /// *Query Function*, once for each thing asked.
-    /// Values of <c>KmipKit.Spec.QueryFunction</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.QueryFunction</c>.
     /// Null if absent, which is not the same as empty.
     /// </summary>
     public IReadOnlyList<uint>? QueryFunctions { get; set; }
 
     /// <summary>
     /// *Query Function*, once for each thing asked.
-    /// Values of <c>KmipKit.Spec.QueryFunction</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.QueryFunction</c>.
     /// Null if absent, which is not the same as empty.
     /// </summary>
     public QueryRequest WithQueryFunctions(IReadOnlyList<uint>? value)

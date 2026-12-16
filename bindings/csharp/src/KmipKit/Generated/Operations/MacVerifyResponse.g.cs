@@ -87,6 +87,7 @@ public sealed class MacVerifyResponse : Response, IEquatable<MacVerifyResponse>
         ptr->UniqueIdentifier = arena.WriteId(UniqueIdentifier, "MacVerifyResponse.UniqueIdentifier");
         ptr->ValidityIndicator = ValidityIndicator;
         ptr->CorrelationValue = arena.WriteBytes(CorrelationValue);
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>

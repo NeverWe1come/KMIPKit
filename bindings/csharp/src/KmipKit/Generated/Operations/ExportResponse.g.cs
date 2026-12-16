@@ -33,13 +33,12 @@ public sealed class ExportResponse : Response, IEquatable<ExportResponse>
 
     /// <summary>
     /// *Object Type* of the object.
-    /// Values of <c>KmipKit.Spec.ObjectType</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.ObjectType</c>.
     /// </summary>
     public uint ObjectType { get; }
 
     /// <summary>
     /// *Unique Identifier* of the object.
-    /// Null if absent.
     /// </summary>
     public Id? UniqueIdentifier { get; }
 
@@ -52,7 +51,6 @@ public sealed class ExportResponse : Response, IEquatable<ExportResponse>
     /// <summary>
     /// The object.
     /// The item of the object (Symmetric Key, Certificate...).
-    /// Null if absent.
     /// </summary>
     public Item? Object { get; }
 
@@ -97,6 +95,7 @@ public sealed class ExportResponse : Response, IEquatable<ExportResponse>
         ptr->UniqueIdentifier = arena.WriteId(UniqueIdentifier, "ExportResponse.UniqueIdentifier");
         ptr->Attributes = arena.WriteAttributes(Attributes);
         ptr->Object = arena.WriteItem(Object);
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="ObjectType"/> replaced.</summary>

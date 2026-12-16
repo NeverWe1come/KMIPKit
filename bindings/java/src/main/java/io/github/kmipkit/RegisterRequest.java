@@ -15,7 +15,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 /**
  * The request payload of <em>Register</em>.
  *
- * Every field starts absent (null, or 0 for an enumeration); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link RegisterResponse}.
+ * Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link RegisterResponse}.
  */
 @SuppressWarnings("unused")
 public final class RegisterRequest extends Request<RegisterResponse> {
@@ -37,12 +37,12 @@ public final class RegisterRequest extends Request<RegisterResponse> {
     private Item object;
     private List<Integer> protectionStorageMasks;
 
-    /** A request with every field absent. */
+    /** A request with every field unset. */
     public RegisterRequest() {}
 
     /**
      * <em>Object Type</em> of the object.
-     * Values of {@link io.github.kmipkit.spec.ObjectType}; 0 if absent.
+     * Values of {@link io.github.kmipkit.spec.ObjectType}.
      *
      * @return the value, as set
      */
@@ -52,7 +52,7 @@ public final class RegisterRequest extends Request<RegisterResponse> {
 
     /**
      * <em>Object Type</em> of the object.
-     * Values of {@link io.github.kmipkit.spec.ObjectType}; 0 if absent.
+     * Values of {@link io.github.kmipkit.spec.ObjectType}.
      *
      * @param value the value
      * @return this request
@@ -87,7 +87,6 @@ public final class RegisterRequest extends Request<RegisterResponse> {
     /**
      * The object.
      * The item of the object (Symmetric Key, Certificate...).
-     * Null if absent.
      *
      * @return the value, as set
      */
@@ -98,7 +97,6 @@ public final class RegisterRequest extends Request<RegisterResponse> {
     /**
      * The object.
      * The item of the object (Symmetric Key, Certificate...).
-     * Null if absent.
      *
      * @param value the value
      * @return this request

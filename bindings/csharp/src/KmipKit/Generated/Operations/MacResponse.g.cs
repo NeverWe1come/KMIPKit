@@ -87,6 +87,7 @@ public sealed class MacResponse : Response, IEquatable<MacResponse>
         ptr->UniqueIdentifier = arena.WriteId(UniqueIdentifier, "MacResponse.UniqueIdentifier");
         ptr->MacData = arena.WriteBytes(MacData);
         ptr->CorrelationValue = arena.WriteBytes(CorrelationValue);
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>

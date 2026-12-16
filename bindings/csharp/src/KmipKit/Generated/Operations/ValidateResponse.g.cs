@@ -30,7 +30,7 @@ public sealed class ValidateResponse : Response, IEquatable<ValidateResponse>
 
     /// <summary>
     /// *Validity Indicator*: valid, invalid or unknown.
-    /// Values of <c>KmipKit.Spec.ValidityIndicator</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.ValidityIndicator</c>.
     /// </summary>
     public uint ValidityIndicator { get; }
 
@@ -63,6 +63,7 @@ public sealed class ValidateResponse : Response, IEquatable<ValidateResponse>
     {
         var ptr = (NativeStruct*)pointer;
         ptr->ValidityIndicator = ValidityIndicator;
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="ValidityIndicator"/> replaced.</summary>

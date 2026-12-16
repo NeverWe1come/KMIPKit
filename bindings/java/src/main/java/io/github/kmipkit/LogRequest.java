@@ -15,7 +15,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 /**
  * The request payload of <em>Log</em>.
  *
- * Every field starts absent (null, or 0 for an enumeration); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link LogResponse}.
+ * Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link LogResponse}.
  */
 @SuppressWarnings("unused")
 public final class LogRequest extends Request<LogResponse> {
@@ -28,12 +28,11 @@ public final class LogRequest extends Request<LogResponse> {
 
     private String logMessage;
 
-    /** A request with every field absent. */
+    /** A request with every field unset. */
     public LogRequest() {}
 
     /**
      * <em>Log Message</em>: the message.
-     * Null if absent.
      *
      * @return the value, as set
      */
@@ -43,7 +42,6 @@ public final class LogRequest extends Request<LogResponse> {
 
     /**
      * <em>Log Message</em>: the message.
-     * Null if absent.
      *
      * @param value the value
      * @return this request

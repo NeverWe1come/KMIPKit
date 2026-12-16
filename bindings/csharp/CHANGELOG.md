@@ -91,3 +91,6 @@ the binary interface it was generated for (`Abi.AbiVersion`).
 - **Security**: `Item.ToString()` hides what the library hides: everything inside a
   *Credential Value* but who it is for, and the texts and numbers that stand
   where a secret goes.
+- The `Extensions` of the answer a `Handler` gives to a *Query* are sent: they
+  were left out.
+- The documentation of the fields says *absent* only of those that may be.

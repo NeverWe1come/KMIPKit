@@ -32,7 +32,6 @@ public sealed class ObtainLeaseResponse : Response, IEquatable<ObtainLeaseRespon
 
     /// <summary>
     /// *Unique Identifier* of the object.
-    /// Null if absent.
     /// </summary>
     public Id? UniqueIdentifier { get; }
 
@@ -85,6 +84,7 @@ public sealed class ObtainLeaseResponse : Response, IEquatable<ObtainLeaseRespon
         ptr->UniqueIdentifier = arena.WriteId(UniqueIdentifier, "ObtainLeaseResponse.UniqueIdentifier");
         ptr->LeaseTime = LeaseTime;
         ptr->LastChangeDate = LastChangeDate;
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>

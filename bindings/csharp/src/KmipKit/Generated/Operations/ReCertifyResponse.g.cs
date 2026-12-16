@@ -30,7 +30,6 @@ public sealed class ReCertifyResponse : Response, IEquatable<ReCertifyResponse>
 
     /// <summary>
     /// *Unique Identifier* of the new certificate.
-    /// Null if absent.
     /// </summary>
     public Id? UniqueIdentifier { get; }
 
@@ -63,6 +62,7 @@ public sealed class ReCertifyResponse : Response, IEquatable<ReCertifyResponse>
     {
         var ptr = (NativeStruct*)pointer;
         ptr->UniqueIdentifier = arena.WriteId(UniqueIdentifier, "ReCertifyResponse.UniqueIdentifier");
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>

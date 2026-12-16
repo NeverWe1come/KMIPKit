@@ -32,20 +32,18 @@ public sealed class GetResponse : Response, IEquatable<GetResponse>
 
     /// <summary>
     /// *Object Type* of the object.
-    /// Values of <c>KmipKit.Spec.ObjectType</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.ObjectType</c>.
     /// </summary>
     public uint ObjectType { get; }
 
     /// <summary>
     /// *Unique Identifier* of the object.
-    /// Null if absent.
     /// </summary>
     public Id? UniqueIdentifier { get; }
 
     /// <summary>
     /// The object.
     /// The item of the object (Symmetric Key, Certificate...).
-    /// Null if absent.
     /// </summary>
     public Item? Object { get; }
 
@@ -86,6 +84,7 @@ public sealed class GetResponse : Response, IEquatable<GetResponse>
         ptr->ObjectType = ObjectType;
         ptr->UniqueIdentifier = arena.WriteId(UniqueIdentifier, "GetResponse.UniqueIdentifier");
         ptr->Object = arena.WriteItem(Object);
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="ObjectType"/> replaced.</summary>

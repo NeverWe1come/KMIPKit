@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *PKCS#11*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a Pkcs11Response.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a Pkcs11Response.
 /// </summary>
 public sealed class Pkcs11Request : Request<Pkcs11Response>
 {

@@ -1654,6 +1654,8 @@ impl Kind {
 }
 
 struct OperationField {
+    /// Whether it may be absent.
+    absent: bool,
     docs: Vec<String>,
     name: String,
     kind: Kind,
@@ -1700,6 +1702,11 @@ const COMMON: [&str; 7] = [
     "extensions",
     "unread_attributes",
 ];
+
+/// Whether the C documentation of a field says it may be absent (`c_note`).
+pub(crate) fn may_be_absent(docs: &[String]) -> bool {
+    docs.iter().any(|line| line.ends_with(" if absent."))
+}
 
 /// The notes the C generator adds for a C programmer (`crates/xtask/src/ffi.rs`,
 /// `c_note`): what Java says another way.
@@ -1758,6 +1765,7 @@ fn parse_operations(text: &str) -> Result<Vec<Operation>, String> {
                             continue;
                         }
                         fields.push(OperationField {
+                            absent: may_be_absent(&docs),
                             docs: docs.into_iter().filter(|line| !is_c_note(line)).collect(),
                             kind: Kind::of(&declared.c_type)
                                 .map_err(|e| format!("{name}.{}: {e}", declared.name))?,
@@ -1815,12 +1823,12 @@ fn parse_operations(text: &str) -> Result<Vec<Operation>, String> {
 fn field_docs(field: &OperationField, classes: &BTreeSet<String>) -> Vec<String> {
     let mut docs: Vec<String> = field.docs.clone();
     for line in &mut docs {
-        if let Some(name) = line.strip_prefix("Values of `").and_then(|rest| {
-            rest.strip_suffix("`; 0 if absent.")
-                .or_else(|| rest.strip_suffix("`."))
-        }) && classes.contains(name)
+        if let Some((name, absent)) = line
+            .strip_prefix("Values of `")
+            .and_then(|rest| rest.split_once('`'))
+            && classes.contains(name)
         {
-            *line = format!("{RAW}Values of {{@link io.github.kmipkit.spec.{name}}}; 0 if absent.");
+            *line = format!("{RAW}Values of {{@link io.github.kmipkit.spec.{name}}}{absent}");
         } else if let Some(start) = line.strip_suffix("; null if absent.") {
             *line = format!("{start}.");
         }
@@ -1832,8 +1840,11 @@ fn field_docs(field: &OperationField, classes: &BTreeSet<String>) -> Vec<String>
         Kind::Ids | Kind::BytesList | Kind::Texts | Kind::Items | Kind::Integers => {
             docs.push("Null if absent, which is not the same as empty.".into());
         }
-        Kind::Id | Kind::Bytes | Kind::Text | Kind::Attributes | Kind::Item | Kind::Data => {
-            docs.push("Null if absent.".into());
+        Kind::Attributes => docs.push("Null if absent.".into()),
+        Kind::Id | Kind::Bytes | Kind::Text | Kind::Item | Kind::Data => {
+            if field.absent {
+                docs.push("Null if absent.".into());
+            }
         }
         Kind::Int | Kind::Long | Kind::Bool => {}
     }
@@ -1921,7 +1932,8 @@ fn request(operation: &Operation, classes: &BTreeSet<String>) -> Result<String, 
     docs.extend([
         String::new(),
         format!(
-            "{RAW}Every field starts absent (null, or 0 for an enumeration); each is set with \
+            "{RAW}Every field starts unset (null; 0 for a number or an enumeration; false for a \
+             boolean); each is set with \
              the method of its name, which returns the request, and read with the one \
              without argument. Sent with {{@link Client#send(Request)}}, it gives a \
              {{@link {response}}}."
@@ -1952,7 +1964,7 @@ fn request(operation: &Operation, classes: &BTreeSet<String>) -> Result<String, 
     }
     let _ = writeln!(
         out,
-        "    /** A request with every field absent. */\n    public {class}() {{}}\n"
+        "    /** A request with every field unset. */\n    public {class}() {{}}\n"
     );
     for field in &operation.request.fields {
         let name = lower_camel(&field.name);
@@ -2216,7 +2228,7 @@ fn response(operation: &Operation, classes: &BTreeSet<String>) -> Result<String,
     for field in &operation.response.fields {
         let _ = writeln!(out, "{}", write_field(&class, field));
     }
-    out.push_str("    }\n\n");
+    out.push_str("        marshal.items(structure, EXTENSIONS, extensions);\n    }\n\n");
     // A record cannot be changed: a handler that answers a Query changes
     // the library's answer by copying it with another value.
     let names: Vec<String> = operation

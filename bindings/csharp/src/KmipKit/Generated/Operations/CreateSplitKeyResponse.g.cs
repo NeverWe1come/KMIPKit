@@ -63,6 +63,7 @@ public sealed class CreateSplitKeyResponse : Response, IEquatable<CreateSplitKey
     {
         var ptr = (NativeStruct*)pointer;
         ptr->UniqueIdentifiers = arena.WriteIds(UniqueIdentifiers, "CreateSplitKeyResponse.UniqueIdentifiers");
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifiers"/> replaced.</summary>

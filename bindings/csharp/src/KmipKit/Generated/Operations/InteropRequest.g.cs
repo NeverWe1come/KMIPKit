@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *Interop*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a InteropResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a InteropResponse.
 /// </summary>
 public sealed class InteropRequest : Request<InteropResponse>
 {
@@ -25,13 +25,13 @@ public sealed class InteropRequest : Request<InteropResponse>
 
     /// <summary>
     /// *Interop Function*: begin, end or reset.
-    /// Values of <c>KmipKit.Spec.InteropFunction</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.InteropFunction</c>.
     /// </summary>
     public uint InteropFunction { get; set; }
 
     /// <summary>
     /// *Interop Function*: begin, end or reset.
-    /// Values of <c>KmipKit.Spec.InteropFunction</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.InteropFunction</c>.
     /// </summary>
     public InteropRequest WithInteropFunction(uint value)
     {
@@ -41,13 +41,11 @@ public sealed class InteropRequest : Request<InteropResponse>
 
     /// <summary>
     /// *Interop Identifier*: the name of the test case.
-    /// Null if absent.
     /// </summary>
     public string? InteropIdentifier { get; set; }
 
     /// <summary>
     /// *Interop Identifier*: the name of the test case.
-    /// Null if absent.
     /// </summary>
     public InteropRequest WithInteropIdentifier(string? value)
     {

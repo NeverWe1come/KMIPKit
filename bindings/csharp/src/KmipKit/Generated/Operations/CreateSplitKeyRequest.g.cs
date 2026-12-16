@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *Create Split Key*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a CreateSplitKeyResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a CreateSplitKeyResponse.
 /// </summary>
 public sealed class CreateSplitKeyRequest : Request<CreateSplitKeyResponse>
 {
@@ -31,13 +31,13 @@ public sealed class CreateSplitKeyRequest : Request<CreateSplitKeyResponse>
 
     /// <summary>
     /// *Object Type* to create: a split key.
-    /// Values of <c>KmipKit.Spec.ObjectType</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.ObjectType</c>.
     /// </summary>
     public uint ObjectType { get; set; }
 
     /// <summary>
     /// *Object Type* to create: a split key.
-    /// Values of <c>KmipKit.Spec.ObjectType</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.ObjectType</c>.
     /// </summary>
     public CreateSplitKeyRequest WithObjectType(uint value)
     {
@@ -104,13 +104,13 @@ public sealed class CreateSplitKeyRequest : Request<CreateSplitKeyResponse>
 
     /// <summary>
     /// *Split Key Method*.
-    /// Values of <c>KmipKit.Spec.SplitKeyMethod</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.SplitKeyMethod</c>.
     /// </summary>
     public uint SplitKeyMethod { get; set; }
 
     /// <summary>
     /// *Split Key Method*.
-    /// Values of <c>KmipKit.Spec.SplitKeyMethod</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.SplitKeyMethod</c>.
     /// </summary>
     public CreateSplitKeyRequest WithSplitKeyMethod(uint value)
     {

@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *Logout*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a LogoutResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a LogoutResponse.
 /// </summary>
 public sealed class LogoutRequest : Request<LogoutResponse>
 {
@@ -25,14 +25,12 @@ public sealed class LogoutRequest : Request<LogoutResponse>
     /// <summary>
     /// *Ticket* to invalidate.
     /// An item with tag <c>Ticket</c>.
-    /// Null if absent.
     /// </summary>
     public Item? Ticket { get; set; }
 
     /// <summary>
     /// *Ticket* to invalidate.
     /// An item with tag <c>Ticket</c>.
-    /// Null if absent.
     /// </summary>
     public LogoutRequest WithTicket(Item? value)
     {

@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *Join Split Key*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a JoinSplitKeyResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a JoinSplitKeyResponse.
 /// </summary>
 public sealed class JoinSplitKeyRequest : Request<JoinSplitKeyResponse>
 {
@@ -28,13 +28,13 @@ public sealed class JoinSplitKeyRequest : Request<JoinSplitKeyResponse>
 
     /// <summary>
     /// *Object Type* to create from the parts.
-    /// Values of <c>KmipKit.Spec.ObjectType</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.ObjectType</c>.
     /// </summary>
     public uint ObjectType { get; set; }
 
     /// <summary>
     /// *Object Type* to create from the parts.
-    /// Values of <c>KmipKit.Spec.ObjectType</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.ObjectType</c>.
     /// </summary>
     public JoinSplitKeyRequest WithObjectType(uint value)
     {

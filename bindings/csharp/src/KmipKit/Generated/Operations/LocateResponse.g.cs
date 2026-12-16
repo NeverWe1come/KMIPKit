@@ -75,6 +75,7 @@ public sealed class LocateResponse : Response, IEquatable<LocateResponse>
         var ptr = (NativeStruct*)pointer;
         ptr->LocatedItems = arena.WriteOptionalInt(LocatedItems);
         ptr->UniqueIdentifiers = arena.WriteIds(UniqueIdentifiers, "LocateResponse.UniqueIdentifiers");
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="LocatedItems"/> replaced.</summary>

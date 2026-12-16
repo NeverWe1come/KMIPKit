@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *RNG Seed*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a RngSeedResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a RngSeedResponse.
 /// </summary>
 public sealed class RngSeedRequest : Request<RngSeedResponse>
 {
@@ -24,13 +24,11 @@ public sealed class RngSeedRequest : Request<RngSeedResponse>
 
     /// <summary>
     /// *Data*: the seed material.
-    /// Null if absent.
     /// </summary>
     public byte[]? Data { get; set; }
 
     /// <summary>
     /// *Data*: the seed material.
-    /// Null if absent.
     /// </summary>
     public RngSeedRequest WithData(byte[]? value)
     {

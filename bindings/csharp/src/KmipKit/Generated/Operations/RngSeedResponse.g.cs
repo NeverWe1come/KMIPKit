@@ -62,6 +62,7 @@ public sealed class RngSeedResponse : Response, IEquatable<RngSeedResponse>
     {
         var ptr = (NativeStruct*)pointer;
         ptr->DataLength = DataLength;
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="DataLength"/> replaced.</summary>

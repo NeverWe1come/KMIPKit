@@ -15,7 +15,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 /**
  * The request payload of <em>Hash</em>.
  *
- * Every field starts absent (null, or 0 for an enumeration); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link HashResponse}.
+ * Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link HashResponse}.
  */
 @SuppressWarnings("unused")
 public final class HashRequest extends Request<HashResponse> {
@@ -40,13 +40,12 @@ public final class HashRequest extends Request<HashResponse> {
     private Boolean initIndicator;
     private Boolean finalIndicator;
 
-    /** A request with every field absent. */
+    /** A request with every field unset. */
     public HashRequest() {}
 
     /**
      * <em>Cryptographic Parameters</em>: the hashing algorithm.
      * An item with tag {@code CryptographicParameters}.
-     * Null if absent.
      *
      * @return the value, as set
      */
@@ -57,7 +56,6 @@ public final class HashRequest extends Request<HashResponse> {
     /**
      * <em>Cryptographic Parameters</em>: the hashing algorithm.
      * An item with tag {@code CryptographicParameters}.
-     * Null if absent.
      *
      * @param value the value
      * @return this request

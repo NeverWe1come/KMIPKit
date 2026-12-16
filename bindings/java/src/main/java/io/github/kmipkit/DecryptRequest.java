@@ -15,7 +15,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 /**
  * The request payload of <em>Decrypt</em>.
  *
- * Every field starts absent (null, or 0 for an enumeration); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link DecryptResponse}.
+ * Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); each is set with the method of its name, which returns the request, and read with the one without argument. Sent with {@link Client#send(Request)}, it gives a {@link DecryptResponse}.
  */
 @SuppressWarnings("unused")
 public final class DecryptRequest extends Request<DecryptResponse> {
@@ -52,7 +52,7 @@ public final class DecryptRequest extends Request<DecryptResponse> {
     private byte[] authenticatedEncryptionAdditionalData;
     private byte[] authenticatedEncryptionTag;
 
-    /** A request with every field absent. */
+    /** A request with every field unset. */
     public DecryptRequest() {}
 
     /**

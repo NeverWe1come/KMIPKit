@@ -157,6 +157,19 @@ public sealed class ServeAndDiagnosticsTest
         Assert.Contains("the client failed to handle the request", boomEx.ResultMessage ?? boomEx.Message);
     }
 
+    [Fact]
+    public void TheExtensionsOfAQueryAnswerAreSent()
+    {
+        var handler = new Handler().OnQuery((_, _, answer) => new QueryResponse(
+            answer.Operations, null, null, null, null, null, null, null, null, null, null, null, null,
+            null, null, extensions: [Item.Text(0x540001, "ours")]));
+        using var loopback = Client.Over(new RespondTransport(handler), KmipVersion.V2_1);
+        var extension = Assert.Single(loopback.Query(new QueryRequest()
+            .WithQueryFunctions(new[] { QueryFunction.QueryOperations })).Extensions);
+        Assert.Equal(0x540001u, extension.Tag);
+        Assert.Equal("ours", extension.TextValue);
+    }
+
     /// <summary>What serves has the functions the handler had when it began.</summary>
     [Fact]
     public void AHandlerChangedWhileItServesIsNotNoticed()

@@ -31,13 +31,11 @@ public sealed class EncapsulateResponse : Response, IEquatable<EncapsulateRespon
 
     /// <summary>
     /// *Unique Identifier* of the new secret data.
-    /// Null if absent.
     /// </summary>
     public Id? UniqueIdentifier { get; }
 
     /// <summary>
     /// *Data*: the encapsulated secret, to send to the peer.
-    /// Null if absent.
     /// </summary>
     public byte[]? Data { get; }
 
@@ -74,6 +72,7 @@ public sealed class EncapsulateResponse : Response, IEquatable<EncapsulateRespon
         var ptr = (NativeStruct*)pointer;
         ptr->UniqueIdentifier = arena.WriteId(UniqueIdentifier, "EncapsulateResponse.UniqueIdentifier");
         ptr->Data = arena.WriteBytes(Data);
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="UniqueIdentifier"/> replaced.</summary>

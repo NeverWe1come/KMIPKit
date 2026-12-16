@@ -30,7 +30,7 @@ public sealed class SetEndpointRoleResponse : Response, IEquatable<SetEndpointRo
 
     /// <summary>
     /// *Endpoint Role* the receiver took.
-    /// Values of <c>KmipKit.Spec.EndpointRole</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.EndpointRole</c>.
     /// </summary>
     public uint EndpointRole { get; }
 
@@ -63,6 +63,7 @@ public sealed class SetEndpointRoleResponse : Response, IEquatable<SetEndpointRo
     {
         var ptr = (NativeStruct*)pointer;
         ptr->EndpointRole = EndpointRole;
+        ptr->Extensions = arena.WriteItems(Extensions);
     }
 
     /// <summary>Returns a copy of this response with <see cref="EndpointRole"/> replaced.</summary>

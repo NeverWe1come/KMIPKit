@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *Import*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a ImportResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a ImportResponse.
 /// </summary>
 public sealed class ImportRequest : Request<ImportResponse>
 {
@@ -29,13 +29,11 @@ public sealed class ImportRequest : Request<ImportResponse>
 
     /// <summary>
     /// *Unique Identifier* the object must have.
-    /// Null if absent.
     /// </summary>
     public Id? UniqueIdentifier { get; set; }
 
     /// <summary>
     /// *Unique Identifier* the object must have.
-    /// Null if absent.
     /// </summary>
     public ImportRequest WithUniqueIdentifier(Id? value)
     {
@@ -45,7 +43,6 @@ public sealed class ImportRequest : Request<ImportResponse>
 
     /// <summary>
     /// *Unique Identifier* the object must have.
-    /// Null if absent.
     /// </summary>
     public ImportRequest WithUniqueIdentifier(string? value)
     {
@@ -55,13 +52,13 @@ public sealed class ImportRequest : Request<ImportResponse>
 
     /// <summary>
     /// *Object Type* of the object.
-    /// Values of <c>KmipKit.Spec.ObjectType</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.ObjectType</c>.
     /// </summary>
     public uint ObjectType { get; set; }
 
     /// <summary>
     /// *Object Type* of the object.
-    /// Values of <c>KmipKit.Spec.ObjectType</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.ObjectType</c>.
     /// </summary>
     public ImportRequest WithObjectType(uint value)
     {
@@ -124,14 +121,12 @@ public sealed class ImportRequest : Request<ImportResponse>
     /// <summary>
     /// The object.
     /// The item of the object (Symmetric Key, Certificate...).
-    /// Null if absent.
     /// </summary>
     public Item? Object { get; set; }
 
     /// <summary>
     /// The object.
     /// The item of the object (Symmetric Key, Certificate...).
-    /// Null if absent.
     /// </summary>
     public ImportRequest WithObject(Item? value)
     {

@@ -95,6 +95,7 @@ public record SignatureVerifyResponse(
         marshal.integer(structure, VALIDITY_INDICATOR, validityIndicator);
         marshal.bytes(structure, DATA, data);
         marshal.bytes(structure, CORRELATION_VALUE, correlationValue);
+        marshal.items(structure, EXTENSIONS, extensions);
     }
 
     /**

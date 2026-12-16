@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *Encapsulate*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a EncapsulateResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a EncapsulateResponse.
 /// </summary>
 public sealed class EncapsulateRequest : Request<EncapsulateResponse>
 {
@@ -26,13 +26,11 @@ public sealed class EncapsulateRequest : Request<EncapsulateResponse>
 
     /// <summary>
     /// *Unique Identifier* of the public key to encapsulate for.
-    /// Null if absent.
     /// </summary>
     public Id? UniqueIdentifier { get; set; }
 
     /// <summary>
     /// *Unique Identifier* of the public key to encapsulate for.
-    /// Null if absent.
     /// </summary>
     public EncapsulateRequest WithUniqueIdentifier(Id? value)
     {
@@ -42,7 +40,6 @@ public sealed class EncapsulateRequest : Request<EncapsulateResponse>
 
     /// <summary>
     /// *Unique Identifier* of the public key to encapsulate for.
-    /// Null if absent.
     /// </summary>
     public EncapsulateRequest WithUniqueIdentifier(string? value)
     {

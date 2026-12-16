@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *Set Attribute*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a SetAttributeResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a SetAttributeResponse.
 /// </summary>
 public sealed class SetAttributeRequest : Request<SetAttributeResponse>
 {
@@ -55,14 +55,12 @@ public sealed class SetAttributeRequest : Request<SetAttributeResponse>
     /// <summary>
     /// *New Attribute*: the attribute and its new value.
     /// The item of one attribute.
-    /// Null if absent.
     /// </summary>
     public Item? NewAttribute { get; set; }
 
     /// <summary>
     /// *New Attribute*: the attribute and its new value.
     /// The item of one attribute.
-    /// Null if absent.
     /// </summary>
     public SetAttributeRequest WithNewAttribute(Item? value)
     {

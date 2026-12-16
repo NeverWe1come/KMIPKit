@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *Adjust Attribute*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a AdjustAttributeResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a AdjustAttributeResponse.
 /// </summary>
 public sealed class AdjustAttributeRequest : Request<AdjustAttributeResponse>
 {
@@ -57,14 +57,12 @@ public sealed class AdjustAttributeRequest : Request<AdjustAttributeResponse>
     /// <summary>
     /// *Attribute Reference*: the attribute to adjust.
     /// An item with tag <c>AttributeReference</c>.
-    /// Null if absent.
     /// </summary>
     public Item? AttributeReference { get; set; }
 
     /// <summary>
     /// *Attribute Reference*: the attribute to adjust.
     /// An item with tag <c>AttributeReference</c>.
-    /// Null if absent.
     /// </summary>
     public AdjustAttributeRequest WithAttributeReference(Item? value)
     {
@@ -74,13 +72,13 @@ public sealed class AdjustAttributeRequest : Request<AdjustAttributeResponse>
 
     /// <summary>
     /// *Adjustment Type*: what to do to the value.
-    /// Values of <c>KmipKit.Spec.AdjustmentType</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.AdjustmentType</c>.
     /// </summary>
     public uint AdjustmentType { get; set; }
 
     /// <summary>
     /// *Adjustment Type*: what to do to the value.
-    /// Values of <c>KmipKit.Spec.AdjustmentType</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.AdjustmentType</c>.
     /// </summary>
     public AdjustAttributeRequest WithAdjustmentType(uint value)
     {

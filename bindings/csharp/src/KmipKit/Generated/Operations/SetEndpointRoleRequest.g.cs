@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *Set Endpoint Role*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a SetEndpointRoleResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a SetEndpointRoleResponse.
 /// </summary>
 public sealed class SetEndpointRoleRequest : Request<SetEndpointRoleResponse>
 {
@@ -24,13 +24,13 @@ public sealed class SetEndpointRoleRequest : Request<SetEndpointRoleResponse>
 
     /// <summary>
     /// *Endpoint Role* the receiver should take.
-    /// Values of <c>KmipKit.Spec.EndpointRole</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.EndpointRole</c>.
     /// </summary>
     public uint EndpointRole { get; set; }
 
     /// <summary>
     /// *Endpoint Role* the receiver should take.
-    /// Values of <c>KmipKit.Spec.EndpointRole</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.EndpointRole</c>.
     /// </summary>
     public SetEndpointRoleRequest WithEndpointRole(uint value)
     {

@@ -11,7 +11,7 @@ namespace KmipKit;
 /// <summary>
 /// The request payload of *Put*.
 ///
-/// Every field starts absent (null, or 0 for an enumeration); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a PutResponse.
+/// Every field starts unset (null; 0 for a number or an enumeration; false for a boolean); set properties directly or chain fluent With... methods. Sent with Client.Send, it returns a PutResponse.
 /// </summary>
 public sealed class PutRequest : Request<PutResponse>
 {
@@ -28,13 +28,11 @@ public sealed class PutRequest : Request<PutResponse>
 
     /// <summary>
     /// *Unique Identifier* of the object.
-    /// Null if absent.
     /// </summary>
     public Id? UniqueIdentifier { get; set; }
 
     /// <summary>
     /// *Unique Identifier* of the object.
-    /// Null if absent.
     /// </summary>
     public PutRequest WithUniqueIdentifier(Id? value)
     {
@@ -44,7 +42,6 @@ public sealed class PutRequest : Request<PutResponse>
 
     /// <summary>
     /// *Unique Identifier* of the object.
-    /// Null if absent.
     /// </summary>
     public PutRequest WithUniqueIdentifier(string? value)
     {
@@ -54,13 +51,13 @@ public sealed class PutRequest : Request<PutResponse>
 
     /// <summary>
     /// *Put Function*: whether the object is new or replaces another.
-    /// Values of <c>KmipKit.Spec.PutFunction</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.PutFunction</c>.
     /// </summary>
     public uint PutFunction { get; set; }
 
     /// <summary>
     /// *Put Function*: whether the object is new or replaces another.
-    /// Values of <c>KmipKit.Spec.PutFunction</c>; 0 if absent.
+    /// Values of <c>KmipKit.Spec.PutFunction</c>.
     /// </summary>
     public PutRequest WithPutFunction(uint value)
     {
@@ -100,14 +97,12 @@ public sealed class PutRequest : Request<PutResponse>
     /// <summary>
     /// The object.
     /// The item of the object (Symmetric Key, Certificate...).
-    /// Null if absent.
     /// </summary>
     public Item? Object { get; set; }
 
     /// <summary>
     /// The object.
     /// The item of the object (Symmetric Key, Certificate...).
-    /// Null if absent.
     /// </summary>
     public PutRequest WithObject(Item? value)
     {
