@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The example application of the Spring Boot starter (docs/java/spring-boot.md).
+  After `mvn install` of bindings/java and bindings/java-spring-boot:
+    mvn -f bindings/java-spring-boot/examples/pom.xml spring-boot:run \
+      -Dspring-boot.run.arguments="--kmipkit.host=... --kmipkit.ca=..."
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>example</groupId>
+  <artifactId>kmipkit-spring-boot-example</artifactId>
+  <version>1.0.0</version>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <maven.compiler.release>22</maven.compiler.release>
+    <spring-boot.version>4.2.1</spring-boot.version>
+    <!-- The C library of a build of this repository; a released jar carries its own. -->
+    <kmipkit.library>${project.basedir}/../../../target/debug/libkmipkit_c.so</kmipkit.library>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-dependencies</artifactId>
+        <version>${spring-boot.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <dependencies>
+    <dependency>
+      <groupId>io.github.kmipkit</groupId>
+      <artifactId>kmipkit-spring-boot-starter</artifactId>
+      <version>1.1.0</version>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter</artifactId>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+        <version>${spring-boot.version}</version>
+        <configuration>
+          <mainClass>example.KmipKitExample</mainClass>
+          <jvmArguments>--enable-native-access=ALL-UNNAMED -Dkmipkit.library.path=${kmipkit.library}</jvmArguments>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
