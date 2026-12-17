@@ -12,6 +12,7 @@ set(KMIPKIT_CPP_EXAMPLES
     async_pool
     batch
     reencrypt
+    envelope
     request_hook
     profiles
     diagnostics

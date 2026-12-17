@@ -38,7 +38,7 @@ says what to do about each). 100 and 101 are the header's own.
 | Number | Status | What happened | Was anything sent? |
 |---|---|---|---|
 | 0 | `KMIP_STATUS_OK` | The call worked. | |
-| 1 | `KMIP_STATUS_CONFIGURATION` | A setting cannot be used: a certificate or key that cannot be read, a cipher list that is refused, a host that is not a name or an address alone (`kms.example.com:5696`). | No. |
+| 1 | `KMIP_STATUS_CONFIGURATION` | A setting cannot be used: a certificate or key that cannot be read, a cipher list that is refused, a host that is not a name or an address alone (`kms.example.com:5696`). From an [envelope](envelope.md): a setting out of its bounds, a KMS key it does not accept, a file or a stream it cannot read or write. | No. |
 | 2 | `KMIP_STATUS_CONNECTION` | The connection could not be opened, or was lost. | Perhaps. |
 | 3 | `KMIP_STATUS_TIMEOUT` | The server did not answer in the time allowed (`timeout_ms` for each read and write, `exchange_timeout_ms` for a whole exchange). From `kmip_listener_accept`: no server connected in the accept timeout (`accept_timeout_ms`, 5 minutes by default); the listener is still usable, accept again. | Perhaps (nothing, from `kmip_listener_accept`, or if it was the connection or its TLS handshake that took too long: `kmip_error_nothing_was_sent`). |
 | 4 | `KMIP_STATUS_TLS` | The TLS handshake failed. | No. |
@@ -52,6 +52,7 @@ says what to do about each). 100 and 101 are the header's own.
 | 12 | `KMIP_STATUS_HTTP` | The HTTPS request was not answered with a KMIP message. | Perhaps. |
 | 13 | `KMIP_STATUS_LISTENER_CLOSED` | `kmip_listener_accept` on a listener that was closed (`kmip_listener_close`, or `kmip_listener_free` from another thread), before or while it waited. Not a failure: the end of accepting. | No. |
 | 14 | `KMIP_STATUS_REFUSED` | The request hook (`kmip_options.request_hook`) refused the request (`kmip_verdict_refuse`), or gave back one that changes what the program wrote; its reason is in the message ([checking requests](request-hook.md)). | No. |
+| 15 | `KMIP_STATUS_INTEGRITY` | Sealed data of [envelope encryption](envelope.md) does not open: it was changed, or the context or the KMS key is not the one it was sealed with, or it is not sealed data. One message for all, which does not say which. From 1.1.0 on. | *Decrypt* of the data key, perhaps, which changes nothing. |
 | 100 | `KMIP_STATUS_INVALID_ARGUMENT` | The program gave the function something it cannot use: a null pointer where one is required, a structure without its `_INIT`, text that is not UTF-8, a number that names nothing. | No. Every argument is checked before anything is sent, the places for the answer too (a null or `{0}` response, a null `payload` or `results`): `kmip_error_nothing_was_sent` is true, and the server did nothing. |
 | 101 | `KMIP_STATUS_INTERNAL` | A defect of the library: it panicked. The panic does not cross into the program ([what a function returns then](safety.md#what-a-program-can-make-the-library-do)). Or the system gave no thread for [a probe](probe.md). | Not known; nothing, if there was no thread (`kmip_error_nothing_was_sent`). |
 

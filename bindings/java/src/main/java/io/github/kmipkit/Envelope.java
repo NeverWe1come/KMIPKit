@@ -1,0 +1,513 @@
+package io.github.kmipkit;
+
+import static java.lang.foreign.ValueLayout.ADDRESS;
+import static java.lang.foreign.ValueLayout.JAVA_BYTE;
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.lang.foreign.MemorySegment;
+import java.lang.ref.Reference;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.Objects;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+
+/**
+ * Envelope encryption ({@code kmip_envelope} in C): data sealed here with a
+ * key of its own, used once, that a key of the KMS protects. The KMS sees 32
+ * bytes per message, never the data, and its key never leaves it.
+ *
+ * <pre>{@code
+ * try (Envelope envelope = new Envelope(key)) {
+ *     byte[] sealed = envelope.seal(client, data, "users.iban".getBytes(UTF_8));
+ *     byte[] opened = envelope.open(client, sealed, "users.iban".getBytes(UTF_8));
+ * }
+ * }</pre>
+ *
+ * <p>The context is bytes of the caller's, not stored, that must be the same to
+ * open. Data that was changed, or a context or KMS key that is another, fails
+ * with {@link ErrorKind#INTEGRITY}. It opens only with its own key and those
+ * given to {@link #accept}: the identifier in the data is not trusted.
+ *
+ * <p>Synchronous only. One envelope is used by many threads at once, each with
+ * its own client (a {@link Pool} gives them); its settings change it in place
+ * and wait for the calls running. What it is, when to use it and what each
+ * setting costs: docs/envelope.md. Since kmipkit_c 1.1.0.
+ */
+@SuppressWarnings("restricted")
+public final class Envelope implements AutoCloseable {
+    private final Handle handle;
+    /** Calls share the envelope; settings and closing have it alone. */
+    private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
+
+    /**
+     * An envelope that seals with the KMS key {@code key} and opens only what
+     * that key sealed.
+     *
+     * @param key the <em>Unique Identifier</em> of the KMS key: an AES key,
+     *     <em>Active</em>, that may <em>Encrypt</em> and <em>Decrypt</em>
+     * @throws KmipException if the identifier cannot be used
+     */
+    public Envelope(String key) {
+        Objects.requireNonNull(key, "key");
+        try (Marshal marshal = new Marshal()) {
+            MemorySegment out = marshal.pointer();
+            MemorySegment error = marshal.pointer();
+            KmipException.check(Native.kmip_envelope_new(marshal.cText(key, "key"), out, error), error);
+            this.handle = new Handle(this, out.get(ADDRESS, 0), Native::kmip_envelope_free, null);
+        }
+    }
+
+    /**
+     * Also opens (and rewraps) data sealed with the KMS key {@code key}: an
+     * older one, after a rotation.
+     *
+     * @param key its <em>Unique Identifier</em>
+     * @return this envelope
+     */
+    public Envelope accept(String key) {
+        Objects.requireNonNull(key, "key");
+        return setting((pointer, marshal, error) ->
+            Native.kmip_envelope_accept(pointer, marshal.cText(key, "key"), error));
+    }
+
+    /**
+     * Opens data sealed with any KMS key the client may use. Off by default:
+     * whoever can write sealed data then chooses the key it is opened with.
+     *
+     * @return this envelope
+     */
+    public Envelope acceptAnyKey() {
+        return setting((pointer, marshal, error) -> Native.kmip_envelope_accept_any_key(pointer, error));
+    }
+
+    /**
+     * The size of the segments it seals, 16 bytes to 16 MiB; 64 KiB by
+     * default. Out of those bounds, sealing fails.
+     *
+     * @param bytes the size
+     * @return this envelope
+     */
+    public Envelope segmentSize(int bytes) {
+        return setting((pointer, marshal, error) -> Native.kmip_envelope_set_segment_size(pointer, bytes, error));
+    }
+
+    /**
+     * Seals up to {@code messages} messages with one data key, within
+     * {@code time}. Off by default; zero for either turns it off. What it
+     * costs in safety: docs/envelope.md.
+     *
+     * @param messages how many messages
+     * @param time for how long
+     * @return this envelope
+     */
+    public Envelope reuseDataKey(long messages, Duration time) {
+        long ms = Marshal.size(time.toMillis(), "time");
+        long count = Marshal.size(messages, "messages");
+        return setting((pointer, marshal, error) ->
+            Native.kmip_envelope_set_reuse_data_key(pointer, count, ms, error));
+    }
+
+    /**
+     * Keeps up to {@code entries} data keys the KMS opened, each for at most
+     * {@code time}. Off by default; zero for either turns it off. What it
+     * costs in safety: docs/envelope.md.
+     *
+     * @param entries how many keys
+     * @param time for how long each
+     * @return this envelope
+     */
+    public Envelope cacheDataKeys(long entries, Duration time) {
+        long ms = Marshal.size(time.toMillis(), "time");
+        long count = Marshal.size(entries, "entries");
+        return setting((pointer, marshal, error) ->
+            Native.kmip_envelope_set_cache_data_keys(pointer, count, ms, error));
+    }
+
+    @FunctionalInterface
+    private interface Setting {
+        int apply(MemorySegment envelope, Marshal marshal, MemorySegment error);
+    }
+
+    private Envelope setting(Setting setting) {
+        lock.writeLock().lock();
+        try (Marshal marshal = new Marshal()) {
+            MemorySegment error = marshal.pointer();
+            KmipException.check(setting.apply(handle.get("envelope"), marshal, error), error);
+            return this;
+        } finally {
+            lock.writeLock().unlock();
+            Reference.reachabilityFence(this);
+        }
+    }
+
+    @FunctionalInterface
+    private interface Body<T> {
+        T run(MemorySegment envelope, MemorySegment client, Marshal marshal, MemorySegment error);
+    }
+
+    /** A call with the envelope shared and the client held. */
+    private <T> T call(Client client, Body<T> body) {
+        Objects.requireNonNull(client, "client");
+        lock.readLock().lock();
+        try {
+            return client.with(() -> {
+                try (Marshal marshal = new Marshal()) {
+                    return body.run(handle.get("envelope"), client.pointer(), marshal, marshal.pointer());
+                }
+            });
+        } finally {
+            lock.readLock().unlock();
+            Reference.reachabilityFence(this);
+        }
+    }
+
+    /**
+     * Seals {@code data}, bound to {@code context}, with one <em>Encrypt</em> of
+     * the client.
+     *
+     * @param client the client, its own or one of a pool
+     * @param data the data
+     * @param context bytes of the caller's, not stored, needed to open
+     * @return the sealed data
+     * @throws KmipException if it cannot be sealed
+     */
+    public byte[] seal(Client client, byte[] data, byte[] context) {
+        Objects.requireNonNull(data, "data");
+        return call(client, (envelope, pointer, marshal, error) -> {
+            MemorySegment buffer = marshal.sized(Structs.KMIP_BUFFER);
+            try {
+                KmipException.check(Native.kmip_envelope_seal(envelope, pointer, marshal.cBytes(data), data.length,
+                    bytes(marshal, context), length(context), buffer, error), error);
+                byte[] sealed = Read.buffer(buffer);
+                return sealed == null ? new byte[0] : sealed;
+            } finally {
+                Native.kmip_buffer_free(buffer);
+            }
+        });
+    }
+
+    /**
+     * Opens {@code sealed}, which must have been sealed with {@code context},
+     * with one <em>Decrypt</em> of the client (none if its data key is in the
+     * cache). The array returned is the caller's to erase.
+     *
+     * @param client the client, its own or one of a pool
+     * @param sealed the sealed data
+     * @param context the context it was sealed with
+     * @return the data
+     * @throws KmipException {@link ErrorKind#INTEGRITY} if the data was changed,
+     *     or the context or the key is another
+     */
+    public byte[] open(Client client, byte[] sealed, byte[] context) {
+        Objects.requireNonNull(sealed, "sealed");
+        return call(client, (envelope, pointer, marshal, error) -> {
+            MemorySegment buffer = marshal.sized(Structs.KMIP_BUFFER);
+            try {
+                KmipException.check(Native.kmip_envelope_open(envelope, pointer, marshal.cBytes(sealed),
+                    sealed.length, bytes(marshal, context), length(context), buffer, error), error);
+                byte[] opened = Read.buffer(buffer);
+                return opened == null ? new byte[0] : opened;
+            } finally {
+                Read.wipeBuffer(buffer);
+                Native.kmip_buffer_free(buffer);
+            }
+        });
+    }
+
+    /**
+     * The same sealed data for the KMS key {@code newKey}: only its key part
+     * changes, the data is copied, and the context is not needed. Its key must
+     * be one this envelope accepts.
+     *
+     * @param client the client
+     * @param sealed the sealed data
+     * @param newKey the <em>Unique Identifier</em> of the new KMS key
+     * @return the sealed data for the new key
+     * @throws KmipException if it cannot be rewrapped
+     */
+    public byte[] rewrap(Client client, byte[] sealed, String newKey) {
+        Objects.requireNonNull(sealed, "sealed");
+        Objects.requireNonNull(newKey, "newKey");
+        return call(client, (envelope, pointer, marshal, error) -> {
+            MemorySegment buffer = marshal.sized(Structs.KMIP_BUFFER);
+            try {
+                KmipException.check(Native.kmip_envelope_rewrap(envelope, pointer, marshal.cBytes(sealed),
+                    sealed.length, marshal.cText(newKey, "newKey"), buffer, error), error);
+                return Read.buffer(buffer);
+            } finally {
+                Native.kmip_buffer_free(buffer);
+            }
+        });
+    }
+
+    /**
+     * Seals what {@code in} gives until its end to {@code out}, a segment at a
+     * time. Neither is closed.
+     *
+     * @param client the client
+     * @param in the data
+     * @param out where the sealed data goes
+     * @param context bytes of the caller's, not stored, needed to open
+     * @throws IOException if {@code in} or {@code out} fails
+     * @throws KmipException if it cannot be sealed
+     */
+    public void sealStream(Client client, InputStream in, OutputStream out, byte[] context) throws IOException {
+        stream(client, in, out, context, true);
+    }
+
+    /**
+     * Opens what {@code in} gives to {@code out}, a segment at a time.
+     * <strong>Bytes are written to {@code out} before the end is
+     * verified</strong>: if this throws, discard everything it wrote.
+     * {@link #openFile} does that for files.
+     *
+     * @param client the client
+     * @param in the sealed data
+     * @param out where the data goes
+     * @param context the context it was sealed with
+     * @throws IOException if {@code in} or {@code out} fails
+     * @throws KmipException {@link ErrorKind#INTEGRITY} if the data was changed,
+     *     or the context or the key is another
+     */
+    public void openStream(Client client, InputStream in, OutputStream out, byte[] context) throws IOException {
+        stream(client, in, out, context, false);
+    }
+
+    private void stream(Client client, InputStream in, OutputStream out, byte[] context, boolean seal)
+            throws IOException {
+        Objects.requireNonNull(in, "in");
+        Objects.requireNonNull(out, "out");
+        Streams streams = new Streams(in, out);
+        MemorySegment user = Upcalls.register(streams);
+        try {
+            call(client, (envelope, pointer, marshal, error) -> {
+                int status = seal
+                    ? Native.kmip_envelope_seal_stream(envelope, pointer, Streams.READ, user, Streams.WRITE, user,
+                        bytes(marshal, context), length(context), error)
+                    : Native.kmip_envelope_open_stream(envelope, pointer, Streams.READ, user, Streams.WRITE, user,
+                        bytes(marshal, context), length(context), error);
+                if (status != 0 && streams.failure != null) {
+                    return null;
+                }
+                KmipException.check(status, error);
+                return null;
+            });
+        } finally {
+            Upcalls.unregister(user);
+        }
+        if (streams.failure != null) {
+            throw streams.failure;
+        }
+    }
+
+    /**
+     * Seals the file {@code source} into the file {@code target}, written to a
+     * new file beside it and renamed at the end: whole or not at all.
+     *
+     * @param client the client
+     * @param source the data
+     * @param target where the sealed data goes
+     * @param context bytes of the caller's, not stored, needed to open
+     * @throws KmipException if it cannot be sealed, or a file cannot be read or
+     *     written ({@link ErrorKind#CONFIGURATION})
+     */
+    public void sealFile(Client client, Path source, Path target, byte[] context) {
+        file(client, source, target, context, true);
+    }
+
+    /**
+     * Opens the file {@code source} into the file {@code target}. The data is
+     * written to a new file beside {@code target} that only its owner may read
+     * (on Unix), renamed to {@code target} only once the last segment is
+     * verified: a failure leaves {@code target} as it was and removes what was
+     * written.
+     *
+     * @param client the client
+     * @param source the sealed data
+     * @param target where the data goes
+     * @param context the context it was sealed with
+     * @throws KmipException {@link ErrorKind#INTEGRITY} if the data was changed,
+     *     or the context or the key is another
+     */
+    public void openFile(Client client, Path source, Path target, byte[] context) {
+        file(client, source, target, context, false);
+    }
+
+    private void file(Client client, Path source, Path target, byte[] context, boolean seal) {
+        String from = source.toString();
+        String to = target.toString();
+        call(client, (envelope, pointer, marshal, error) -> {
+            MemorySegment s = marshal.cText(from, "source");
+            MemorySegment t = marshal.cText(to, "target");
+            KmipException.check(seal
+                ? Native.kmip_envelope_seal_file(envelope, pointer, s, t, bytes(marshal, context), length(context), error)
+                : Native.kmip_envelope_open_file(envelope, pointer, s, t, bytes(marshal, context), length(context), error),
+                error);
+            return null;
+        });
+    }
+
+    /**
+     * {@link #rewrap} of the file {@code source} into the file {@code target},
+     * which may be {@code source}: whole or not at all.
+     *
+     * @param client the client
+     * @param source the sealed data
+     * @param target where the rewrapped data goes
+     * @param newKey the <em>Unique Identifier</em> of the new KMS key
+     * @throws KmipException if it cannot be rewrapped
+     */
+    public void rewrapFile(Client client, Path source, Path target, String newKey) {
+        Objects.requireNonNull(newKey, "newKey");
+        String from = source.toString();
+        String to = target.toString();
+        call(client, (envelope, pointer, marshal, error) -> {
+            KmipException.check(Native.kmip_envelope_rewrap_file(envelope, pointer, marshal.cText(from, "source"),
+                marshal.cText(to, "target"), marshal.cText(newKey, "newKey"), error), error);
+            return null;
+        });
+    }
+
+    /**
+     * What {@code sealed} says of itself: the KMS key it names and its sizes,
+     * without the KMS.
+     *
+     * @param sealed the sealed data
+     * @return what it says
+     * @throws KmipException {@link ErrorKind#INTEGRITY} if it is not sealed data
+     */
+    public static SealedInfo info(byte[] sealed) {
+        Objects.requireNonNull(sealed, "sealed");
+        try (Marshal marshal = new Marshal()) {
+            MemorySegment out = marshal.pointer();
+            MemorySegment error = marshal.pointer();
+            KmipException.check(Native.kmip_envelope_info(marshal.cBytes(sealed), sealed.length, out, error), error);
+            return info(out.get(ADDRESS, 0));
+        }
+    }
+
+    /**
+     * {@link #info(byte[])} of a file.
+     *
+     * @param file the sealed file
+     * @return what it says
+     * @throws KmipException {@link ErrorKind#INTEGRITY} if it is not sealed data
+     */
+    public static SealedInfo info(Path file) {
+        try (Marshal marshal = new Marshal()) {
+            MemorySegment out = marshal.pointer();
+            MemorySegment error = marshal.pointer();
+            KmipException.check(Native.kmip_envelope_info_file(marshal.cText(file.toString(), "file"), out, error),
+                error);
+            return info(out.get(ADDRESS, 0));
+        }
+    }
+
+    private static final long INFO_KEY = Layouts.offset(Structs.KMIP_SEALED_INFO, "key");
+    private static final long INFO_SEGMENT = Layouts.offset(Structs.KMIP_SEALED_INFO, "segment_size");
+    private static final long INFO_HEADER = Layouts.offset(Structs.KMIP_SEALED_INFO, "header_size");
+    private static final long INFO_SEALED = Layouts.offset(Structs.KMIP_SEALED_INFO, "sealed_size");
+    private static final long INFO_PLAINTEXT = Layouts.offset(Structs.KMIP_SEALED_INFO, "plaintext_size");
+
+    private static SealedInfo info(MemorySegment pointer) {
+        try {
+            MemorySegment info = pointer.reinterpret(Structs.KMIP_SEALED_INFO.byteSize());
+            return new SealedInfo(Read.cText(info.get(ADDRESS, INFO_KEY)),
+                Integer.toUnsignedLong(info.get(JAVA_INT, INFO_SEGMENT)), info.get(JAVA_LONG, INFO_HEADER),
+                info.get(JAVA_LONG, INFO_SEALED), info.get(JAVA_LONG, INFO_PLAINTEXT));
+        } finally {
+            Native.kmip_sealed_info_free(pointer);
+        }
+    }
+
+    private static MemorySegment bytes(Marshal marshal, byte[] bytes) {
+        return bytes == null ? MemorySegment.NULL : marshal.cBytes(bytes);
+    }
+
+    private static long length(byte[] bytes) {
+        return bytes == null ? 0 : bytes.length;
+    }
+
+    /** Frees the envelope and the data keys it kept. Waits for the calls running. */
+    @Override
+    public void close() {
+        lock.writeLock().lock();
+        try {
+            handle.close();
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    /** The streams of a call, reached by the library's callbacks on the calling thread. */
+    private static final class Streams {
+        static final MemorySegment READ = stub("read", Native.KMIP_READ_FUNCTION);
+        static final MemorySegment WRITE = stub("write", Native.KMIP_WRITE_FUNCTION);
+
+        final InputStream in;
+        final OutputStream out;
+        IOException failure;
+        byte[] chunk = new byte[0];
+
+        Streams(InputStream in, OutputStream out) {
+            this.in = in;
+            this.out = out;
+        }
+
+        private static MemorySegment stub(String name, java.lang.foreign.FunctionDescriptor descriptor) {
+            try {
+                return Library.upcall(java.lang.invoke.MethodHandles.lookup()
+                    .findStatic(Streams.class, name, descriptor.toMethodType()), descriptor);
+            } catch (ReflectiveOperationException missing) {
+                throw new IllegalStateException(missing);
+            }
+        }
+
+        static int read(MemorySegment user, MemorySegment buffer, long capacity, MemorySegment read) {
+            try {
+                Streams streams = (Streams) Upcalls.target(user);
+                int wanted = (int) Math.min(capacity, 1 << 20);
+                if (streams.chunk.length < wanted) {
+                    streams.chunk = new byte[wanted];
+                }
+                int got;
+                try {
+                    got = streams.in.read(streams.chunk, 0, wanted);
+                } catch (IOException failure) {
+                    streams.failure = failure;
+                    return 1;
+                }
+                got = Math.max(got, 0);
+                MemorySegment.copy(streams.chunk, 0, buffer.reinterpret(capacity), JAVA_BYTE, 0, got);
+                Arrays.fill(streams.chunk, 0, got, (byte) 0);
+                read.reinterpret(Long.BYTES).set(JAVA_LONG, 0, got);
+                return 0;
+            } catch (Throwable failure) {
+                return 2;
+            }
+        }
+
+        static int write(MemorySegment user, MemorySegment bytes, long length) {
+            try {
+                Streams streams = (Streams) Upcalls.target(user);
+                byte[] copy = bytes.reinterpret(length).toArray(JAVA_BYTE);
+                try {
+                    streams.out.write(copy);
+                } catch (IOException failure) {
+                    streams.failure = failure;
+                    return 1;
+                } finally {
+                    Arrays.fill(copy, (byte) 0);
+                }
+                return 0;
+            } catch (Throwable failure) {
+                return 2;
+            }
+        }
+    }
+}

@@ -111,7 +111,7 @@ use crate::vendors::{Product, ProductVersion};
 ///
 /// - what happened: its `Display` text;
 /// - what may fix it: [`Error::hint`], when the library can tell;
-/// - what a program should do: [`Error::kind`], one of fourteen
+/// - what a program should do: [`Error::kind`], one of fifteen
 ///   [`ErrorKind`]s whose numbers never change.
 ///
 /// An answer of the server that arrived whole and could not be read is not
@@ -260,6 +260,14 @@ pub enum Error {
     /// request, with this reason, or gave back one that changes what the
     /// program wrote. Nothing was sent.
     Refused(String),
+    /// Sealed data of an envelope ([`crate::envelope`]) does not open, with
+    /// what is wrong. Its kind is [`ErrorKind::Integrity`]. From 1.1.0 on.
+    Integrity(String),
+    /// An envelope ([`crate::envelope`]) cannot do what was asked: a setting
+    /// out of its bounds, a key it does not accept, a file or a stream it
+    /// cannot read or write. Its kind is [`ErrorKind::Configuration`]. From
+    /// 1.1.0 on.
+    Envelope(String),
 }
 
 /// A clear sentence for whoever writes the program, that says at its start
@@ -375,6 +383,7 @@ impl fmt::Display for Message<'_> {
             Error::Refused(reason) => {
                 write!(f, "the request was refused before it was sent: {reason}")
             }
+            Error::Integrity(what) | Error::Envelope(what) => f.write_str(what),
             Error::PoolTimeout { waited } => {
                 write!(
                     f,
@@ -492,7 +501,15 @@ impl Error {
                  `.identifier_check(IdentifierCheck::Off)` stops the comparison, for one call \
                  or for the connection."
             }
-            Error::Encode(_) | Error::UnexpectedResponse(_) | Error::NotPerformed => return None,
+            Error::Integrity(_) => {
+                "open it with the context it was sealed with, and with an envelope that accepts \
+                 its key (`Envelope::accept`); if both are right, the data was changed: do not \
+                 use it."
+            }
+            Error::Encode(_)
+            | Error::UnexpectedResponse(_)
+            | Error::NotPerformed
+            | Error::Envelope(_) => return None,
         };
         Some(hint.to_string())
     }
@@ -1251,6 +1268,8 @@ impl std::error::Error for Error {
             | Error::NotPerformed
             | Error::NotInProduct { .. }
             | Error::Refused(_)
+            | Error::Integrity(_)
+            | Error::Envelope(_)
             | Error::PoolTimeout { .. }
             | Error::NoCommonVersion { .. } => None,
         }
@@ -2725,6 +2744,8 @@ mod tests {
                 version: ProductVersion::new(1, 0, 0),
             },
             Error::Refused("a reason".to_string()),
+            Error::Integrity("changed".to_string()),
+            Error::Envelope("a file".to_string()),
         ]
     }
 
@@ -2847,7 +2868,9 @@ mod tests {
                 | Error::PoolTimeout { .. }
                 | Error::NoCommonVersion { .. }
                 | Error::NotInProduct { .. }
-                | Error::Refused(_) => {}
+                | Error::Refused(_)
+                | Error::Integrity(_)
+                | Error::Envelope(_) => {}
             }
         }
         errors

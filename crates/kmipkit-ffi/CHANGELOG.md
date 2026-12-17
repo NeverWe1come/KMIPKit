@@ -24,6 +24,16 @@ says so, and the heading of the release gives the new number.
 - `kmip_openssl_version()`: the OpenSSL the library runs with (the system's
   or the one built in), read at run time, to know whether an advisory of
   OpenSSL concerns a program. An addition: the ABI stays 1.
+- Envelope encryption, `kmip_envelope_*`: seal and open bytes
+  (`kmip_envelope_seal`, `kmip_envelope_open`), streams through a
+  `kmip_read_function` and a `kmip_write_function`, and files by path;
+  `kmip_envelope_rewrap` and `kmip_envelope_rewrap_file` for another KMS
+  key; `kmip_envelope_info` and `kmip_envelope_info_file`
+  (`kmip_sealed_info`); the settings `kmip_envelope_accept`,
+  `kmip_envelope_accept_any_key`, `kmip_envelope_set_segment_size`,
+  `kmip_envelope_set_reuse_data_key` and `kmip_envelope_set_cache_data_keys`.
+  The example `envelope.c`. A new status, `KMIP_STATUS_INTEGRITY` (15), for
+  sealed data that does not open. Additions: the ABI stays 1.
 
 ## [1.0.0] - 2026-12-17
 

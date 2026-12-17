@@ -155,8 +155,32 @@ for example in async deprecate from_kmip tag targeting; do
 done
 run "go: policy_signed" "$work/go/policy_signed" "${signing[@]}"
 
+# The envelope (docs/envelope.md) of each language: the core's, with a key of
+# this server. The examples open what they sealed, and fail with another context.
+envelope() {
+    local said
+    said=$("$@") || { echo "$said"; return 1; }
+    echo "$said"
+    grep -qi "another context: integrity" <<< "$said"
+}
+cargo build -q -p kmipkit --example envelope --locked || failed+=("rust: envelope, build")
+run "rust: envelope" envelope target/debug/examples/envelope
+make -s -C crates/kmipkit-ffi/examples || failed+=("c: envelope, build")
+run "c: envelope" envelope crates/kmipkit-ffi/examples/envelope
+run "java: EnvelopeExample" envelope java --enable-native-access=ALL-UNNAMED \
+    -Dkmipkit.library.path="$KMIPKIT_LIBRARY" -cp "$path" bindings/java/examples/EnvelopeExample.java
+dotnet build -v q bindings/csharp/examples > "$work/csharp.txt" || { cat "$work/csharp.txt"; failed+=("csharp: envelope, build"); }
+run "csharp: EnvelopeExample" envelope dotnet run --no-build --project bindings/csharp/examples -- EnvelopeExample
+{ cmake -S bindings/cpp -B "$work/cpp" -DCMAKE_BUILD_TYPE=Release -DKMIPKIT_CPP_BUILD_TESTS=OFF \
+    && cmake --build "$work/cpp" --parallel 2 --target example_envelope; } > "$work/cpp.txt" \
+    || { cat "$work/cpp.txt"; failed+=("c++: envelope, build"); }
+run "c++: envelope" envelope "$(find "$work/cpp" -name example_envelope -type f | head -n 1)"
+run "python: envelope.py" envelope "$python" bindings/python/examples/envelope.py
+(cd bindings/go && go build -o "$work/go/envelope" ./examples/envelope) || failed+=("go: envelope, build")
+run "go: envelope" envelope "$work/go/envelope"
+
 if [ ${#failed[@]} -ne 0 ]; then
     printf 'failed: %s\n' "${failed[@]}" >&2
     exit 1
 fi
-echo "every example of crypto-agility ran against the server"
+echo "every example of crypto-agility, and the envelope of every language, ran against the server"

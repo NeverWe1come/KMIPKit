@@ -27,6 +27,7 @@ field has, and says when to use it.
 | [`PoolExample.java`](PoolExample.java) | Share a pool of connections between threads; retries. |
 | [`AsyncPoolExample.java`](AsyncPoolExample.java) | The asynchronous pool: requests in flight as `CompletableFuture`s, without a thread waiting for each. |
 | [`BatchExample.java`](BatchExample.java) | Several requests in one message: a request that uses the object of the one before it, and a batch that goes on after a failure. |
+| [`EnvelopeExample.java`](EnvelopeExample.java) | Envelope encryption: seal data here with a key of its own that a KMS key protects, open it, and see another context refused ([the guide](../../../docs/java/envelope.md)). |
 | [`ReencryptExample.java`](ReencryptExample.java) | Change the key under encrypted data in one batch, without the plaintext reaching the program: an ephemeral *Decrypt* with the old key and an *Encrypt* of its output with the new one. |
 | [`Profiles.java`](Profiles.java) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. Each server is asked which product it is, and which profile there is for it. |
 | [`Diagnostics.java`](Diagnostics.java) | Trace the messages, preview and validate a request before sending it, tell the server's errors from the library's, read the hint and the detail of an error, turn the library's logs on (`KMIPKIT_LOG=debug`, or `KMIP_LOG_TO_JAVA` set for `Kmip.enableLogging`). Written in the request form. |

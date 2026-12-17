@@ -1,0 +1,118 @@
+# Envelope encryption
+
+Part of the [C# guide](../csharp.md). From 1.1.0 on. Data is sealed in the
+program with a key of its own, used once, and the KMS encrypts only that
+key with one of its keys. What it is, when to use it and when not, and
+what each setting costs, are in [envelope.md](../envelope.md); the bytes,
+in [the format](../envelope/format.md). This page is the C# of it.
+
+It is synchronous only. The example is
+[`EnvelopeExample.cs`](../../bindings/csharp/examples/EnvelopeExample.cs).
+
+## Sealing and opening bytes
+
+`new Envelope(key)` makes an envelope for the KMS key (its *Unique
+Identifier*: an AES key, *Active*, that may *Encrypt* and *Decrypt*).
+`Seal` seals bytes with one *Encrypt* of the client, bound to a
+*context*: bytes of yours, not stored, that must be the same to open.
+`Open` opens them with one *Decrypt*; the array it returns is yours to
+erase. `Dispose` frees the envelope and the data keys it kept.
+
+```csharp
+using var envelope = new Envelope(key);
+byte[] sealedData = envelope.Seal(client, data, "table=users;column=iban"u8);
+byte[] opened = envelope.Open(client, sealedData, "table=users;column=iban"u8);
+Array.Clear(opened);
+```
+
+Data that was changed, or a context or a KMS key that is not the one it
+was sealed with, fail with a `KmipException` of kind
+`ErrorKind.Integrity`, with one message that does not say which. Data
+sealed with a KMS key the envelope does not accept fails with
+`ErrorKind.Configuration` before anything is sent.
+
+An envelope is used by many threads at once, each with its own client:
+`pool.Get()` gives them ([threads and pools](concurrency.md)).
+
+## Settings
+
+Each returns the envelope, and waits for the calls running.
+
+| Method | What it does | Default |
+|---|---|---|
+| `Accept(key)` | Also opens data sealed with another KMS key: an older one, after a rotation. | Only the envelope's key. |
+| `AcceptAnyKey()` | Opens data sealed with any key the client may use. | Off. |
+| `WithSegmentSize(bytes)` | The size of the segments it seals, 16 bytes to 16 MiB. | 64 KiB. |
+| `WithReuseDataKey(messages, time)` | One data key for up to `messages` messages and a `TimeSpan`. | Off. |
+| `WithCacheDataKeys(entries, time)` | Keeps up to `entries` opened data keys, each for a `TimeSpan`. | Off. |
+
+What reusing and caching cost in safety is in
+[envelope.md](../envelope.md#reusing-a-data-key-and-caching-opened-ones).
+
+```csharp
+using var envelope = new Envelope(key)
+    .WithReuseDataKey(1000, TimeSpan.FromMinutes(5))
+    .WithCacheDataKeys(100, TimeSpan.FromMinutes(5));
+envelope.Seal(client, data, []);
+```
+
+## Streams
+
+`SealStream` and `OpenStream` read a `Stream` to its end and write
+another, a segment at a time; neither is closed. What a stream throws,
+the call throws.
+
+**Opening a stream writes data before its end is verified.** Each segment
+is authenticated before it is written, but data cut short is found only
+at the end: when `OpenStream` throws, discard everything it wrote.
+
+```csharp
+using var envelope = new Envelope(key);
+using (FileStream input = File.OpenRead("report.pdf"), output = File.Create("report.sealed"))
+{
+    envelope.SealStream(client, input, output, "report"u8);
+}
+```
+
+## Files
+
+`SealFile` and `OpenFile` take two paths. The target is written to a new
+file beside it and renamed only at the end; when opening, that file can
+be read only by its owner (on Unix), and a failure removes it and leaves
+the target as it was.
+
+```csharp
+using var envelope = new Envelope(key);
+envelope.OpenFile(client, "report.sealed", "report.pdf", "report"u8);
+```
+
+## Rotating the KMS key: rewrap
+
+`Rewrap` gives the same sealed data for another KMS key: the KMS decrypts
+the data key with the old key and encrypts it with the new one. Only the
+key part changes; the data is copied, not decrypted, and the context is
+not needed. `RewrapFile` does it for a file (the target may be the
+source). The old key must be one the envelope accepts.
+
+```csharp
+static byte[] Rotate(Client client, byte[] sealedData, string oldKey, string newKey)
+{
+    using var rotated = new Envelope(newKey).Accept(oldKey);
+    return rotated.Rewrap(client, sealedData, newKey);
+}
+```
+
+## What sealed data says of itself
+
+`Envelope.Info` (bytes) and `Envelope.InfoFile` (a path) read the header
+without the KMS: a `SealedInfo` with the KMS key it names,
+`SegmentSize`, `HeaderSize`, `SealedSize` and `PlaintextSize`. Nothing of
+it is authenticated until the data is opened.
+
+```csharp
+static string Describe(byte[] sealedData)
+{
+    SealedInfo info = Envelope.Info(sealedData);
+    return $"{info.Key}, {info.PlaintextSize} bytes";
+}
+```

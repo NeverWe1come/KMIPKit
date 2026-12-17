@@ -126,4 +126,52 @@ void kmipkit_go_probe_progress_of(kmip_probe_options *options, uintptr_t handle)
 void kmipkit_go_probe_progress(void *user, uint64_t number, const char *what);
 #endif
 
+/*
+ * Envelope encryption (envelope.go). Its functions came with kmipkit_c
+ * 1.1.0: they are not linked as the others are, so that the binding still
+ * loads an older library. On Unix they are weak references (absent: null),
+ * on Windows looked up in kmipkit_c.dll. kmipkit_go_envelope_present says
+ * whether the library has them; the others may be called only then.
+ */
+int kmipkit_go_envelope_present(void);
+kmip_status kmipkit_go_envelope_new(const char *key, kmip_envelope **envelope, kmip_error **error);
+void kmipkit_go_envelope_free(kmip_envelope *envelope);
+kmip_status kmipkit_go_envelope_accept(kmip_envelope *envelope, const char *key, kmip_error **error);
+kmip_status kmipkit_go_envelope_accept_any_key(kmip_envelope *envelope, kmip_error **error);
+kmip_status kmipkit_go_envelope_set_segment_size(kmip_envelope *envelope, uint32_t bytes,
+                                                 kmip_error **error);
+kmip_status kmipkit_go_envelope_set_reuse_data_key(kmip_envelope *envelope, uint64_t messages,
+                                                   uint64_t time_ms, kmip_error **error);
+kmip_status kmipkit_go_envelope_set_cache_data_keys(kmip_envelope *envelope, size_t entries,
+                                                    uint64_t time_ms, kmip_error **error);
+kmip_status kmipkit_go_envelope_seal(kmip_envelope *envelope, kmip_client *client,
+                                     const uint8_t *data, size_t data_len, const uint8_t *context,
+                                     size_t context_len, kmip_buffer *sealed, kmip_error **error);
+kmip_status kmipkit_go_envelope_open(kmip_envelope *envelope, kmip_client *client,
+                                     const uint8_t *sealed, size_t sealed_len,
+                                     const uint8_t *context, size_t context_len,
+                                     kmip_buffer *opened, kmip_error **error);
+kmip_status kmipkit_go_envelope_rewrap(kmip_envelope *envelope, kmip_client *client,
+                                       const uint8_t *sealed, size_t sealed_len,
+                                       const char *new_key, kmip_buffer *rewrapped,
+                                       kmip_error **error);
+/* kmip_envelope_seal_stream (seal) or kmip_envelope_open_stream, reading and
+ * writing through the streams of handle (goEnvelopeRead, goEnvelopeWrite). */
+kmip_status kmipkit_go_envelope_stream(int seal, kmip_envelope *envelope,
+                                       kmip_client *client, uintptr_t handle,
+                                       const uint8_t *context, size_t context_len,
+                                       kmip_error **error);
+kmip_status kmipkit_go_envelope_file(int seal, kmip_envelope *envelope, kmip_client *client,
+                                     const char *source, const char *target,
+                                     const uint8_t *context, size_t context_len,
+                                     kmip_error **error);
+kmip_status kmipkit_go_envelope_rewrap_file(kmip_envelope *envelope, kmip_client *client,
+                                            const char *source, const char *target,
+                                            const char *new_key, kmip_error **error);
+kmip_status kmipkit_go_envelope_info(const uint8_t *sealed, size_t sealed_len,
+                                     kmip_sealed_info **info, kmip_error **error);
+kmip_status kmipkit_go_envelope_info_file(const char *path, kmip_sealed_info **info,
+                                          kmip_error **error);
+void kmipkit_go_sealed_info_free(kmip_sealed_info *info);
+
 #endif /* KMIPKIT_GO_SHIM_H */

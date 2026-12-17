@@ -17,6 +17,12 @@ the binary interface it was generated for (`Abi.AbiVersion`).
 
 ### Added
 
+- Envelope encryption: `Envelope` seals bytes, streams and files here
+  with a data key of their own that a KMS key protects, opens them,
+  rewraps them for another KMS key, and `Envelope.Info` reads what sealed
+  data says of itself ([docs/csharp/envelope.md](../../docs/csharp/envelope.md)).
+  `ErrorKind.Integrity` (15): sealed data that does not open. Needs a
+  library of 1.1.0 or later.
 - The package carries the C library for linux-x64, linux-arm64, osx-arm64,
   osx-x64 and win-x64 (`runtimes/<rid>/native/`), with OpenSSL's licence: a
   program runs with the package alone. It is looked for last, after a

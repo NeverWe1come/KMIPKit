@@ -1,0 +1,170 @@
+"""Envelope encryption through the C library, against the server of the
+test server that authenticates its Encrypt and Decrypt (it says it is Acme
+KMS)."""
+
+from __future__ import annotations
+
+import io
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+
+from kmipkit import (
+    Client,
+    ConfigurationError,
+    Envelope,
+    Integrity,
+    Options,
+    Pool,
+)
+from kmipkit.constants import CryptographicUsageMask
+
+from .conftest import Servers
+from .test_docs import environment, run
+
+CONTEXT = b"table=users;column=iban"
+ACME = "acme|Acme KMS|1.0.0"
+REPOSITORY = Path(__file__).resolve().parents[3]
+
+
+def options(servers: Servers) -> Options:
+    return Options(
+        host="localhost",
+        port=servers.identity_ports[ACME],
+        ca_file=servers.ca,
+        certificate_file=servers.certificate,
+        key_file=servers.key,
+    )
+
+
+def kms_key(client: Client) -> str:
+    key = client.create_aes_key(
+        256, usage=CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT
+    ).unique_identifier
+    client.activate(key)
+    return str(key)
+
+
+def data(size: int) -> bytes:
+    return bytes(i % 256 for i in range(size))
+
+
+def test_every_size_opens_and_every_change_is_refused(servers: Servers) -> None:
+    with Client(options(servers)) as client, Envelope(kms_key(client)) as envelope:
+        envelope.segment_size(16)
+        for size in (0, 1, 15, 16, 17, 33, 100):
+            sealed = envelope.seal(client, data(size), CONTEXT)
+            assert envelope.open(client, sealed, CONTEXT) == data(size)
+            info = Envelope.info(sealed)
+            assert (info.plaintext_size, info.segment_size, info.sealed_size) == (
+                size,
+                16,
+                len(sealed),
+            )
+        changed = bytearray(envelope.seal(client, data(17), CONTEXT))
+        for bit in range(len(changed) * 8):
+            changed[bit // 8] ^= 1 << (bit % 8)
+            with pytest.raises((Integrity, ConfigurationError)):
+                envelope.open(client, changed, CONTEXT)
+            changed[bit // 8] ^= 1 << (bit % 8)
+        with pytest.raises(Integrity, match="it was changed, or the context or the key"):
+            envelope.open(client, changed, b"elsewhere")
+
+
+def test_another_key_is_accepted_only_when_said_and_rewrap_moves_the_data(
+    servers: Servers,
+) -> None:
+    with Client(options(servers)) as client:
+        old, rotated = kms_key(client), kms_key(client)
+        with Envelope(old) as first:
+            sealed = first.seal(client, data(40), CONTEXT)
+        with (
+            Envelope(rotated) as strict,
+            Envelope(rotated).accept(old) as accepting,
+            Envelope(rotated).accept_any_key() as anyone,
+        ):
+            with pytest.raises(ConfigurationError):
+                strict.open(client, sealed, CONTEXT)
+            assert accepting.open(client, sealed, CONTEXT) == data(40)
+            assert anyone.open(client, sealed, CONTEXT) == data(40)
+            rewrapped = accepting.rewrap(client, sealed, rotated)
+            assert Envelope.info(rewrapped).key == rotated
+            assert strict.open(client, rewrapped, CONTEXT) == data(40)
+
+
+class Broken(io.RawIOBase):
+    def writable(self) -> bool:
+        return True
+
+    def write(self, b: object) -> int:
+        raise OSError("disk full")
+
+
+def test_streams_and_files(servers: Servers, tmp_path: Path) -> None:
+    with Client(options(servers)) as client, Envelope(kms_key(client)) as envelope:
+        envelope.segment_size(64)
+        sealed, opened = io.BytesIO(), io.BytesIO()
+        envelope.seal_stream(client, io.BytesIO(data(1000)), sealed, CONTEXT)
+        envelope.open_stream(client, io.BytesIO(sealed.getvalue()), opened, CONTEXT)
+        assert opened.getvalue() == data(1000)
+        with pytest.raises(OSError, match="disk full"):
+            envelope.open_stream(client, io.BytesIO(sealed.getvalue()), Broken(), CONTEXT)
+
+        plain, file, target = tmp_path / "plain", tmp_path / "sealed", tmp_path / "opened"
+        plain.write_bytes(data(1000))
+        envelope.seal_file(client, plain, file, CONTEXT)
+        envelope.open_file(client, file, target, CONTEXT)
+        assert target.read_bytes() == data(1000)
+        assert Envelope.info_file(file).plaintext_size == 1000
+        target.write_text("before")
+        with pytest.raises(Integrity):
+            envelope.open_file(client, file, target, b"x")
+        assert target.read_text() == "before"
+        assert sorted(path.name for path in tmp_path.iterdir()) == ["opened", "plain", "sealed"]
+
+
+def test_the_vectors_say_what_they_are() -> None:
+    vectors = REPOSITORY / "docs" / "envelope" / "vectors"
+    checked = 0
+    for line in (vectors / "vectors.txt").read_text().splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        fields = line.split(" ")
+        if fields[0] == "invalid":
+            with pytest.raises(Integrity):
+                Envelope.info((vectors / fields[1]).read_bytes())
+        else:
+            info = Envelope.info_file(vectors / fields[1])
+            assert info.key == "vector-kms-key"
+            assert info.segment_size == int(fields[2])
+            assert info.plaintext_size == (0 if fields[6] == "-" else len(fields[6]) // 2)
+        checked += 1
+    assert checked >= 17
+
+
+def test_threads_share_an_envelope_and_a_pool(servers: Servers) -> None:
+    with Client(options(servers)) as client:
+        key = kms_key(client)
+    with Pool(options(servers), 3) as pool, Envelope(key) as envelope:
+        envelope.reuse_data_key(5, 60).cache_data_keys(5, 60)
+
+        def work(_: int) -> None:
+            for i in range(10):
+                with pool.get() as lent:
+                    sealed = envelope.seal(lent, data(i), CONTEXT)
+                    assert envelope.open(lent, sealed, CONTEXT) == data(i)
+
+        with ThreadPoolExecutor(6) as threads:
+            # list() raises here what a thread raised.
+            list(threads.map(work, range(6)))
+
+
+def test_the_example_opens_what_it_sealed(servers: Servers) -> None:
+    printed = run(
+        ["examples/envelope.py"],
+        environment(servers.ca.parent, servers.identity_ports[ACME]),
+    )
+    assert "under the KMS key created here" in printed
+    assert "opened: ES91 2100 0418 4502 0005 1332" in printed
+    assert "with another context: INTEGRITY" in printed

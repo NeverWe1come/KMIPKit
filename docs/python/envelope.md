@@ -1,0 +1,124 @@
+# Envelope encryption
+
+Part of the [Python guide](../python.md). From 1.1.0 on. Data is sealed in
+the program with a key of its own, used once, and the KMS encrypts only
+that key with one of its keys. What it is, when to use it and when not,
+and what each setting costs, are in [envelope.md](../envelope.md); the
+bytes, in [the format](../envelope/format.md). This page is the Python of
+it.
+
+It is synchronous only: from asyncio, run it in a thread
+(`asyncio.to_thread`). The example is
+[`envelope.py`](../../bindings/python/examples/envelope.py). With a
+`kmipkit_c` older than 1.1.0 the package still loads, and making an
+`Envelope` raises `NotImplementedError`.
+
+## Sealing and opening bytes
+
+`kmipkit.Envelope(key)` makes an envelope for the KMS key (its *Unique
+Identifier*: an AES key, *Active*, that may *Encrypt* and *Decrypt*).
+`seal` seals bytes with one *Encrypt* of the client, bound to a
+*context*: bytes of yours, not stored, that must be the same to open.
+`open` opens them with one *Decrypt*, into a `bytearray` that is yours to
+erase. `close` (or leaving a `with`) frees the envelope and the data keys
+it kept.
+
+```python
+import kmipkit
+
+with kmipkit.Envelope(key) as envelope:
+    sealed = envelope.seal(client, data, b"table=users;column=iban")
+    opened = envelope.open(client, sealed, b"table=users;column=iban")
+    opened[:] = bytes(len(opened))
+```
+
+Data that was changed, or a context or a KMS key that is not the one it
+was sealed with, raise `kmipkit.Integrity` (`Status.INTEGRITY`), with one
+message that does not say which. Data sealed with a KMS key the envelope
+does not accept raises `ConfigurationError` before anything is sent.
+
+An envelope is used by many threads at once, each with its own client:
+`pool.get()` gives them ([threads and pools](concurrency.md)).
+
+## Settings
+
+Each returns the envelope, and waits for the calls running.
+
+| Method | What it does | Default |
+|---|---|---|
+| `accept(key)` | Also opens data sealed with another KMS key: an older one, after a rotation. | Only the envelope's key. |
+| `accept_any_key()` | Opens data sealed with any key the client may use. | Off. |
+| `segment_size(size)` | The size of the segments it seals, 16 bytes to 16 MiB. | 64 KiB. |
+| `reuse_data_key(messages, seconds)` | One data key for up to `messages` messages and `seconds`. | Off. |
+| `cache_data_keys(entries, seconds)` | Keeps up to `entries` opened data keys, each for `seconds`. | Off. |
+
+What reusing and caching cost in safety is in
+[envelope.md](../envelope.md#reusing-a-data-key-and-caching-opened-ones).
+
+```python
+import kmipkit
+
+envelope = kmipkit.Envelope(key).reuse_data_key(1000, 300).cache_data_keys(100, 300)
+```
+
+## Streams
+
+`seal_stream` and `open_stream` read a binary file object (`read`) to its
+end and write another (`write`), a segment at a time; neither is closed.
+What a stream raises, the call raises.
+
+**Opening a stream writes data before its end is verified.** Each segment
+is authenticated before it is written, but data cut short is found only
+at the end: when `open_stream` raises, discard everything it wrote.
+
+```python
+import kmipkit
+
+with kmipkit.Envelope(key) as envelope, open("report.pdf", "rb") as reader, open(
+    "report.sealed", "wb"
+) as writer:
+    envelope.seal_stream(client, reader, writer, b"report")
+```
+
+## Files
+
+`seal_file` and `open_file` take two paths. The target is written to a
+new file beside it and renamed only at the end; when opening, that file
+can be read only by its owner (on Unix), and a failure removes it and
+leaves the target as it was.
+
+```python
+import kmipkit
+
+with kmipkit.Envelope(key) as envelope:
+    envelope.open_file(client, "report.sealed", "report.pdf", b"report")
+```
+
+## Rotating the KMS key: rewrap
+
+`rewrap` gives the same sealed data for another KMS key: the KMS decrypts
+the data key with the old key and encrypts it with the new one. Only the
+key part changes; the data is copied, not decrypted, and the context is
+not needed. `rewrap_file` does it for a file (the target may be the
+source). The old key must be one the envelope accepts.
+
+```python
+import kmipkit
+
+with kmipkit.Envelope(wrapping_key).accept(key) as rotated:
+    rewrapped = rotated.rewrap(client, ciphertext, wrapping_key)
+```
+
+## What sealed data says of itself
+
+`Envelope.info` (bytes) and `Envelope.info_file` (a path) read the header
+without the KMS: a `SealedInfo` with the KMS `key` it names,
+`segment_size`, `header_size`, `sealed_size` and `plaintext_size`.
+Nothing of it is authenticated until the data is opened.
+
+```python
+import kmipkit
+
+info = kmipkit.Envelope.info(ciphertext)
+print(info.key, info.plaintext_size)
+```

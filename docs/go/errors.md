@@ -229,10 +229,11 @@ is the program's to keep out of logs
 | `StatusHTTP` | 12 | `HTTP` | The HTTPS request was answered with a status other than 200, or with something that is not HTTP. | Perhaps. |
 | `StatusListenerClosed` | 13 | `LISTENER_CLOSED` | `listener.Accept()` on a listener that was closed (`listener.Close()`), before or while it waited. Not a failure: the end of accepting. | No. |
 | `StatusRefused` | 14 | `REFUSED` | The request hook (`Options.RequestHook`) refused the request, or gave back one that changes what the program wrote; its reason is in the message ([checking requests](request-hook.md)). | No. |
+| `StatusIntegrity` | 15 | `INTEGRITY` | Sealed data of [envelope encryption](envelope.md) does not open: it was changed, or the context or the KMS key is not the one it was sealed with, or it is not sealed data. One message for all, which does not say which. From 1.1.0 on. | *Decrypt* of the data key, perhaps, which changes nothing. |
 | `StatusInvalidArgument` | 100 | `INVALID_ARGUMENT` | The program gave something that cannot be passed on: no host in the options, a field the operation requires left out, a text with a zero byte, a nil request, a response of another operation, a negative size, a product the library has no tables for, a profile the library does not have or a version not written `major.minor.patch` (`FindProfile`), a profile file that cannot be read or is refused, or that lacks the version asked for (`LoadProfile`, `LoadProfileFile`, `ValidateProfile`), an object used after `Close` (except `listener.Accept()`, which fails with `StatusListenerClosed`). | No. |
 | `StatusInternal` | 101 | `INTERNAL` | A defect of the library: it panicked, and the panic was caught at the C boundary. Only a function that returns a status gives it; a getter gives an empty value instead ([safety](safety.md#c-code-in-a-go-program)). | Not known. |
 
-The fourteen from `StatusConfiguration` to `StatusRefused` are the
+The fifteen from `StatusConfiguration` to `StatusIntegrity` are the
 library's kinds, the same in every language; what to do
 about each is in
 [diagnostics.md](../diagnostics.md#error-kinds). The last two exist

@@ -1,0 +1,198 @@
+// Envelope encryption through the C library, against the server of the test server that
+// authenticates its Encrypt and Decrypt (it says it is Acme KMS).
+#include "test_harness.hpp"
+
+#include <fstream>
+#include <sstream>
+#include <thread>
+#include <vector>
+
+using namespace kmipkit;
+using namespace kmipkit::test;
+
+namespace {
+
+std::vector<std::uint8_t> bytes(std::size_t size) {
+    std::vector<std::uint8_t> out(size);
+    for (std::size_t i = 0; i < size; ++i) {
+        out[i] = static_cast<std::uint8_t>(i);
+    }
+    return out;
+}
+
+bool same(const Secret& opened, const std::vector<std::uint8_t>& expected) {
+    return std::vector<std::uint8_t>(opened.data(), opened.data() + opened.size()) == expected;
+}
+
+std::string kms_key(Client& client) {
+    const Id id = client.create_aes_key(256)
+                      .usage(spec::CryptographicUsageMask::Encrypt | spec::CryptographicUsageMask::Decrypt)
+                      .send()
+                      .unique_identifier;
+    (void)client.activate(id).send();
+    return id.text;
+}
+
+constexpr std::string_view kContext = "table=users;column=iban";
+
+/// A stream whose writes fail.
+struct Broken : std::streambuf {
+    int overflow(int) override { return traits_type::eof(); }
+};
+
+} // namespace
+
+int main() {
+    auto server = TestServer::start();
+    const auto options = server.tls_options(server.identity_ports.at(2)); // acme|Acme KMS|1.0.0
+
+    return run_suite("Envelope", {
+        {"every_size_opens_and_every_change_is_refused", [&] {
+            auto client = Client::connect(options);
+            Envelope envelope(kms_key(client));
+            envelope.segment_size(16);
+            for (std::size_t size : {0u, 1u, 15u, 16u, 17u, 33u, 100u}) {
+                const auto sealed = envelope.seal(client, bytes(size), kContext);
+                KMIP_CHECK(same(envelope.open(client, sealed, kContext), bytes(size)));
+                const SealedInfo info = Envelope::info(sealed);
+                KMIP_CHECK_EQ(info.plaintext_size, size);
+                KMIP_CHECK_EQ(info.segment_size, 16u);
+                KMIP_CHECK_EQ(info.sealed_size, sealed.size());
+            }
+            auto sealed = envelope.seal(client, bytes(17), kContext);
+            for (std::size_t bit = 0; bit < sealed.size() * 8; ++bit) {
+                sealed[bit / 8] ^= static_cast<std::uint8_t>(1u << (bit % 8));
+                try {
+                    (void)envelope.open(client, sealed, kContext);
+                    KMIP_CHECK(false);
+                } catch (const Error& refused) {
+                    KMIP_CHECK(refused.kind() == ErrorKind::Integrity ||
+                               refused.kind() == ErrorKind::Configuration);
+                }
+                sealed[bit / 8] ^= static_cast<std::uint8_t>(1u << (bit % 8));
+            }
+            const auto other = error_of<IntegrityError>(
+                [&] { (void)envelope.open(client, sealed, "elsewhere"); }, ErrorKind::Integrity);
+            KMIP_CHECK(other.message().find("it was changed, or the context or the key") !=
+                       std::string::npos);
+        }},
+        {"another_key_is_accepted_only_when_said_and_rewrap_moves_the_data", [&] {
+            auto client = Client::connect(options);
+            const std::string old = kms_key(client);
+            const std::string rotated = kms_key(client);
+            const auto sealed = Envelope(old).seal(client, bytes(40), kContext);
+            const Envelope strict(rotated);
+            Envelope accepting(rotated);
+            accepting.accept(old);
+            Envelope any(rotated);
+            any.accept_any_key();
+            (void)error_of<ConfigurationError>(
+                [&] { (void)strict.open(client, sealed, kContext); }, ErrorKind::Configuration);
+            KMIP_CHECK(same(accepting.open(client, sealed, kContext), bytes(40)));
+            KMIP_CHECK(same(any.open(client, sealed, kContext), bytes(40)));
+            const auto rewrapped = accepting.rewrap(client, sealed, rotated);
+            KMIP_CHECK_EQ(Envelope::info(rewrapped).key, rotated);
+            KMIP_CHECK(same(strict.open(client, rewrapped, kContext), bytes(40)));
+        }},
+        {"streams_and_files", [&] {
+            auto client = Client::connect(options);
+            Envelope envelope(kms_key(client));
+            envelope.segment_size(64);
+            const auto data = bytes(1000);
+            std::istringstream plain(std::string(data.begin(), data.end()));
+            std::ostringstream sealed;
+            envelope.seal_stream(client, plain, sealed, kContext);
+            std::istringstream again(sealed.str());
+            std::ostringstream opened;
+            envelope.open_stream(client, again, opened, kContext);
+            KMIP_CHECK(opened.str() == std::string(data.begin(), data.end()));
+            Broken broken;
+            std::ostream nowhere(&broken);
+            std::istringstream third(sealed.str());
+            bool threw = false;
+            try {
+                envelope.open_stream(client, third, nowhere, kContext);
+            } catch (const std::ios_base::failure&) {
+                threw = true;
+            }
+            KMIP_CHECK(threw);
+
+            const auto directory = server.dir / "envelope";
+            std::filesystem::create_directory(directory);
+            const auto source = directory / "plain", file = directory / "sealed",
+                       target = directory / "opened";
+            std::ofstream(source, std::ios::binary).write(reinterpret_cast<const char*>(data.data()),
+                static_cast<std::streamsize>(data.size()));
+            envelope.seal_file(client, source.string(), file.string(), kContext);
+            envelope.open_file(client, file.string(), target.string(), kContext);
+            KMIP_CHECK(read_file_bytes(target) == data);
+            KMIP_CHECK_EQ(Envelope::info_file(file.string()).plaintext_size, 1000u);
+            std::ofstream(target, std::ios::trunc) << "before";
+            (void)error_of<IntegrityError>(
+                [&] { envelope.open_file(client, file.string(), target.string(), "x"); }, ErrorKind::Integrity);
+            KMIP_CHECK(read_file_bytes(target) == std::vector<std::uint8_t>({'b', 'e', 'f', 'o', 'r', 'e'}));
+            std::size_t files = 0;
+            for ([[maybe_unused]] const auto& entry : std::filesystem::directory_iterator(directory)) {
+                ++files;
+            }
+            KMIP_CHECK_EQ(files, std::size_t{3});
+        }},
+        {"the_vectors_say_what_they_are", [&] {
+            const std::filesystem::path vectors = "docs/envelope/vectors";
+            std::ifstream list(vectors / "vectors.txt");
+            std::string line;
+            int checked = 0;
+            while (std::getline(list, line)) {
+                if (line.empty() || line[0] == '#') {
+                    continue;
+                }
+                std::istringstream fields(line);
+                std::string what, name, segment, key, salt, context, plaintext;
+                fields >> what >> name >> segment >> key >> salt >> context >> plaintext;
+                if (what == "invalid") {
+                    (void)error_of<IntegrityError>(
+                        [&] { (void)Envelope::info(read_file_bytes(vectors / name)); },
+                        ErrorKind::Integrity);
+                } else {
+                    const SealedInfo info = Envelope::info_file((vectors / name).string());
+                    KMIP_CHECK_EQ(info.key, std::string("vector-kms-key"));
+                    KMIP_CHECK_EQ(std::to_string(info.segment_size), segment);
+                    KMIP_CHECK_EQ(info.plaintext_size, plaintext == "-" ? 0u : plaintext.size() / 2);
+                }
+                ++checked;
+            }
+            KMIP_CHECK(checked >= 17);
+        }},
+        {"threads_share_an_envelope_and_a_pool", [&] {
+            std::string key;
+            {
+                auto client = Client::connect(options);
+                key = kms_key(client);
+            }
+            auto pool = Pool::open(options, 3);
+            Envelope envelope(key);
+            envelope.reuse_data_key(5, std::chrono::minutes(1)).cache_data_keys(5, std::chrono::minutes(1));
+            std::vector<std::thread> threads;
+            std::atomic<int> failures{0};
+            for (int t = 0; t < 6; ++t) {
+                threads.emplace_back([&] {
+                    try {
+                        for (std::size_t i = 0; i < 10; ++i) {
+                            auto client = pool.get();
+                            const auto sealed = envelope.seal(client, bytes(i), kContext);
+                            if (!same(envelope.open(client, sealed, kContext), bytes(i))) {
+                                ++failures;
+                            }
+                        }
+                    } catch (...) {
+                        ++failures;
+                    }
+                });
+            }
+            for (auto& thread : threads) {
+                thread.join();
+            }
+            KMIP_CHECK_EQ(failures.load(), 0);
+        }},
+    });
+}

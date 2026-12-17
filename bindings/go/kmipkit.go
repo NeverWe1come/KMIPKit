@@ -208,6 +208,10 @@ const (
 	// StatusRefused: the request hook (Options.RequestHook) refused the
 	// request; its reason is in the message. Nothing was sent.
 	StatusRefused Status = C.KMIP_STATUS_REFUSED
+	// StatusIntegrity: sealed data of an Envelope does not open: it was
+	// changed, or the context or the key is not the one it was sealed with,
+	// or it is not sealed data. One message for all. From 1.1.0 on.
+	StatusIntegrity Status = C.KMIP_STATUS_INTEGRITY
 )
 
 // String is the name of the status ("TIMEOUT", "SERVER"...).

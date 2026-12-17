@@ -887,6 +887,7 @@ KMIP_STATE_PRE_ACTIVE	State.PRE_ACTIVE
 KMIP_STATUS_CONFIGURATION	ErrorKind.CONFIGURATION
 KMIP_STATUS_CONNECTION	ErrorKind.CONNECTION
 KMIP_STATUS_HTTP	ErrorKind.HTTP
+KMIP_STATUS_INTEGRITY	ErrorKind.INTEGRITY
 KMIP_STATUS_INTERNAL	ErrorKind.INTERNAL
 KMIP_STATUS_INVALID_ARGUMENT	ErrorKind.INVALID_ARGUMENT
 KMIP_STATUS_INVALID_REQUEST	ErrorKind.INVALID_REQUEST
@@ -2111,6 +2112,8 @@ kmip_rng_retrieve_response	RngRetrieveResponse
 kmip_rng_seed	Client.rngSeed
 kmip_rng_seed_request	RngSeedRequest
 kmip_rng_seed_response	RngSeedResponse
+kmip_sealed_info	SealedInfo
+kmip_sealed_info.plaintext_size	SealedInfo.plaintextSize()
 kmip_send	Client.send
 kmip_send_raw	Client.sendRaw
 kmip_send_with	Client.send

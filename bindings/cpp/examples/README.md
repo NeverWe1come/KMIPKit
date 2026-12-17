@@ -33,6 +33,7 @@ Every example reads connection settings from environment variables (`KMIP_HOST`,
 | `pool.cpp` | Synchronous connection pool across worker threads |
 | `async_pool.cpp` | Asynchronous pool with `std::future` and concurrent operations |
 | `batch.cpp` | Multi-operation batch using `Batch::id_placeholder()` |
+| `envelope.cpp` | Envelope encryption: seal data here with a key of its own that a KMS key protects, open it, and see another context refused ([the guide](../../../docs/cpp/envelope.md)) |
 | `reencrypt.cpp` | Change the key under encrypted data without the plaintext reaching the program (`Batch::ephemeral`) |
 | `request_hook.cpp` | A rule every request passes before it leaves: refuse it, or add fields to it |
 | `profiles.cpp` | Built-in server compatibility profiles, detection, and per-call overrides |

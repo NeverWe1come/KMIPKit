@@ -7,6 +7,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Envelope encryption: `Envelope` seals bytes, streams and files here
+  with a data key of their own that a KMS key protects, opens them,
+  rewraps them for another KMS key, and `Envelope::info` reads what sealed
+  data says of itself ([docs/cpp/envelope.md](../../docs/cpp/envelope.md)).
+  `ErrorKind::Integrity` and `IntegrityError`: sealed data that does not
+  open. Its functions are looked up in the library, not linked: with a
+  library older than 1.1.0 the binding still loads, and they throw
+  `LibraryError`.
 - The CMake option `KMIPKIT_CPP_FETCH_C` (off by default): when `kmipkit_c`
   is not found, the archive of its release for this platform is downloaded,
   checked against the release's `SHA256SUMS`, and used.

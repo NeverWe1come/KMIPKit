@@ -20,6 +20,13 @@ of the package (docs/releases.md).
 
 ### Added
 
+- Envelope encryption: `Envelope` seals bytes, streams and files here
+  with a data key of their own that a KMS key protects, opens them,
+  rewraps them for another KMS key, and `Envelope.info` reads what sealed
+  data says of itself ([docs/python/envelope.md](../../docs/python/envelope.md)).
+  `Integrity` (`Status.INTEGRITY`): sealed data that does not open. With a
+  library older than 1.1.0 the package still loads, and making an
+  `Envelope` raises `NotImplementedError`.
 - `kmipkit.openssl_version()`: the OpenSSL the library runs with. With a
   library older than 1.1.0 it raises `NotImplementedError`; the package
   still loads such a library.

@@ -105,6 +105,13 @@ public enum ErrorKind {
     REFUSED(14),
 
     /**
+     * Sealed data of envelope encryption does not open: it was changed, or
+     * the context or the key is not the one it was sealed with, or it is
+     * not sealed data of a format this library reads. From 1.1.0 on.
+     */
+    INTEGRITY(15),
+
+    /**
      * The caller gave something the ABI cannot use: a null pointer where one
      * is required, text that is not UTF-8, a number that names nothing.
      */

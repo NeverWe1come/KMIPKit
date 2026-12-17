@@ -63,6 +63,8 @@ from typing import Any
 
 # kmip_detected: an opaque handle, a c_void_p.
 
+# kmip_envelope: an opaque handle, a c_void_p.
+
 # kmip_probe_stop: an opaque handle, a c_void_p.
 
 # kmip_probe_result: an opaque handle, a c_void_p.
@@ -1961,6 +1963,20 @@ class kmip_listener_options(Structure):
         ("handshake_timeout_ms", c_int64),
     ]
 
+kmip_read_function = CFUNCTYPE(c_int32, c_void_p, c_void_p, c_size_t, c_void_p)
+
+kmip_write_function = CFUNCTYPE(c_int32, c_void_p, c_void_p, c_size_t)
+
+
+class kmip_sealed_info(Structure):
+    _fields_ = [
+        ("key", c_char_p),
+        ("segment_size", c_uint32),
+        ("header_size", c_uint64),
+        ("sealed_size", c_uint64),
+        ("plaintext_size", c_uint64),
+    ]
+
 kmip_probe_progress = CFUNCTYPE(None, c_void_p, c_uint64, c_char_p)
 
 
@@ -2265,6 +2281,24 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_detected_nearest": (c_void_p, (c_void_p,)),
     "kmip_detected_text": (c_char_p, (c_void_p,)),
     "kmip_detected_free": (None, (c_void_p,)),
+    "kmip_envelope_new": (c_uint32, (c_char_p, POINTER(c_void_p), POINTER(c_void_p))),
+    "kmip_envelope_free": (None, (c_void_p,)),
+    "kmip_envelope_accept": (c_uint32, (c_void_p, c_char_p, POINTER(c_void_p))),
+    "kmip_envelope_accept_any_key": (c_uint32, (c_void_p, POINTER(c_void_p))),
+    "kmip_envelope_set_segment_size": (c_uint32, (c_void_p, c_uint32, POINTER(c_void_p))),
+    "kmip_envelope_set_reuse_data_key": (c_uint32, (c_void_p, c_uint64, c_uint64, POINTER(c_void_p))),
+    "kmip_envelope_set_cache_data_keys": (c_uint32, (c_void_p, c_size_t, c_uint64, POINTER(c_void_p))),
+    "kmip_envelope_seal": (c_uint32, (c_void_p, c_void_p, c_void_p, c_size_t, c_void_p, c_size_t, POINTER(kmip_buffer), POINTER(c_void_p))),
+    "kmip_envelope_open": (c_uint32, (c_void_p, c_void_p, c_void_p, c_size_t, c_void_p, c_size_t, POINTER(kmip_buffer), POINTER(c_void_p))),
+    "kmip_envelope_rewrap": (c_uint32, (c_void_p, c_void_p, c_void_p, c_size_t, c_char_p, POINTER(kmip_buffer), POINTER(c_void_p))),
+    "kmip_envelope_seal_stream": (c_uint32, (c_void_p, c_void_p, kmip_read_function, c_void_p, kmip_write_function, c_void_p, c_void_p, c_size_t, POINTER(c_void_p))),
+    "kmip_envelope_open_stream": (c_uint32, (c_void_p, c_void_p, kmip_read_function, c_void_p, kmip_write_function, c_void_p, c_void_p, c_size_t, POINTER(c_void_p))),
+    "kmip_envelope_seal_file": (c_uint32, (c_void_p, c_void_p, c_char_p, c_char_p, c_void_p, c_size_t, POINTER(c_void_p))),
+    "kmip_envelope_open_file": (c_uint32, (c_void_p, c_void_p, c_char_p, c_char_p, c_void_p, c_size_t, POINTER(c_void_p))),
+    "kmip_envelope_rewrap_file": (c_uint32, (c_void_p, c_void_p, c_char_p, c_char_p, c_char_p, POINTER(c_void_p))),
+    "kmip_envelope_info": (c_uint32, (c_void_p, c_size_t, POINTER(c_void_p), POINTER(c_void_p))),
+    "kmip_envelope_info_file": (c_uint32, (c_char_p, POINTER(c_void_p), POINTER(c_void_p))),
+    "kmip_sealed_info_free": (None, (POINTER(kmip_sealed_info),)),
     "kmip_probe_stop_new": (c_void_p, ()),
     "kmip_probe_stop_now": (None, (c_void_p,)),
     "kmip_probe_stop_free": (None, (c_void_p,)),
@@ -2325,6 +2359,24 @@ OPTIONAL: dict[str, str] = {
     "kmip_async_detect_profile": "async",
     "kmip_async_batch_new": "async",
     "kmip_async_batch_send": "async",
+    "kmip_envelope_new": "1.1.0",
+    "kmip_envelope_free": "1.1.0",
+    "kmip_envelope_accept": "1.1.0",
+    "kmip_envelope_accept_any_key": "1.1.0",
+    "kmip_envelope_set_segment_size": "1.1.0",
+    "kmip_envelope_set_reuse_data_key": "1.1.0",
+    "kmip_envelope_set_cache_data_keys": "1.1.0",
+    "kmip_envelope_seal": "1.1.0",
+    "kmip_envelope_open": "1.1.0",
+    "kmip_envelope_rewrap": "1.1.0",
+    "kmip_envelope_seal_stream": "1.1.0",
+    "kmip_envelope_open_stream": "1.1.0",
+    "kmip_envelope_seal_file": "1.1.0",
+    "kmip_envelope_open_file": "1.1.0",
+    "kmip_envelope_rewrap_file": "1.1.0",
+    "kmip_envelope_info": "1.1.0",
+    "kmip_envelope_info_file": "1.1.0",
+    "kmip_sealed_info_free": "1.1.0",
     "kmip_probe_stop_new": "probe",
     "kmip_probe_stop_now": "probe",
     "kmip_probe_stop_free": "probe",
@@ -2370,6 +2422,7 @@ KMIP_STATUS_NO_COMMON_VERSION = 0xb
 KMIP_STATUS_HTTP = 0xc
 KMIP_STATUS_LISTENER_CLOSED = 0xd
 KMIP_STATUS_REFUSED = 0xe
+KMIP_STATUS_INTEGRITY = 0xf
 KMIP_STATUS_OK = 0x0
 KMIP_STATUS_INVALID_ARGUMENT = 0x64
 KMIP_STATUS_INTERNAL = 0x65

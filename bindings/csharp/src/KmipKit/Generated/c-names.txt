@@ -910,6 +910,7 @@ KMIP_STATE_PRE_ACTIVE	State.PreActive
 KMIP_STATUS_CONFIGURATION	ErrorKind.Configuration
 KMIP_STATUS_CONNECTION	ErrorKind.Connection
 KMIP_STATUS_HTTP	ErrorKind.Http
+KMIP_STATUS_INTEGRITY	ErrorKind.Integrity
 KMIP_STATUS_INTERNAL	ErrorKind.Internal
 KMIP_STATUS_INVALID_ARGUMENT	ErrorKind.InvalidArgument
 KMIP_STATUS_INVALID_REQUEST	ErrorKind.InvalidRequest
@@ -2204,6 +2205,12 @@ kmip_rng_retrieve_response	RngRetrieveResponse
 kmip_rng_seed	Client.RngSeed
 kmip_rng_seed_request	RngSeedRequest
 kmip_rng_seed_response	RngSeedResponse
+kmip_sealed_info	SealedInfo
+kmip_sealed_info.header_size	SealedInfo.HeaderSize
+kmip_sealed_info.key	SealedInfo.Key
+kmip_sealed_info.plaintext_size	SealedInfo.PlaintextSize
+kmip_sealed_info.sealed_size	SealedInfo.SealedSize
+kmip_sealed_info.segment_size	SealedInfo.SegmentSize
 kmip_send	Client.Send()
 kmip_send_raw	Client.SendRaw()
 kmip_send_with	Client.Send()

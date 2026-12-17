@@ -3984,6 +3984,286 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_ENVELOPE_NEW =
+        Library.function("kmip_envelope_new", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * An envelope that seals with the KMS key {@code key} (its <em>Unique Identifier</em>)
+     * and opens only what that key sealed. {@code envelope} receives it.
+     */
+    static int kmip_envelope_new(MemorySegment key, MemorySegment envelope, MemorySegment error) {
+        try {
+            return (int) KMIP_ENVELOPE_NEW.invokeExact(key, envelope, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ENVELOPE_FREE =
+        Library.function("kmip_envelope_free", FunctionDescriptor.ofVoid(ADDRESS));
+
+    /**
+     * Frees an envelope, erasing the data keys it kept. Null is accepted.
+     */
+    static void kmip_envelope_free(MemorySegment envelope) {
+        try {
+            KMIP_ENVELOPE_FREE.invokeExact(envelope);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ENVELOPE_ACCEPT =
+        Library.function("kmip_envelope_accept", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Also opens (and rewraps) data sealed with the KMS key {@code key}: an older
+     * key, after a rotation. The identifier written in sealed data is not
+     * trusted: an envelope opens only with the keys it was told.
+     */
+    static int kmip_envelope_accept(MemorySegment envelope, MemorySegment key, MemorySegment error) {
+        try {
+            return (int) KMIP_ENVELOPE_ACCEPT.invokeExact(envelope, key, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ENVELOPE_ACCEPT_ANY_KEY =
+        Library.function("kmip_envelope_accept_any_key", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
+
+    /**
+     * Opens data sealed with any KMS key the client may use. Off by default:
+     * whoever can write sealed data then chooses the key it is opened with.
+     */
+    static int kmip_envelope_accept_any_key(MemorySegment envelope, MemorySegment error) {
+        try {
+            return (int) KMIP_ENVELOPE_ACCEPT_ANY_KEY.invokeExact(envelope, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ENVELOPE_SET_SEGMENT_SIZE =
+        Library.function("kmip_envelope_set_segment_size", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS));
+
+    /**
+     * The size of the segments of what it seals, from 16 bytes to 16 MiB; 64
+     * KiB by default. A size out of those bounds makes sealing fail.
+     */
+    static int kmip_envelope_set_segment_size(MemorySegment envelope, int size, MemorySegment error) {
+        try {
+            return (int) KMIP_ENVELOPE_SET_SEGMENT_SIZE.invokeExact(envelope, size, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ENVELOPE_SET_REUSE_DATA_KEY =
+        Library.function("kmip_envelope_set_reuse_data_key", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, JAVA_LONG, ADDRESS));
+
+    /**
+     * Seals up to {@code messages} messages with one data key, for at most
+     * {@code time_ms} milliseconds. Off by default; zero for either turns it off.
+     * docs/envelope.md says what it costs in safety.
+     */
+    static int kmip_envelope_set_reuse_data_key(MemorySegment envelope, long messages, long timeMs, MemorySegment error) {
+        try {
+            return (int) KMIP_ENVELOPE_SET_REUSE_DATA_KEY.invokeExact(envelope, messages, timeMs, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ENVELOPE_SET_CACHE_DATA_KEYS =
+        Library.function("kmip_envelope_set_cache_data_keys", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, JAVA_LONG, ADDRESS));
+
+    /**
+     * Keeps up to {@code entries} data keys the KMS opened, each for at most
+     * {@code time_ms} milliseconds. Off by default; zero for either turns it off.
+     * docs/envelope.md says what it costs in safety.
+     */
+    static int kmip_envelope_set_cache_data_keys(MemorySegment envelope, long entries, long timeMs, MemorySegment error) {
+        try {
+            return (int) KMIP_ENVELOPE_SET_CACHE_DATA_KEYS.invokeExact(envelope, entries, timeMs, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ENVELOPE_SEAL =
+        Library.function("kmip_envelope_seal", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
+
+    /**
+     * Seals the {@code data_len} bytes of {@code data}, bound to the {@code context_len} bytes
+     * of {@code context} (not stored; the same are needed to open), with one
+     * <em>Encrypt</em> of {@code client}. {@code sealed} receives the sealed data.
+     */
+    static int kmip_envelope_seal(MemorySegment envelopePointer, MemorySegment client, MemorySegment data, long dataLen, MemorySegment context, long contextLen, MemorySegment sealed, MemorySegment error) {
+        try {
+            return (int) KMIP_ENVELOPE_SEAL.invokeExact(envelopePointer, client, data, dataLen, context, contextLen, sealed, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ENVELOPE_OPEN =
+        Library.function("kmip_envelope_open", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
+
+    /**
+     * Opens the {@code sealed_len} bytes of {@code sealed}, which must have been sealed
+     * with the same context, with one <em>Decrypt</em> of {@code client} (none if the data
+     * key is in the cache). {@code opened} receives the data, erased when it is
+     * freed. Data that was changed, or a context or key that is another, fail
+     * with {@code KMIP_STATUS_INTEGRITY}.
+     */
+    static int kmip_envelope_open(MemorySegment envelopePointer, MemorySegment client, MemorySegment sealed, long sealedLen, MemorySegment context, long contextLen, MemorySegment opened, MemorySegment error) {
+        try {
+            return (int) KMIP_ENVELOPE_OPEN.invokeExact(envelopePointer, client, sealed, sealedLen, context, contextLen, opened, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ENVELOPE_REWRAP =
+        Library.function("kmip_envelope_rewrap", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * The same sealed data for the KMS key {@code new_key}: only its key part
+     * changes, the data is copied. Its key must be one the envelope accepts.
+     */
+    static int kmip_envelope_rewrap(MemorySegment envelopePointer, MemorySegment client, MemorySegment sealed, long sealedLen, MemorySegment newKey, MemorySegment rewrapped, MemorySegment error) {
+        try {
+            return (int) KMIP_ENVELOPE_REWRAP.invokeExact(envelopePointer, client, sealed, sealedLen, newKey, rewrapped, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ENVELOPE_SEAL_STREAM =
+        Library.function("kmip_envelope_seal_stream", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS));
+
+    /**
+     * Seals what {@code read} gives until its end, a segment at a time, and gives
+     * it to {@code write}. Each function is called on this thread only, with its
+     * context, during this call.
+     */
+    static int kmip_envelope_seal_stream(MemorySegment envelopePointer, MemorySegment client, MemorySegment read, MemorySegment reader, MemorySegment write, MemorySegment writer, MemorySegment context, long contextLen, MemorySegment error) {
+        try {
+            return (int) KMIP_ENVELOPE_SEAL_STREAM.invokeExact(envelopePointer, client, read, reader, write, writer, context, contextLen, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ENVELOPE_OPEN_STREAM =
+        Library.function("kmip_envelope_open_stream", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS));
+
+    /**
+     * Opens what {@code read} gives, a segment at a time, and gives the data to
+     * {@code write}. <strong>Bytes are written before the end is verified</strong>: if this
+     * fails, the caller must discard everything {@code write} was given.
+     * {@code kmip_envelope_open_file} does it for files.
+     */
+    static int kmip_envelope_open_stream(MemorySegment envelopePointer, MemorySegment client, MemorySegment read, MemorySegment reader, MemorySegment write, MemorySegment writer, MemorySegment context, long contextLen, MemorySegment error) {
+        try {
+            return (int) KMIP_ENVELOPE_OPEN_STREAM.invokeExact(envelopePointer, client, read, reader, write, writer, context, contextLen, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ENVELOPE_SEAL_FILE =
+        Library.function("kmip_envelope_seal_file", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS));
+
+    /**
+     * Seals the file {@code source} into the file {@code target}, written to a new file
+     * beside it and renamed at the end: whole or not at all.
+     */
+    static int kmip_envelope_seal_file(MemorySegment envelopePointer, MemorySegment client, MemorySegment source, MemorySegment target, MemorySegment context, long contextLen, MemorySegment error) {
+        try {
+            return (int) KMIP_ENVELOPE_SEAL_FILE.invokeExact(envelopePointer, client, source, target, context, contextLen, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ENVELOPE_OPEN_FILE =
+        Library.function("kmip_envelope_open_file", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS));
+
+    /**
+     * Opens the file {@code source} into the file {@code target}. The data is written to
+     * a new file beside {@code target} that only its owner may read (on Unix), and
+     * renamed to {@code target} only once the last segment is verified: a failure
+     * leaves {@code target} as it was and removes what was written.
+     */
+    static int kmip_envelope_open_file(MemorySegment envelopePointer, MemorySegment client, MemorySegment source, MemorySegment target, MemorySegment context, long contextLen, MemorySegment error) {
+        try {
+            return (int) KMIP_ENVELOPE_OPEN_FILE.invokeExact(envelopePointer, client, source, target, context, contextLen, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ENVELOPE_REWRAP_FILE =
+        Library.function("kmip_envelope_rewrap_file", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * {@code kmip_envelope_rewrap} of the file {@code source} into the file {@code target}
+     * (which may be {@code source}), written whole or not at all.
+     */
+    static int kmip_envelope_rewrap_file(MemorySegment envelopePointer, MemorySegment client, MemorySegment source, MemorySegment target, MemorySegment newKey, MemorySegment error) {
+        try {
+            return (int) KMIP_ENVELOPE_REWRAP_FILE.invokeExact(envelopePointer, client, source, target, newKey, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ENVELOPE_INFO =
+        Library.function("kmip_envelope_info", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
+
+    /**
+     * What the {@code sealed_len} bytes of {@code sealed} say of themselves: the KMS key
+     * and the sizes, without the KMS. Data that is not sealed data fails with
+     * {@code KMIP_STATUS_INTEGRITY}.
+     */
+    static int kmip_envelope_info(MemorySegment sealed, long sealedLen, MemorySegment info, MemorySegment error) {
+        try {
+            return (int) KMIP_ENVELOPE_INFO.invokeExact(sealed, sealedLen, info, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_ENVELOPE_INFO_FILE =
+        Library.function("kmip_envelope_info_file", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * {@code kmip_envelope_info} of the file {@code path}.
+     */
+    static int kmip_envelope_info_file(MemorySegment path, MemorySegment info, MemorySegment error) {
+        try {
+            return (int) KMIP_ENVELOPE_INFO_FILE.invokeExact(path, info, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_SEALED_INFO_FREE =
+        Library.function("kmip_sealed_info_free", FunctionDescriptor.ofVoid(ADDRESS));
+
+    /**
+     * Frees what {@code kmip_envelope_info} gave. Null is accepted.
+     */
+    static void kmip_sealed_info_free(MemorySegment info) {
+        try {
+            KMIP_SEALED_INFO_FREE.invokeExact(info);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     private static final MethodHandle KMIP_PROBE_STOP_NEW =
         Library.function("kmip_probe_stop_new", FunctionDescriptor.of(ADDRESS));
 
@@ -4550,6 +4830,23 @@ final class Native {
         FunctionDescriptor.ofVoid(ADDRESS, JAVA_INT, ADDRESS, ADDRESS);
 
     /**
+     * The function a stream of the caller is read with: it fills {@code buffer}
+     * with up to {@code capacity} bytes, says how many in {@code *read} (0 at the end) and
+     * returns 0; any other number is a failure, and the call fails with
+     * {@code KMIP_STATUS_CONFIGURATION}. {@code context} is the one given with it.
+     */
+    static final FunctionDescriptor KMIP_READ_FUNCTION =
+        FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS);
+
+    /**
+     * The function a stream of the caller is written with: it takes the
+     * {@code length} bytes of {@code bytes}, lent for the call, and returns 0; any other
+     * number is a failure, and the call fails with {@code KMIP_STATUS_CONFIGURATION}.
+     */
+    static final FunctionDescriptor KMIP_WRITE_FUNCTION =
+        FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG);
+
+    /**
      * Told of each request of the measuring before it is sent: the {@code user} of
      * the options, the number of the request and what it asks in a few words,
      * text that lives only during the call. Called by the thread that called
@@ -4878,6 +5175,24 @@ final class Native {
         "kmip_detected_nearest",
         "kmip_detected_text",
         "kmip_detected_free",
+        "kmip_envelope_new",
+        "kmip_envelope_free",
+        "kmip_envelope_accept",
+        "kmip_envelope_accept_any_key",
+        "kmip_envelope_set_segment_size",
+        "kmip_envelope_set_reuse_data_key",
+        "kmip_envelope_set_cache_data_keys",
+        "kmip_envelope_seal",
+        "kmip_envelope_open",
+        "kmip_envelope_rewrap",
+        "kmip_envelope_seal_stream",
+        "kmip_envelope_open_stream",
+        "kmip_envelope_seal_file",
+        "kmip_envelope_open_file",
+        "kmip_envelope_rewrap_file",
+        "kmip_envelope_info",
+        "kmip_envelope_info_file",
+        "kmip_sealed_info_free",
         "kmip_probe_stop_new",
         "kmip_probe_stop_now",
         "kmip_probe_stop_free",

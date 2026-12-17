@@ -1,0 +1,1227 @@
+//! Envelope encryption: data sealed here with a key of its own, used once,
+//! that a key of the KMS protects.
+//!
+//! [`Envelope::seal`] makes a random *data key*, encrypts the data with it
+//! here (AES-256-GCM, in segments), and asks the KMS to encrypt the data key
+//! with the KMS key (*Encrypt*, AES-GCM). What it returns holds both: the
+//! data encrypted, and the data key that only the KMS can open.
+//! [`Envelope::open`] asks the KMS to decrypt the data key (*Decrypt*) and
+//! decrypts the data here. The KMS sees 32 bytes per message, never the
+//! data, and the KMS key never leaves it.
+//!
+//! The *context* is bytes of the caller's (`b"table=users;column=iban"`)
+//! that are not stored: data opens only with the context it was sealed
+//! with, so sealed data copied to another row or column does not open
+//! there.
+//!
+//! ```no_run
+//! # fn example(client: &mut kmipkit::Client) -> Result<(), kmipkit::Error> {
+//! use kmipkit::envelope::Envelope;
+//!
+//! let envelope = Envelope::new("the-kms-key-id");
+//! let sealed = envelope.seal(client, b"ES91 2100 0418 4502 0005 1332", b"users.iban")?;
+//! let opened = envelope.open(client, &sealed, b"users.iban")?;
+//! assert_eq!(&opened[..], b"ES91 2100 0418 4502 0005 1332");
+//! # Ok(()) }
+//! ```
+//!
+//! The format, its cryptography and its test vectors are in
+//! [`docs/envelope/format.md`]; when to use it, and its settings, in
+//! [`docs/envelope.md`]. It is synchronous only.
+//!
+//! [`docs/envelope/format.md`]: https://github.com/garaguv/KMIPKit/blob/main/docs/envelope/format.md
+//! [`docs/envelope.md`]: https://github.com/garaguv/KMIPKit/blob/main/docs/envelope.md
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use openssl::md::Md;
+use openssl::pkey::Id;
+use openssl::pkey_ctx::PkeyCtx;
+use openssl::symm::{self, Cipher};
+
+use crate::protocol::attributes::CryptographicParameters;
+use crate::spec::{BlockCipherMode, CryptographicAlgorithm, ResultReason};
+use crate::{Client, Error, Secret};
+
+/// The size of a segment unless told otherwise: 64 KiB.
+pub const SEGMENT_SIZE: u32 = 64 * 1024;
+/// The smallest segment size [`Envelope::segment_size`] takes.
+pub const MIN_SEGMENT_SIZE: u32 = 16;
+/// The largest segment size [`Envelope::segment_size`] takes: 16 MiB.
+pub const MAX_SEGMENT_SIZE: u32 = 16 * 1024 * 1024;
+
+const MAGIC: &[u8; 4] = b"KKEV";
+const VERSION: u8 = 1;
+/// AES-256-GCM, with keys derived by HKDF-SHA-256.
+const SUITE: u8 = 1;
+/// The data key encrypted by the KMS with *Encrypt*, AES-GCM.
+const METHOD_KMIP_GCM: u8 = 1;
+/// Magic, version, suite, flags and segment size: what the KMS binds the
+/// data key to, the same for every message of a reused data key.
+const BOUND: usize = 12;
+/// The fixed part: [`BOUND`], the salt and the key commitment.
+const FIXED: usize = BOUND + 32 + 32;
+const TAG: usize = 16;
+const KEY: usize = 32;
+const NONCE_PREFIX: usize = 7;
+const MAX_IDENTIFIER: usize = 1024;
+const MAX_IV: usize = 64;
+const MAX_WRAPPED: usize = 1024;
+
+/// The message of every failure to authenticate: it does not say which of
+/// the three it is.
+const CHANGED: &str = "the sealed data does not open: it was changed, or the context or the key is not the one it \
+     was sealed with";
+
+fn changed() -> Error {
+    Error::Integrity(CHANGED.into())
+}
+
+fn not_sealed(why: &str) -> Error {
+    Error::Integrity(format!("this is not sealed data KMIPKit can open: {why}"))
+}
+
+fn io_error(what: &str, error: &io::Error) -> Error {
+    Error::Envelope(format!("{what}: {error}"))
+}
+
+fn crypto(error: &openssl::error::ErrorStack) -> Error {
+    Error::Envelope(format!("OpenSSL failed: {error}"))
+}
+
+/// Seals and opens data with a key of the KMS, the *KMS key* (an AES key,
+/// Active, that may Encrypt and Decrypt).
+///
+/// One envelope is used by many threads at once (`&self`), each with its
+/// own client: a [`Pool`](crate::client::Pool) gives them, and a
+/// [`PooledClient`](crate::client::PooledClient) is a client (`&mut
+/// *pooled`). Every call to the KMS goes through that client, with its
+/// settings, its request hook and its logs. Nothing of the data, the
+/// context or the keys is logged.
+pub struct Envelope {
+    key: String,
+    accepted: Vec<String>,
+    any_key: bool,
+    segment: u32,
+    reuse: Option<(u64, Duration)>,
+    cache: Option<(usize, Duration)>,
+    state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct State {
+    reused: Option<Reused>,
+    opened: Vec<Opened>,
+}
+
+/// A data key kept to seal more messages with.
+struct Reused {
+    key: Secret<Vec<u8>>,
+    part: Vec<u8>,
+    made: Instant,
+    used: u64,
+}
+
+/// A data key the KMS opened, kept to open more data with.
+struct Opened {
+    /// The bound fixed part and the key part, as the data had them.
+    of: Vec<u8>,
+    key: Secret<Vec<u8>>,
+    at: Instant,
+}
+
+/// What [`info`] reads of sealed data without the KMS.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Info {
+    /// The *Unique Identifier* of the KMS key the data key was encrypted
+    /// with, as the data says: not authenticated until it is opened.
+    pub key: String,
+    /// The size of the segments of the data.
+    pub segment_size: u32,
+    /// The size of the header: the fixed part and the key part.
+    pub header_size: u64,
+    /// The size of the sealed data, header included.
+    pub sealed_size: u64,
+    /// The size of the data once opened.
+    pub plaintext_size: u64,
+}
+
+/// The header of sealed data, as read.
+struct Header {
+    fixed: [u8; FIXED],
+    segment: u32,
+    /// The key part as it is written.
+    part: Vec<u8>,
+    key: String,
+    iv: Vec<u8>,
+    tag: Vec<u8>,
+    wrapped: Vec<u8>,
+}
+
+impl Envelope {
+    /// An envelope that seals with the KMS key `key` (its *Unique
+    /// Identifier*) and opens only what that key sealed.
+    pub fn new(key: impl Into<String>) -> Envelope {
+        Envelope {
+            key: key.into(),
+            accepted: Vec::new(),
+            any_key: false,
+            segment: SEGMENT_SIZE,
+            reuse: None,
+            cache: None,
+            state: Mutex::new(State::default()),
+        }
+    }
+
+    /// Also opens (and rewraps) data sealed with the KMS key `key`: an
+    /// older key, after a rotation. The identifier written in sealed data
+    /// is not trusted: an envelope opens only with the keys it was told.
+    #[must_use]
+    pub fn accept(mut self, key: impl Into<String>) -> Envelope {
+        self.accepted.push(key.into());
+        self
+    }
+
+    /// Opens data sealed with any KMS key the client may use. Off by
+    /// default: whoever can write sealed data then chooses the key it is
+    /// opened with, among those the client can use.
+    #[must_use]
+    pub fn accept_any_key(mut self) -> Envelope {
+        self.any_key = true;
+        self
+    }
+
+    /// The size of the segments of what it seals, from
+    /// [`MIN_SEGMENT_SIZE`] to [`MAX_SEGMENT_SIZE`]; [`SEGMENT_SIZE`] (64
+    /// KiB) by default. Opening reads the size from the data.
+    #[must_use]
+    pub fn segment_size(mut self, size: u32) -> Envelope {
+        self.segment = size;
+        self
+    }
+
+    /// Seals up to `messages` messages with one data key, for at most
+    /// `time`, then asks the KMS for a new one. Off by default: one data
+    /// key, and one call to the KMS, per message. Each message still has a
+    /// key of its own, derived with a fresh salt; what is lost is that one
+    /// data key, if it leaks, opens all of them, and that the KMS no
+    /// longer sees, nor can refuse, each message. Zero for either turns it
+    /// off.
+    #[must_use]
+    pub fn reuse_data_key(mut self, messages: u64, time: Duration) -> Envelope {
+        self.reuse = (messages > 0 && !time.is_zero()).then_some((messages, time));
+        self
+    }
+
+    /// Keeps up to `entries` data keys the KMS opened, each for at most
+    /// `time`, to open more data sealed with them without asking the KMS.
+    /// Off by default. What is lost: the KMS does not see, nor can refuse,
+    /// those opens, and a key revoked in the KMS still opens until its
+    /// entry expires. Zero for either turns it off.
+    #[must_use]
+    pub fn cache_data_keys(mut self, entries: usize, time: Duration) -> Envelope {
+        self.cache = (entries > 0 && !time.is_zero()).then_some((entries, time));
+        self
+    }
+
+    /// The *Unique Identifier* of the KMS key it seals with.
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    /// Seals `data`, bound to `context`: one *Encrypt* of the KMS (none if
+    /// a data key is reused).
+    pub fn seal(&self, client: &mut Client, data: &[u8], context: &[u8]) -> Result<Vec<u8>, Error> {
+        let mut sealed = Vec::with_capacity(data.len() + data.len() / 1024 + 1024);
+        self.seal_stream(client, data, &mut sealed, context)?;
+        Ok(sealed)
+    }
+
+    /// Opens `sealed`, which must have been sealed with `context`: one
+    /// *Decrypt* of the KMS (none if the data key is in the cache).
+    pub fn open(
+        &self,
+        client: &mut Client,
+        sealed: &[u8],
+        context: &[u8],
+    ) -> Result<Secret<Vec<u8>>, Error> {
+        let mut opened = Secret::new(Vec::new());
+        // The size it will have, so that the buffer is not grown and left
+        // behind unerased; data whose header cannot be read fails below.
+        if let Ok(info) = info(sealed) {
+            opened
+                .value_mut()
+                .reserve_exact(usize::try_from(info.plaintext_size).unwrap_or(0));
+        }
+        let mut writer = SecretWriter(&mut opened);
+        self.open_stream(client, sealed, &mut writer, context)?;
+        Ok(opened)
+    }
+
+    /// Seals what `reader` gives until its end, to `writer`, a segment at
+    /// a time.
+    pub fn seal_stream(
+        &self,
+        client: &mut Client,
+        mut reader: impl Read,
+        mut writer: impl Write,
+        context: &[u8],
+    ) -> Result<(), Error> {
+        if !(MIN_SEGMENT_SIZE..=MAX_SEGMENT_SIZE).contains(&self.segment) {
+            return Err(Error::Envelope(format!(
+                "a segment size of {} is not between {MIN_SEGMENT_SIZE} and {MAX_SEGMENT_SIZE}",
+                self.segment
+            )));
+        }
+        let (data_key, part) = self.data_key(client)?;
+        let mut salt = [0; 32];
+        openssl::rand::rand_bytes(&mut salt).map_err(|error| crypto(&error))?;
+        seal_with(
+            &data_key,
+            &part,
+            &salt,
+            self.segment,
+            &mut reader,
+            &mut writer,
+            context,
+        )
+    }
+
+    /// Opens what `reader` gives, to `writer`, a segment at a time.
+    ///
+    /// **Bytes are written before the end is verified.** Each segment is
+    /// authenticated before it is written, but data cut short, or with a
+    /// segment taken away, is found only at the end: if this fails, the
+    /// caller must discard everything written. [`Envelope::open_file`]
+    /// does it for files.
+    pub fn open_stream(
+        &self,
+        client: &mut Client,
+        mut reader: impl Read,
+        mut writer: impl Write,
+        context: &[u8],
+    ) -> Result<(), Error> {
+        let header = Header::read(&mut reader)?;
+        let keys = self.opened_keys(client, &header)?;
+        open_with(&keys, &header, &mut reader, &mut writer, context)
+    }
+
+    /// Seals the file `source` into the file `target`. `target` is written
+    /// whole or not at all: to a new file beside it, renamed only at the
+    /// end.
+    pub fn seal_file(
+        &self,
+        client: &mut Client,
+        source: impl AsRef<Path>,
+        target: impl AsRef<Path>,
+        context: &[u8],
+    ) -> Result<(), Error> {
+        let input = open_input(source.as_ref())?;
+        let mut output = Partial::beside(target.as_ref())?;
+        self.seal_stream(client, input, &mut output.file, context)?;
+        output.finish()
+    }
+
+    /// Opens the file `source` into the file `target`. The plaintext is
+    /// written to a new file beside `target` that only its owner may read
+    /// (on Unix), renamed to `target` only once the last segment is
+    /// verified: a failure leaves `target` as it was and removes what was
+    /// written.
+    pub fn open_file(
+        &self,
+        client: &mut Client,
+        source: impl AsRef<Path>,
+        target: impl AsRef<Path>,
+        context: &[u8],
+    ) -> Result<(), Error> {
+        let input = open_input(source.as_ref())?;
+        let mut output = Partial::beside(target.as_ref())?;
+        self.open_stream(client, input, &mut output.file, context)?;
+        output.finish()
+    }
+
+    /// The same data encrypted for the KMS key `new_key`: the data key is
+    /// decrypted with the key it was sealed with (one this envelope
+    /// accepts) and encrypted with `new_key`. Only the key part changes:
+    /// the data is copied, not decrypted, and the context is not needed.
+    pub fn rewrap(
+        &self,
+        client: &mut Client,
+        sealed: &[u8],
+        new_key: &str,
+    ) -> Result<Vec<u8>, Error> {
+        let mut reader = sealed;
+        let mut rewrapped = Vec::with_capacity(sealed.len() + MAX_IDENTIFIER);
+        self.rewrap_stream(client, &mut reader, &mut rewrapped, new_key)?;
+        Ok(rewrapped)
+    }
+
+    /// [`Envelope::rewrap`] of the file `source` into the file `target`
+    /// (which may be `source`), written whole or not at all.
+    pub fn rewrap_file(
+        &self,
+        client: &mut Client,
+        source: impl AsRef<Path>,
+        target: impl AsRef<Path>,
+        new_key: &str,
+    ) -> Result<(), Error> {
+        let input = open_input(source.as_ref())?;
+        let mut output = Partial::beside(target.as_ref())?;
+        self.rewrap_stream(client, input, &mut output.file, new_key)?;
+        output.finish()
+    }
+
+    fn rewrap_stream(
+        &self,
+        client: &mut Client,
+        mut reader: impl Read,
+        mut writer: impl Write,
+        new_key: &str,
+    ) -> Result<(), Error> {
+        let header = Header::read(&mut reader)?;
+        let data_key = self.unwrap(client, &header)?;
+        Keys::derive(&data_key, &header.fixed[BOUND..BOUND + 32], header.segment)?
+            .check(&header.fixed)?;
+        let part = wrap(client, new_key, &data_key, header.segment)?;
+        let failed = |error: io::Error| io_error("the data cannot be copied", &error);
+        writer.write_all(&header.fixed).map_err(failed)?;
+        writer.write_all(&part).map_err(failed)?;
+        io::copy(&mut reader, &mut writer).map_err(failed)?;
+        writer.flush().map_err(failed)
+    }
+
+    /// The data key to seal with, and its key part: a new one, or the one
+    /// kept, if it may be reused.
+    fn data_key(&self, client: &mut Client) -> Result<(Secret<Vec<u8>>, Vec<u8>), Error> {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if let (Some((messages, time)), Some(reused)) = (self.reuse, state.reused.as_mut())
+            && reused.used < messages
+            && reused.made.elapsed() < time
+        {
+            reused.used += 1;
+            return Ok((reused.key.clone(), reused.part.clone()));
+        }
+        state.reused = None;
+        drop(state);
+        let mut key = Secret::new(vec![0; KEY]);
+        openssl::rand::rand_bytes(key.value_mut()).map_err(|error| crypto(&error))?;
+        let part = wrap(client, &self.key, &key, self.segment)?;
+        if self.reuse.is_some() {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            state.reused = Some(Reused {
+                key: key.clone(),
+                part: part.clone(),
+                made: Instant::now(),
+                used: 1,
+            });
+        }
+        Ok((key, part))
+    }
+
+    /// The keys of sealed data whose header is `header`: its data key from
+    /// the cache or the KMS, checked against the commitment.
+    fn opened_keys(&self, client: &mut Client, header: &Header) -> Result<Keys, Error> {
+        let mut of = header.fixed[..BOUND].to_vec();
+        of.extend_from_slice(&header.part);
+        let cached = self.cache.and_then(|(_, time)| {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            state.opened.retain(|opened| opened.at.elapsed() < time);
+            state
+                .opened
+                .iter()
+                .find(|opened| opened.of == of)
+                .map(|opened| opened.key.clone())
+        });
+        let from_kms = cached.is_none();
+        let data_key = match cached {
+            Some(key) => {
+                // The cache is of keys this envelope accepted when they
+                // were opened; it may accept fewer now.
+                self.check_accepted(&header.key)?;
+                key
+            }
+            None => self.unwrap(client, header)?,
+        };
+        let keys = Keys::derive(&data_key, &header.fixed[BOUND..BOUND + 32], header.segment)?;
+        keys.check(&header.fixed)?;
+        if let (true, Some((entries, _))) = (from_kms, self.cache) {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            if state.opened.len() >= entries {
+                state.opened.remove(0);
+            }
+            state.opened.push(Opened {
+                of,
+                key: data_key,
+                at: Instant::now(),
+            });
+        }
+        Ok(keys)
+    }
+
+    fn check_accepted(&self, key: &str) -> Result<(), Error> {
+        if self.any_key || key == self.key || self.accepted.iter().any(|accepted| accepted == key) {
+            return Ok(());
+        }
+        Err(Error::Envelope(format!(
+            "the data was sealed with the KMS key `{key}`, which this envelope does not accept \
+             (Envelope::accept)"
+        )))
+    }
+
+    /// The data key of `header`, decrypted by the KMS.
+    fn unwrap(&self, client: &mut Client, header: &Header) -> Result<Secret<Vec<u8>>, Error> {
+        self.check_accepted(&header.key)?;
+        let opened = client
+            .decrypt(header.key.as_str(), header.wrapped.clone())
+            .parameters(gcm())
+            .iv(header.iv.clone())
+            .tag(header.tag.clone())
+            .additional_data(header.fixed[..BOUND].to_vec())
+            .send();
+        let opened = match opened {
+            Ok(opened) => opened,
+            // The KMS found the key part changed: said as any other change.
+            Err(Error::Server {
+                reason: Some(reason),
+                ..
+            }) if reason == ResultReason::CryptographicFailure => return Err(changed()),
+            Err(error) => return Err(error),
+        };
+        match opened.data {
+            Some(key) if key.len() == KEY => Ok(key),
+            _ => Err(changed()),
+        }
+    }
+}
+
+impl std::fmt::Debug for Envelope {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Envelope")
+            .field("key", &self.key)
+            .field("accepted", &self.accepted)
+            .field("any_key", &self.any_key)
+            .field("segment_size", &self.segment)
+            .field("reuse", &self.reuse)
+            .field("cache", &self.cache)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What sealed data says of itself, read without the KMS: the KMS key it
+/// names and its sizes. Nothing of it is authenticated until it is opened.
+pub fn info(sealed: &[u8]) -> Result<Info, Error> {
+    let mut reader = sealed;
+    let header = Header::read(&mut reader)?;
+    let header_size = (sealed.len() - reader.len()) as u64;
+    described(header, header_size, sealed.len() as u64)
+}
+
+/// [`info`] of a file.
+pub fn info_file(path: impl AsRef<Path>) -> Result<Info, Error> {
+    let mut file = open_input(path.as_ref())?;
+    let size = file
+        .metadata()
+        .map_err(|error| io_error("the sealed file cannot be read", &error))?
+        .len();
+    let mut counted = Counted(&mut file, 0);
+    let header = Header::read(&mut counted)?;
+    let header_size = counted.1;
+    described(header, header_size, size)
+}
+
+fn described(header: Header, header_size: u64, sealed_size: u64) -> Result<Info, Error> {
+    let payload = sealed_size - header_size;
+    let full = u64::from(header.segment) + TAG as u64;
+    let segments = payload.div_ceil(full);
+    let last = payload - (segments.saturating_sub(1)) * full;
+    if segments == 0 || last < TAG as u64 {
+        return Err(not_sealed("it ends too early"));
+    }
+    Ok(Info {
+        key: header.key,
+        segment_size: header.segment,
+        header_size,
+        sealed_size,
+        plaintext_size: payload - segments * TAG as u64,
+    })
+}
+
+/// The KMS key's parameters: AES, GCM.
+fn gcm() -> CryptographicParameters {
+    CryptographicParameters {
+        cryptographic_algorithm: Some(CryptographicAlgorithm::Aes.into()),
+        block_cipher_mode: Some(BlockCipherMode::Gcm.into()),
+        ..CryptographicParameters::default()
+    }
+}
+
+/// The key part of `data_key` encrypted by the KMS with `kms_key`.
+fn wrap(
+    client: &mut Client,
+    kms_key: &str,
+    data_key: &[u8],
+    segment: u32,
+) -> Result<Vec<u8>, Error> {
+    if kms_key.is_empty() || kms_key.len() > MAX_IDENTIFIER {
+        return Err(Error::Envelope(format!(
+            "the identifier of the KMS key must have 1 to {MAX_IDENTIFIER} bytes"
+        )));
+    }
+    // INTEROP 2026-12-17, Utimaco ESKM 8.54.9 and PQCToday KMIP 0.17.0:
+    // both refuse Encrypt with additional data and no IV ("missing IV",
+    // docs/interop), so the IV is chosen here; KMIP 2.1 *IV/Counter/Nonce*
+    // allows it, and Cosmian KMS takes it too.
+    let mut iv = vec![0; 12];
+    openssl::rand::rand_bytes(&mut iv).map_err(|error| crypto(&error))?;
+    let sealed = client
+        .encrypt(kms_key, data_key)
+        .parameters(gcm())
+        .iv(iv.clone())
+        .additional_data(bound(segment).to_vec())
+        .send()?;
+    let unusable = |what: &str| {
+        Error::UnexpectedResponse(format!("the KMS's Encrypt of the data key has {what}"))
+    };
+    let wrapped = sealed.data.ok_or_else(|| unusable("no data"))?.to_vec();
+    let tag = sealed
+        .authenticated_encryption_tag
+        .ok_or_else(|| unusable("no authentication tag: is the KMS key an AES key?"))?;
+    let iv = sealed.iv_counter_nonce.unwrap_or(iv);
+    if wrapped.is_empty()
+        || wrapped.len() > MAX_WRAPPED
+        || iv.is_empty()
+        || iv.len() > MAX_IV
+        || tag.len() != TAG
+    {
+        return Err(unusable("a length out of bounds"));
+    }
+    let mut part = vec![METHOD_KMIP_GCM];
+    part.extend_from_slice(&(kms_key.len() as u16).to_be_bytes());
+    part.extend_from_slice(kms_key.as_bytes());
+    part.push(iv.len() as u8);
+    part.extend_from_slice(&iv);
+    part.push(tag.len() as u8);
+    part.extend_from_slice(&tag);
+    part.extend_from_slice(&(wrapped.len() as u16).to_be_bytes());
+    part.extend_from_slice(&wrapped);
+    Ok(part)
+}
+
+/// Seals what `reader` gives with `data_key`, whose key part is `part`.
+fn seal_with(
+    data_key: &[u8],
+    part: &[u8],
+    salt: &[u8; 32],
+    segment: u32,
+    reader: &mut dyn Read,
+    writer: &mut dyn Write,
+    context: &[u8],
+) -> Result<(), Error> {
+    let mut fixed = [0; FIXED];
+    fixed[..BOUND].copy_from_slice(&bound(segment));
+    fixed[BOUND..BOUND + 32].copy_from_slice(salt);
+    let keys = Keys::derive(data_key, salt, segment)?;
+    fixed[BOUND + 32..].copy_from_slice(&keys.commitment);
+    let write = |writer: &mut dyn Write, bytes: &[u8]| {
+        writer
+            .write_all(bytes)
+            .map_err(|error| io_error("the sealed data cannot be written", &error))
+    };
+    write(writer, &fixed)?;
+    write(writer, part)?;
+    let additional = additional_data(&fixed, context);
+    let size = segment as usize;
+    let read = |reader: &mut dyn Read, buffer: &mut Vec<u8>| {
+        read_up_to(reader, buffer, size)
+            .map_err(|error| io_error("the data to seal cannot be read", &error))
+    };
+    let mut current = Secret::new(Vec::with_capacity(size));
+    let mut next = Secret::new(Vec::with_capacity(size));
+    read(reader, current.value_mut())?;
+    let mut counter: u32 = 0;
+    loop {
+        read(reader, next.value_mut())?;
+        let last = next.is_empty();
+        let sealed = keys.seal(counter, last, &additional, &current)?;
+        write(writer, &sealed)?;
+        if last {
+            break;
+        }
+        std::mem::swap(&mut current, &mut next);
+        counter = counter
+            .checked_add(1)
+            .ok_or_else(|| Error::Envelope("the data is too large to seal".into()))?;
+    }
+    writer
+        .flush()
+        .map_err(|error| io_error("the sealed data cannot be written", &error))
+}
+
+/// Opens the segments `reader` gives with `keys`, to `writer`.
+fn open_with(
+    keys: &Keys,
+    header: &Header,
+    reader: &mut dyn Read,
+    writer: &mut dyn Write,
+    context: &[u8],
+) -> Result<(), Error> {
+    let additional = additional_data(&header.fixed, context);
+    let size = header.segment as usize + TAG;
+    let read = |reader: &mut dyn Read, buffer: &mut Vec<u8>| {
+        read_up_to(reader, buffer, size)
+            .map_err(|error| io_error("the sealed data cannot be read", &error))
+    };
+    let (mut current, mut next) = (Vec::with_capacity(size), Vec::with_capacity(size));
+    read(reader, &mut current)?;
+    let mut counter: u32 = 0;
+    loop {
+        read(reader, &mut next)?;
+        let last = next.is_empty();
+        let opened = keys.open(counter, last, &additional, &current)?;
+        writer
+            .write_all(&opened)
+            .map_err(|error| io_error("the opened data cannot be written", &error))?;
+        if last {
+            break;
+        }
+        std::mem::swap(&mut current, &mut next);
+        counter = counter.checked_add(1).ok_or_else(changed)?;
+    }
+    writer
+        .flush()
+        .map_err(|error| io_error("the opened data cannot be written", &error))
+}
+
+/// Magic, version, suite, flags (none) and segment size.
+fn bound(segment: u32) -> [u8; BOUND] {
+    let mut bound = [0; BOUND];
+    bound[..4].copy_from_slice(MAGIC);
+    bound[4] = VERSION;
+    bound[5] = SUITE;
+    bound[8..].copy_from_slice(&segment.to_be_bytes());
+    bound
+}
+
+/// The additional data of every segment: the fixed part and the SHA-256 of
+/// the context.
+fn additional_data(fixed: &[u8; FIXED], context: &[u8]) -> Vec<u8> {
+    let mut additional = fixed.to_vec();
+    additional.extend_from_slice(&openssl::sha::sha256(context));
+    additional
+}
+
+impl Header {
+    fn read(reader: &mut dyn Read) -> Result<Header, Error> {
+        let mut fixed = [0; FIXED];
+        take(reader, &mut fixed)?;
+        if &fixed[..4] != MAGIC {
+            return Err(not_sealed("it does not start like sealed data"));
+        }
+        if fixed[4] != VERSION {
+            return Err(not_sealed(&format!(
+                "its version, {}, is not known",
+                fixed[4]
+            )));
+        }
+        if fixed[5] != SUITE {
+            return Err(not_sealed(&format!(
+                "its suite, {}, is not known",
+                fixed[5]
+            )));
+        }
+        if fixed[6..8] != [0, 0] {
+            return Err(not_sealed("it has flags that are not known"));
+        }
+        let segment = u32::from_be_bytes(fixed[8..12].try_into().unwrap_or_default());
+        if !(MIN_SEGMENT_SIZE..=MAX_SEGMENT_SIZE).contains(&segment) {
+            return Err(not_sealed("its segment size is out of bounds"));
+        }
+        let mut part = Vec::new();
+        let mut field = |reader: &mut dyn Read, length: usize| -> Result<Vec<u8>, Error> {
+            let mut bytes = vec![0; length];
+            take(reader, &mut bytes)?;
+            part.extend_from_slice(&bytes);
+            Ok(bytes)
+        };
+        let method = field(reader, 1)?[0];
+        if method != METHOD_KMIP_GCM {
+            return Err(not_sealed(&format!(
+                "its wrapping method, {method}, is not known"
+            )));
+        }
+        let length = |bytes: Vec<u8>, max: usize| {
+            let length = bytes
+                .iter()
+                .fold(0, |sum, byte| sum * 256 + usize::from(*byte));
+            match length {
+                1.. if length <= max => Ok(length),
+                _ => Err(not_sealed("a length of its key part is out of bounds")),
+            }
+        };
+        let id_length = length(field(reader, 2)?, MAX_IDENTIFIER)?;
+        let key = String::from_utf8(field(reader, id_length)?)
+            .map_err(|_| not_sealed("the identifier of its key is not UTF-8"))?;
+        let iv_length = length(field(reader, 1)?, MAX_IV)?;
+        let iv = field(reader, iv_length)?;
+        // All of it and not less: a KMS may accept a tag cut short, which is
+        // easier to guess.
+        if field(reader, 1)?[0] as usize != TAG {
+            return Err(not_sealed("the tag of its key part is not of 16 bytes"));
+        }
+        let tag = field(reader, TAG)?;
+        let wrapped_length = length(field(reader, 2)?, MAX_WRAPPED)?;
+        let wrapped = field(reader, wrapped_length)?;
+        Ok(Header {
+            fixed,
+            segment,
+            part,
+            key,
+            iv,
+            tag,
+            wrapped,
+        })
+    }
+}
+
+/// Fills `buffer` from `reader`, or fails: the header ends too early.
+fn take(reader: &mut dyn Read, buffer: &mut [u8]) -> Result<(), Error> {
+    reader
+        .read_exact(buffer)
+        .map_err(|error| match error.kind() {
+            io::ErrorKind::UnexpectedEof => not_sealed("it ends too early"),
+            _ => io_error("the sealed data cannot be read", &error),
+        })
+}
+
+/// Reads into `buffer` (emptied first) until it has `size` bytes or the
+/// reader ends.
+fn read_up_to(reader: &mut dyn Read, buffer: &mut Vec<u8>, size: usize) -> io::Result<()> {
+    buffer.clear();
+    reader.take(size as u64).read_to_end(buffer).map(drop)
+}
+
+/// The keys derived from a data key for one message.
+struct Keys {
+    payload: Secret<Vec<u8>>,
+    prefix: [u8; NONCE_PREFIX],
+    commitment: [u8; 32],
+}
+
+impl Keys {
+    fn derive(data_key: &[u8], salt: &[u8], segment: u32) -> Result<Keys, Error> {
+        let payload = hkdf(data_key, salt, segment, "payload key", KEY)?;
+        let commitment = hkdf(data_key, salt, segment, "key commitment", 32)?;
+        let prefix = hkdf(data_key, salt, segment, "nonce prefix", NONCE_PREFIX)?;
+        Ok(Keys {
+            payload,
+            prefix: prefix[..].try_into().unwrap_or_default(),
+            commitment: commitment[..].try_into().unwrap_or_default(),
+        })
+    }
+
+    /// Compares the commitment, in constant time, before anything is
+    /// decrypted.
+    fn check(&self, fixed: &[u8; FIXED]) -> Result<(), Error> {
+        match openssl::memcmp::eq(&self.commitment, &fixed[BOUND + 32..]) {
+            true => Ok(()),
+            false => Err(changed()),
+        }
+    }
+
+    fn nonce(&self, counter: u32, last: bool) -> [u8; 12] {
+        let mut nonce = [0; 12];
+        nonce[..NONCE_PREFIX].copy_from_slice(&self.prefix);
+        nonce[NONCE_PREFIX..11].copy_from_slice(&counter.to_be_bytes());
+        nonce[11] = u8::from(last);
+        nonce
+    }
+
+    fn seal(
+        &self,
+        counter: u32,
+        last: bool,
+        additional: &[u8],
+        data: &[u8],
+    ) -> Result<Vec<u8>, Error> {
+        let mut tag = [0; TAG];
+        let mut sealed = symm::encrypt_aead(
+            Cipher::aes_256_gcm(),
+            &self.payload,
+            Some(&self.nonce(counter, last)),
+            additional,
+            data,
+            &mut tag,
+        )
+        .map_err(|error| crypto(&error))?;
+        sealed.extend_from_slice(&tag);
+        Ok(sealed)
+    }
+
+    fn open(
+        &self,
+        counter: u32,
+        last: bool,
+        additional: &[u8],
+        sealed: &[u8],
+    ) -> Result<Secret<Vec<u8>>, Error> {
+        let Some(split) = sealed.len().checked_sub(TAG) else {
+            return Err(changed());
+        };
+        let (data, tag) = sealed.split_at(split);
+        symm::decrypt_aead(
+            Cipher::aes_256_gcm(),
+            &self.payload,
+            Some(&self.nonce(counter, last)),
+            additional,
+            data,
+            tag,
+        )
+        .map(Secret::new)
+        .map_err(|_| changed())
+    }
+}
+
+/// HKDF-SHA-256 of `key` with `salt`, for `label`; the information binds
+/// the format, its version, the suite and the segment size.
+fn hkdf(
+    key: &[u8],
+    salt: &[u8],
+    segment: u32,
+    label: &str,
+    length: usize,
+) -> Result<Secret<Vec<u8>>, Error> {
+    let info =
+        format!("KMIPKit envelope|version {VERSION}|suite {SUITE}|segment {segment}|{label}");
+    let derive = || -> Result<Secret<Vec<u8>>, openssl::error::ErrorStack> {
+        let mut context = PkeyCtx::new_id(Id::HKDF)?;
+        context.derive_init()?;
+        context.set_hkdf_md(Md::sha256())?;
+        context.set_hkdf_key(key)?;
+        context.set_hkdf_salt(salt)?;
+        context.add_hkdf_info(info.as_bytes())?;
+        let mut out = Secret::new(vec![0; length]);
+        context.derive(Some(out.value_mut()))?;
+        Ok(out)
+    };
+    derive().map_err(|error| crypto(&error))
+}
+
+/// Writes into a secret without growing it past what was reserved.
+struct SecretWriter<'a>(&'a mut Secret<Vec<u8>>);
+
+impl Write for SecretWriter<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let buffer = self.0.value_mut();
+        if buffer.len() + bytes.len() > buffer.capacity() {
+            // Grows into a new buffer, erasing the old one.
+            let mut grown =
+                Vec::with_capacity((buffer.len() + bytes.len()).max(buffer.capacity() * 2));
+            grown.extend_from_slice(buffer);
+            *self.0 = Secret::new(grown);
+        }
+        self.0.value_mut().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A reader that counts what it gave.
+struct Counted<'a>(&'a mut File, u64);
+
+impl Read for Counted<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let read = self.0.read(buffer)?;
+        self.1 += read as u64;
+        Ok(read)
+    }
+}
+
+fn open_input(path: &Path) -> Result<File, Error> {
+    File::open(path)
+        .map_err(|error| io_error(&format!("`{}` cannot be read", path.display()), &error))
+}
+
+/// A file written beside its target and renamed to it at the end; removed
+/// if it is dropped before.
+struct Partial {
+    file: File,
+    path: PathBuf,
+    target: PathBuf,
+    done: bool,
+}
+
+impl Partial {
+    fn beside(target: &Path) -> Result<Partial, Error> {
+        let name = target
+            .file_name()
+            .ok_or_else(|| Error::Envelope(format!("`{}` is not a file", target.display())))?;
+        let mut random = [0; 8];
+        openssl::rand::rand_bytes(&mut random).map_err(|error| crypto(&error))?;
+        let suffix: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+        let mut temporary = std::ffi::OsString::from(".");
+        temporary.push(name);
+        temporary.push(format!(".kmipkit-{suffix}.tmp"));
+        let path = target.with_file_name(temporary);
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let file = options.open(&path).map_err(|error| {
+            io_error(&format!("`{}` cannot be written", path.display()), &error)
+        })?;
+        Ok(Partial {
+            file,
+            path,
+            target: target.to_path_buf(),
+            done: false,
+        })
+    }
+
+    fn finish(mut self) -> Result<(), Error> {
+        let failed = |error: io::Error, path: &Path| {
+            io_error(&format!("`{}` cannot be written", path.display()), &error)
+        };
+        self.file
+            .sync_all()
+            .map_err(|error| failed(error, &self.path))?;
+        fs::rename(&self.path, &self.target).map_err(|error| failed(error, &self.target))?;
+        self.done = true;
+        Ok(())
+    }
+}
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        if !self.done {
+            drop(fs::remove_file(&self.path));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The test vectors of docs/envelope/vectors, as `vectors.txt` lists
+    /// them: `valid <file> <segment> <data key> <salt> <context> <plaintext>`
+    /// (hexadecimal, `-` for none) and `invalid <file> <why>`.
+    fn vectors() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/envelope/vectors")
+    }
+
+    fn hex(text: &str) -> Vec<u8> {
+        if text == "-" {
+            return Vec::new();
+        }
+        (0..text.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
+            .collect()
+    }
+
+    /// The key part of every valid vector: the KMS key `vector-kms-key`, and
+    /// an IV, a tag and a wrapped data key that only stand in for the KMS's.
+    fn vector_part() -> Vec<u8> {
+        let mut part = vec![METHOD_KMIP_GCM, 0, 14];
+        part.extend_from_slice(b"vector-kms-key");
+        part.push(12);
+        part.extend((0..12).map(|byte: u8| byte));
+        part.push(16);
+        part.extend((0x10..0x20).map(|byte: u8| byte));
+        part.extend_from_slice(&[0, 32]);
+        part.extend((0x20..0x40).map(|byte: u8| byte));
+        part
+    }
+
+    #[test]
+    fn the_vectors_open_and_seal_again_to_the_same_bytes() {
+        let directory = vectors();
+        let list = fs::read_to_string(directory.join("vectors.txt")).unwrap();
+        let mut checked = 0;
+        for line in list
+            .lines()
+            .filter(|line| !line.starts_with('#') && !line.is_empty())
+        {
+            let fields: Vec<&str> = line.split(' ').collect();
+            let sealed = fs::read(directory.join(fields[1])).unwrap();
+            if fields[0] == "invalid" {
+                let error = info(&sealed).unwrap_err();
+                assert_eq!(error.kind(), crate::ErrorKind::Integrity, "{line}");
+                checked += 1;
+                continue;
+            }
+            let segment: u32 = fields[2].parse().unwrap();
+            let (key, salt, context, plaintext) = (
+                hex(fields[3]),
+                hex(fields[4]),
+                hex(fields[5]),
+                hex(fields[6]),
+            );
+            let mut again = Vec::new();
+            let salt: [u8; 32] = salt.try_into().unwrap();
+            seal_with(
+                &key,
+                &vector_part(),
+                &salt,
+                segment,
+                &mut &plaintext[..],
+                &mut again,
+                &context,
+            )
+            .unwrap();
+            assert_eq!(again, sealed, "{line}");
+            let mut reader = &sealed[..];
+            let header = Header::read(&mut reader).unwrap();
+            let keys = Keys::derive(&key, &salt, segment).unwrap();
+            keys.check(&header.fixed).unwrap();
+            let mut opened = Vec::new();
+            open_with(&keys, &header, &mut reader, &mut opened, &context).unwrap();
+            assert_eq!(opened, plaintext, "{line}");
+            let mut wrong = &sealed[FIXED + vector_part().len()..];
+            let error =
+                open_with(&keys, &header, &mut wrong, &mut Vec::new(), b"another").unwrap_err();
+            assert_eq!(error.to_string(), format!("KMIPKit: {CHANGED}"));
+            let described = info(&sealed).unwrap();
+            assert_eq!(described.key, "vector-kms-key");
+            assert_eq!(described.plaintext_size, plaintext.len() as u64, "{line}");
+            checked += 1;
+        }
+        assert!(checked >= 10);
+    }
+
+    /// Writes the vectors anew: `cargo test -p kmipkit --lib write_vectors
+    /// -- --ignored`. Their salts and data keys are fixed, so the files are
+    /// the same each time.
+    #[test]
+    #[ignore = "writes docs/envelope/vectors"]
+    fn write_vectors() {
+        let directory = vectors();
+        let key: Vec<u8> = (0x40..0x60).collect();
+        let salt: Vec<u8> = (0x60..0x80).collect();
+        let hexed = |bytes: &[u8]| match bytes.is_empty() {
+            true => "-".to_string(),
+            false => bytes.iter().map(|byte| format!("{byte:02x}")).collect(),
+        };
+        let text: Vec<u8> = b"KMIPKit envelope test vector, segment after segment.".to_vec();
+        let mut list = String::from(
+            "# The test vectors of docs/envelope/format.md, written by the test\n\
+             # write_vectors of crates/kmipkit/src/envelope.rs.\n\
+             # valid <file> <segment size> <data key> <salt> <context> <plaintext>\n\
+             #   (hexadecimal; - is empty). Its KMS key is vector-kms-key.\n\
+             # invalid <file> <what is wrong>: info refuses it (kind Integrity).\n",
+        );
+        let valid: [(&str, u32, &[u8], &[u8]); 8] = [
+            ("empty", 16, b"", b""),
+            ("one-byte", 16, b"", &text[..1]),
+            (
+                "segment-minus-one",
+                16,
+                b"table=users;column=iban",
+                &text[..15],
+            ),
+            ("segment", 16, b"table=users;column=iban", &text[..16]),
+            (
+                "segment-plus-one",
+                16,
+                b"table=users;column=iban",
+                &text[..17],
+            ),
+            ("several-segments", 16, b"invoice 42", &text),
+            ("exact-segments", 16, b"invoice 42", &text[..48]),
+            ("default-segment", SEGMENT_SIZE, b"invoice 42", &text),
+        ];
+        let mut first = Vec::new();
+        for (name, segment, context, plaintext) in valid {
+            let mut sealed = Vec::new();
+            let salt32: [u8; 32] = salt.clone().try_into().unwrap();
+            seal_with(
+                &key,
+                &vector_part(),
+                &salt32,
+                segment,
+                &mut &plaintext[..],
+                &mut sealed,
+                context,
+            )
+            .unwrap();
+            fs::write(directory.join(format!("{name}.sealed")), &sealed).unwrap();
+            list += &format!(
+                "valid {name}.sealed {segment} {} {} {} {}\n",
+                hexed(&key),
+                hexed(&salt),
+                hexed(context),
+                hexed(plaintext)
+            );
+            if first.is_empty() {
+                first = sealed;
+            }
+        }
+        let mut broken = |name: &str, why: &str, change: &dyn Fn(&mut Vec<u8>)| {
+            let mut sealed = first.clone();
+            change(&mut sealed);
+            fs::write(directory.join(format!("{name}.sealed")), &sealed).unwrap();
+            list += &format!("invalid {name}.sealed {why}\n");
+        };
+        broken("bad-magic", "magic", &|sealed| sealed[0] = b'X');
+        broken("unknown-version", "version", &|sealed| sealed[4] = 2);
+        broken("unknown-suite", "suite", &|sealed| sealed[5] = 2);
+        broken("unknown-flags", "flags", &|sealed| sealed[7] = 1);
+        broken("segment-too-small", "segment-size", &|sealed| {
+            sealed[11] = 15
+        });
+        broken("unknown-method", "method", &|sealed| sealed[FIXED] = 2);
+        broken("empty-identifier", "identifier-length", &|sealed| {
+            sealed[FIXED + 1..FIXED + 3].copy_from_slice(&[0, 0]);
+        });
+        // The same tag without its last byte, and its length saying so.
+        broken("short-tag", "tag-length", &|sealed| {
+            let part = Header::read(&mut &sealed[..]).unwrap();
+            let length = FIXED + 1 + 2 + part.key.len() + 1 + part.iv.len();
+            sealed[length] = 15;
+            sealed.remove(length + TAG);
+        });
+        broken("truncated-header", "truncated", &|sealed| {
+            sealed.truncate(FIXED + 10)
+        });
+        broken("no-payload", "no-payload", &|sealed| {
+            sealed.truncate(FIXED + vector_part().len());
+        });
+        fs::write(directory.join("vectors.txt"), list).unwrap();
+    }
+
+    #[test]
+    fn the_bound_part_is_magic_version_suite_flags_and_segment() {
+        assert_eq!(
+            bound(65536),
+            [b'K', b'K', b'E', b'V', 1, 1, 0, 0, 0, 1, 0, 0]
+        );
+    }
+
+    #[test]
+    fn every_segment_has_its_own_nonce() {
+        let keys = Keys::derive(&[7; 32], &[1; 32], 64).unwrap();
+        assert_ne!(keys.nonce(0, false), keys.nonce(0, true));
+        assert_ne!(keys.nonce(0, false), keys.nonce(1, false));
+        assert_eq!(&keys.nonce(258, true)[7..], [0, 0, 1, 2, 1]);
+    }
+}

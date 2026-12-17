@@ -16,6 +16,7 @@ examples. The full guide is [`docs/csharp.md`](../../../docs/csharp.md).
 | [`PoolExample.cs`](PoolExample.cs) | Share a synchronous `Pool` across threads with retries. |
 | [`AsyncPoolExample.cs`](AsyncPoolExample.cs) | Non-blocking `AsyncPool` with concurrent `Task<T>` requests. |
 | [`BatchExample.cs`](BatchExample.cs) | Multiple operations in one message with `Id.Placeholder()` and error continuation. |
+| [`EnvelopeExample.cs`](EnvelopeExample.cs) | Envelope encryption: seal data here with a key of its own that a KMS key protects, open it, and see another context refused ([the guide](../../../docs/csharp/envelope.md)). |
 | [`ReencryptExample.cs`](ReencryptExample.cs) | Change the key under encrypted data in one batch, without the plaintext reaching the program: an ephemeral *Decrypt* with the old key and an *Encrypt* of its output with the new one. |
 | [`Profiles.cs`](Profiles.cs) | Standard KMIP vs a server profile (`Cosmian KMS 5.30.0`), profile detection, and per-call overrides. |
 | [`Diagnostics.cs`](Diagnostics.cs) | Tracing, `ValidateRequest`, `PreviewRequest`, server vs library exceptions, hints, details, and native logs. |

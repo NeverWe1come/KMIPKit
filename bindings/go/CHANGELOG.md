@@ -20,6 +20,13 @@ its shared library: the notes of each release say which release of
 
 ### Added
 
+- Envelope encryption: `Envelope` seals bytes, streams and files here
+  with a data key of their own that a KMS key protects, opens them,
+  rewraps them for another KMS key, and `EnvelopeInfo` reads what sealed
+  data says of itself ([docs/go/envelope.md](../../docs/go/envelope.md)).
+  `StatusIntegrity`: sealed data that does not open. Its functions are
+  not linked as the others are: with a library older than 1.1.0 the
+  program still loads, and `NewEnvelope` fails.
 - The command `kmipkit-library` (`go run
   github.com/garaguv/KMIPKit/bindings/go/cmd/kmipkit-library@vX.Y.Z`):
   downloads the archive of the C library's release for this platform,

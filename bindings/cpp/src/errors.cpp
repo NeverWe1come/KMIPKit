@@ -150,6 +150,7 @@ Error::Fields build_error_fields(kmip_status status, const kmip_error* err) {
     case ErrorKind::NoCommonVersion: throw NoCommonVersionError(std::move(fields));
     case ErrorKind::ListenerClosed: throw ListenerClosedError(std::move(fields));
     case ErrorKind::Refused: throw RefusedError(std::move(fields));
+    case ErrorKind::Integrity: throw IntegrityError(std::move(fields));
     case ErrorKind::InvalidArgument: throw InvalidArgumentError(std::move(fields));
     case ErrorKind::Internal:
     case ErrorKind::Ok:

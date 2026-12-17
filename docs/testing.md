@@ -272,13 +272,14 @@ server:
 
 ## Fuzzing
 
-`fuzz/` has ten fuzzers ([cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz))
+`fuzz/` has eleven fuzzers ([cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz))
 for everything the library reads from the other end: the three encodings,
 messages, the payload of every operation in every version, the whole
 client against a server that answers anything, the client answering a
 server, HTTP and the framing of messages on a stream; and the server
 profile files a program loads (`profiles`), which start from the profiles
-of the repository. Whatever arrives, a
+of the repository; and sealed data of envelope encryption (`envelope`), from
+its test vectors. Whatever arrives, a
 call ends in a response or in an error, never in a panic: that is what
 lets other languages call the library through C.
 [`fuzz/README.md`](../fuzz/README.md) has the list and how to run them.

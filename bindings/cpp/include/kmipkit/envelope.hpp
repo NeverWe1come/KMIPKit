@@ -1,0 +1,116 @@
+#pragma once
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <iosfwd>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "kmipkit/client.hpp"
+#include "kmipkit/secret.hpp"
+
+namespace kmipkit {
+
+namespace detail {
+struct EnvelopeState;
+} // namespace detail
+
+/// What sealed data of an `Envelope` says of itself, read without the KMS (`kmip_sealed_info`
+/// in C). Nothing of it is authenticated until the data is opened.
+struct SealedInfo {
+    /// The *Unique Identifier* of the KMS key it names.
+    std::string key;
+    std::uint32_t segment_size = 0;
+    std::uint64_t header_size = 0;
+    /// Its size, header included.
+    std::uint64_t sealed_size = 0;
+    /// The size of the data once opened.
+    std::uint64_t plaintext_size = 0;
+};
+
+/// Envelope encryption (`kmip_envelope` in C): data sealed here with a key of its own, used
+/// once, that a key of the KMS protects. The KMS sees 32 bytes per message, never the data, and
+/// its key never leaves it.
+///
+/// The context is bytes of the caller's (any bytes, in a `std::string_view`), not stored, that
+/// must be the same to open. Data that was changed, or a context or KMS key that is another,
+/// throws `IntegrityError`. It opens only with its own key and those given to `accept`: the
+/// identifier in the data is not trusted. Synchronous only. One envelope is used by many
+/// threads at once, each with its own client (a `Pool` gives them); its settings wait for the
+/// calls running. docs/envelope.md says what it is and what each setting costs. Needs a
+/// kmipkit_c of 1.1.0 or later: with an older one, every call throws `LibraryError`.
+class Envelope {
+public:
+    /// An envelope that seals with the KMS key `key` (an AES key, *Active*, that may *Encrypt*
+    /// and *Decrypt*) and opens only what it sealed.
+    explicit Envelope(std::string_view key);
+    Envelope(const Envelope&) = delete;
+    Envelope& operator=(const Envelope&) = delete;
+    Envelope(Envelope&& other) noexcept;
+    Envelope& operator=(Envelope&& other) noexcept;
+    /// Frees the envelope and the data keys it kept.
+    ~Envelope() noexcept;
+
+    /// Also opens (and rewraps) data sealed with the KMS key `key`: an older one.
+    Envelope& accept(std::string_view key);
+    /// Opens data sealed with any KMS key the client may use. Off by default: whoever can write
+    /// sealed data then chooses the key it is opened with.
+    Envelope& accept_any_key();
+    /// The size of the segments it seals, 16 bytes to 16 MiB; 64 KiB by default.
+    Envelope& segment_size(std::uint32_t bytes);
+    /// Seals up to `messages` messages with one data key, within `time`. Off by default; zero
+    /// for either turns it off.
+    Envelope& reuse_data_key(std::uint64_t messages, std::chrono::milliseconds time);
+    /// Keeps up to `entries` data keys the KMS opened, each for at most `time`. Off by default;
+    /// zero for either turns it off.
+    Envelope& cache_data_keys(std::size_t entries, std::chrono::milliseconds time);
+
+    /// Seals `data`, bound to `context`, with one *Encrypt* of `client`.
+    [[nodiscard]] std::vector<std::uint8_t> seal(
+        Client& client, std::span<const std::uint8_t> data, std::string_view context) const;
+    /// Opens `sealed`, which must have been sealed with `context`, with one *Decrypt* (none if
+    /// its data key is in the cache).
+    [[nodiscard]] Secret open(
+        Client& client, std::span<const std::uint8_t> sealed, std::string_view context) const;
+    /// The same sealed data for the KMS key `new_key`: only its key part changes, the data is
+    /// copied, and the context is not needed. Its key must be one this envelope accepts.
+    [[nodiscard]] std::vector<std::uint8_t> rewrap(
+        Client& client, std::span<const std::uint8_t> sealed, std::string_view new_key) const;
+
+    /// Seals what `in` gives until its end to `out`, a segment at a time. What a stream
+    /// throws, or a stream that fails, makes this throw.
+    void seal_stream(Client& client, std::istream& in, std::ostream& out,
+        std::string_view context) const;
+    /// Opens what `in` gives to `out`, a segment at a time. **Bytes are written to `out`
+    /// before the end is verified**: if this throws, discard everything it wrote. `open_file`
+    /// does that for files.
+    void open_stream(Client& client, std::istream& in, std::ostream& out,
+        std::string_view context) const;
+
+    /// Seals the file `source` into the file `target`, written beside it and renamed at the
+    /// end: whole or not at all.
+    void seal_file(Client& client, std::string_view source,
+        std::string_view target, std::string_view context) const;
+    /// Opens the file `source` into the file `target`, written to a new file beside it that only
+    /// its owner may read (on Unix) and renamed only once the last segment is verified: a
+    /// failure leaves `target` as it was and removes what was written.
+    void open_file(Client& client, std::string_view source,
+        std::string_view target, std::string_view context) const;
+    /// `rewrap` of the file `source` into the file `target`, which may be `source`.
+    void rewrap_file(Client& client, std::string_view source,
+        std::string_view target, std::string_view new_key) const;
+
+    /// What `sealed` says of itself, without the KMS.
+    [[nodiscard]] static SealedInfo info(std::span<const std::uint8_t> sealed);
+    /// What the sealed file `path` says of itself, without the KMS.
+    [[nodiscard]] static SealedInfo info_file(std::string_view path);
+
+private:
+    std::unique_ptr<detail::EnvelopeState> state_;
+};
+
+} // namespace kmipkit

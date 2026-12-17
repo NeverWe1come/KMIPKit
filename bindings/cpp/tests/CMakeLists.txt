@@ -26,6 +26,7 @@ add_kmipkit_cpp_test(test_serve_diagnostics test_serve_diagnostics.cpp)
 add_kmipkit_cpp_test(test_items_safety test_items_safety.cpp)
 add_kmipkit_cpp_test(test_request_hook test_request_hook.cpp)
 add_kmipkit_cpp_test(test_hints test_hints.cpp)
+add_kmipkit_cpp_test(test_envelope test_envelope.cpp)
 # It calls the translation itself, which no public header has.
 target_include_directories(test_hints PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../src" "${KMIPKIT_C_INCLUDE_DIR}")

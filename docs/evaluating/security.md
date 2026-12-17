@@ -12,7 +12,7 @@ every change. To report a vulnerability, see
 | Vulnerability history | None reported, no advisory published. The history of the repository starts on 2026-12-07, so that says little yet. |
 | Has it been audited? | No. No external security audit, no penetration test, no bug bounty. |
 | What does it parse from the network? | KMIP messages in TTLV (its own decoder), JSON (`serde_json`), XML (`roxmltree`, no DTDs), and HTTP/1.1 responses (its own reader). TLS records are OpenSSL's. |
-| Is that fuzzed? | Yes, all that `kmipkit` reads: ten fuzzers, twenty seconds each on every pull request and every push to `main`, `release/*` and `hotfix/*`, and ten minutes each every night. |
+| Is that fuzzed? | Yes, all that `kmipkit` reads: eleven fuzzers, twenty seconds each on every pull request and every push to `main`, `release/*` and `hotfix/*`, and ten minutes each every night. |
 | `unsafe` code | Forbidden in the Rust library by the compiler. Allowed in two crates, the C ABIs of the library and of crypto-agility, which are `unsafe` by nature. |
 | Secrets in memory | Overwritten with zeros when freed, where the library controls the memory. A reduction, not a guarantee; the limits are listed. |
 | Secrets in logs | The library's own logs are off by default, and never carry a key, a password or the data of a cryptographic operation: a test runs a key's whole life at the most detailed level and looks for each secret, in every language. What it gives a program to log (traces, previews, `Debug` output, error messages) hides keys, passwords and every byte string. The logs do carry host names and the identifiers and names of objects ([diagnostics](../diagnostics.md#the-librarys-logs)). |
@@ -87,7 +87,7 @@ the JSON, XML or HTTP code.
 
 ## How it is fuzzed
 
-[`fuzz/`](../../fuzz/README.md) has ten fuzzers
+[`fuzz/`](../../fuzz/README.md) has eleven fuzzers
 ([cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz), libFuzzer) that
 cover every row of the table above that is KMIPKit's:
 
@@ -100,6 +100,7 @@ cover every row of the table above that is KMIPKit's:
 | `serve` | The client answering a server that sends anything. |
 | `http`, `stream` | HTTP as the transport and the listener read it; where a message ends on a stream. |
 | `profiles` | Any text as a server profile file (feature `profile-files`). |
+| `envelope` | Any bytes as sealed data of [envelope encryption](../envelope.md). |
 
 They start from the OASIS test cases, so that the fuzzer mutates real
 messages. [`fuzz.yml`](../../.github/workflows/fuzz.yml) runs each for
@@ -119,6 +120,26 @@ What that is not: the project is not in OSS-Fuzz, there is no continuous
 fuzzing beyond those minutes, and no coverage figure is published. The
 fuzzers exercise the Rust library; the C ABI's own conversions are tested
 by the C program below, not fuzzed.
+
+## Envelope encryption
+
+[Envelope encryption](../envelope.md) (from 1.1.0 on) encrypts data in the
+program, so for it the program's own host holds plaintext and data keys.
+Its threat model:
+
+| Threat | What it does | What it does not do |
+|---|---|---|
+| **Someone who can read or change the stored data** (a database, a bucket, a backup) | The data is AES-256-GCM with a key of its own per message, in segments whose number, position and end are authenticated (STREAM). A changed, cut, reordered or extended message, or one copied to another place (its context differs), does not open: one error, kind `Integrity`, that does not say which. | It does not hide the size of the data (to a segment and 16 bytes per segment), nor which KMS key protects it: the header says it. It does not stop data from being deleted or replaced by an older copy sealed with the same context. |
+| **Someone who can write sealed data and names a KMS key of their choice** | The identifier in the data is not trusted: an envelope opens only with its own key and those it accepts. A key commitment, checked in constant time before anything is decrypted, ties the data to one data key. | `accept_any_key` gives that choice back, for a program that asks for it. |
+| **Someone who gets one message's keys** | Each message derives its payload key from a fresh 32-byte salt; with no reuse, its data key opens only it. | With `reuse_data_key`, one leaked data key opens every message it sealed; with `cache_data_keys`, opened data keys stay in memory until they expire. Both off by default, both bounded by a count and a time. |
+| **A KMS key that must be rotated or revoked** | `rewrap` moves data to a new KMS key without decrypting it; revoking the old key in the KMS stops every new open of data still under it. | A cached data key opens until it expires; data already opened is the program's. |
+| **Plaintext left behind** | Opened bytes are a `Secret` (Rust) or a buffer erased when freed (C, and what each binding hands over). A file is opened to a new file readable by its owner only (Unix), renamed only once the last segment is verified, and removed on failure. | The copies a program or a language runtime makes (Java's `byte[]`, Python's `bytes`, a C# array) are theirs to erase. `open_stream` writes data before the end is verified: the caller must discard it on an error. A removed file's blocks stay on the disk until overwritten. On Windows the new file gets its directory's permissions. |
+| **The KMS** | It sees 32 random bytes per message and the bound part of the header, never the data or the context. | A KMS that is hostile can keep the data keys it was asked to wrap: the data's confidentiality rests on it, as KMIP's always does. |
+
+The cryptography is OpenSSL's AES-GCM, HKDF and random generator, written
+once in Rust; every language reaches it through the C ABI. The format and
+its test vectors are in [format.md](../envelope/format.md), and its parser
+is fuzzed (`envelope`, [above](#how-it-is-fuzzed)).
 
 ## `unsafe` and the boundary with other languages
 
@@ -189,7 +210,7 @@ ones that matter here:
 | Workflow | What it checks | When |
 |---|---|---|
 | `dependencies.yml` | [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) with [`deny.toml`](../../deny.toml): no known vulnerability or unmaintained crate, only the allowed licences, only crates.io. | Every change, and daily. |
-| `fuzz.yml` | The ten fuzzers. | Every change (twenty seconds each), and nightly (ten minutes each). |
+| `fuzz.yml` | The eleven fuzzers. | Every change (twenty seconds each), and nightly (ten minutes each). |
 | `codeql.yml` | GitHub's CodeQL static analysis of the Rust code and of the workflows. | Every change but a pull request from a fork (which has no permission to publish findings), and weekly. |
 | `zizmor.yml` | [zizmor](https://github.com/zizmorcore/zizmor) audits the workflows themselves: permissions, unpinned actions, injection. | Every change, and weekly. On a pull request from a fork, which has no permission to publish findings, they are in the log and one of low severity or more fails the job. |
 | `ci.yml` | Clippy with warnings as errors; the tests on Linux, macOS and Windows; the C test program under the sanitizers; that generated code and headers are what the sources generate; that no protocol number is typed by hand. | Every change, and weekly. |
@@ -294,3 +315,5 @@ request into `main` must pass the check of the branch model
   OpenSSL built into the macOS and Windows libraries and the wheels of a
   release has no FIPS provider.
 - Memory protection beyond erasing: no `mlock`, no guard pages.
+- Envelope encryption has not been reviewed by anyone outside the project,
+  and no other tool reads its format yet.

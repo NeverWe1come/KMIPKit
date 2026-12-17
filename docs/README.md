@@ -80,10 +80,11 @@ guide says how its language spells it.
 | [shortcuts.md](shortcuts.md) | The short way to write the requests people write most (`create_aes_key(256).name("k")`), in every language, and what each fills. |
 | [configuration.md](configuration.md) | Every setting of a client, its default and when to change it. |
 | [connections.md](connections.md) | What happens when a connection drops, what is sent again and what never is, pools, threads, asynchronous code. |
-| [diagnostics.md](diagnostics.md) | Why something fails: whether the server refused or the library had no answer, the fourteen kinds of error, hints, validating and previewing a request, traces, the library's logs (`KMIPKIT_LOG`). |
+| [diagnostics.md](diagnostics.md) | Why something fails: whether the server refused or the library had no answer, the fifteen kinds of error, hints, validating and previewing a request, traces, the library's logs (`KMIPKIT_LOG`). |
 | [vendors.md](vendors.md) | Using what a vendor's product adds to KMIP. |
 | [profiles.md](profiles.md) | Every point where servers differ, its default and its setting; the profile of each known server, and which setting wins; asking a server which profile it needs, and loading a profile from a file at run time. |
 | [profiles/format.md](profiles/format.md) | The format of a profile file (YAML), what a reader refuses, and its JSON Schema. |
+| [envelope.md](envelope.md) | Envelope encryption: data sealed in the program with a key of its own that a KMS key protects; when to use it, rotating the KMS key, and [its format](envelope/format.md). |
 | [agility.md](agility.md) | Crypto-agility: policies outside the program that say how keys are made and what is refused, in every language. |
 | [probe.md](probe.md) | `kmipkit-probe`: measuring what a server needs, setting by setting, and writing its profile; what it leaves on the server; where it is in each language. |
 | [adding-a-server.md](adding-a-server.md) | From a server nobody has tried to its profile, its report and its analysis, step by step, and what usually goes wrong. |

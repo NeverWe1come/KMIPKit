@@ -1,0 +1,569 @@
+//! Envelope encryption: data sealed here with a key of its own, used once,
+//! that a key of the KMS protects (`kmipkit::envelope`, docs/envelope.md).
+//!
+//! An envelope is made with the identifier of the KMS key, set up with the
+//! `kmip_envelope_set_*` functions, and then used by any number of threads
+//! at once, each with its own client (`kmip_pool_get` gives them). It is
+//! synchronous only. Its settings must not change while another thread
+//! uses it.
+
+use std::ffi::{c_char, c_void};
+use std::io;
+use std::time::Duration;
+
+use kmipkit::envelope::{self, Envelope, Info};
+
+use crate::client::{hand_over, kmip_client, place_for};
+use crate::memory::{kmip_buffer, kmip_bytes, owned_text, required_text};
+use crate::status::{Failure, guard, guard_void, kmip_error, kmip_status};
+
+/// An envelope: the KMS key it seals with and its settings. Freed with
+/// `kmip_envelope_free`.
+pub struct kmip_envelope(Envelope);
+
+/// The function a stream of the caller is read with: it fills `buffer`
+/// with up to `capacity` bytes, says how many in `*read` (0 at the end) and
+/// returns 0; any other number is a failure, and the call fails with
+/// `KMIP_STATUS_CONFIGURATION`. `context` is the one given with it.
+pub type kmip_read_function =
+    Option<unsafe extern "C" fn(*mut c_void, *mut u8, usize, *mut usize) -> i32>;
+
+/// The function a stream of the caller is written with: it takes the
+/// `length` bytes of `bytes`, lent for the call, and returns 0; any other
+/// number is a failure, and the call fails with `KMIP_STATUS_CONFIGURATION`.
+pub type kmip_write_function = Option<unsafe extern "C" fn(*mut c_void, *const u8, usize) -> i32>;
+
+/// An envelope that seals with the KMS key `key` (its *Unique Identifier*)
+/// and opens only what that key sealed. `envelope` receives it.
+///
+/// # Safety
+/// `key` is C text; `envelope` a place for a pointer; `error` null or a
+/// place for an error.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_envelope_new(
+    key: *const c_char,
+    envelope: *mut *mut kmip_envelope,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        place_for(envelope)?;
+        // SAFETY: the caller's promise.
+        let key = unsafe { required_text(key) }.map_err(|failure| failure.at("key"))?;
+        hand_over(envelope, kmip_envelope(Envelope::new(key)))
+    })
+}
+
+/// Frees an envelope, erasing the data keys it kept. Null is accepted.
+///
+/// # Safety
+/// `envelope` is null or an envelope this library returned, freed once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_envelope_free(envelope: *mut kmip_envelope) {
+    guard_void(|| {
+        if !envelope.is_null() {
+            // SAFETY: the caller's promise.
+            drop(unsafe { Box::from_raw(envelope) });
+        }
+    })
+}
+
+fn envelope<'a>(envelope: *mut kmip_envelope) -> Result<&'a mut kmip_envelope, Failure> {
+    // SAFETY: null or an envelope this library returned (kmipkit.h).
+    unsafe { envelope.as_mut() }.ok_or_else(|| Failure::argument("envelope is required"))
+}
+
+/// Changes the envelope with `change`.
+fn set(
+    pointer: *mut kmip_envelope,
+    change: impl FnOnce(Envelope) -> Envelope,
+) -> Result<(), Failure> {
+    let held = envelope(pointer)?;
+    let old = std::mem::replace(&mut held.0, Envelope::new(String::new()));
+    held.0 = change(old);
+    Ok(())
+}
+
+/// Also opens (and rewraps) data sealed with the KMS key `key`: an older
+/// key, after a rotation. The identifier written in sealed data is not
+/// trusted: an envelope opens only with the keys it was told.
+///
+/// # Safety
+/// `envelope` is an envelope of this library; `key` C text.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_envelope_accept(
+    envelope: *mut kmip_envelope,
+    key: *const c_char,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        // SAFETY: the caller's promise.
+        let key = unsafe { required_text(key) }.map_err(|failure| failure.at("key"))?;
+        set(envelope, |envelope| envelope.accept(key))
+    })
+}
+
+/// Opens data sealed with any KMS key the client may use. Off by default:
+/// whoever can write sealed data then chooses the key it is opened with.
+///
+/// # Safety
+/// `envelope` is an envelope of this library.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_envelope_accept_any_key(
+    envelope: *mut kmip_envelope,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || set(envelope, Envelope::accept_any_key))
+}
+
+/// The size of the segments of what it seals, from 16 bytes to 16 MiB; 64
+/// KiB by default. A size out of those bounds makes sealing fail.
+///
+/// # Safety
+/// `envelope` is an envelope of this library.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_envelope_set_segment_size(
+    envelope: *mut kmip_envelope,
+    size: u32,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        set(envelope, |envelope| envelope.segment_size(size))
+    })
+}
+
+/// Seals up to `messages` messages with one data key, for at most
+/// `time_ms` milliseconds. Off by default; zero for either turns it off.
+/// docs/envelope.md says what it costs in safety.
+///
+/// # Safety
+/// `envelope` is an envelope of this library.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_envelope_set_reuse_data_key(
+    envelope: *mut kmip_envelope,
+    messages: u64,
+    time_ms: u64,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        set(envelope, |envelope| {
+            envelope.reuse_data_key(messages, Duration::from_millis(time_ms))
+        })
+    })
+}
+
+/// Keeps up to `entries` data keys the KMS opened, each for at most
+/// `time_ms` milliseconds. Off by default; zero for either turns it off.
+/// docs/envelope.md says what it costs in safety.
+///
+/// # Safety
+/// `envelope` is an envelope of this library.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_envelope_set_cache_data_keys(
+    envelope: *mut kmip_envelope,
+    entries: usize,
+    time_ms: u64,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        set(envelope, |envelope| {
+            envelope.cache_data_keys(entries, Duration::from_millis(time_ms))
+        })
+    })
+}
+
+/// The bytes `data` points to; empty if `len` is 0, even with a null pointer.
+///
+/// # Safety
+/// `data` is null or points to `len` bytes.
+unsafe fn lent<'a>(data: *const u8, len: usize, name: &str) -> Result<&'a [u8], Failure> {
+    if len == 0 {
+        return Ok(&[]);
+    }
+    // SAFETY: the caller's promise.
+    unsafe { kmip_bytes { data, len }.lent() }
+        .ok_or_else(|| Failure::argument(format!("{name} is required")))
+}
+
+/// Seals the `data_len` bytes of `data`, bound to the `context_len` bytes
+/// of `context` (not stored; the same are needed to open), with one
+/// *Encrypt* of `client`. `sealed` receives the sealed data.
+///
+/// # Safety
+/// `envelope` and `client` are of this library; `data` and `context` null
+/// (with a length of 0) or as long as their length says; `sealed` a
+/// buffer of the caller (`KMIP_BUFFER_INIT`).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_envelope_seal(
+    envelope_pointer: *mut kmip_envelope,
+    client: *mut kmip_client,
+    data: *const u8,
+    data_len: usize,
+    context: *const u8,
+    context_len: usize,
+    sealed: *mut kmip_buffer,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        let envelope = envelope(envelope_pointer)?;
+        // SAFETY: the caller's promises.
+        let client = unsafe { kmip_client::of(client) }?;
+        let (data, context) = unsafe {
+            (
+                lent(data, data_len, "data")?,
+                lent(context, context_len, "context")?,
+            )
+        };
+        let made = envelope.0.seal(client, data, context)?;
+        // SAFETY: the caller's buffer.
+        unsafe { kmip_buffer::give(sealed, made) }
+    })
+}
+
+/// Opens the `sealed_len` bytes of `sealed`, which must have been sealed
+/// with the same context, with one *Decrypt* of `client` (none if the data
+/// key is in the cache). `opened` receives the data, erased when it is
+/// freed. Data that was changed, or a context or key that is another, fail
+/// with `KMIP_STATUS_INTEGRITY`.
+///
+/// # Safety
+/// As `kmip_envelope_seal`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_envelope_open(
+    envelope_pointer: *mut kmip_envelope,
+    client: *mut kmip_client,
+    sealed: *const u8,
+    sealed_len: usize,
+    context: *const u8,
+    context_len: usize,
+    opened: *mut kmip_buffer,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        let envelope = envelope(envelope_pointer)?;
+        // SAFETY: the caller's promises.
+        let client = unsafe { kmip_client::of(client) }?;
+        let (sealed, context) = unsafe {
+            (
+                lent(sealed, sealed_len, "sealed")?,
+                lent(context, context_len, "context")?,
+            )
+        };
+        let made = envelope.0.open(client, sealed, context)?;
+        // SAFETY: the caller's buffer.
+        unsafe { kmip_buffer::give(opened, made.to_vec()) }
+    })
+}
+
+/// The same sealed data for the KMS key `new_key`: only its key part
+/// changes, the data is copied. Its key must be one the envelope accepts.
+///
+/// # Safety
+/// As `kmip_envelope_seal`; `new_key` C text.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_envelope_rewrap(
+    envelope_pointer: *mut kmip_envelope,
+    client: *mut kmip_client,
+    sealed: *const u8,
+    sealed_len: usize,
+    new_key: *const c_char,
+    rewrapped: *mut kmip_buffer,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        let envelope = envelope(envelope_pointer)?;
+        // SAFETY: the caller's promises.
+        let client = unsafe { kmip_client::of(client) }?;
+        let sealed = unsafe { lent(sealed, sealed_len, "sealed") }?;
+        let new_key = unsafe { required_text(new_key) }.map_err(|failure| failure.at("new_key"))?;
+        let made = envelope.0.rewrap(client, sealed, &new_key)?;
+        // SAFETY: the caller's buffer.
+        unsafe { kmip_buffer::give(rewrapped, made) }
+    })
+}
+
+/// A stream of the caller, read through its function.
+struct Reader(
+    unsafe extern "C" fn(*mut c_void, *mut u8, usize, *mut usize) -> i32,
+    *mut c_void,
+);
+
+impl io::Read for Reader {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let mut read = 0;
+        // SAFETY: the function and its context are the caller's (kmipkit.h);
+        // the buffer is writable for its length.
+        let failed = unsafe { (self.0)(self.1, buffer.as_mut_ptr(), buffer.len(), &mut read) };
+        match failed {
+            0 if read <= buffer.len() => Ok(read),
+            0 => Err(io::Error::other(
+                "the read function said it read more than it was given",
+            )),
+            code => Err(io::Error::other(format!(
+                "the read function failed ({code})"
+            ))),
+        }
+    }
+}
+
+/// A stream of the caller, written through its function.
+struct Writer(
+    unsafe extern "C" fn(*mut c_void, *const u8, usize) -> i32,
+    *mut c_void,
+);
+
+impl io::Write for Writer {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        // SAFETY: as `Reader::read`.
+        match unsafe { (self.0)(self.1, bytes.as_ptr(), bytes.len()) } {
+            0 => Ok(bytes.len()),
+            code => Err(io::Error::other(format!(
+                "the write function failed ({code})"
+            ))),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn streams(
+    read: kmip_read_function,
+    reader: *mut c_void,
+    write: kmip_write_function,
+    writer: *mut c_void,
+) -> Result<(Reader, Writer), Failure> {
+    let read = read.ok_or_else(|| Failure::argument("read is required"))?;
+    let write = write.ok_or_else(|| Failure::argument("write is required"))?;
+    Ok((Reader(read, reader), Writer(write, writer)))
+}
+
+/// Seals what `read` gives until its end, a segment at a time, and gives
+/// it to `write`. Each function is called on this thread only, with its
+/// context, during this call.
+///
+/// # Safety
+/// `envelope` and `client` are of this library; the functions and their
+/// contexts as the types say; `context` as in `kmip_envelope_seal`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_envelope_seal_stream(
+    envelope_pointer: *mut kmip_envelope,
+    client: *mut kmip_client,
+    read: kmip_read_function,
+    reader: *mut c_void,
+    write: kmip_write_function,
+    writer: *mut c_void,
+    context: *const u8,
+    context_len: usize,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        let envelope = envelope(envelope_pointer)?;
+        // SAFETY: the caller's promises.
+        let client = unsafe { kmip_client::of(client) }?;
+        let context = unsafe { lent(context, context_len, "context") }?;
+        let (reader, writer) = streams(read, reader, write, writer)?;
+        Ok(envelope.0.seal_stream(client, reader, writer, context)?)
+    })
+}
+
+/// Opens what `read` gives, a segment at a time, and gives the data to
+/// `write`. **Bytes are written before the end is verified**: if this
+/// fails, the caller must discard everything `write` was given.
+/// `kmip_envelope_open_file` does it for files.
+///
+/// # Safety
+/// As `kmip_envelope_seal_stream`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_envelope_open_stream(
+    envelope_pointer: *mut kmip_envelope,
+    client: *mut kmip_client,
+    read: kmip_read_function,
+    reader: *mut c_void,
+    write: kmip_write_function,
+    writer: *mut c_void,
+    context: *const u8,
+    context_len: usize,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        let envelope = envelope(envelope_pointer)?;
+        // SAFETY: the caller's promises.
+        let client = unsafe { kmip_client::of(client) }?;
+        let context = unsafe { lent(context, context_len, "context") }?;
+        let (reader, writer) = streams(read, reader, write, writer)?;
+        Ok(envelope.0.open_stream(client, reader, writer, context)?)
+    })
+}
+
+/// The two paths of a call on files.
+///
+/// # Safety
+/// Both are C text.
+unsafe fn paths(source: *const c_char, target: *const c_char) -> Result<(String, String), Failure> {
+    // SAFETY: the caller's promise.
+    let source = unsafe { required_text(source) }.map_err(|failure| failure.at("source"))?;
+    let target = unsafe { required_text(target) }.map_err(|failure| failure.at("target"))?;
+    Ok((source, target))
+}
+
+/// Seals the file `source` into the file `target`, written to a new file
+/// beside it and renamed at the end: whole or not at all.
+///
+/// # Safety
+/// `envelope` and `client` are of this library; `source` and `target` C
+/// text; `context` as in `kmip_envelope_seal`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_envelope_seal_file(
+    envelope_pointer: *mut kmip_envelope,
+    client: *mut kmip_client,
+    source: *const c_char,
+    target: *const c_char,
+    context: *const u8,
+    context_len: usize,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        let envelope = envelope(envelope_pointer)?;
+        // SAFETY: the caller's promises.
+        let client = unsafe { kmip_client::of(client) }?;
+        let context = unsafe { lent(context, context_len, "context") }?;
+        let (source, target) = unsafe { paths(source, target) }?;
+        Ok(envelope.0.seal_file(client, source, target, context)?)
+    })
+}
+
+/// Opens the file `source` into the file `target`. The data is written to
+/// a new file beside `target` that only its owner may read (on Unix), and
+/// renamed to `target` only once the last segment is verified: a failure
+/// leaves `target` as it was and removes what was written.
+///
+/// # Safety
+/// As `kmip_envelope_seal_file`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_envelope_open_file(
+    envelope_pointer: *mut kmip_envelope,
+    client: *mut kmip_client,
+    source: *const c_char,
+    target: *const c_char,
+    context: *const u8,
+    context_len: usize,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        let envelope = envelope(envelope_pointer)?;
+        // SAFETY: the caller's promises.
+        let client = unsafe { kmip_client::of(client) }?;
+        let context = unsafe { lent(context, context_len, "context") }?;
+        let (source, target) = unsafe { paths(source, target) }?;
+        Ok(envelope.0.open_file(client, source, target, context)?)
+    })
+}
+
+/// `kmip_envelope_rewrap` of the file `source` into the file `target`
+/// (which may be `source`), written whole or not at all.
+///
+/// # Safety
+/// As `kmip_envelope_seal_file`; `new_key` C text.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_envelope_rewrap_file(
+    envelope_pointer: *mut kmip_envelope,
+    client: *mut kmip_client,
+    source: *const c_char,
+    target: *const c_char,
+    new_key: *const c_char,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        let envelope = envelope(envelope_pointer)?;
+        // SAFETY: the caller's promises.
+        let client = unsafe { kmip_client::of(client) }?;
+        let (source, target) = unsafe { paths(source, target) }?;
+        let new_key = unsafe { required_text(new_key) }.map_err(|failure| failure.at("new_key"))?;
+        Ok(envelope.0.rewrap_file(client, source, target, &new_key)?)
+    })
+}
+
+/// What sealed data says of itself, read without the KMS
+/// (`kmip_envelope_info`). Freed with `kmip_sealed_info_free`.
+#[repr(C)]
+pub struct kmip_sealed_info {
+    /// The *Unique Identifier* of the KMS key it names: not authenticated
+    /// until the data is opened.
+    pub key: *mut c_char,
+    /// The size of its segments.
+    pub segment_size: u32,
+    /// The size of its header.
+    pub header_size: u64,
+    /// Its size, header included.
+    pub sealed_size: u64,
+    /// The size of the data once opened.
+    pub plaintext_size: u64,
+}
+
+fn give_info(out: *mut *mut kmip_sealed_info, info: Info) -> Result<(), Failure> {
+    hand_over(
+        out,
+        kmip_sealed_info {
+            key: owned_text(&info.key),
+            segment_size: info.segment_size,
+            header_size: info.header_size,
+            sealed_size: info.sealed_size,
+            plaintext_size: info.plaintext_size,
+        },
+    )
+}
+
+/// What the `sealed_len` bytes of `sealed` say of themselves: the KMS key
+/// and the sizes, without the KMS. Data that is not sealed data fails with
+/// `KMIP_STATUS_INTEGRITY`.
+///
+/// # Safety
+/// `sealed` is as long as `sealed_len` says; `info` a place for a pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_envelope_info(
+    sealed: *const u8,
+    sealed_len: usize,
+    info: *mut *mut kmip_sealed_info,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        place_for(info)?;
+        // SAFETY: the caller's promise.
+        let sealed = unsafe { lent(sealed, sealed_len, "sealed") }?;
+        give_info(info, envelope::info(sealed)?)
+    })
+}
+
+/// `kmip_envelope_info` of the file `path`.
+///
+/// # Safety
+/// `path` is C text; `info` a place for a pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_envelope_info_file(
+    path: *const c_char,
+    info: *mut *mut kmip_sealed_info,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        place_for(info)?;
+        // SAFETY: the caller's promise.
+        let path = unsafe { required_text(path) }.map_err(|failure| failure.at("path"))?;
+        give_info(info, envelope::info_file(path)?)
+    })
+}
+
+/// Frees what `kmip_envelope_info` gave. Null is accepted.
+///
+/// # Safety
+/// `info` is null or what `kmip_envelope_info` gave, freed once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_sealed_info_free(info: *mut kmip_sealed_info) {
+    guard_void(|| {
+        if !info.is_null() {
+            // SAFETY: the caller's promise; the key is the library's text.
+            let info = unsafe { Box::from_raw(info) };
+            unsafe { crate::memory::kmip_string_free(info.key) };
+        }
+    })
+}

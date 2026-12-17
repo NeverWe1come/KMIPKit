@@ -97,10 +97,12 @@ from .client import (
     Verdict,
 )
 from .constants import Origin
+from .envelope import Envelope, SealedInfo
 from .errors import (
     ConfigurationError,
     ConnectionFailure,
     HttpError,
+    Integrity,
     InternalError,
     InvalidArgument,
     InvalidRequest,
@@ -181,11 +183,13 @@ __all__ = [
     "CryptographicParameters",
     "DataSource",
     "DetectedProfile",
+    "Envelope",
     "Event",
     "Fill",
     "Handler",
     "HttpError",
     "Id",
+    "Integrity",
     "InternalError",
     "InvalidArgument",
     "InvalidRequest",
@@ -230,6 +234,7 @@ __all__ = [
     "Response",
     "Retry",
     "RevocationReason",
+    "SealedInfo",
     "SecretData",
     "Send",
     "ServerError",

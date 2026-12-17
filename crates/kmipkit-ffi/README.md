@@ -44,6 +44,7 @@ maintainer.
 | Servers that differ | Pure KMIP by default; a server profile per connection (those of Cosmian KMS and Utimaco ESKM built in, or one loaded from a file), the server asked which one it needs (`kmip_profile_detect`), and settings of a connection and of a single request ([profiles](../../docs/profiles.md), [in C](../../docs/c/connecting.md#a-servers-profile)). |
 | A server with no profile | The probe (`kmip_probe_run`, or the whole command `kmip_probe_command`) measures what it needs and writes its profile ([the probe](../../docs/c/probe.md)). In every release from 0.3.0 on. |
 | When it fails | Whether the server refused or the library had no answer to act on (`kmip_error_origin`), a status, a message, a hint, and a technical detail apart; the library's logs, to a function of the program (`kmip_log_set`) or without changing it (`KMIPKIT_LOG=debug`) ([diagnostics](../../docs/c/diagnostics.md)). |
+| Envelope encryption | `kmip_envelope_*`: data sealed in the program with a key of its own that a KMS key protects; bytes, streams by callbacks and files by path; rewrap for another KMS key ([in C](../../docs/c/envelope.md)). From 1.1.0 on. |
 | Everything else | Batches, traces, previews of a request, vendors' extensions, a transport of the program's own, a listener that can be closed from another thread: everything the Rust library has. |
 | Headers | `include/kmipkit.h`, which includes `kmipkit_operations.h` and `kmipkit_constants.h`. C99 and C++11. Generated from the Rust source by `cargo xtask ffi`: never edited by hand. |
 

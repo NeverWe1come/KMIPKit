@@ -1,0 +1,180 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using KmipKit.Spec;
+using Xunit;
+
+namespace KmipKit.Tests;
+
+/// <summary>
+/// Envelope encryption through the C library, against the server of the test server that authenticates its Encrypt
+/// and Decrypt (it says it is Acme KMS).
+/// </summary>
+public sealed class EnvelopeTest
+{
+    private static readonly byte[] Context = System.Text.Encoding.UTF8.GetBytes("table=users;column=iban");
+
+    private static ClientOptions Options()
+    {
+        var server = TestServer.Get();
+        return server.Options().WithPort(server.IdentityPorts[TestServer.Identities.ToList().IndexOf("acme|Acme KMS|1.0.0")]);
+    }
+
+    private static string KmsKey(Client client)
+    {
+        Id id = client.CreateAesKey(256).WithUsage(CryptographicUsageMask.Encrypt | CryptographicUsageMask.Decrypt)
+            .Send().UniqueIdentifier!;
+        client.Activate(id).Send();
+        return id.Text!;
+    }
+
+    private static byte[] Bytes(int size) => Enumerable.Range(0, size).Select(i => (byte)i).ToArray();
+
+    [Fact]
+    public void EverySizeOpensAndEveryChangeIsRefused()
+    {
+        using var client = Client.Connect(Options());
+        using var envelope = new Envelope(KmsKey(client)).WithSegmentSize(16);
+        foreach (int size in new[] { 0, 1, 15, 16, 17, 33, 100 })
+        {
+            byte[] one = envelope.Seal(client, Bytes(size), Context);
+            Assert.Equal(Bytes(size), envelope.Open(client, one, Context));
+            SealedInfo info = Envelope.Info(one);
+            Assert.Equal((ulong)size, info.PlaintextSize);
+            Assert.Equal(16u, info.SegmentSize);
+            Assert.Equal((ulong)one.Length, info.SealedSize);
+        }
+        byte[] sealedData = envelope.Seal(client, Bytes(17), Context);
+        for (int bit = 0; bit < sealedData.Length * 8; bit++)
+        {
+            sealedData[bit / 8] ^= (byte)(1 << (bit % 8));
+            var refused = Assert.ThrowsAny<KmipException>(() => envelope.Open(client, sealedData, Context));
+            Assert.True(refused.Kind is ErrorKind.Integrity or ErrorKind.Configuration, refused.ToString());
+            sealedData[bit / 8] ^= (byte)(1 << (bit % 8));
+        }
+        var other = Assert.ThrowsAny<KmipException>(() => envelope.Open(client, sealedData, "elsewhere"u8));
+        Assert.Equal(ErrorKind.Integrity, other.Kind);
+        Assert.Contains("it was changed, or the context or the key", other.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnotherKeyIsAcceptedOnlyWhenSaidAndRewrapMovesTheData()
+    {
+        using var client = Client.Connect(Options());
+        string old = KmsKey(client), rotated = KmsKey(client);
+        byte[] sealedData;
+        using (var first = new Envelope(old))
+        {
+            sealedData = first.Seal(client, Bytes(40), Context);
+        }
+        using var strict = new Envelope(rotated);
+        using var accepting = new Envelope(rotated).Accept(old);
+        using var any = new Envelope(rotated).AcceptAnyKey();
+        Assert.Equal(ErrorKind.Configuration,
+            Assert.ThrowsAny<KmipException>(() => strict.Open(client, sealedData, Context)).Kind);
+        Assert.Equal(Bytes(40), accepting.Open(client, sealedData, Context));
+        Assert.Equal(Bytes(40), any.Open(client, sealedData, Context));
+        byte[] rewrapped = accepting.Rewrap(client, sealedData, rotated);
+        Assert.Equal(rotated, Envelope.Info(rewrapped).Key);
+        Assert.Equal(Bytes(40), strict.Open(client, rewrapped, Context));
+    }
+
+    private sealed class Broken : MemoryStream
+    {
+        public override void Write(ReadOnlySpan<byte> buffer) => throw new IOException("disk full");
+    }
+
+    [Fact]
+    public void StreamsAndFiles()
+    {
+        using var client = Client.Connect(Options());
+        using var envelope = new Envelope(KmsKey(client)).WithSegmentSize(64);
+        byte[] data = Bytes(1000);
+        var sealedStream = new MemoryStream();
+        envelope.SealStream(client, new MemoryStream(data), sealedStream, Context);
+        var opened = new MemoryStream();
+        envelope.OpenStream(client, new MemoryStream(sealedStream.ToArray()), opened, Context);
+        Assert.Equal(data, opened.ToArray());
+        var failed = Assert.Throws<IOException>(() =>
+            envelope.OpenStream(client, new MemoryStream(sealedStream.ToArray()), new Broken(), Context));
+        Assert.Equal("disk full", failed.Message);
+
+        string directory = Directory.CreateTempSubdirectory("kmipkit-envelope-").FullName;
+        try
+        {
+            string plain = Path.Combine(directory, "plain"), file = Path.Combine(directory, "sealed"),
+                target = Path.Combine(directory, "opened");
+            File.WriteAllBytes(plain, data);
+            envelope.SealFile(client, plain, file, Context);
+            envelope.OpenFile(client, file, target, Context);
+            Assert.Equal(data, File.ReadAllBytes(target));
+            Assert.Equal(1000ul, Envelope.InfoFile(file).PlaintextSize);
+            File.WriteAllText(target, "before");
+            Assert.Equal(ErrorKind.Integrity,
+                Assert.ThrowsAny<KmipException>(() => envelope.OpenFile(client, file, target, "x"u8)).Kind);
+            Assert.Equal("before", File.ReadAllText(target));
+            Assert.Equal(3, Directory.GetFiles(directory).Length);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void TheVectorsSayWhatTheyAre()
+    {
+        string vectors = Path.Combine(TestServer.RepositoryRoot(), "docs", "envelope", "vectors");
+        int checkedLines = 0;
+        foreach (string line in File.ReadAllLines(Path.Combine(vectors, "vectors.txt")))
+        {
+            if (line.StartsWith('#') || line.Trim().Length == 0)
+            {
+                continue;
+            }
+            string[] fields = line.Split(' ');
+            string file = Path.Combine(vectors, fields[1]);
+            if (fields[0] == "invalid")
+            {
+                Assert.Equal(ErrorKind.Integrity,
+                    Assert.ThrowsAny<KmipException>(() => Envelope.Info(File.ReadAllBytes(file))).Kind);
+            }
+            else
+            {
+                SealedInfo info = Envelope.InfoFile(file);
+                Assert.Equal("vector-kms-key", info.Key);
+                Assert.Equal(uint.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture), info.SegmentSize);
+                Assert.Equal((ulong)(fields[6] == "-" ? 0 : fields[6].Length / 2), info.PlaintextSize);
+            }
+            checkedLines++;
+        }
+        Assert.True(checkedLines >= 17);
+    }
+
+    [Fact]
+    public void ThreadsShareAnEnvelopeAndAPool()
+    {
+        string key;
+        using (var client = Client.Connect(Options()))
+        {
+            key = KmsKey(client);
+        }
+        using var pool = Pool.Open(Options(), 3);
+        using var envelope = new Envelope(key).WithReuseDataKey(5, TimeSpan.FromMinutes(1))
+            .WithCacheDataKeys(5, TimeSpan.FromMinutes(1));
+        Parallel.For(0, 6, new ParallelOptions { MaxDegreeOfParallelism = 6 }, _ =>
+        {
+            for (int i = 0; i < 10; i++)
+            {
+                using var client = pool.Get();
+                byte[] sealedData = envelope.Seal(client, Bytes(i), Context);
+                Assert.Equal(Bytes(i), envelope.Open(client, sealedData, Context));
+            }
+        });
+    }
+}

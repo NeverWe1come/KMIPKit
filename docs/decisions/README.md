@@ -50,6 +50,7 @@ under the table says so.
 | [0040](0040-migration-and-dual-signatures.md) | Another algorithm for a key, its data encrypted again, and two signatures | Accepted |
 | [0041](0041-the-asynchronous-pool-changes-and-takes-a-transport.md) | The asynchronous pool can be changed, and takes a transport | Accepted |
 | [0042](0042-the-c-library-inside-the-packages.md) | The C library inside the Java and C# packages, with both kinds of OpenSSL on Linux, and a command for Go and C++ | Accepted |
+| [0043](0043-envelope-encryption.md) | Envelope encryption: a format of its own, sealed here, the data key wrapped by the KMS | Accepted |
 
 [0026](0026-branches-and-contributions.md) supersedes
 [0009](0009-commit-directly-to-master.md) as a whole: the default branch is
@@ -119,6 +120,8 @@ deleted.
 [0015](0015-async-is-a-second-client.md) and [0019](0019-the-c-abi.md).
 [0042](0042-the-c-library-inside-the-packages.md) adds to
 [0008](0008-tls-with-openssl.md) and [0025](0025-publishing-to-registries.md).
+[0043](0043-envelope-encryption.md) adds to
+[0018](0018-errors-have-a-kind-with-a-number.md) and [0019](0019-the-c-abi.md).
 
 ## By question
 
@@ -132,6 +135,7 @@ deleted.
 | How does a program find out which profile its server needs, or use one the library does not have? | [0031](0031-discovering-and-loading-server-profiles.md) |
 | What happens to a request when the connection drops? | [0014](0014-connections-reconnect-retry-pool.md) |
 | How does the client know a response is the one to its request? | [0029](0029-a-response-names-the-object-of-its-request.md) |
+| How should a program encrypt fields and files with a KMS key, and rotate that key without encrypting them again? | [0043](0043-envelope-encryption.md) |
 | How can a program change its algorithms, or move to post-quantum ones, without changing its code? | [0036](0036-crypto-agility-a-package-of-its-own.md), [0037](0037-the-central-server-who-gets-what.md) |
 | How is a key rotated without changing the program, and which keys are no longer as the policy says? | [0039](0039-keys-by-name-rotation-inventory.md) |
 | How is a key replaced by one of another algorithm, and what happens to its data? How is something signed with two algorithms? | [0040](0040-migration-and-dual-signatures.md) |
@@ -167,11 +171,13 @@ Not changes of a decision, but things an old record could not know:
   is OpenSSL's, and a program can set its own
   ([configuration.md](../configuration.md#what-is-accepted)).
 - [0018](0018-errors-have-a-kind-with-a-number.md) counts twelve kinds.
-  There are fourteen: `ListenerClosed` (13) was added with
-  [0023](0023-listener-close-sized-outputs-non-exhaustive.md), and
+  There are fifteen: `ListenerClosed` (13) was added with
+  [0023](0023-listener-close-sized-outputs-non-exhaustive.md),
   `Refused` (14) with the request hook of
-  [0036](0036-crypto-agility-a-package-of-its-own.md), each with the next
-  number, as 0018 says.
+  [0036](0036-crypto-agility-a-package-of-its-own.md), and `Integrity` (15)
+  with envelope encryption,
+  [0043](0043-envelope-encryption.md), each with the next number, as 0018
+  says.
 - [0018](0018-errors-have-a-kind-with-a-number.md) is amended by
   [0032](0032-where-an-error-comes-from-and-the-librarys-logs.md): every
   kind also has an origin, the library or the server, and every message

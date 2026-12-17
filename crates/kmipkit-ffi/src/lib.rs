@@ -30,6 +30,7 @@ pub mod batch;
 pub mod client;
 pub mod convert;
 pub mod detect;
+pub mod envelope;
 #[rustfmt::skip]
 pub mod generated;
 pub mod item;

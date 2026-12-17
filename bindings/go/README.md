@@ -72,6 +72,10 @@ For a server the library has no profile for, `kmipkit.Probe`, or the command
 `cmd/kmipkit-probe`, measures what it needs and writes its profile
 ([the probe](../../docs/go/probe.md)). It is in every release from 0.3.0 on.
 
+From 1.1.0 on, `kmipkit.NewEnvelope` seals data in the program with a key
+of its own that a KMS key protects, and rotates the KMS key without
+encrypting the data again ([envelope encryption](../../docs/go/envelope.md)).
+
 The guide is [`docs/go.md`](../../docs/go.md); the examples, one program
 per task, are in [`examples`](examples/README.md); `go doc` has the
 reference of every type and function.

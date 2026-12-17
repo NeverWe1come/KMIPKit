@@ -151,6 +151,7 @@ enum class ErrorKind : std::uint32_t {
     Http = 12u,
     ListenerClosed = 13u,
     Refused = 14u,
+    Integrity = 15u,
     InvalidArgument = 100u,
     Internal = 101u,
 };

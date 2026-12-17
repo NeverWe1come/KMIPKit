@@ -84,7 +84,7 @@ class ExamplesTest {
     @Test
     void theExamplesCompile() {
         // Common.java and the examples: the same as in C.
-        assertEquals(17, sources.size(), sources::toString);
+        assertEquals(18, sources.size(), sources::toString);
     }
 
     @Test
@@ -181,6 +181,18 @@ class ExamplesTest {
     @Test
     void theRequestHookPrintsWhatTheGuideShows() throws Exception {
         runsAsShown("RequestHookExample", "docs/java/request-hook.md");
+    }
+
+    /** Against a server of the test server that authenticates its Encrypt (it says it is Acme KMS). */
+    @Test
+    void theEnvelopeOpensWhatItSealed() throws Exception {
+        TestServer test = TestServer.get();
+        Map<String, String> variables = new java.util.HashMap<>(server(test));
+        variables.put("KMIP_PORT", String.valueOf(test.identityPorts.get(TestServer.IDENTITIES.indexOf("acme|Acme KMS|1.0.0"))));
+        String output = output("EnvelopeExample", java("EnvelopeExample", variables));
+        assertTrue(output.contains("under the KMS key created here"), output);
+        assertTrue(output.contains("opened: ES91 2100 0418 4502 0005 1332"), output);
+        assertTrue(output.contains("with another context: INTEGRITY"), output);
     }
 
     /** Two servers: the TLS port of the test server, and its HTTPS port with the profile of Cosmian KMS. */

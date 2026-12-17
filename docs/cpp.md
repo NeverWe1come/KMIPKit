@@ -182,7 +182,7 @@ auto created2 = client.create(req);
 - **Errors** throw `kmipkit::Error` (subclass of `std::runtime_error`), with
   typed subclasses matching every `ErrorKind` (`ServerError`, `PendingError`,
   `ConfigurationError`, `ConnectionError`, `TlsError`, `TimeoutError`,
-  `InvalidRequestError`, `InvalidResponseError`, `RefusedError`, `LibraryError`, ...)
+  `InvalidRequestError`, `InvalidResponseError`, `RefusedError`, `IntegrityError`, `LibraryError`, ...)
   ([errors](cpp/errors.md)).
 - **Protocol constants** live in `kmipkit::spec` (`spec::Tag`, `spec::ObjectType`,
   `spec::CryptographicUsageMask`, ...). Bitmasks support `|`, `&`, `^`, `~`,
@@ -236,6 +236,7 @@ examples: [all operations](cpp/operations.md), including
 | Every field of `ClientOptions`, `CallOptions`, `ListenerOptions`, `RetryPolicy` and `Naming`, with its default | [Every setting](cpp/settings.md) | [`profiles.cpp`](../bindings/cpp/examples/profiles.cpp) |
 | Send several requests in one message; handle asynchronous responses | [Batches and asynchronous operations](cpp/batches.md) | [`batch.cpp`](../bindings/cpp/examples/batch.cpp) |
 | Change the key under encrypted data without the plaintext reaching the program | [Keeping an output on the server](cpp/batches.md#keeping-an-output-on-the-server-ephemeral) | [`reencrypt.cpp`](../bindings/cpp/examples/reencrypt.cpp) |
+| Encrypt data, fields of a database or files here, with a key of their own that a KMS key protects; rotate the KMS key without encrypting the data again | [Envelope encryption](cpp/envelope.md) | [`envelope.cpp`](../bindings/cpp/examples/envelope.cpp) |
 | Offer a post-quantum key exchange (`X25519MLKEM768`) and see which one TLS agreed on | [Key exchange groups](cpp/connecting.md#key-exchange-groups-and-post-quantum-tls) | [`connect.cpp`](../bindings/cpp/examples/connect.cpp) |
 | Check every request before it leaves: refuse what a rule does not allow, add a field every request must have | [Checking requests before they leave](cpp/request-hook.md) | [`request_hook.cpp`](../bindings/cpp/examples/request_hook.cpp) |
 | Keep the cryptography in a policy file: make keys by recipe, refuse what the policy forbids, rotate and migrate keys, and follow the policies of a folder, a KMS or a central server (a package of its own) | [Crypto-agility](cpp/agility.md) | [`policy.cpp`](../bindings/cpp-agility/examples/policy.cpp), [`store.cpp`](../bindings/cpp-agility/examples/store.cpp), [`central.cpp`](../bindings/cpp-agility/examples/central.cpp), [`policy_check.cpp`](../bindings/cpp-agility/examples/policy_check.cpp), [`policy_rotate.cpp`](../bindings/cpp-agility/examples/policy_rotate.cpp), [`policy_migrate.cpp`](../bindings/cpp-agility/examples/policy_migrate.cpp) |

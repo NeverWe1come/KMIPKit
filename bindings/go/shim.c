@@ -273,3 +273,166 @@ void kmipkit_go_probe_progress(void *user, uint64_t number, const char *what)
     goProbeProgress((uintptr_t)user, number, (char *)what);
 }
 #endif
+
+/* Envelope encryption: shim.h says why its functions are not linked. */
+#ifdef _WIN32
+#include <windows.h>
+static void *kmipkit_go_symbol(const char *name)
+{
+    HMODULE library = GetModuleHandleA("kmipkit_c.dll");
+    return library ? (void *)GetProcAddress(library, name) : NULL;
+}
+#define KMIPKIT_GO_C(name) ((__typeof__(&name))kmipkit_go_symbol(#name))
+#else
+#pragma weak kmip_envelope_new
+#pragma weak kmip_envelope_free
+#pragma weak kmip_envelope_accept
+#pragma weak kmip_envelope_accept_any_key
+#pragma weak kmip_envelope_set_segment_size
+#pragma weak kmip_envelope_set_reuse_data_key
+#pragma weak kmip_envelope_set_cache_data_keys
+#pragma weak kmip_envelope_seal
+#pragma weak kmip_envelope_open
+#pragma weak kmip_envelope_rewrap
+#pragma weak kmip_envelope_seal_stream
+#pragma weak kmip_envelope_open_stream
+#pragma weak kmip_envelope_seal_file
+#pragma weak kmip_envelope_open_file
+#pragma weak kmip_envelope_rewrap_file
+#pragma weak kmip_envelope_info
+#pragma weak kmip_envelope_info_file
+#pragma weak kmip_sealed_info_free
+#define KMIPKIT_GO_C(name) (&name)
+#endif
+
+int kmipkit_go_envelope_present(void)
+{
+    return KMIPKIT_GO_C(kmip_envelope_new) != NULL && KMIPKIT_GO_C(kmip_sealed_info_free) != NULL;
+}
+
+kmip_status kmipkit_go_envelope_new(const char *key, kmip_envelope **envelope, kmip_error **error)
+{
+    return KMIPKIT_GO_C(kmip_envelope_new)(key, envelope, error);
+}
+
+void kmipkit_go_envelope_free(kmip_envelope *envelope)
+{
+    KMIPKIT_GO_C(kmip_envelope_free)(envelope);
+}
+
+kmip_status kmipkit_go_envelope_accept(kmip_envelope *envelope, const char *key, kmip_error **error)
+{
+    return KMIPKIT_GO_C(kmip_envelope_accept)(envelope, key, error);
+}
+
+kmip_status kmipkit_go_envelope_accept_any_key(kmip_envelope *envelope, kmip_error **error)
+{
+    return KMIPKIT_GO_C(kmip_envelope_accept_any_key)(envelope, error);
+}
+
+kmip_status kmipkit_go_envelope_set_segment_size(kmip_envelope *envelope, uint32_t bytes,
+                                                 kmip_error **error)
+{
+    return KMIPKIT_GO_C(kmip_envelope_set_segment_size)(envelope, bytes, error);
+}
+
+kmip_status kmipkit_go_envelope_set_reuse_data_key(kmip_envelope *envelope, uint64_t messages,
+                                                   uint64_t time_ms, kmip_error **error)
+{
+    return KMIPKIT_GO_C(kmip_envelope_set_reuse_data_key)(envelope, messages, time_ms, error);
+}
+
+kmip_status kmipkit_go_envelope_set_cache_data_keys(kmip_envelope *envelope, size_t entries,
+                                                    uint64_t time_ms, kmip_error **error)
+{
+    return KMIPKIT_GO_C(kmip_envelope_set_cache_data_keys)(envelope, entries, time_ms, error);
+}
+
+kmip_status kmipkit_go_envelope_seal(kmip_envelope *envelope, kmip_client *client,
+                                     const uint8_t *data, size_t data_len, const uint8_t *context,
+                                     size_t context_len, kmip_buffer *sealed, kmip_error **error)
+{
+    return KMIPKIT_GO_C(kmip_envelope_seal)(envelope, client, data, data_len, context, context_len,
+                                            sealed, error);
+}
+
+kmip_status kmipkit_go_envelope_open(kmip_envelope *envelope, kmip_client *client,
+                                     const uint8_t *sealed, size_t sealed_len,
+                                     const uint8_t *context, size_t context_len,
+                                     kmip_buffer *opened, kmip_error **error)
+{
+    return KMIPKIT_GO_C(kmip_envelope_open)(envelope, client, sealed, sealed_len, context,
+                                            context_len, opened, error);
+}
+
+kmip_status kmipkit_go_envelope_rewrap(kmip_envelope *envelope, kmip_client *client,
+                                       const uint8_t *sealed, size_t sealed_len,
+                                       const char *new_key, kmip_buffer *rewrapped,
+                                       kmip_error **error)
+{
+    return KMIPKIT_GO_C(kmip_envelope_rewrap)(envelope, client, sealed, sealed_len, new_key,
+                                              rewrapped, error);
+}
+
+static int32_t kmipkit_go_envelope_read(void *user, uint8_t *buffer, size_t capacity,
+                                        size_t *read)
+{
+    return goEnvelopeRead((uintptr_t)user, buffer, capacity, read);
+}
+
+static int32_t kmipkit_go_envelope_write(void *user, const uint8_t *bytes, size_t length)
+{
+    return goEnvelopeWrite((uintptr_t)user, (uint8_t *)bytes, length);
+}
+
+kmip_status kmipkit_go_envelope_stream(int seal, kmip_envelope *envelope, kmip_client *client,
+                                       uintptr_t handle, const uint8_t *context,
+                                       size_t context_len, kmip_error **error)
+{
+    if (seal) {
+        return KMIPKIT_GO_C(kmip_envelope_seal_stream)(envelope, client, kmipkit_go_envelope_read,
+                                                       (void *)handle, kmipkit_go_envelope_write,
+                                                       (void *)handle, context, context_len, error);
+    }
+    return KMIPKIT_GO_C(kmip_envelope_open_stream)(envelope, client, kmipkit_go_envelope_read,
+                                                   (void *)handle, kmipkit_go_envelope_write,
+                                                   (void *)handle, context, context_len, error);
+}
+
+kmip_status kmipkit_go_envelope_file(int seal, kmip_envelope *envelope, kmip_client *client,
+                                     const char *source, const char *target,
+                                     const uint8_t *context, size_t context_len,
+                                     kmip_error **error)
+{
+    if (seal) {
+        return KMIPKIT_GO_C(kmip_envelope_seal_file)(envelope, client, source, target, context,
+                                                     context_len, error);
+    }
+    return KMIPKIT_GO_C(kmip_envelope_open_file)(envelope, client, source, target, context,
+                                                 context_len, error);
+}
+
+kmip_status kmipkit_go_envelope_rewrap_file(kmip_envelope *envelope, kmip_client *client,
+                                            const char *source, const char *target,
+                                            const char *new_key, kmip_error **error)
+{
+    return KMIPKIT_GO_C(kmip_envelope_rewrap_file)(envelope, client, source, target, new_key,
+                                                   error);
+}
+
+kmip_status kmipkit_go_envelope_info(const uint8_t *sealed, size_t sealed_len,
+                                     kmip_sealed_info **info, kmip_error **error)
+{
+    return KMIPKIT_GO_C(kmip_envelope_info)(sealed, sealed_len, info, error);
+}
+
+kmip_status kmipkit_go_envelope_info_file(const char *path, kmip_sealed_info **info,
+                                          kmip_error **error)
+{
+    return KMIPKIT_GO_C(kmip_envelope_info_file)(path, info, error);
+}
+
+void kmipkit_go_sealed_info_free(kmip_sealed_info *info)
+{
+    KMIPKIT_GO_C(kmip_sealed_info_free)(info);
+}

@@ -735,6 +735,60 @@ internal static unsafe partial class Native
     internal static partial void kmip_detected_free(nint detected);
 
     [LibraryImport(LibraryName)]
+    internal static partial uint kmip_envelope_new(nint key, nint envelope, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_envelope_free(nint envelope);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_envelope_accept(nint envelope, nint key, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_envelope_accept_any_key(nint envelope, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_envelope_set_segment_size(nint envelope, uint size, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_envelope_set_reuse_data_key(nint envelope, ulong messages, ulong timeMs, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_envelope_set_cache_data_keys(nint envelope, nuint entries, ulong timeMs, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_envelope_seal(nint envelopePointer, nint client, nint data, nuint dataLen, nint context, nuint contextLen, nint @sealed, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_envelope_open(nint envelopePointer, nint client, nint @sealed, nuint sealedLen, nint context, nuint contextLen, nint opened, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_envelope_rewrap(nint envelopePointer, nint client, nint @sealed, nuint sealedLen, nint newKey, nint rewrapped, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_envelope_seal_stream(nint envelopePointer, nint client, nint read, nint reader, nint write, nint writer, nint context, nuint contextLen, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_envelope_open_stream(nint envelopePointer, nint client, nint read, nint reader, nint write, nint writer, nint context, nuint contextLen, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_envelope_seal_file(nint envelopePointer, nint client, nint source, nint target, nint context, nuint contextLen, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_envelope_open_file(nint envelopePointer, nint client, nint source, nint target, nint context, nuint contextLen, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_envelope_rewrap_file(nint envelopePointer, nint client, nint source, nint target, nint newKey, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_envelope_info(nint @sealed, nuint sealedLen, nint info, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial uint kmip_envelope_info_file(nint path, nint info, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_sealed_info_free(nint info);
+
+    [LibraryImport(LibraryName)]
     internal static partial nint kmip_probe_stop_new();
 
     [LibraryImport(LibraryName)]
@@ -1052,6 +1106,24 @@ internal static unsafe partial class Native
         "kmip_detected_nearest",
         "kmip_detected_text",
         "kmip_detected_free",
+        "kmip_envelope_new",
+        "kmip_envelope_free",
+        "kmip_envelope_accept",
+        "kmip_envelope_accept_any_key",
+        "kmip_envelope_set_segment_size",
+        "kmip_envelope_set_reuse_data_key",
+        "kmip_envelope_set_cache_data_keys",
+        "kmip_envelope_seal",
+        "kmip_envelope_open",
+        "kmip_envelope_rewrap",
+        "kmip_envelope_seal_stream",
+        "kmip_envelope_open_stream",
+        "kmip_envelope_seal_file",
+        "kmip_envelope_open_file",
+        "kmip_envelope_rewrap_file",
+        "kmip_envelope_info",
+        "kmip_envelope_info_file",
+        "kmip_sealed_info_free",
         "kmip_probe_stop_new",
         "kmip_probe_stop_now",
         "kmip_probe_stop_free",

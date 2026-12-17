@@ -21,6 +21,7 @@ they print.
 | [`pool.c`](pool.c) | Share a pool of connections between threads; retries. |
 | [`async_pool.c`](async_pool.c) | The asynchronous pool: requests that do not block, answered through a function. |
 | [`batch.c`](batch.c) | Several requests in one message: create a key and read it back in one round trip; each request has its own outcome. |
+| [`envelope.c`](envelope.c) | Envelope encryption: seal data here with a key of its own that a KMS key protects, open it, and see another context refused ([the guide](../../../docs/c/envelope.md)). |
 | [`reencrypt.c`](reencrypt.c) | Change the key under encrypted data in one batch, without the plaintext reaching the program: an ephemeral *Decrypt* with the old key and an *Encrypt* of its output with the new one (`kmip_batch_set_ephemeral`, [the guide](../../../docs/c/batches.md#keeping-an-output-on-the-server-ephemeral)). |
 | [`profiles.c`](profiles.c) | Two servers that need different things, with the same code: one as KMIP says, one with its server profile (Cosmian KMS 5.30.0); one request with a setting of its own. |
 | [`diagnostics.c`](diagnostics.c) | Trace the messages, preview and validate a request before sending it, tell the server's errors from the library's, read the hint and the detail of an error, turn the library's logs on (`KMIPKIT_LOG=debug`, or `kmip_log_set` with `KMIP_LOG_TO_FUNCTION` set). |
@@ -104,6 +105,9 @@ repository (which has a few operations more:
 `profiles` with its HTTPS port as the second server
 (`KMIP_PROFILE_PORT=<HTTPS port> KMIP_PROFILE_HTTPS=1`). So does
 `reencrypt`, which needs *Activate*, *Encrypt* and *Decrypt* as well.
+`envelope` needs a server whose *Encrypt* and *Decrypt* take additional
+data and give an authentication tag (AES-GCM); the test server's main port
+does not ([testing.md](../../../docs/testing.md#the-fake-server)).
 
 `listener` is the end a server connects to, so it is told where to listen
 and with which certificate, not where the server is:
@@ -148,7 +152,7 @@ it at work:
 ## Tested against
 
 `cargo test -p kmipkit-ffi` runs `quickstart`, `batch`, `reencrypt`,
-`profiles` and `listener` against the test server of the repository, under the sanitizers, and
+`envelope`, `profiles` and `listener` against the test server of the repository, under the sanitizers, and
 compares what they print with the guide; the other examples are built by
 CI with `make` and CMake, and run only against a real server, by hand.
 

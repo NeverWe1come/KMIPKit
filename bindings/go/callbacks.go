@@ -13,6 +13,7 @@ import "C"
 
 import (
 	"fmt"
+	"io"
 	"log/slog"
 	"runtime/cgo"
 	"runtime/debug"
@@ -234,5 +235,48 @@ func goOnQuery(user C.uintptr_t, request *C.kmip_query_request, version C.uint32
 	owner := response.owner
 	*response = *written
 	response.owner = owner
+	return 0
+}
+
+// envelopeStreams are the streams of a call of Envelope.SealStream or
+// OpenStream, and what they failed with.
+type envelopeStreams struct {
+	reader  io.Reader
+	writer  io.Writer
+	failure error
+}
+
+//export goEnvelopeRead
+func goEnvelopeRead(user C.uintptr_t, buffer *C.uint8_t, capacity C.size_t, read *C.size_t) (status C.int32_t) {
+	defer func() {
+		if failure := recover(); failure != nil {
+			status = 2
+		}
+	}()
+	streams := cgo.Handle(user).Value().(*envelopeStreams)
+	into := unsafe.Slice((*byte)(unsafe.Pointer(buffer)), int(capacity))
+	// io.Reader may give fewer bytes than asked and no error: read until
+	// the buffer is full or the end, as the library reads until 0.
+	n, err := io.ReadFull(streams.reader, into)
+	*read = C.size_t(n)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		streams.failure = err
+		return 1
+	}
+	return 0
+}
+
+//export goEnvelopeWrite
+func goEnvelopeWrite(user C.uintptr_t, bytes *C.uint8_t, length C.size_t) (status C.int32_t) {
+	defer func() {
+		if failure := recover(); failure != nil {
+			status = 2
+		}
+	}()
+	streams := cgo.Handle(user).Value().(*envelopeStreams)
+	if _, err := streams.writer.Write(unsafe.Slice((*byte)(unsafe.Pointer(bytes)), int(length))); err != nil {
+		streams.failure = err
+		return 1
+	}
 	return 0
 }

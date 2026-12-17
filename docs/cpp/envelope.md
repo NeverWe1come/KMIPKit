@@ -1,0 +1,112 @@
+# Envelope encryption
+
+Part of the [C++ guide](../cpp.md). From 1.1.0 on. Data is sealed in the
+program with a key of its own, used once, and the KMS encrypts only that
+key with one of its keys. What it is, when to use it and when not, and
+what each setting costs, are in [envelope.md](../envelope.md); the bytes,
+in [the format](../envelope/format.md). This page is the C++ of it.
+
+It is synchronous only. The example is
+[`envelope.cpp`](../../bindings/cpp/examples/envelope.cpp). Its functions
+are looked up in the C library when they are called: with a `kmipkit_c`
+older than 1.1.0 the program still loads, and they throw `LibraryError`.
+
+## Sealing and opening bytes
+
+`kmipkit::Envelope envelope{key}` makes an envelope for the KMS key (its
+*Unique Identifier*: an AES key, *Active*, that may *Encrypt* and
+*Decrypt*). `seal` seals bytes with one *Encrypt* of the client, bound to
+a *context*: bytes of yours in a `std::string_view`, not stored, that must
+be the same to open. `open` opens them with one *Decrypt*, into a
+`Secret`, which erases itself. The destructor frees the envelope and the
+data keys it kept.
+
+```cpp
+const kmipkit::Envelope envelope{key};
+const std::vector<std::uint8_t> sealed = envelope.seal(client, data, "table=users;column=iban");
+const kmipkit::Secret opened = envelope.open(client, sealed, "table=users;column=iban");
+```
+
+Data that was changed, or a context or a KMS key that is not the one it
+was sealed with, throw `IntegrityError` (`ErrorKind::Integrity`), with
+one message that does not say which. Data sealed with a KMS key the
+envelope does not accept throws `ConfigurationError` before anything is
+sent.
+
+An envelope is used by many threads at once, each with its own client:
+`Pool::get` gives them ([threads and pools](concurrency.md)).
+
+## Settings
+
+Each returns the envelope, and waits for the calls running.
+
+| Method | What it does | Default |
+|---|---|---|
+| `accept(key)` | Also opens data sealed with another KMS key: an older one, after a rotation. | Only the envelope's key. |
+| `accept_any_key()` | Opens data sealed with any key the client may use. | Off. |
+| `segment_size(bytes)` | The size of the segments it seals, 16 bytes to 16 MiB. | 64 KiB. |
+| `reuse_data_key(messages, time)` | One data key for up to `messages` messages and a `std::chrono::milliseconds`. | Off. |
+| `cache_data_keys(entries, time)` | Keeps up to `entries` opened data keys, each for a `std::chrono::milliseconds`. | Off. |
+
+What reusing and caching cost in safety is in
+[envelope.md](../envelope.md#reusing-a-data-key-and-caching-opened-ones).
+
+```cpp
+kmipkit::Envelope envelope{key};
+envelope.reuse_data_key(1000, std::chrono::minutes(5)).cache_data_keys(100, std::chrono::minutes(5));
+```
+
+## Streams
+
+`seal_stream` and `open_stream` read a `std::istream` to its end and write
+a `std::ostream`, a segment at a time. What a stream throws, or a stream
+that fails, the call throws.
+
+**Opening a stream writes data before its end is verified.** Each segment
+is authenticated before it is written, but data cut short is found only
+at the end: when `open_stream` throws, discard everything it wrote.
+
+```cpp
+const kmipkit::Envelope envelope{key};
+std::ifstream in("report.pdf", std::ios::binary);
+std::ofstream out("report.sealed", std::ios::binary);
+envelope.seal_stream(client, in, out, "report");
+```
+
+## Files
+
+`seal_file` and `open_file` take two paths. The target is written to a
+new file beside it and renamed only at the end; when opening, that file
+can be read only by its owner (on Unix), and a failure removes it and
+leaves the target as it was.
+
+```cpp
+const kmipkit::Envelope envelope{key};
+envelope.open_file(client, "report.sealed", "report.pdf", "report");
+```
+
+## Rotating the KMS key: rewrap
+
+`rewrap` gives the same sealed data for another KMS key: the KMS decrypts
+the data key with the old key and encrypts it with the new one. Only the
+key part changes; the data is copied, not decrypted, and the context is
+not needed. `rewrap_file` does it for a file (the target may be the
+source). The old key must be one the envelope accepts.
+
+```cpp
+kmipkit::Envelope rotated{next_key};
+rotated.accept(key);
+const std::vector<std::uint8_t> rewrapped = rotated.rewrap(client, ciphertext, next_key);
+```
+
+## What sealed data says of itself
+
+`Envelope::info` (bytes) and `Envelope::info_file` (a path) read the
+header without the KMS: a `SealedInfo` with the KMS `key` it names,
+`segment_size`, `header_size`, `sealed_size` and `plaintext_size`.
+Nothing of it is authenticated until the data is opened.
+
+```cpp
+const kmipkit::SealedInfo info = kmipkit::Envelope::info(ciphertext);
+std::cout << info.key << ", " << info.plaintext_size << " bytes\n";
+```
