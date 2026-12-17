@@ -2205,6 +2205,12 @@ kmip_rng_retrieve_response	RngRetrieveResponse
 kmip_rng_seed	Client.RngSeed
 kmip_rng_seed_request	RngSeedRequest
 kmip_rng_seed_response	RngSeedResponse
+kmip_sealed_info	SealedInfo
+kmip_sealed_info.header_size	SealedInfo.HeaderSize
+kmip_sealed_info.key	SealedInfo.Key
+kmip_sealed_info.plaintext_size	SealedInfo.PlaintextSize
+kmip_sealed_info.sealed_size	SealedInfo.SealedSize
+kmip_sealed_info.segment_size	SealedInfo.SegmentSize
 kmip_send	Client.Send()
 kmip_send_raw	Client.SendRaw()
 kmip_send_with	Client.Send()

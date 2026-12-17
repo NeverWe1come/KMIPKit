@@ -941,7 +941,8 @@ fn ffi(declarations: &[Declaration]) -> Result<String, String> {
 /// same ABI, and says the function is missing only when it is called.
 fn added_after_1_0(name: &str) -> Option<&'static str> {
     match name {
-        "kmip_openssl_version" => Some("1.1.0"),
+        "kmip_openssl_version" | "kmip_sealed_info_free" => Some("1.1.0"),
+        _ if name.starts_with("kmip_envelope_") => Some("1.1.0"),
         _ => None,
     }
 }

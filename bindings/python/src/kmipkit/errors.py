@@ -307,6 +307,13 @@ class Refused(KmipLibraryError):
     message carries the hook's reason."""
 
 
+class Integrity(KmipLibraryError):
+    """Sealed data of an `Envelope` does not open: it was changed, or the
+    context or the key is not the one it was sealed with, or it is not
+    sealed data. One message for all, which does not say which. From 1.1.0
+    on."""
+
+
 class InvalidArgument(KmipLibraryError):
     """The library was given something it cannot use."""
 
@@ -330,6 +337,7 @@ _CLASSES: dict[Status, type[KmipError]] = {
     Status.HTTP: HttpError,
     Status.LISTENER_CLOSED: ListenerClosed,
     Status.REFUSED: Refused,
+    Status.INTEGRITY: Integrity,
     Status.INVALID_ARGUMENT: InvalidArgument,
     Status.INTERNAL: InternalError,
 }

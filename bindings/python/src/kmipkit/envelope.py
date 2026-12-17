@@ -1,0 +1,446 @@
+"""Envelope encryption: data sealed here with a key of its own, used once,
+that a key of the KMS protects. The KMS sees 32 bytes per message, never the
+data, and its key never leaves it. From 1.1.0 on (of the package and of the
+library); docs/envelope.md says what it is and what each setting costs.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+import weakref
+from ctypes import POINTER, byref, c_char, c_size_t, c_void_p, cast, memmove, memset, string_at
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from . import _ffi, _library
+from ._life import Life, Uncopied, received, taken
+from ._values import buffer
+from ._values import text as c_text
+from .client import Client
+from .errors import check
+from .item import _new_buffer
+
+__all__ = ["Envelope", "Reader", "SealedInfo", "Writer"]
+
+
+class Reader(Protocol):
+    """What a stream is read from: a binary file object, `io.BytesIO`..."""
+
+    def read(self, size: int = -1, /) -> bytes | None: ...
+
+
+class Writer(Protocol):
+    """What a stream is written to: a binary file object, `io.BytesIO`..."""
+
+    def write(self, data: bytes, /) -> object: ...
+
+
+def _lib() -> Any:
+    lib = _library.lib()
+    # The envelope's functions came with kmip_openssl_version, in 1.1.0.
+    if not _library.has_openssl_version():
+        raise _library_too_old()
+    return lib
+
+
+def _library_too_old() -> NotImplementedError:
+    return NotImplementedError(
+        "the kmipkit_c library has no envelope encryption: it needs kmipkit_c 1.1.0 or later"
+    )
+
+
+@dataclass(frozen=True)
+class SealedInfo:
+    """What sealed data says of itself, read without the KMS
+    (`kmip_sealed_info` in C). Nothing of it is authenticated until the data
+    is opened.
+
+    Attributes:
+        key: The *Unique Identifier* of the KMS key it names.
+        segment_size: The size of its segments.
+        header_size: The size of its header.
+        sealed_size: Its size, header included.
+        plaintext_size: The size of the data once opened.
+    """
+
+    key: str
+    segment_size: int
+    header_size: int
+    sealed_size: int
+    plaintext_size: int
+
+
+def _info(out: c_void_p) -> SealedInfo:
+    pointer = cast(out, POINTER(_ffi.kmip_sealed_info))
+    try:
+        c = pointer.contents
+        return SealedInfo(
+            key=(c.key or b"").decode("utf-8"),
+            segment_size=c.segment_size,
+            header_size=c.header_size,
+            sealed_size=c.sealed_size,
+            plaintext_size=c.plaintext_size,
+        )
+    finally:
+        _library.lib().kmip_sealed_info_free(pointer)
+
+
+def _context(context: bytes | bytearray | memoryview) -> tuple[Any, int]:
+    return buffer(context, "context")
+
+
+class _Streams:
+    """The streams of a call, and what they raised: nothing may cross into C."""
+
+    def __init__(self, reader: Reader, writer: Writer) -> None:
+        self.reader = reader
+        self.writer = writer
+        self.failure: BaseException | None = None
+
+
+_STREAMS: dict[int, _Streams] = {}
+_STREAMS_LOCK = threading.Lock()
+
+
+def _read_stream(user: int, out: int, capacity: int, read: int) -> int:
+    streams = _STREAMS.get(user or 0)
+    if streams is None:
+        return 2
+    try:
+        chunk = streams.reader.read(min(capacity, 1 << 20)) or b""
+        size = len(chunk)
+        if size:
+            memmove(out, chunk, size)
+        cast(read, POINTER(c_size_t))[0] = size
+        return 0
+    except BaseException as failure:  # noqa: BLE001 - raised again once C returns
+        streams.failure = failure
+        return 1
+
+
+def _write_stream(user: int, data: int, length: int) -> int:
+    streams = _STREAMS.get(user or 0)
+    if streams is None:
+        return 2
+    try:
+        streams.writer.write(string_at(data, length))
+        return 0
+    except BaseException as failure:  # noqa: BLE001 - raised again once C returns
+        streams.failure = failure
+        return 1
+
+
+_read = _ffi.kmip_read_function(_read_stream)
+_write = _ffi.kmip_write_function(_write_stream)
+
+
+class Envelope(Uncopied):
+    """Seals and opens data with a KMS key (`kmip_envelope` in C).
+
+    The context is bytes of the caller's, not stored, that must be the same
+    to open. Data that was changed, or a context or KMS key that is another,
+    raises `kmipkit.Integrity`. It opens only with its own key and those
+    given to `accept`: the identifier in the data is not trusted.
+    Synchronous only. One envelope is used by many threads at once, each
+    with its own client (a `Pool` gives them); its settings wait for the
+    calls running. With a `kmipkit_c` older than 1.1.0, making one raises
+    `NotImplementedError`.
+
+        envelope = kmipkit.Envelope(key)
+        sealed = envelope.seal(client, data, b"users.iban")
+        opened = envelope.open(client, sealed, b"users.iban")
+    """
+
+    def __init__(self, key: str) -> None:
+        """An envelope that seals with the KMS key `key` (its *Unique
+        Identifier*: an AES key, *Active*, that may *Encrypt* and *Decrypt*)
+        and opens only what it sealed."""
+        lib = _lib()
+        error = c_void_p()
+        with received(lib.kmip_envelope_new) as out:
+            check(lib.kmip_envelope_new(c_text(key, "key"), byref(out), byref(error)), error)
+            self._life = Life(taken(out), lib.kmip_envelope_free, "envelope")
+        self._finalizer = weakref.finalize(self, self._life.finalize)
+        # Calls share it; a setting has it alone.
+        self._settings = threading.Condition(threading.Lock())
+        self._calls = 0
+
+    def _set(self, call: Any) -> Envelope:
+        error = c_void_p()
+        with self._settings:
+            while self._calls:
+                self._settings.wait()
+            with self._life.call() as handle:
+                status = call(handle, error)
+        check(status, error)
+        return self
+
+    def accept(self, key: str) -> Envelope:
+        """Also opens (and rewraps) data sealed with the KMS key `key`: an
+        older one, after a rotation."""
+        encoded = c_text(key, "key")
+        return self._set(lambda h, e: _lib().kmip_envelope_accept(h, encoded, byref(e)))
+
+    def accept_any_key(self) -> Envelope:
+        """Opens data sealed with any KMS key the client may use. Off by
+        default: whoever can write sealed data then chooses the key it is
+        opened with."""
+        return self._set(lambda h, e: _lib().kmip_envelope_accept_any_key(h, byref(e)))
+
+    def segment_size(self, size: int) -> Envelope:
+        """The size of the segments it seals, 16 bytes to 16 MiB; 64 KiB by
+        default."""
+        return self._set(lambda h, e: _lib().kmip_envelope_set_segment_size(h, size, byref(e)))
+
+    def reuse_data_key(self, messages: int, seconds: float) -> Envelope:
+        """Seals up to `messages` messages with one data key, within
+        `seconds`. Off by default; zero for either turns it off."""
+        ms = _milliseconds(seconds)
+        return self._set(
+            lambda h, e: _lib().kmip_envelope_set_reuse_data_key(h, messages, ms, byref(e))
+        )
+
+    def cache_data_keys(self, entries: int, seconds: float) -> Envelope:
+        """Keeps up to `entries` data keys the KMS opened, each for at most
+        `seconds`. Off by default; zero for either turns it off."""
+        ms = _milliseconds(seconds)
+        return self._set(
+            lambda h, e: _lib().kmip_envelope_set_cache_data_keys(h, entries, ms, byref(e))
+        )
+
+    def _call(self, client: Client, call: Any) -> None:
+        if not isinstance(client, Client):
+            raise TypeError(f"expected a Client, not {type(client).__name__}")
+        error = c_void_p()
+        with self._settings:
+            self._calls += 1
+        try:
+            with self._life.call() as handle, client._life.call() as c:
+                status = call(handle, c, error)
+        finally:
+            with self._settings:
+                self._calls -= 1
+                self._settings.notify_all()
+        check(status, error)
+
+    def seal(
+        self,
+        client: Client,
+        data: bytes | bytearray | memoryview,
+        context: bytes | bytearray | memoryview,
+    ) -> bytes:
+        """Seals `data`, bound to `context`, with one *Encrypt* of `client`."""
+        d, dl = buffer(data, "data")
+        c, cl = _context(context)
+        out = _new_buffer()
+        try:
+            self._call(
+                client,
+                lambda h, cl_, e: _lib().kmip_envelope_seal(
+                    h, cl_, d, dl, c, cl, byref(out), byref(e)
+                ),
+            )
+            return string_at(out.data, out.len) if out.data else b""
+        finally:
+            memset(d, 0, dl)
+            _library.lib().kmip_buffer_free(byref(out))
+
+    def open(
+        self,
+        client: Client,
+        sealed: bytes | bytearray | memoryview,
+        context: bytes | bytearray | memoryview,
+    ) -> bytearray:
+        """Opens `sealed`, which must have been sealed with `context`, with
+        one *Decrypt* (none if its data key is in the cache). The bytearray
+        returned is the caller's to erase. Raises `Integrity` if the data was
+        changed, or the context or the key is another."""
+        s, sl = buffer(sealed, "sealed")
+        c, cl = _context(context)
+        out = _new_buffer()
+        try:
+            self._call(
+                client,
+                lambda h, cl_, e: _lib().kmip_envelope_open(
+                    h, cl_, s, sl, c, cl, byref(out), byref(e)
+                ),
+            )
+            # Copied straight into the bytearray: a bytes on the way could not be erased.
+            opened = bytearray(out.len)
+            if out.len:
+                memmove((c_char * out.len).from_buffer(opened), out.data, out.len)
+            return opened
+        finally:
+            if out.data:
+                memset(out.data, 0, out.len)
+            _library.lib().kmip_buffer_free(byref(out))
+
+    def rewrap(self, client: Client, sealed: bytes | bytearray | memoryview, new_key: str) -> bytes:
+        """The same sealed data for the KMS key `new_key`: only its key part
+        changes, the data is copied, and the context is not needed. Its key
+        must be one this envelope accepts."""
+        s, sl = buffer(sealed, "sealed")
+        key = c_text(new_key, "new_key")
+        out = _new_buffer()
+        try:
+            self._call(
+                client,
+                lambda h, cl_, e: _lib().kmip_envelope_rewrap(
+                    h, cl_, s, sl, key, byref(out), byref(e)
+                ),
+            )
+            return string_at(out.data, out.len) if out.data else b""
+        finally:
+            _library.lib().kmip_buffer_free(byref(out))
+
+    def _stream(
+        self,
+        client: Client,
+        reader: Reader,
+        writer: Writer,
+        context: bytes | bytearray | memoryview,
+        seal: bool,
+    ) -> None:
+        c, cl = _context(context)
+        streams = _Streams(reader, writer)
+        with _STREAMS_LOCK:
+            user = id(streams)
+            _STREAMS[user] = streams
+        try:
+            name = "kmip_envelope_seal_stream" if seal else "kmip_envelope_open_stream"
+            try:
+                self._call(
+                    client,
+                    lambda h, cl_, e: getattr(_lib(), name)(
+                        h, cl_, _read, user, _write, user, c, cl, byref(e)
+                    ),
+                )
+            except BaseException:
+                if streams.failure is None:
+                    raise
+            if streams.failure is not None:
+                raise streams.failure
+        finally:
+            with _STREAMS_LOCK:
+                _STREAMS.pop(user, None)
+
+    def seal_stream(
+        self,
+        client: Client,
+        reader: Reader,
+        writer: Writer,
+        context: bytes | bytearray | memoryview,
+    ) -> None:
+        """Seals what `reader` gives (`read`) until its end to `writer`
+        (`write`), a segment at a time. Neither is closed. What a stream
+        raises, this raises."""
+        self._stream(client, reader, writer, context, seal=True)
+
+    def open_stream(
+        self,
+        client: Client,
+        reader: Reader,
+        writer: Writer,
+        context: bytes | bytearray | memoryview,
+    ) -> None:
+        """Opens what `reader` gives to `writer`, a segment at a time.
+        **Bytes are written to `writer` before the end is verified**: if
+        this raises, discard everything it wrote. `open_file` does that for
+        files."""
+        self._stream(client, reader, writer, context, seal=False)
+
+    def seal_file(
+        self,
+        client: Client,
+        source: str | os.PathLike[str],
+        target: str | os.PathLike[str],
+        context: bytes | bytearray | memoryview,
+    ) -> None:
+        """Seals the file `source` into the file `target`, written beside it
+        and renamed at the end: whole or not at all."""
+        self._file(client, source, target, context, seal=True)
+
+    def open_file(
+        self,
+        client: Client,
+        source: str | os.PathLike[str],
+        target: str | os.PathLike[str],
+        context: bytes | bytearray | memoryview,
+    ) -> None:
+        """Opens the file `source` into the file `target`, written to a new
+        file beside it that only its owner may read (on Unix) and renamed
+        only once the last segment is verified: a failure leaves `target` as
+        it was and removes what was written."""
+        self._file(client, source, target, context, seal=False)
+
+    def _file(
+        self,
+        client: Client,
+        source: str | os.PathLike[str],
+        target: str | os.PathLike[str],
+        context: bytes | bytearray | memoryview,
+        seal: bool,
+    ) -> None:
+        s = c_text(os.fspath(source), "source")
+        t = c_text(os.fspath(target), "target")
+        c, cl = _context(context)
+        name = "kmip_envelope_seal_file" if seal else "kmip_envelope_open_file"
+        self._call(client, lambda h, cl_, e: getattr(_lib(), name)(h, cl_, s, t, c, cl, byref(e)))
+
+    def rewrap_file(
+        self,
+        client: Client,
+        source: str | os.PathLike[str],
+        target: str | os.PathLike[str],
+        new_key: str,
+    ) -> None:
+        """`rewrap` of the file `source` into the file `target`, which may be
+        `source`: whole or not at all."""
+        s = c_text(os.fspath(source), "source")
+        t = c_text(os.fspath(target), "target")
+        key = c_text(new_key, "new_key")
+        self._call(
+            client, lambda h, cl_, e: _lib().kmip_envelope_rewrap_file(h, cl_, s, t, key, byref(e))
+        )
+
+    @staticmethod
+    def info(sealed: bytes | bytearray | memoryview) -> SealedInfo:
+        """What `sealed` says of itself, without the KMS."""
+        lib = _lib()
+        s, sl = buffer(sealed, "sealed")
+        out = c_void_p()
+        error = c_void_p()
+        check(lib.kmip_envelope_info(s, sl, byref(out), byref(error)), error)
+        return _info(out)
+
+    @staticmethod
+    def info_file(path: str | os.PathLike[str]) -> SealedInfo:
+        """What the sealed file `path` says of itself, without the KMS."""
+        lib = _lib()
+        out = c_void_p()
+        error = c_void_p()
+        check(
+            lib.kmip_envelope_info_file(c_text(os.fspath(path), "path"), byref(out), byref(error)),
+            error,
+        )
+        return _info(out)
+
+    def close(self) -> None:
+        """Frees the envelope and the data keys it kept. Waits for the calls
+        running."""
+        self._life.close()
+        if self._life.freed:
+            self._finalizer.detach()
+
+    def __enter__(self) -> Envelope:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
+def _milliseconds(seconds: float) -> int:
+    if seconds < 0:
+        raise ValueError("a time cannot be negative")
+    return int(seconds * 1000)
