@@ -95,7 +95,8 @@ used everywhere to say "this exists in these versions".
 
 ### `spec` (generated)
 One Rust enum per KMIP concept: `Tag` (414 tags), 66 enumerations such as
-`ObjectType`, `Operation` or `ResultReason`, and 4 bit-mask types such as
+`ObjectType`, `Operation` or `ResultReason` (and `Pkcs11Function`, whose
+names are PKCS#11's), and 4 bit-mask types such as
 `CryptographicUsageMask`. Every tag, value and bit knows the versions in which
 it is defined. This is the **only** place where protocol numbers appear.
 Shared behaviour lives in the hand-written traits `Enumeration` and `Mask`
@@ -229,7 +230,9 @@ HTTP library; see
 (PEM or PKCS#12), server name, cipher suites, timeout. TLS 1.2 is the minimum
 and the server's certificate and name are verified unless
 `insecure_skip_verification()` is called. Errors say which stage failed:
-`Configuration`, `Io`, `Handshake`, `Framing`, `Encoding` or `Http`.
+`Configuration`, `Io`, `Handshake`, `Framing`, `Encoding`, `DecodeText`
+(JSON or XML that is not KMIP) or `Http`; a closed listener is
+`ListenerClosed`.
 
 ### `client`
 What applications use: `Client::builder(host).tls(config).connect()`
@@ -359,7 +362,7 @@ client.encrypt(&key, data).send()
 
 | Path | Purpose |
 |---|---|
-| `crates/xtask` | The repository's tooling, run as `cargo xtask <command>`: `check` (the rules of the repository), `extract-spec` and `codegen` ([codegen.md](codegen.md)), `ffi`, `java`, `csharp`, `cpp`, `python` and `go` (the generated part of the C ABI and of each binding), `doc-examples` ([testing.md](testing.md#the-examples-of-the-documentation)), `operation-pages` (a page for each operation in each language: [testing.md](testing.md#a-page-for-each-operation)), `measured` (what the pages of the servers say each product makes, as a table of `kmipkit-agility`), `site` (the website of the documentation, from `docs/website/`: [the website](website/README.md)), `release` (the versions, tags and notes of a release: [releases.md](releases.md)) and `branches` (the branch model: [branching.md](branching.md)). |
+| `crates/xtask` | The repository's tooling, run as `cargo xtask <command>`: `check` (the rules of the repository), `extract-spec` and `codegen` ([codegen.md](codegen.md)), `ffi`, `java`, `csharp`, `cpp`, `python` and `go` (the generated part of the C ABI and of each binding), `doc-examples` ([testing.md](testing.md#the-examples-of-the-documentation)), `operation-pages` (a page for each operation in each language: [testing.md](testing.md#a-page-for-each-operation)), `server-pages` (the tables of a server's page, from the report of its verification: [adding-a-server.md](adding-a-server.md#6-write-it-down)), `measured` (what the pages of the servers say each product makes, as a table of `kmipkit-agility`), `verify` (the verification of a server in the seven languages, compared: [interop.md](interop.md#verifying-a-server-completely)), `changelog` (the packages whose code changed and whose changelog got no line: [CONTRIBUTING](../CONTRIBUTING.md#hard-rules)), `site` (the website of the documentation, from `docs/website/`: [the website](website/README.md)), `release` (the versions, tags and notes of a release: [releases.md](releases.md)) and `branches` (the branch model: [branching.md](branching.md)). |
 | `spec/` | Tables extracted from the specification (input to code generation). |
 | `vendors/` | Tables of what each vendor's product adds to KMIP, one directory per vendor ([vendors.md](vendors.md)). |
 | `profiles/` | The built-in server profiles, one YAML file per product, from which `codegen` writes their Rust ([profiles.md](profiles.md)). |

@@ -58,8 +58,9 @@ variables, reporting an error, removing an object); it is not an example.
 ### Without a KMIP server
 
 The server the tests of this repository use answers *Create*, *Register*,
-*Get*, *Get Attributes*, *Locate*, *Activate*, *Revoke*, *Destroy*, the
-four attribute operations, *Encrypt* and *Decrypt* (a XOR with the key),
+*Get*, *Get Attributes*, *Locate*, *Activate*, *Revoke*, *Deactivate*,
+*Destroy*, the four attribute operations, *Re-key*, *Re-key Key Pair*,
+*Encrypt* and *Decrypt* (a XOR with the key),
 *Discover Versions* and *Query* (without saying which product it is)
 ([how](../../../docs/testing.md#the-fake-server)). That is enough for
 `quickstart`, `connect`, `batch`, `profiles`, `pool`, `async_pool`,

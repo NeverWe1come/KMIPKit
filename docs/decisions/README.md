@@ -173,6 +173,11 @@ Not changes of a decision, but things an old record could not know:
   [0032](0032-where-an-error-comes-from-and-the-librarys-logs.md): every
   kind also has an origin, the library or the server, and every message
   starts with it; and the library now has logs, off by default.
+- [0014](0014-connections-reconnect-retry-pool.md) says the timeout is
+  never per request. One call or batch can now have its own limit for the
+  whole exchange (`Call::timeout`, `Batch::timeout`:
+  [configuration.md](../configuration.md#timeouts)); the rest is still
+  the connection's.
 - [0016](0016-verification-is-its-own-project.md) describes one
   verification program. There are seven, one per language
   ([`verifications/`](../../verifications/README.md)).

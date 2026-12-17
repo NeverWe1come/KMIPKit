@@ -1,5 +1,5 @@
 # What each operation is for and what can go wrong with it: the text that the
-# pages of the operations have in common in the five languages
+# pages of the operations have in common in the seven languages
 # (docs/<language>/operations/). `cargo xtask operation-pages` writes it into
 # them, with the fields, the versions and the links; the examples are written
 # by hand in each page. docs/adding-an-operation.md says how.

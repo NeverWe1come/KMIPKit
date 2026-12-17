@@ -9,8 +9,9 @@ as the standard says. This page is about meeting real ones:
   six tests of the library, a minute.
 - [Verifying a server completely](#verifying-a-server-completely): some
   620 checks and a report.
-- [Servers tested](#servers-tested): the record. Two so far, Cosmian KMS
-  5.30.0 and Utimaco ESKM 8.54.9 (first as 8.50.0).
+- [Servers tested](#servers-tested): the record. Three so far: Cosmian KMS
+  5.30.0, Utimaco ESKM 8.54.9 (first as 8.50.0) and the PQCToday KMIP
+  server 0.17.0.
 - [Marking code written for a server](#marking-code-written-for-a-server):
   the `INTEROP` note.
 
