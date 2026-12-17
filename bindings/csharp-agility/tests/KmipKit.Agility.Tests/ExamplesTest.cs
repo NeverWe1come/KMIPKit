@@ -101,6 +101,56 @@ public sealed class ExamplesTest
             line => Assert.StartsWith("made ", line));
     }
 
+    [Fact]
+    public void TheAsynchronousPool() => Assert.Collection(
+        Run("PolicyAsyncExample"),
+        line => Assert.Matches("^made .* as the recipe payments-dek says$", line),
+        line => Assert.Matches("^refused: .*no-des", line));
+
+    [Fact]
+    public void TheMark()
+    {
+        string[] lines = Run("PolicyTagExample");
+        Assert.Equal(3, lines.Length);
+        Assert.Matches("^policy \"payments\", version [0-9a-f]{16}, serial 1$", lines[0]);
+        string[] made = lines[1].Split(" was made under ", 2);
+        Assert.Contains(lines[0].Split(", ")[1]["version ".Length..], made[1]);
+        Assert.Contains("\"recipe\":\"payments-dek\"", made[1]);
+        // The server is shared by the tests: other keys may have the mark.
+        Assert.Matches(@"^a Locate by it finds [1-9]\d* key\(s\), " + made[0] + " among them: true$", lines[2]);
+    }
+
+    [Fact]
+    public void ThePolicyOnTheKms() => Assert.Collection(
+        Run("PolicyFromKmipExample"),
+        line => Assert.StartsWith("the store read the policy from the object ", line),
+        line => Assert.StartsWith("made ", line),
+        line => Assert.Equal("the store says of the policy: Applied", line),
+        line => Assert.Matches("^refused, as the new version says: .*ChaCha20", line));
+
+    [Fact]
+    public void TheTargeting() => Assert.Collection(
+        Run("PolicyTargetingExample"),
+        line => Assert.Equal("given: [payments]", line),
+        line => Assert.StartsWith("the store: orders Applied: fingerprint orders-", line),
+        line => Assert.Equal("given: [orders, payments]", line),
+        line => Assert.Equal("the store: orders Withdrawn: no longer given; no longer applied", line),
+        line => Assert.Equal("given: [payments]", line));
+
+    [Fact]
+    public void TheDeprecatedPolicy()
+    {
+        string[] lines = Run("PolicyDeprecateExample");
+        Assert.StartsWith("made ", lines[0]);
+        Assert.EndsWith("payments.yaml: deprecated", lines[1]);
+        Assert.Equal("the store: payments Deprecated", lines[2]);
+        Assert.Matches("^refused: .*payments-dek", lines[3]);
+        Assert.Equal("what the server knows:", lines[4]);
+        Assert.Contains(lines, line => line.Contains("\"state\": \"deprecated\""));
+        Assert.Equal("the store: payments Applied", lines[^2]);
+        Assert.Matches("^made .* again$", lines[^1]);
+    }
+
     /// <summary><paramref name="folder"/>, with the sample policy given to every program.</summary>
     private static string Central(Folder folder)
     {
