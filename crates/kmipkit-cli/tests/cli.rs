@@ -1,0 +1,572 @@
+//! The program `kmipkit` against the fake server of the tests
+//! (`crates/kmipkit/tests/fake`): each command, its errors, its `--json`
+//! shapes, the confirmations, the files it writes, the secrets it never
+//! shows, and the configuration file with the order of its settings.
+#![allow(missing_docs, dead_code, unreachable_pub)]
+
+#[path = "../../kmipkit/tests/certificates/mod.rs"]
+mod certificates;
+#[path = "../../kmipkit/tests/fake/mod.rs"]
+mod fake;
+#[path = "../../kmipkit/tests/servers/mod.rs"]
+mod servers;
+
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
+use serde_json::Value;
+
+/// A server of its own and a folder with its certificates.
+struct Lab {
+    server: servers::Server,
+    dir: PathBuf,
+}
+
+/// What a run gave: its exit status, standard output and error.
+struct Ran {
+    code: i32,
+    out: String,
+    err: String,
+}
+
+impl Ran {
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.out)
+            .unwrap_or_else(|_| panic!("not JSON: {}\n{}", self.out, self.err))
+    }
+}
+
+impl Lab {
+    fn new(name: &str) -> Lab {
+        let certificates = certificates::Certificates::new();
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("cli-{name}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("ca.pem"), certificates.authority.certificate_pem()).unwrap();
+        std::fs::write(
+            dir.join("client.pem"),
+            certificates.client.certificate_pem(),
+        )
+        .unwrap();
+        std::fs::write(dir.join("client.key"), certificates.client.key_pem()).unwrap();
+        let server = servers::serve(&certificates, 0);
+        let mut state = server.state.lock().unwrap();
+        (state.certifies, state.signs, state.authenticates) = (true, true, true);
+        drop(state);
+        Lab { server, dir }
+    }
+
+    fn path(&self, name: &str) -> String {
+        self.dir.join(name).display().to_string()
+    }
+
+    /// The command with nothing of the environment of the one who runs the
+    /// tests: no variable KMIP_..., a home of its own.
+    fn bare(&self, args: &[&str], env: &[(&str, &str)]) -> Ran {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_kmipkit"));
+        command.args(args).stdin(Stdio::null());
+        for (name, _) in std::env::vars() {
+            if name.starts_with("KMIP") || name == "XDG_CONFIG_HOME" {
+                command.env_remove(name);
+            }
+        }
+        command.env("HOME", &self.dir).env("APPDATA", &self.dir);
+        for (name, value) in env {
+            command.env(name, value);
+        }
+        let output = command.output().unwrap();
+        Ran {
+            code: output.status.code().unwrap(),
+            out: String::from_utf8_lossy(&output.stdout).into(),
+            err: String::from_utf8_lossy(&output.stderr).into(),
+        }
+    }
+
+    /// The command against this lab's server.
+    fn run(&self, args: &[&str]) -> Ran {
+        let port = self.server.port.to_string();
+        let (ca, cert, key) = (
+            self.path("ca.pem"),
+            self.path("client.pem"),
+            self.path("client.key"),
+        );
+        // Its Get Attributes answers as Cosmian KMS 5.30.0 does: the profile
+        // reads them.
+        let mut all = vec![
+            "--host",
+            "localhost",
+            "--port",
+            &port,
+            "--ca",
+            &ca,
+            "--cert",
+            &cert,
+            "--key",
+            &key,
+            "--profile",
+            "Cosmian KMS 5.30.0",
+        ];
+        all.extend_from_slice(args);
+        self.bare(&all, &[])
+    }
+
+    fn ok(&self, args: &[&str]) -> Value {
+        let ran = self.run(args);
+        assert_eq!(ran.code, 0, "{args:?}: {}{}", ran.out, ran.err);
+        ran.json()
+    }
+}
+
+#[cfg(unix)]
+fn mode(path: &str) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+#[test]
+fn help_usage_and_errors() {
+    let lab = Lab::new("help");
+    let help = lab.bare(&["--help"], &[]);
+    assert_eq!(help.code, 0);
+    assert!(help.out.contains("key create") && help.out.contains("policy rotate"));
+    let one = lab.bare(&["key", "revoke", "--help"], &[]);
+    assert!(
+        one.out.contains("example:\n  kmipkit key revoke"),
+        "{}",
+        one.out
+    );
+    for wrong in [
+        &["key", "explode"][..],
+        &["info", "--colour", "red"],
+        &["key", "show"],
+        &["inspect", "--reason", "x", "file"],
+        &["info", "--password", "hunter2"],
+        &["info", "--port"],
+        &[],
+    ] {
+        assert_eq!(lab.bare(wrong, &[]).code, 2, "{wrong:?}");
+    }
+    let json = lab.bare(&["key", "show", "--json"], &[]);
+    let error: Value = serde_json::from_str(&json.err).unwrap();
+    assert_eq!(error["error"]["kind"], "usage");
+    // No server named anywhere.
+    let none = lab.bare(&["info"], &[]);
+    assert_eq!(none.code, 2);
+    assert!(none.err.contains("--host, KMIP_HOST"), "{}", none.err);
+    // A refusal of the server: its kind and the library's message.
+    let refused = lab.run(&["key", "activate", "no-such-key", "--json"]);
+    assert_eq!(refused.code, 1);
+    let error: Value = serde_json::from_str(&refused.err).unwrap();
+    assert!(error["error"]["kind"].is_string() && error["error"]["message"].is_string());
+}
+
+#[test]
+fn info_and_completions() {
+    let lab = Lab::new("info");
+    let info = lab.ok(&["info", "--json"]);
+    assert!(
+        info["versions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "2.1")
+    );
+    assert!(
+        info["operations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "Create")
+    );
+    assert!(info.get("profile").is_some() && info.get("vendor").is_some());
+    let text = lab.run(&["info"]);
+    assert!(text.out.contains("operations:"), "{}", text.out);
+    for shell in ["bash", "zsh", "fish", "powershell"] {
+        let script = lab.bare(&["completions", shell], &[]);
+        assert_eq!(script.code, 0);
+        assert!(
+            script.out.contains("rotate") && script.out.contains("json"),
+            "{shell}"
+        );
+    }
+    assert_eq!(lab.bare(&["completions", "tcsh"], &[]).code, 2);
+}
+
+#[test]
+fn the_life_of_a_key() {
+    let lab = Lab::new("life");
+    let made = lab.ok(&[
+        "key",
+        "create",
+        "--name",
+        "life",
+        "--activate",
+        "--group",
+        "g",
+        "--json",
+    ]);
+    assert_eq!(made["activated"], true);
+    let id = made["id"].as_str().unwrap().to_string();
+    let listed = lab.ok(&["key", "list", "--name", "life", "--json"]);
+    let key = &listed["keys"][0];
+    assert_eq!(key["id"], id.as_str());
+    assert_eq!(key["state"], "Active");
+    assert_eq!(key["algorithm"], "AES");
+    assert_eq!(key["length"], 256);
+    assert_eq!(key["names"][0], "life");
+    assert!(
+        lab.ok(&["key", "show", &id, "--json"])["usage"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|u| u == "Encrypt")
+    );
+    assert!(
+        lab.run(&["key", "list", "--state", "active"])
+            .out
+            .contains(&id)
+    );
+    assert_eq!(lab.run(&["key", "list", "--state", "sleepy"]).code, 2);
+
+    // Export: a file only its owner reads, never the material on the screen.
+    let file = lab.path("life.key");
+    let exported = lab.run(&["key", "export", &id, "--out", &file]);
+    assert_eq!(exported.code, 0, "{}", exported.err);
+    let material = std::fs::read(&file).unwrap();
+    assert_eq!(material.len(), 32);
+    let hex: String = material.iter().map(|b| format!("{b:02x}")).collect();
+    assert!(!exported.out.contains(&hex) && !exported.err.contains(&hex));
+    #[cfg(unix)]
+    assert_eq!(mode(&file), 0o600);
+    assert_eq!(
+        lab.run(&["key", "export", &id, "--out", &file]).code,
+        1,
+        "it overwrote the file"
+    );
+    assert_eq!(lab.run(&["key", "export", &id]).code, 2);
+    assert_eq!(
+        lab.ok(&["key", "export", &id, "--show", "--json"])["key_hex"],
+        hex.as_str()
+    );
+    assert!(!lab.run(&["key", "show", &id]).out.contains(&hex));
+
+    // Import it again, and rotate it.
+    let imported = lab.ok(&["key", "import", &file, "--name", "again", "--json"]);
+    let again = imported["id"].as_str().unwrap();
+    assert_eq!(lab.ok(&["key", "show", again, "--json"])["length"], 256);
+    let rotated = lab.ok(&["key", "rotate", &id, "--json"]);
+    assert_eq!(rotated["replaced"], id.as_str());
+    assert!(rotated["id"].is_string());
+
+    // Revoke and destroy ask first: without a terminal, only with --yes.
+    let asked = lab.run(&["key", "revoke", &id, "--reason", "superseded"]);
+    assert_eq!(asked.code, 2);
+    assert!(
+        asked.err.contains(&format!("This revokes the key {id}")) && asked.err.contains("--yes"),
+        "{}",
+        asked.err
+    );
+    assert_eq!(lab.ok(&["key", "show", &id, "--json"])["state"], "Active");
+    assert_eq!(
+        lab.run(&["key", "revoke", &id, "--yes"]).code,
+        2,
+        "no reason"
+    );
+    assert_eq!(
+        lab.run(&["key", "revoke", &id, "--reason", "boredom", "--yes"])
+            .code,
+        2
+    );
+    lab.ok(&[
+        "key",
+        "revoke",
+        &id,
+        "--reason",
+        "superseded",
+        "--message",
+        "test",
+        "--yes",
+        "--json",
+    ]);
+    assert_eq!(lab.run(&["key", "destroy", &id]).code, 2);
+    assert_eq!(
+        lab.ok(&["key", "destroy", &id, "--yes", "--json"])["state"],
+        "Destroyed"
+    );
+    lab.ok(&["key", "activate", again, "--json"]);
+
+    // A pair: the server's answer, or its refusal as an error.
+    let pair = lab.run(&["key", "create", "--algorithm", "RSA", "--json"]);
+    match pair.code {
+        0 => assert!(pair.json()["public_key"].is_string()),
+        code => assert!(code == 1 && pair.err.contains("error"), "{}", pair.err),
+    }
+}
+
+#[test]
+fn envelope_of_files() {
+    let lab = Lab::new("envelope");
+    let key = lab.ok(&["key", "create", "--activate", "--json"])["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let other = lab.ok(&["key", "create", "--activate", "--json"])["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (plain, sealed, opened) = (
+        lab.path("plain.txt"),
+        lab.path("plain.sealed"),
+        lab.path("opened.txt"),
+    );
+    std::fs::write(&plain, "the secret plaintext").unwrap();
+    assert_eq!(
+        lab.run(&["encrypt", &plain, "--out", &sealed]).code,
+        2,
+        "no --key-id"
+    );
+    let done = lab.ok(&[
+        "encrypt",
+        &plain,
+        "--key-id",
+        &key,
+        "--out",
+        &sealed,
+        "--context",
+        "c1",
+        "--json",
+    ]);
+    assert_eq!(done["key"], key.as_str());
+    // inspect needs no server.
+    let inspected = lab.bare(&["inspect", &sealed, "--json"], &[]);
+    assert_eq!(inspected.code, 0);
+    assert_eq!(inspected.json()["key"], key.as_str());
+    assert_eq!(inspected.json()["plaintext_size"], 20);
+
+    let ran = lab.run(&["decrypt", &sealed, "--out", &opened, "--context", "c1"]);
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    assert!(!ran.out.contains("secret plaintext"));
+    assert_eq!(
+        std::fs::read_to_string(&opened).unwrap(),
+        "the secret plaintext"
+    );
+    #[cfg(unix)]
+    assert_eq!(mode(&opened), 0o600);
+    assert_eq!(
+        lab.run(&["decrypt", &sealed]).code,
+        2,
+        "plaintext to the terminal without --show"
+    );
+    assert_eq!(
+        lab.run(&["decrypt", &sealed, "--show", "--context", "c1"])
+            .out,
+        "the secret plaintext"
+    );
+    assert_eq!(
+        lab.run(&["decrypt", &sealed, "--show", "--context", "c2"])
+            .code,
+        1,
+        "another context"
+    );
+    assert_eq!(
+        lab.run(&[
+            "decrypt",
+            &sealed,
+            "--show",
+            "--context",
+            "c1",
+            "--key-id",
+            &other
+        ])
+        .code,
+        1
+    );
+
+    let rewrapped = lab.ok(&["rewrap", &sealed, "--to", &other, "--json"]);
+    assert_eq!(rewrapped["from"], key.as_str());
+    assert_eq!(
+        lab.bare(&["inspect", &sealed, "--json"], &[]).json()["key"],
+        other.as_str()
+    );
+    assert_eq!(
+        lab.run(&["decrypt", &sealed, "--show", "--context", "c1"])
+            .out,
+        "the secret plaintext"
+    );
+    assert_eq!(lab.bare(&["inspect", &plain], &[]).code, 1);
+}
+
+const POLICY: &str = "format: 1
+name: test
+recipes:
+  dek:
+    object_type: Symmetric Key
+    attributes:
+      Cryptographic Algorithm: AES
+      Cryptographic Length: 256
+      Cryptographic Usage Mask: [Encrypt, Decrypt]
+rules:
+  - rule: aes-256
+    operations: [Create, Register]
+    object_types: [Symmetric Key]
+    field: Cryptographic Length
+    allow: {at_least: 256}
+";
+
+#[test]
+fn policies() {
+    let lab = Lab::new("policy");
+    let policy = lab.path("test.yaml");
+    std::fs::write(&policy, POLICY).unwrap();
+    let valid = lab.bare(&["policy", "validate", &policy, "--json"], &[]);
+    assert_eq!(valid.code, 0, "{}", valid.err);
+    assert_eq!(valid.json()["valid"], true);
+    let wrong = lab.path("wrong.yaml");
+    std::fs::write(&wrong, POLICY.replace("at_least: 256", "at_most: x")).unwrap();
+    let found = lab.bare(&["policy", "validate", &wrong, "--json"], &[]);
+    assert_eq!(found.code, 3);
+    assert!(
+        found.json()["problems"][0]["line"].as_u64().unwrap() > 0,
+        "{}",
+        found.out
+    );
+    let folder = lab.path("folder");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(lab.dir.join("folder/test.yaml"), POLICY).unwrap();
+    let ran = lab.bare(&["policy", "validate", &folder], &[]);
+    assert_eq!(ran.code, 0, "{}{}", ran.out, ran.err);
+
+    // What the tool makes follows --policy.
+    let small = lab.run(&["key", "create", "--length", "128", "--policy", &policy]);
+    assert_eq!(small.code, 1);
+    assert!(small.err.contains("aes-256"), "{}", small.err);
+    let by_recipe = lab.ok(&[
+        "key",
+        "create",
+        "--policy",
+        &folder,
+        "--recipe",
+        "dek",
+        "--name",
+        "dek1",
+        "--activate",
+        "--json",
+    ]);
+    assert!(by_recipe["id"].is_string());
+    assert_eq!(
+        lab.run(&["key", "create", "--recipe", "dek", "--name", "x"])
+            .code,
+        2,
+        "--recipe without --policy"
+    );
+
+    let checked = lab.run(&["policy", "check", &policy, "--json"]);
+    assert!(checked.code == 0 || checked.code == 3, "{}", checked.err);
+    assert_eq!(checked.json()["policies"][0]["policy"], "test");
+
+    let clean = lab.ok(&["policy", "inventory", &policy, "--json"]);
+    assert_eq!(clean["broken"], false);
+    assert!(
+        clean["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|key| key["names"][0] == "dek1")
+    );
+    lab.ok(&[
+        "key", "create", "--length", "128", "--name", "weak", "--json",
+    ]);
+    let broken = lab.run(&["policy", "inventory", &policy, "--json"]);
+    assert_eq!(broken.code, 3, "{}", broken.err);
+    let keys = broken.json()["keys"].as_array().unwrap().clone();
+    let weak = keys.iter().find(|key| key["names"][0] == "weak").unwrap();
+    assert_eq!(weak["today"], "refused");
+
+    let due = lab.ok(&["policy", "rotate", &policy, "--dry-run", "--json"]);
+    assert!(due["due"].is_array() && due["rotated"] == serde_json::json!([]));
+}
+
+#[test]
+fn configuration_file_and_precedence() {
+    let lab = Lab::new("config");
+    let port = lab.server.port.to_string();
+    let folder = lab.dir.join(if cfg!(windows) {
+        "kmipkit"
+    } else {
+        ".config/kmipkit"
+    });
+    std::fs::create_dir_all(&folder).unwrap();
+    let config = format!(
+        "default: lab\nservers:\n  lab:\n    host: localhost\n    port: 1\n    ca: {}\n    cert: {}\n    key: {}\n  other:\n    host: elsewhere.invalid\n",
+        lab.path("ca.pem"),
+        lab.path("client.pem"),
+        lab.path("client.key")
+    );
+    std::fs::write(folder.join("config.yaml"), config).unwrap();
+    // The file alone: its port is wrong, and the hint says what to check.
+    let failed = lab.bare(&["config", "check", "--json"], &[]);
+    assert_eq!(failed.code, 1);
+    let report = failed.json();
+    assert_eq!(report["ok"], false);
+    assert_eq!(report["settings"]["port"]["from"], "file");
+    assert!(
+        report["error"]["hint"].as_str().unwrap().contains("--port"),
+        "{report}"
+    );
+    // A variable wins over the file, and a flag over the variable.
+    let fixed = lab.bare(&["config", "check", "--json"], &[("KMIP_PORT", &port)]);
+    assert_eq!(fixed.code, 0, "{}", fixed.out);
+    assert_eq!(fixed.json()["settings"]["port"]["from"], "variable");
+    assert_eq!(fixed.json()["settings"]["host"]["from"], "file");
+    let flag = lab.bare(
+        &["config", "check", "--port", "1", "--json"],
+        &[("KMIP_PORT", &port)],
+    );
+    assert_eq!(flag.json()["settings"]["port"]["from"], "flag");
+    assert_eq!(flag.code, 1);
+    // --server, and a server the file does not have.
+    let other = lab.bare(&["config", "check", "--server", "other", "--json"], &[]);
+    assert_eq!(
+        other.json()["settings"]["host"]["value"],
+        "elsewhere.invalid"
+    );
+    assert_eq!(lab.bare(&["info", "--server", "nowhere"], &[]).code, 1);
+
+    // A password: never in the file, never shown, from a file only its owner reads.
+    std::fs::write(
+        lab.dir.join("bad.yaml"),
+        "servers:\n  a:\n    password: hunter2\n",
+    )
+    .unwrap();
+    let refused = lab.bare(&["info", "--config", &lab.path("bad.yaml")], &[]);
+    assert_eq!(refused.code, 1);
+    assert!(
+        refused.err.contains("line 3") && !refused.err.contains("hunter2"),
+        "{}",
+        refused.err
+    );
+    let shown = lab.bare(
+        &["config", "check", "--username", "ana"],
+        &[("KMIP_PORT", &port), ("KMIP_PASSWORD", "hunter2")],
+    );
+    assert!(!shown.out.contains("hunter2") && !shown.err.contains("hunter2"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let secret = lab.path("password");
+        std::fs::write(&secret, "hunter2\n").unwrap();
+        std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let open = lab.bare(
+            &["info", "--username", "ana", "--password-file", &secret],
+            &[("KMIP_PORT", &port)],
+        );
+        assert_eq!(open.code, 1);
+        assert!(open.err.contains("chmod 600"), "{}", open.err);
+        std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let closed = lab.bare(
+            &["info", "--username", "ana", "--password-file", &secret],
+            &[("KMIP_PORT", &port)],
+        );
+        assert!(!closed.err.contains("chmod"), "{}", closed.err);
+    }
+}

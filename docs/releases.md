@@ -12,9 +12,9 @@ library handles the versions *of KMIP* is another page:
 
 | | Today |
 |---|---|
-| Versions | Each published package has its own. Today the crates `kmipkit` and `kmipkit-agility` are `1.0.1` and the others `1.0.0`, the first stable version. |
+| Versions | Each published package has its own. Today the crates `kmipkit` and `kmipkit-agility` are `1.0.1` and the others `1.0.0`, the first stable version; the [command line](cli.md), `kmipkit-cli`, starts at `1.1.0`, not released yet. |
 | Releases | Built by CI ([`release.yml`](../.github/workflows/release.yml)). Rust, C, Java, Python and Go have 0.1.0, 0.2.0, 0.3.0, 0.4.0 and 1.0.0, and Rust 1.0.1; the [profile probe](probe.md) has 0.1.0, 0.2.0 and 1.0.0; C#, C++ and [crypto-agility](agility.md) in each language start at 1.0.0 (its crate has 1.0.1). The first release of a package is started by hand; the later ones start by themselves from their release commit. |
-| Registries | Published with each release: the crates [`kmipkit`](https://crates.io/crates/kmipkit), [`kmipkit-probe`](https://crates.io/crates/kmipkit-probe) and `kmipkit-agility` on crates.io; `io.github.kmipkit:kmipkit` and `kmipkit-agility` on Maven Central; `KmipKit` and `KmipKit.Agility` on NuGet; [`kmipkit`](https://pypi.org/project/kmipkit/) and `kmipkit-agility` on PyPI. The Go modules are fetched by their tags; the C libraries and the C++ sources are the archives of their GitHub releases (of the C library, [`c-v1.0.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v1.0.0)). |
+| Registries | Published with each release: the crates [`kmipkit`](https://crates.io/crates/kmipkit), [`kmipkit-probe`](https://crates.io/crates/kmipkit-probe), `kmipkit-agility` and, from its first release, `kmipkit-cli` on crates.io; `io.github.kmipkit:kmipkit` and `kmipkit-agility` on Maven Central; `KmipKit` and `KmipKit.Agility` on NuGet; [`kmipkit`](https://pypi.org/project/kmipkit/) and `kmipkit-agility` on PyPI. The Go modules are fetched by their tags; the C libraries and the C++ sources are the archives of their GitHub releases (of the C library, [`c-v1.0.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v1.0.0)). |
 | Changelogs | One per package: a section per release, and what is not released yet under *Unreleased*. |
 | ABI of the C libraries | `1` (`KMIP_ABI_VERSION`), the same since 0.1.0; that of crypto-agility, `1` (`KMIP_AGILITY_ABI_VERSION`). |
 
@@ -37,6 +37,7 @@ library handles the versions *of KMIP* is another page:
 | `cpp-agility` | The C++20 package `kmipkit-agility-cpp`: CMake source archive | [`bindings/cpp-agility/CMakeLists.txt`](../bindings/cpp-agility/CMakeLists.txt) | `cpp-agility-vX.Y.Z` | [CHANGELOG](../bindings/cpp-agility/CHANGELOG.md) |
 | `python-agility` | The package `kmipkit-agility` | [`bindings/python-agility/pyproject.toml`](../bindings/python-agility/pyproject.toml) | `python-agility-vX.Y.Z` | [CHANGELOG](../bindings/python-agility/CHANGELOG.md) |
 | `go-agility` | The module `github.com/garaguv/KMIPKit/bindings/go-agility` | [`bindings/go-agility/version.go`](../bindings/go-agility/version.go) (`ModuleVersion`) | `bindings/go-agility/vX.Y.Z` | [CHANGELOG](../bindings/go-agility/CHANGELOG.md) |
+| `cli` | The [command line](cli.md): the crate `kmipkit-cli` and the program `kmipkit` (from 1.1.0 on; not released yet) | [`crates/kmipkit-cli/Cargo.toml`](../crates/kmipkit-cli/Cargo.toml) | `cli-vX.Y.Z` | [CHANGELOG](../crates/kmipkit-cli/CHANGELOG.md) |
 
 The Go tag has the module's directory in front because Go requires it of a
 module that is not at the root of its repository:
@@ -62,6 +63,7 @@ ask for the version next to it.
 | Package | Asks for | Where |
 |---|---|---|
 | `probe`, `rust-agility` | `kmipkit`, that version or a newer compatible one | `kmipkit = { ..., version = "X.Y.Z"` in its `Cargo.toml` |
+| `cli` | `kmipkit` and `kmipkit-agility`, those versions or newer compatible ones | `kmipkit = { ..., version = "X.Y.Z"` and `kmipkit-agility = { ..., version = "X.Y.Z"` in its `Cargo.toml` |
 | `java-agility` | `io.github.kmipkit:kmipkit` X.Y.Z | Its `pom.xml` (and `verifications/java/pom.xml`) |
 | `csharp-agility` | `KmipKit`, exactly that version, whose internals it uses | Nothing to write: `dotnet pack` takes it from the project of `KmipKit` |
 | `cpp-agility` | `kmipkit-cpp`, that version or a newer compatible one | `KMIPKIT_CPP_NEEDED` in its `CMakeLists.txt` |
@@ -72,7 +74,7 @@ ask for the version next to it.
 `cargo xtask check` holds each of them to the version in this repository, and
 the release workflow does not release a package of crypto-agility, or the
 probe, before that version of the package of the core has its tag, or in the same run, where the
-core's goes first.
+core's goes first; nor `cli` before `rust-agility` (which comes after `rust`).
 
 ## What a version number says
 
@@ -251,9 +253,10 @@ SHA-256, as are `wheel` and `auditwheel`
 | `java-agility`, `csharp-agility`, `cpp-agility` | As `java`, `csharp` and `cpp`: `kmipkit-agility-X.Y.Z.jar` and the rest, `KmipKit.Agility.X.Y.Z.nupkg`, `kmipkit-agility-cpp-X.Y.Z.tar.gz`. From 1.1.0 on the jar and the nupkg carry `kmipkit_agility_c` as those of the core carry `kmipkit_c`, with the SBOMs of `c-agility`; the C++ sources need both C libraries. |
 | `python-agility` | The sdist and the five wheels, `kmipkit_agility-X.Y.Z...`, each with `kmipkit_agility_c` in `kmipkit_agility/_lib/`; the SBOM of that library. The `kmipkit` it brings has the other. |
 | `go-agility` | The tag and the notes, as `go`. |
+| `cli` | As `probe`: one archive per platform with the program `kmipkit`, `kmipkit-cli-X.Y.Z-<platform>.tar.gz` (`.zip` on Windows), its `README.md`, `CHANGELOG.md` and `LICENSE`; `kmipkit-cli-X.Y.Z.crate`; two SBOMs. Each program is tried before it is packed: `--help`, `policy validate` of a sample, `completions bash`. |
 
-The platforms of the C libraries, of the wheels and of the program
-`kmipkit-probe`, which the same jobs build:
+The platforms of the C libraries, of the wheels and of the programs
+`kmipkit-probe` and `kmipkit`, which the same jobs build:
 
 | Platform | Built on | Runs on | Wheel tag |
 |---|---|---|---|
@@ -534,6 +537,32 @@ stops. Then, in this order:
 
 From then on they are released as the others are.
 
+### The first release of the command line
+
+`kmipkit-cli` 1.1.0 needs the `kmipkit` and `kmipkit-agility` of its commit.
+Released alone, its crate is compiled against those of crates.io, so they
+come first, or in the same run:
+
+1. The release commit: `crates/kmipkit-cli/CHANGELOG.md` gets
+   `## [1.1.0] - YYYY-MM-DD`, and its `Cargo.toml` asks for the versions of
+   `kmipkit` and `kmipkit-agility` of that commit (`cargo xtask check` holds
+   it).
+2. Once `rust` and `rust-agility` at those versions are released and on
+   crates.io, the maintainer starts the first release by hand:
+   `gh workflow run release.yml --ref main -f package=cli -f publish=true`.
+   It builds the five programs, tries them, makes the tag `cli-v1.1.0` and
+   the GitHub release.
+3. The first publish to crates.io, with a token, as that of
+   `kmipkit-agility` ([above](#the-first-release-of-crypto-agility), step 5):
+   a token of the scope `publish-new` and the pattern `kmipkit-cli` as the
+   secret `CARGO_REGISTRY_TOKEN` of the environment `crates-io`, then
+   `gh workflow run release.yml --ref main -f package=crates -f publish=true`;
+   approve `crates-io`, then delete the secret and revoke the token.
+4. On crates.io, trusted publishing for `kmipkit-cli`, with the same values
+   as for `kmipkit` ([below](#cratesio)).
+
+From then on `cli` is released as the others are.
+
 ## Registries
 
 When a package is released, the release workflow publishes it to its
@@ -549,6 +578,7 @@ described below ([what is set up](#what-is-set-up)). The reasons are in [decisio
 | `csharp` | NuGet | [`KmipKit`](https://www.nuget.org/packages/KmipKit) | `nuget` | `nuget` | NuGet's trusted publishing: no secret ([NuGet](#nuget)) |
 | `probe` | crates.io | [`kmipkit-probe`](https://crates.io/crates/kmipkit-probe) | `crates-io` | `crates-io` | As `rust`; the first publish was by hand ([how](#the-first-release-of-the-probe)) |
 | `rust-agility` | crates.io | `kmipkit-agility` | `crates-io` | `crates-io` | As `rust`; the first publish is with a token ([how](#the-first-release-of-crypto-agility)) |
+| `cli` | crates.io | `kmipkit-cli` | `crates-io` | `crates-io` | As `rust`; the first publish is with a token ([how](#the-first-release-of-the-command-line)) |
 | `python-agility` | PyPI | `kmipkit-agility` | `pypi` | `pypi` | As `python` |
 | `java-agility` | Maven Central | `io.github.kmipkit:kmipkit-agility` | `maven-central` | `maven-central` | As `java` |
 | `csharp-agility` | NuGet | `KmipKit.Agility` | `nuget` | `nuget` | As `csharp` |
@@ -566,8 +596,8 @@ anywhere (cargo takes no `.crate` file from a URL).
 
 ```mermaid
 flowchart LR
-  build["build: rust, c, java, csharp, cpp, python, each with its -agility, and probe"] --> publish["publish: tags, GitHub releases"]
-  publish -->|rust, probe or rust-agility released| crates["crates-io"]
+  build["build: rust, c, java, csharp, cpp, python, each with its -agility, probe and cli"] --> publish["publish: tags, GitHub releases"]
+  publish -->|rust, probe, rust-agility or cli released| crates["crates-io"]
   publish -->|python released| pypi["pypi"]
   publish -->|java released| maven["maven-central"]
   publish -->|csharp released| nuget["nuget"]
@@ -635,7 +665,7 @@ As last checked, on 2026-12-17, before the release of 1.0.0:
 
 | Registry | Done | Still to do |
 |---|---|---|
-| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) with no secret; the trusted publisher of `kmipkit`, `kmipkit-probe` and `kmipkit-agility` (`garaguv/KMIPKit`, `release.yml`, environment `crates-io`); `kmipkit` 0.1.0 to 0.4.0 published (0.1.0 to 0.3.0 with a token, deleted and revoked on 2026-12-11; 0.4.0 by trusted publishing); `kmipkit-probe` 0.1.0 (by hand) and 0.2.0 (trusted publishing). The first two trusted publishers were made again with the owner `garaguv` on 2026-12-17; that day the three went out at 1.0.0, `kmipkit-agility` with a token, deleted from GitHub after. | Nothing. |
+| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) with no secret; the trusted publisher of `kmipkit`, `kmipkit-probe` and `kmipkit-agility` (`garaguv/KMIPKit`, `release.yml`, environment `crates-io`); `kmipkit` 0.1.0 to 0.4.0 published (0.1.0 to 0.3.0 with a token, deleted and revoked on 2026-12-11; 0.4.0 by trusted publishing); `kmipkit-probe` 0.1.0 (by hand) and 0.2.0 (trusted publishing). The first two trusted publishers were made again with the owner `garaguv` on 2026-12-17; that day the three went out at 1.0.0, `kmipkit-agility` with a token, deleted from GitHub after. `kmipkit-cli`: not published yet; its first publish is with a token ([how](#the-first-release-of-the-command-line)). | The token of `kmipkit-cli`'s first publish, then its trusted publisher. |
 | PyPI | The trusted publisher of `kmipkit` and that of `kmipkit-agility`, a pending one until its first upload (`garaguv/KMIPKit`, `release.yml`, environment `pypi`; both of 2026-12-17); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`); `kmipkit` 0.1.0 to 1.0.0 and `kmipkit-agility` 1.0.0 published (each a sdist and five wheels). | Nothing. |
 | Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central), found on keyserver.ubuntu.com on 2026-12-10; the namespace `io.github.kmipkit`, *Verified* through the GitHub organisation `KMIPKit`; `io.github.kmipkit:kmipkit` 0.1.0 to 1.0.0 and `kmipkit-agility` 1.0.0 uploaded and validated, published by Central. | Nothing. |
 | NuGet | The environment `nuget` (approval; `main`, `release/*`, `hotfix/*`), with no secret; the account on nuget.org and its trusted publishing policy (`garaguv/KMIPKit`, `release.yml`, environment `nuget`; of 2026-12-17); the variable `NUGET_USER`; `KmipKit` and `KmipKit.Agility` 1.0.0 pushed. | Nothing. |
@@ -646,8 +676,9 @@ deleted ([what GitHub enforces](branching.md#what-github-enforces)).
 
 ### crates.io
 
-One job publishes the three crates, `kmipkit` first and then `kmipkit-probe`
-and `kmipkit-agility`, which need it: those that the run released. A crate that
+One job publishes the four crates, `kmipkit` first, then `kmipkit-probe`
+and `kmipkit-agility`, which need it, and `kmipkit-cli`, which needs the
+first and the third: those that the run released. A crate that
 crates.io does not have at all is published only with a token in the
 environment (below); without one, the job says so and goes on.
 
@@ -669,7 +700,7 @@ publishes nothing and its summary says to start
 gh workflow run release.yml --ref main -f package=crates -f publish=true
 ```
 
-That run takes `kmipkit`, `kmipkit-probe` and `kmipkit-agility` as they are tagged, each from
+That run takes `kmipkit`, `kmipkit-probe`, `kmipkit-agility` and `kmipkit-cli` as they are tagged, each from
 the commit of its tag, whatever `main` has since. It builds nothing else, makes
 no tag or GitHub release (a tag without its release is an error), and publishes
 what crates.io has not got, after the same approval.

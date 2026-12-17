@@ -1,0 +1,25 @@
+# Changelog: `kmipkit-cli`
+
+All notable changes to the crate `kmipkit-cli` (`crates/kmipkit-cli`), whose
+program is `kmipkit`, are written here. The format is
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
+follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) by
+compatibility: of the program, its options, its exit status and the shapes of
+its `--json`, which scripts depend on.
+
+A change to the crate adds a line under **Unreleased** in the same commit.
+
+## [Unreleased]
+
+The first release will be 1.1.0.
+
+### Added
+
+- The program `kmipkit`, for administrators and scripts (docs/cli.md):
+  `info`, `config check`, `key create|list|show|activate|revoke|destroy|rotate|export|import`,
+  `encrypt`, `decrypt`, `rewrap` and `inspect` of files with envelope
+  encryption, `policy validate|check|inventory|rotate` and `--policy` on every
+  command, and `completions`. The connection from flags, `KMIP_...` variables
+  and a configuration file of named servers, in that order; a password only
+  from `KMIP_PASSWORD`, a file only its owner reads, or asked without echo.
+  Output for people or `--json`; exit status 0, 1, 2 or 3.

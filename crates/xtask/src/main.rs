@@ -241,6 +241,7 @@ fn check() -> ExitCode {
         "crates/kmipkit/src",
         "crates/kmipkit-agility/src",
         "crates/kmipkit-probe/src",
+        "crates/kmipkit-cli/src",
     ] {
         let src = root.join(source);
         match hardcoded_tags::scan_dir(&src) {

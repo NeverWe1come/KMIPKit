@@ -47,6 +47,10 @@ const PACKAGES: &[Package] = &[
         ships: |path| path.starts_with("crates/kmipkit-probe/src/"),
     },
     Package {
+        changelog: "crates/kmipkit-cli/CHANGELOG.md",
+        ships: |path| path.starts_with("crates/kmipkit-cli/src/"),
+    },
+    Package {
         changelog: "bindings/cpp/CHANGELOG.md",
         ships: |path| {
             path.starts_with("bindings/cpp/include/")

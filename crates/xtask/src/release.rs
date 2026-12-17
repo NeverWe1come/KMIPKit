@@ -59,7 +59,7 @@ enum Source {
 }
 
 /// The published packages, in the order they are released.
-pub const PACKAGES: [Package; 15] = [
+pub const PACKAGES: [Package; 16] = [
     Package {
         name: "rust",
         tag_prefix: "rust-v",
@@ -156,6 +156,13 @@ pub const PACKAGES: [Package; 15] = [
         changelog: "bindings/go-agility/CHANGELOG.md",
         source: Source::Line("bindings/go-agility/version.go", "const ModuleVersion = "),
     },
+    // The command line: after `rust` and `rust-agility`, whose crates it needs.
+    Package {
+        name: "cli",
+        tag_prefix: "cli-v",
+        changelog: "crates/kmipkit-cli/CHANGELOG.md",
+        source: Source::Toml("crates/kmipkit-cli/Cargo.toml", "[package]"),
+    },
 ];
 
 /// What the manifest of a crate says before the version of `kmipkit` it
@@ -169,7 +176,7 @@ const GO_NEEDS: &str = "github.com/garaguv/KMIPKit/bindings/go v";
 /// own, and what the packages written against it ask for. With an older
 /// number, what is published would accept a core that lacks what the
 /// package uses. (C# and the C library take it from the core's own file.)
-const ALSO: [(&str, &str, &str); 13] = [
+const ALSO: [(&str, &str, &str); 15] = [
     ("rust", "crates/kmipkit-probe/Cargo.toml", CRATE_NEEDS),
     ("rust", "crates/kmipkit-agility/Cargo.toml", CRATE_NEEDS),
     (
@@ -216,6 +223,12 @@ const ALSO: [(&str, &str, &str); 13] = [
         "c-agility",
         "bindings/cpp-agility/CMakeLists.txt",
         "set(KMIPKIT_AGILITY_C_RELEASE ",
+    ),
+    ("rust", "crates/kmipkit-cli/Cargo.toml", CRATE_NEEDS),
+    (
+        "rust-agility",
+        "crates/kmipkit-cli/Cargo.toml",
+        "kmipkit-agility = { path = \"../kmipkit-agility\", version = ",
     ),
 ];
 
@@ -562,6 +575,14 @@ fn install(package: &str, version: &str, repo: &str) -> Install {
             )),
             guide: "docs/probe.md#installing-it",
         },
+        "cli" => Install {
+            language: "The command line",
+            registry: Some((
+                "crates.io",
+                format!("https://crates.io/crates/kmipkit-cli/{version}"),
+            )),
+            guide: "docs/cli.md#install",
+        },
         "rust-agility" => Install {
             language: "Rust, crypto-agility",
             registry: Some((
@@ -763,6 +784,13 @@ fn head(
              headers:\n\n```bash\ncargo install --locked kmipkit-probe@{version}\n```\n\n\
              The same command comes with KMIPKit in Python, Java and Go.\n"
         )),
+        "cli" => out.push_str(&format!(
+            "Download the program `kmipkit` of your platform below, \
+             `kmipkit-cli-{version}-<platform>.tar.gz` (`linux-x86_64`, `linux-aarch64`, \
+             `macos-arm64`, `macos-x86_64`) or `kmipkit-cli-{version}-windows-x86_64.zip`, \
+             and run it from anywhere. Or, with Rust 1.94 or later and OpenSSL 3 with its \
+             headers:\n\n```bash\ncargo install --locked kmipkit-cli@{version}\n```\n"
+        )),
         "rust-agility" => out.push_str(&format!(
             "```bash\ncargo add kmipkit-agility@{version}\n```\n\nIt brings `kmipkit`. Needs \
              Rust 1.94 or later and OpenSSL 3 with its headers. The central server of policies \
@@ -871,9 +899,10 @@ fn tagged(root: &Path, package: &Package) -> Result<Vec<String>, String> {
 /// The copies of the repository's LICENSE that go in what is published: a
 /// package is only what is under its own directory. (The jar takes the
 /// repository's, and the archive of the C library too.)
-const LICENSES: [&str; 9] = [
+const LICENSES: [&str; 10] = [
     "crates/kmipkit/LICENSE",
     "crates/kmipkit-probe/LICENSE",
+    "crates/kmipkit-cli/LICENSE",
     "bindings/cpp/LICENSE",
     "bindings/python/LICENSE",
     "bindings/go/LICENSE",

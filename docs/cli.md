@@ -1,0 +1,417 @@
+# The command line: `kmipkit`
+
+`kmipkit` is a program that manages keys on any KMIP server from a terminal
+or a script. It makes, finds, shows, activates, revokes, destroys, rotates,
+exports and imports keys. It encrypts and decrypts files with
+[envelope encryption](envelope.md). It checks [crypto-agility](agility.md)
+policies, lists the keys that break them and rotates the keys that are due.
+Its output is text for people, or JSON for scripts (`--json`).
+
+It is the crate `kmipkit-cli`, written over the Rust library, from 1.1.0 on.
+Anything it does, a program can do with the library in any language; the
+tool is for the work an administrator or a CI job does by hand.
+
+## Install
+
+- **A program for your platform**: each GitHub release `cli-vX.Y.Z` has
+  `kmipkit-cli-X.Y.Z-<platform>.tar.gz` (`linux-x86_64`, `linux-aarch64`,
+  `macos-arm64`, `macos-x86_64`) and `kmipkit-cli-X.Y.Z-windows-x86_64.zip`.
+  Unpack it and put `kmipkit` in your `PATH`. On Linux it needs OpenSSL 3
+  (RHEL 9, Debian 12, Ubuntu 22.04 and newer have it); on macOS and Windows
+  OpenSSL is built in. How to check a download: [releases.md](releases.md).
+- **With Rust** 1.94 or later and OpenSSL 3 with its headers:
+  `cargo install --locked kmipkit-cli`.
+- **From this repository**: `cargo build --release -p kmipkit-cli`, then
+  `target/release/kmipkit`.
+
+Completion of commands and options in your shell:
+
+```bash
+kmipkit completions bash > ~/.local/share/bash-completion/completions/kmipkit
+kmipkit completions zsh  > ~/.zfunc/_kmipkit        # with bashcompinit
+kmipkit completions fish > ~/.config/fish/completions/kmipkit.fish
+kmipkit completions powershell >> $PROFILE
+```
+
+## First steps in five minutes
+
+1. Say where the server is, and check it:
+
+   ```bash
+   export KMIP_HOST=kms.example.com KMIP_CA=ca.pem KMIP_CERT=me.pem KMIP_KEY=me.key
+   kmipkit config check
+   ```
+
+   ```text
+   host: kms.example.com (variable)
+   ca: ca.pem (variable)
+   ...
+   connected.
+   server: Cosmian KMS 5.30.0 (vendor Cosmian)
+   KMIP versions: 2.1, 2.0 (this connection: 2.1)
+   operations: Create, Create Key Pair, Register, ...
+   profile: Cosmian KMS 5.30.0 (--profile "Cosmian KMS 5.30.0")
+   ```
+
+   If the server has a profile in KMIPKit, give it: `export
+   KMIP_PROFILE="Cosmian KMS 5.30.0"`. Without one the tool speaks standard
+   KMIP.
+
+2. Make a key and use it:
+
+   ```bash
+   kmipkit key create --name reports --activate
+   # 9a1d...  (Active)
+   kmipkit encrypt q4.pdf --key-id 9a1d... --out q4.pdf.sealed --context q4
+   kmipkit decrypt q4.pdf.sealed --out q4-again.pdf --context q4
+   ```
+
+3. Find it again and retire it:
+
+   ```bash
+   kmipkit key list --name reports
+   kmipkit key revoke 9a1d... --reason cessation
+   kmipkit key destroy 9a1d...
+   ```
+
+## The connection
+
+Each setting comes from, in this order: a flag, a variable, the
+configuration file. The first that says it wins.
+
+| Flag | Variable | In the file | What it is |
+|---|---|---|---|
+| `--host HOST` | `KMIP_HOST` | `host` | The server. Required. |
+| `--port PORT` | `KMIP_PORT` | `port` | Default 5696, or 9998 over HTTPS. |
+| `--ca FILE` | `KMIP_CA` | `ca` | The CA certificates (PEM) the server is verified with. Default: the system's. |
+| `--cert FILE`, `--key FILE` | `KMIP_CERT`, `KMIP_KEY` | `cert`, `key` | The client certificate and its key (PEM), together. |
+| `--server-name NAME` | `KMIP_SERVER_NAME` | `server-name` | The name the server's certificate is checked against, when it is not the host. |
+| `--kmip-version X.Y` | `KMIP_VERSION` | `kmip-version` | 2.0, 2.1 or 3.0. Default: negotiated. |
+| `--profile NAME` | `KMIP_PROFILE` | `profile` | The server's [profile](profiles.md), product and version: `"Cosmian KMS 5.30.0"`. Default: standard KMIP. |
+| `--profile-file FILE` | `KMIP_PROFILE_FILE` | `profile-file` | A [profile file](profiles/format.md) to load first; `--profile` then names it. |
+| `--transport NAME` | `KMIP_TRANSPORT` | `transport` | `ttlv-tls` (default), `ttlv-https`, `json-https` or `xml-https`. |
+| `--username NAME` | `KMIP_USERNAME` | `username` | A user name sent with every request. |
+| `--password-file FILE` | `KMIP_PASSWORD_FILE` | `password-file` | The file of its password. |
+| `--insecure` | | `insecure: true` | Do not verify the server's certificate. For tests only. |
+
+**The password** is never a flag and never in the configuration file: a flag
+is seen by every user of the machine (`ps`), and a configuration file is
+copied and shared. It comes from `KMIP_PASSWORD`, else from the password
+file, which must be readable by its owner only (`chmod 600`; the tool refuses
+it otherwise), else it is asked on the terminal without echo (on Windows the
+prompt echoes it: use the variable or the file there). Without a terminal
+and without those, no password is sent.
+
+### The configuration file
+
+`~/.config/kmipkit/config.yaml` (or `$XDG_CONFIG_HOME/kmipkit/config.yaml`;
+`%APPDATA%\kmipkit\config.yaml` on Windows), or the file `--config FILE` or
+`KMIP_CONFIG` names. It has named servers; `--server NAME` (or
+`KMIP_SERVER`) picks one, and `default:` says which when none is named.
+
+```yaml
+# ~/.config/kmipkit/config.yaml
+default: lab
+servers:
+  lab:
+    host: localhost
+    port: 5696
+    ca: ~/kms/ca.pem
+    cert: ~/kms/admin.pem
+    key: ~/kms/admin.key
+    profile: Cosmian KMS 5.30.0
+  prod:
+    host: kms.example.com
+    transport: json-https
+    username: ops
+    password-file: ~/.config/kmipkit/prod.password
+```
+
+It is the YAML subset of the profiles, and no more: `key: value` lines,
+two spaces deeper at each level, comments after `#`, values quoted or not; no
+tabs, lists or anchors. The keys are those of the table above. `~/` at the
+start of a value is the home folder. A key it does not know, or a
+`password:`, is an error with its line.
+
+### `kmipkit config check`
+
+Says where each setting came from, then connects and says what it found. On
+a failure it says what to check.
+
+```text
+$ kmipkit config check --server lab --port 1
+configuration: /home/ana/.config/kmipkit/config.yaml (server lab)
+ca: /home/ana/kms/ca.pem (file)
+host: localhost (file)
+port: 1 (flag)
+...
+not connected: (CONNECTION) KMIPKit: could not connect to localhost:1: Connection refused
+hint: check --host and --port, that the server runs, and the TLS files: --ca for its certificate, --cert and --key if it asks for a client certificate, --server-name if its certificate has another name
+```
+
+## The commands
+
+`kmipkit COMMAND --help` shows any command with its options and an example.
+Every command takes the options of the connection, `--policy`, `--json` and
+`--help`.
+
+### `kmipkit info`
+
+What the server is: the KMIP versions it speaks, its vendor and product,
+its operations and object types, and the profile KMIPKit has for it. When
+there is none for its version, it names the nearest one, to try with care.
+
+```text
+$ kmipkit info
+server: Cosmian KMS 5.30.0 (vendor Cosmian)
+KMIP versions: 2.1, 2.0 (this connection: 2.1)
+operations: Create, Create Key Pair, Register, Re-key, ...
+object types: Certificate, Symmetric Key, Public Key, Private Key, ...
+profile: Cosmian KMS 5.30.0 (--profile "Cosmian KMS 5.30.0")
+```
+
+### `kmipkit key create`
+
+Makes a key. AES 256 by default; `--algorithm RSA`, `EC`, `ECDSA`, `ECDH` or
+`DSA` make a key pair. Options: `--name NAME`, `--algorithm NAME`,
+`--length BITS` (256 for AES and EC, 3072 for RSA), `--usage LIST`
+(`encrypt`, `decrypt`, `sign`, `verify`, `wrap`, `unwrap`; default
+`encrypt,decrypt`, and `sign` for a pair, whose public key gets the other
+half: `verify`), `--group NAME` (its *Object Group*), `--activate` (a key
+is made *Pre-Active*). With `--policy` and `--recipe NAME`, the key is the
+one the policy's recipe says, named `--name`.
+
+```text
+$ kmipkit key create --name payments --activate
+3f6c...  (Active)
+$ kmipkit key create --name signer --algorithm EC --length 256
+private key 77a0... and public key 77a1... (Pre-Active)
+```
+
+### `kmipkit key list`
+
+The keys of the server (*Locate*), one line each: identifier, type,
+algorithm and length, state, names. Filters: `--name NAME`, `--state NAME`
+(`pre-active`, `active`, `deactivated`, `compromised`, `destroyed`...),
+`--algorithm NAME`, `--group NAME`; `--limit N` (default 100).
+
+```text
+$ kmipkit key list --state active --algorithm aes
+3f6c...  Symmetric Key  AES 256  Active  payments
+```
+
+### `kmipkit key show ID`
+
+The attributes of one key, as `key list` shows them, and its usage. Never
+its material.
+
+### `kmipkit key activate ID`
+
+Makes a key *Active*.
+
+### `kmipkit key revoke ID`
+
+Revokes a key. `--reason` is required: `compromise`, `superseded`,
+`cessation`, `affiliation-changed`, `privilege-withdrawn` or
+`unspecified` (any *Revocation Reason Code* of KMIP by its name).
+`--message TEXT` adds a message. It asks first (below, [Safety](#safety)).
+
+```text
+$ kmipkit key revoke 3f6c... --reason superseded
+This revokes the key 3f6c...  Symmetric Key  AES 256  Active  payments
+Type yes to go on: yes
+3f6c...: revoked (superseded)
+```
+
+### `kmipkit key destroy ID`
+
+Destroys a key. A server destroys no *Active* key: revoke it first. It asks
+first.
+
+### `kmipkit key rotate ID`
+
+Replaces a key with a new one of the same kind: *Re-key*, or *Re-key Key
+Pair* given the private key of a pair. The old key stays, to decrypt what it
+encrypted. To rotate by a policy's recipe, see `kmipkit policy rotate`.
+
+```text
+$ kmipkit key rotate 3f6c...
+3f6c... is replaced by 8b02...
+```
+
+### `kmipkit key export ID`
+
+Writes the key's material, as the server gives it (raw bytes for a
+symmetric key), to a new file that only its owner can read: `--out FILE`.
+It does not overwrite a file. To the terminal, in hexadecimal, only with
+`--show`. The server must let the key leave it.
+
+```text
+$ kmipkit key export 3f6c... --out payments.key
+3f6c...: 32 bytes written to payments.key (only you can read it)
+```
+
+### `kmipkit key import FILE`
+
+Registers a symmetric key from a file of its raw bytes: `--algorithm`
+(AES by default), `--name`, `--usage` (default `encrypt,decrypt`),
+`--activate`. Its length is that of the file.
+
+### `kmipkit encrypt FILE`
+
+Seals a file with [envelope encryption](envelope.md): the KMS key
+`--key-id ID` encrypts a data key, the data key encrypts the file here.
+`--out FILE` is written whole or not at all. `--context TEXT` binds the data
+to a text that must be given again to open it (a file name, a tenant).
+
+### `kmipkit decrypt FILE`
+
+Opens a sealed file into `--out FILE`, a new file only its owner can read,
+written only once the whole file is verified. To the terminal only with
+`--show`. With `--key-id ID` it opens only what that key sealed; without, it
+opens with the key the file names. `--context` as when it was sealed.
+
+### `kmipkit rewrap FILE`
+
+Encrypts the data key of a sealed file for another KMS key, `--to ID`,
+without decrypting the data: what to do after rotating a KMS key. In place,
+or into `--out FILE`.
+
+### `kmipkit inspect FILE`
+
+What a sealed file says of itself, without a server: the KMS key (as the
+file says it: verified only when it is opened) and its sizes.
+
+```text
+$ kmipkit inspect q4.pdf.sealed
+q4.pdf.sealed: sealed with the KMS key 9a1d... (as the file says, not yet verified)
+segments of 65536 bytes; 1048706 bytes sealed, 1048576 bytes of plaintext
+```
+
+### `kmipkit policy validate PATH`
+
+Checks a [policy](agility/policy-format.md) file, or a folder of them,
+without a server. Each problem with its file, line and column. A folder with
+a `clients.yaml` is checked as the [central server](agility/central-server.md)
+would publish it. Exit status 3 when there is a problem.
+
+```text
+$ kmipkit policy validate policies/
+policies/payments.yaml:14:17: line 14, column 17: rules[0].deny: ...
+```
+
+### `kmipkit policy check PATH`
+
+Whether the KMS can make what each recipe of the policies asks
+([Can the KMS do it](agility.md#can-the-kms-do-it)): `yes`, `no` or
+`unknown`, with why. Exit status 3 when one is not `yes`.
+
+### `kmipkit policy inventory PATH`
+
+Every key of the server against the policies
+([the inventory](agility.md#the-inventory)): under which policies it was
+made, whether they allow it today, whether it is due to rotate. Exit status
+3 when a key breaks them (a rule refuses it).
+
+```text
+$ kmipkit policy inventory policies/payments.yaml
+3f6c...  payments  made under: in-force  today: allowed  due: no
+51e2...  legacy  made under: unmarked  today: refused (Cryptographic Length 128 is not at least 256)  due: unknown
+```
+
+### `kmipkit policy rotate PATH`
+
+Rotates, by its recipe, every key that is due (its recipe's `rotate_every`
+has passed). It says which first and asks; `--dry-run` only says.
+
+```text
+$ kmipkit policy rotate policies/ --dry-run
+due: payments (3f6c...), recipe payments-dek
+```
+
+### `--policy FILE|DIR`: what the tool makes follows the policies
+
+With `--policy`, any command sends its requests through the policies,
+enforced: a `key create` the policies refuse is not sent, and fields they
+fill in are added. `key create --recipe` makes the key a recipe says.
+
+```text
+$ kmipkit key create --length 128 --policy policies/payments.yaml
+kmipkit: error (REFUSED): ... aes-256 ...
+```
+
+### `kmipkit completions SHELL`
+
+A completion script for `bash`, `zsh`, `fish` or `powershell`
+([Install](#install)).
+
+## JSON
+
+With `--json`, a command prints one JSON document on standard output, and
+an error as one on standard error. A key may be added to these shapes in a
+later version; none is removed or changed (a MAJOR version would).
+
+| Command | Shape |
+|---|---|
+| `info` | `{"versions": ["2.1", ...], "version": "2.1", "vendor", "server_name", "product_name", "server_version", "operations": [...], "object_types": [...], "profile": "Cosmian KMS 5.30.0" or null, "profile_exact": bool}` |
+| `config check` | `{"ok": bool, "settings": {"host": {"value", "from": "flag"/"variable"/"file"}, ...}, "server": (as info), "error": {"kind", "message", "hint"}}` |
+| `key create` | `{"id", "activated"}`, or for a pair `{"private_key", "public_key", "activated"}` |
+| `key list` | `{"keys": [KEY, ...]}`; a key whose attributes could not be read is `{"id", "error"}` |
+| `key show` | `KEY`: `{"id", "type", "names": [...], "state", "algorithm", "length", "usage": [...], "group"}`, null where the server does not say |
+| `key activate`, `key destroy` | `{"id", "state"}` |
+| `key revoke` | `{"id", "revoked": true}` |
+| `key rotate` | `{"replaced", "id"}`, or for a pair `{"replaced", "private_key", "public_key"}` |
+| `key export` | `{"id", "file", "bytes"}`, and `"key_hex"` with `--show` |
+| `key import` | `{"id", "activated"}` |
+| `encrypt`, `decrypt` | `{"file", "out", "key"}` |
+| `rewrap` | `{"file", "out", "from", "to"}` |
+| `inspect` | `{"file", "key", "segment_size", "header_size", "sealed_size", "plaintext_size"}` |
+| `policy validate` | `{"path", "valid", "problems": [{"file", "line", "column", "message"}]}` |
+| `policy check` | `{"policies": [...]}`: per policy the report of the crate's `KmsReport::to_json`, with `"policy"` |
+| `policy inventory` | `{"keys": [{"id", "type", "names", "state", "algorithm", "length", "made_under": "in-force"/"other"/"unmarked"/"unknown", "recipe", "today": "allowed"/"refused"/"unknown", "why", "due", "error"}], "complete", "broken"}` |
+| `policy rotate` | `{"due": [{"id", "name", "recipe"}], "rotated": [{"name", "replaced", "id", "problems"} or {"name", "replaced", "error"}]}` |
+| an error | `{"error": {"kind", "message", "hint"}}` on standard error |
+
+`kind` is the library's [kind of error](diagnostics.md) (`SERVER`,
+`CONNECTION`...), or `usage` and `failed` for the tool's own.
+
+## Exit status
+
+| Status | Meaning |
+|---|---|
+| 0 | Done. |
+| 1 | It failed: the server refused, the connection, a file. Or `not confirmed`. |
+| 2 | The command line is wrong, or a confirmation was needed and the input is not a terminal (`--yes`). Nothing was done. |
+| 3 | It ran and found something: a policy with problems (`policy validate`), a recipe the KMS cannot do (`policy check`), keys that break the policies (`policy inventory`). |
+
+## In scripts and CI
+
+```bash
+set -euo pipefail
+export KMIP_HOST=kms.internal KMIP_CA=/etc/kms/ca.pem KMIP_CERT=/run/secrets/ci.pem KMIP_KEY=/run/secrets/ci.key
+id=$(kmipkit key create --name "build-$GITHUB_RUN_ID" --activate --json | jq -r .id)
+kmipkit encrypt artifact.tar --key-id "$id" --out artifact.tar.sealed --json > /dev/null
+
+# A gate: fail the job when a key breaks the policies.
+kmipkit policy validate policies/
+kmipkit policy inventory policies/ --json > inventory.json || [ $? -ne 3 ] || { jq '.keys[] | select(.today == "refused")' inventory.json; exit 1; }
+```
+
+Without a terminal the tool never asks: a destructive command needs `--yes`,
+and a password comes from `KMIP_PASSWORD` or a password file.
+
+## Safety
+
+- **It asks before what cannot be undone**: `key revoke`, `key destroy` and
+  `policy rotate` say exactly what they will touch (each key, with its
+  names and state) and ask for `yes` on a terminal. Elsewhere they need
+  `--yes`, and without it they stop with status 2, having done nothing.
+- **No secret on the screen unless asked**: key material only with
+  `key export --show`, plaintext only with `decrypt --show`. The password is
+  never printed, nor in `config check`.
+- **Files only their owner reads**: `key export` and `decrypt` write new
+  files with mode 600 on Unix, and `key export` does not overwrite one. On
+  Windows they get the folder's permissions.
+- **No password on the command line or in the configuration file**
+  ([above](#the-connection)).
+- **No color**, so `NO_COLOR` and pipes need nothing.
