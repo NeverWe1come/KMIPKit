@@ -1,6 +1,6 @@
 # 0039. Keys by name, rotation and an inventory, as the policy says
 
-Date: 2026-12-15. Status: proposed, pending the owner's OK.
+Date: 2026-12-15. Status: accepted, merged on 2026-12-15.
 
 Phase 2 of [0036](0036-crypto-agility-a-package-of-its-own.md).
 
