@@ -82,8 +82,14 @@ Semantic Versioning, by **compatibility**, not by importance:
 | Part | Moves when | Examples |
 |---|---|---|
 | MAJOR | A program that uses the package must change: a name, a signature or a behaviour it relied on. | A method removed; a default changed. |
-| MINOR | Something is added and nothing breaks. | A new operation, a new setting, **the support of another KMIP version** (never a MAJOR by itself). |
+| MINOR | Something is added and nothing breaks. | A new operation, a new setting, **the support of another KMIP version**, if no program has to change for it. |
 | PATCH | A fix. | A wrong field read; a crash. |
+
+A new KMIP version that adds a field to a message reaches every package:
+the Rust crate, the C ABI and the bindings. In C and the bindings a program
+that does not use the field stays as it is, and that is a MINOR. In Rust, a
+program that writes a request with all its fields must add the new one to
+compile, so there it is a **MAJOR** of the crate, and only of the crate.
 
 While a package is **0.x**, a MINOR may break (as SemVer allows) and a
 PATCH never does. 1.0 is when the interface is settled.
