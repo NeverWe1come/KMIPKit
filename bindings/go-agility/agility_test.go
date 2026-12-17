@@ -287,7 +287,13 @@ func write(t *testing.T, folder, text string) {
 	if err := os.WriteFile(temporary, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(temporary, filepath.Join(folder, "payments.yaml")); err != nil {
+	// Windows refuses to replace a file while the store reads it.
+	err := os.Rename(temporary, filepath.Join(folder, "payments.yaml"))
+	for tries := 0; err != nil && tries < 100; tries++ {
+		time.Sleep(10 * time.Millisecond)
+		err = os.Rename(temporary, filepath.Join(folder, "payments.yaml"))
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 }
