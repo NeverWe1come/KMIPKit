@@ -502,6 +502,73 @@ with one altered, refused: not valid, valid
 if one is enough: not valid, valid
 ```
 
+## Rolling out a stricter policy
+
+A stricter policy is first tried in Warn mode: every request still goes
+out, and what the policy would refuse is told to a listener. Then it is
+enforced (`kmip_agility_guard_set_mode`), and the same request is refused. A policy can also be
+replaced while the program runs (`kmip_agility_guard_set_policy`), as a store does at each new
+version ([`policy_rollout.c`](../../crates/kmipkit-agility-ffi/examples/policy_rollout.c)):
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_rollout.c#rollout -->
+```c
+/* 1. Warn mode: the key is made, and the finding says what would be
+ *    refused. */
+if (kmip_agility_guard_on_finding(guard, report, NULL, &problem) != KMIP_STATUS_OK) {
+    return failed(problem);
+}
+kmip_status status = short_key(client, "warn mode", &error);
+if (status != KMIP_STATUS_OK) {
+    return common_report(status, error);
+}
+
+/* 2. Enforced: the same request is refused, and nothing is sent. */
+if (kmip_agility_guard_set_mode(guard, KMIP_AGILITY_MODE_ENFORCE, &problem) != KMIP_STATUS_OK) {
+    return failed(problem);
+}
+status = short_key(client, "the enforced policy did not refuse a 128-bit key", &error);
+if (status != KMIP_STATUS_REFUSED) {
+    return status == KMIP_STATUS_OK ? EXIT_FAILURE : common_report(status, error);
+}
+printf("enforced: refused: %s\n", kmip_error_message(error));
+kmip_error_free(error);
+error = NULL;
+
+/* 3. A new policy, put in force while the program runs: the requests
+ *    sent from now on follow it. */
+kmip_agility_policy *relaxed = NULL;
+if (kmip_agility_policy_from_yaml(RELAXED, &relaxed, &problem) != KMIP_STATUS_OK) {
+    return failed(problem);
+}
+status = kmip_agility_guard_set_policy(guard, relaxed, &problem);
+kmip_agility_policy_free(relaxed); /* the guard has its own copy */
+if (status != KMIP_STATUS_OK) {
+    return failed(problem);
+}
+status = short_key(client, "policy relaxed", &error);
+```
+
+The listener, which says of each finding whether it was applied:
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_rollout.c#report -->
+```c
+/* What the policy found: on the thread that sends the request. */
+static void report(void *user, const kmip_agility_finding *finding)
+{
+    (void)user;
+    const char *what = finding->kind == KMIP_AGILITY_FINDING_REFUSED  ? "refused"
+                       : finding->kind == KMIP_AGILITY_FINDING_WARNED ? "warned"
+                       : finding->kind == KMIP_AGILITY_FINDING_FILLED ? "filled in"
+                                                                       : "found";
+    printf("policy %s, rule %s: %s%s: %s\n", finding->policy, finding->rule, what,
+           finding->enforced ? "" : " (would be, once enforced)", finding->message);
+}
+```
+
+Warn mode is the program's own setting. A rule that says `warn` in the
+policy reports in every program that has it
+([the two ways, as samples](../agility/samples/rollout/1-warn.yaml)).
+
 ## Reporting what the policy found
 
 A listener sees every finding, in Enforce mode and in Warn mode, where

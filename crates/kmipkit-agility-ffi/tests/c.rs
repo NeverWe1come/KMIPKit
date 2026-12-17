@@ -400,6 +400,36 @@ fn the_example_of_a_policy_runs() {
     );
 }
 
+/// `examples/policy_rollout.c`: a stricter policy in warn mode, enforced,
+/// and replaced.
+#[test]
+fn the_example_of_a_rollout_runs() {
+    let printed = run_example("policy_rollout");
+    let lines: Vec<&str> = printed.lines().collect();
+    let refused = "Cryptographic Length 128 is not allowed (allowed: at least 256): 128-bit keys are being retired";
+    assert_eq!(lines.len(), 6, "{printed}");
+    assert_eq!(
+        lines[0],
+        format!("policy strict, rule aes-256: refused (would be, once enforced): {refused}")
+    );
+    assert!(lines[1].starts_with("warn mode: made "), "{printed}");
+    assert_eq!(
+        lines[2],
+        format!("policy strict, rule aes-256: refused: {refused}")
+    );
+    // The library's words for a refusal come first.
+    assert!(
+        lines[3].starts_with("enforced: refused: ")
+            && lines[3].ends_with(&format!("policy \"strict\", rule \"aes-256\": {refused}")),
+        "{printed}"
+    );
+    assert_eq!(
+        lines[4],
+        "policy relaxed, rule aes-128-reported: warned: Cryptographic Length 128 is discouraged"
+    );
+    assert!(lines[5].starts_with("policy relaxed: made "), "{printed}");
+}
+
 /// `examples/store.c`: a policy in a folder, changed while the program
 /// runs; a stricter version is put in force, a mistaken one is reported and
 /// the previous one stays.

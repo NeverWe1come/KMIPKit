@@ -418,6 +418,70 @@ with one altered, refused: INVALID, VALID
 if one is enough: INVALID, VALID
 ```
 
+## Rolling out a stricter policy
+
+A stricter policy is first tried in Warn mode: every request still goes
+out, and what the policy would refuse is told to a listener. Then it is
+enforced (`setMode`), and the same request is refused. A policy can also be
+replaced while the program runs (`setPolicy`), as a store does at each new
+version ([`PolicyRolloutExample.java`](../../bindings/java-agility/examples/PolicyRolloutExample.java)):
+
+<!-- java-example: bindings/java-agility/examples/PolicyRolloutExample.java#rollout -->
+```java
+// 1. Warn mode: the key is made, and the finding says what would be
+//    refused.
+guard.onFinding(PolicyRolloutExample::report);
+String first = shortKey(client);
+System.out.println("warn mode: made " + first);
+Common.retire(client, first);
+
+// 2. Enforced: the same request is refused, and nothing is sent.
+guard.setMode(Mode.ENFORCE);
+try {
+    String made = shortKey(client);
+    System.err.println("the enforced policy did not refuse a 128-bit key");
+    Common.retire(client, made);
+    return 1;
+} catch (KmipException refused) {
+    if (refused.kind() != ErrorKind.REFUSED) {
+        throw refused;
+    }
+    System.out.println("enforced: refused: " + refused.getMessage());
+}
+
+// 3. A new policy, put in force while the program runs: the requests
+//    sent from now on follow it.
+try (Policy relaxed = Policy.fromYaml(RELAXED)) {
+    guard.setPolicy(relaxed);
+}
+String last = shortKey(client);
+System.out.println("policy relaxed: made " + last);
+Common.retire(client, last);
+return 0;
+```
+
+The listener, which says of each finding whether it was applied:
+
+<!-- java-example: bindings/java-agility/examples/PolicyRolloutExample.java#report -->
+```java
+/** What the policy found: on the thread that sends the request. */
+static void report(Finding finding) {
+    String what = switch (finding.kind()) {
+        case REFUSED -> "refused";
+        case WARNED -> "warned";
+        case FILLED -> "filled in";
+        default -> "found";
+    };
+    String applied = finding.enforced() ? "" : " (would be, once enforced)";
+    System.out.println("policy " + finding.policy() + ", rule " + finding.rule() + ": " + what + applied
+        + ": " + finding.message());
+}
+```
+
+Warn mode is the program's own setting. A rule that says `warn` in the
+policy reports in every program that has it
+([the two ways, as samples](../agility/samples/rollout/1-warn.yaml)).
+
 ## Reporting what the policy found
 
 A listener sees every finding, in Enforce mode and in Warn mode, where

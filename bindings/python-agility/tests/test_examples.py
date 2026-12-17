@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 from .conftest import ROOT, Server
 
@@ -44,6 +45,40 @@ def test_the_policy(server: Server) -> None:
     made, refused = run(server, "policy.py")
     assert made.startswith("made ") and made.endswith(" as the recipe payments-dek says")
     assert refused.startswith("refused, as the policy says: ") and "no-des" in refused
+
+
+def test_the_rollout(server: Server) -> None:
+    lines = run(server, "policy_rollout.py")
+    refused = (
+        "Cryptographic Length 128 is not allowed (allowed: at least 256): "
+        "128-bit keys are being retired"
+    )
+    assert len(lines) == 6, lines
+    assert lines[0] == f"policy strict, rule aes-256: refused (would be, once enforced): {refused}"
+    assert lines[1].startswith("warn mode: made ")
+    assert lines[2] == f"policy strict, rule aes-256: refused: {refused}"
+    assert lines[3].startswith("enforced: refused: ")
+    assert lines[3].endswith(f'policy "strict", rule "aes-256": {refused}')
+    assert lines[4] == (
+        "policy relaxed, rule aes-128-reported: warned: Cryptographic Length 128 is discouraged"
+    )
+    assert lines[5].startswith("policy relaxed: made ")
+
+
+def test_the_signed_policies(server: Server, tmp_path: Path) -> None:
+    signing, trusted = tmp_path / "signing.pem", tmp_path / "trusted.pem"
+    openssl = ["openssl", "genpkey", "-algorithm", "ed25519", "-out", str(signing)]
+    subprocess.run(openssl, check=True, capture_output=True)
+    openssl = ["openssl", "pkey", "-in", str(signing), "-pubout", "-out", str(trusted)]
+    subprocess.run(openssl, check=True, capture_output=True)
+    lines = run(server, "policy_signed.py", str(signing), str(trusted))
+    assert len(lines) == 5, lines
+    assert lines[0].startswith("made ") and lines[0].endswith(" as the signed recipe says")
+    assert lines[1].startswith("the store says: ") and "signature" in lines[1]
+    assert lines[2] == "AES-128 is still refused"
+    assert lines[3] == "the store says of the new signed version: APPLIED"
+    assert lines[4].startswith("the store says of the older signed version: ")
+    assert "serial 1 is not above 2" in lines[4]
 
 
 def test_the_store(server: Server) -> None:

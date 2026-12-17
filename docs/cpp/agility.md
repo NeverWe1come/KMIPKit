@@ -449,6 +449,63 @@ with one altered, refused: INVALID, VALID
 if one is enough: INVALID, VALID
 ```
 
+## Rolling out a stricter policy
+
+A stricter policy is first tried in Warn mode: every request still goes
+out, and what the policy would refuse is told to a listener. Then it is
+enforced (`set_mode`), and the same request is refused. A policy can also be
+replaced while the program runs (`set_policy`), as a store does at each new
+version ([`policy_rollout.cpp`](../../bindings/cpp-agility/examples/policy_rollout.cpp)):
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_rollout.cpp#rollout -->
+```cpp
+// 1. Warn mode: the key is made, and the finding says what would be refused.
+guard.on_finding(report);
+const auto first = short_key(client);
+std::cout << "warn mode: made " << examples::escaped(first) << '\n';
+examples::retire(client, first);
+
+// 2. Enforced: the same request is refused, and nothing is sent.
+guard.set_mode(agility::Mode::Enforce);
+try {
+    const auto made = short_key(client);
+    std::cerr << "the enforced policy did not refuse a 128-bit key\n";
+    examples::retire(client, made);
+    return 1;
+} catch (const RefusedError& refused) {
+    std::cout << "enforced: refused: " << refused.what() << '\n';
+}
+
+// 3. A new policy, put in force while the program runs: the requests sent from now on follow
+//    it.
+guard.set_policy(agility::Policy::from_yaml(relaxed));
+const auto last = short_key(client);
+std::cout << "policy relaxed: made " << examples::escaped(last) << '\n';
+examples::retire(client, last);
+return 0;
+```
+
+The listener, which says of each finding whether it was applied:
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_rollout.cpp#report -->
+```cpp
+// What the policy found: on the thread that sends the request.
+static void report(const agility::Finding& finding) {
+    using Kind = agility::Finding::Kind;
+    const char* what = finding.kind == Kind::Refused  ? "refused"
+                       : finding.kind == Kind::Warned ? "warned"
+                       : finding.kind == Kind::Filled ? "filled in"
+                                                      : "found";
+    std::cout << "policy " << finding.policy << ", rule " << finding.rule << ": " << what
+              << (finding.enforced ? "" : " (would be, once enforced)") << ": " << finding.message
+              << '\n';
+}
+```
+
+Warn mode is the program's own setting. A rule that says `warn` in the
+policy reports in every program that has it
+([the two ways, as samples](../agility/samples/rollout/1-warn.yaml)).
+
 ## Reporting what the policy found
 
 A listener sees every finding, in `Enforce` mode and in `Warn` mode, where

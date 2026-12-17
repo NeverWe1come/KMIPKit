@@ -476,6 +476,90 @@ with one altered, refused: invalid, valid
 if one is enough: invalid, valid
 ```
 
+## Rolling out a stricter policy
+
+A stricter policy is first tried in Warn mode: every request still goes
+out, and what the policy would refuse is told to a listener. Then it is
+enforced (`SetMode`), and the same request is refused. A policy can also be
+replaced while the program runs (`SetPolicy`), as a store does at each new
+version ([`policy_rollout`](../../bindings/go-agility/examples/policy_rollout/main.go)):
+
+<!-- go-example: bindings/go-agility/examples/policy_rollout/main.go#rollout -->
+```go
+// 1. Warn mode: the key is made, and the finding says what would be
+//    refused.
+if err := guard.OnFinding(report); err != nil {
+	return err
+}
+first, err := shortKey(ctx, client)
+if err != nil {
+	return err
+}
+fmt.Println("warn mode: made", first)
+common.Retire(ctx, client, first)
+
+// 2. Enforced: the same request is refused, and nothing is sent.
+if err := guard.SetMode(agility.ModeEnforce); err != nil {
+	return err
+}
+made, err := shortKey(ctx, client)
+if err == nil {
+	common.Retire(ctx, client, made)
+	return fmt.Errorf("the enforced policy did not refuse a 128-bit key")
+}
+refused := common.Refused(err)
+if refused == "" {
+	return err
+}
+fmt.Println("enforced: refused:", refused)
+
+// 3. A new policy, put in force while the program runs: the requests
+//    sent from now on follow it.
+next, err := agility.PolicyFromYAML(relaxed)
+if err != nil {
+	return err
+}
+defer next.Close()
+if err := guard.SetPolicy(next); err != nil {
+	return err
+}
+last, err := shortKey(ctx, client)
+if err != nil {
+	return err
+}
+fmt.Println("policy relaxed: made", last)
+common.Retire(ctx, client, last)
+return nil
+```
+
+The listener, which says of each finding whether it was applied:
+
+<!-- go-example: bindings/go-agility/examples/policy_rollout/main.go#report -->
+```go
+// report prints what the policy found: on the goroutine that sends the
+// request.
+func report(finding agility.Finding) {
+	what := "found"
+	switch finding.Kind {
+	case agility.FindingRefused:
+		what = "refused"
+	case agility.FindingWarned:
+		what = "warned"
+	case agility.FindingFilled:
+		what = "filled in"
+	}
+	applied := ""
+	if !finding.Enforced {
+		applied = " (would be, once enforced)"
+	}
+	fmt.Printf("policy %s, rule %s: %s%s: %s\n", finding.Policy, finding.Rule, what, applied, finding.Message)
+}
+```
+
+Warn mode is the program's own setting. A rule that says `warn` in the
+policy reports in every program that has it
+([the two ways, as samples](../agility/samples/rollout/1-warn.yaml)).
+
 ## Reporting what the policy found
 
 A listener sees every finding, in Enforce mode and in Warn mode, where

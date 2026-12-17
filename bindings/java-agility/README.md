@@ -25,7 +25,10 @@ mvn -f bindings/java-agility/pom.xml install
 
 The guide: [Crypto-agility in Java](../../docs/java/agility.md). The
 examples: [`examples/PolicyExample.java`](examples/PolicyExample.java) (a
-policy, keys by recipe), [`examples/StoreExample.java`](examples/StoreExample.java)
+policy, keys by recipe),
+[`examples/PolicyRolloutExample.java`](examples/PolicyRolloutExample.java) (a
+stricter policy tried in warn mode, then enforced),
+[`examples/StoreExample.java`](examples/StoreExample.java)
 (a store of a folder, changed while the program runs),
 [`examples/CentralExample.java`](examples/CentralExample.java) (a central
 server, and a program that listens to it),

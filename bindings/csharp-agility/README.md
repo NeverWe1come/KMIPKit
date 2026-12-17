@@ -32,7 +32,8 @@ dotnet test bindings/csharp-agility/KmipKit.Agility.sln
 The guide:
 [Crypto-agility in C#](https://github.com/garaguv/KMIPKit/blob/main/docs/csharp/agility.md).
 The examples, in [`examples/`](https://github.com/garaguv/KMIPKit/tree/main/bindings/csharp-agility/examples):
-`PolicyExample` (a policy, keys by recipe), `StoreExample` (a store of a
+`PolicyExample` (a policy, keys by recipe), `PolicyRolloutExample`
+(a stricter policy tried in warn mode, then enforced), `StoreExample` (a store of a
 folder, changed while the program runs), `CentralExample` (a central server,
 and a program that listens to it), `PolicyCheckExample` (whether the KMSs can
 make the keys of a policy), `PolicyRotateExample` (a key by its name, its

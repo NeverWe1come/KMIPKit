@@ -71,6 +71,23 @@ void the_policy() {
     KMIP_CHECK(between(lines[1], "refused, as the policy says: ", "no-des"));
 }
 
+void the_rollout() {
+    const auto lines = run("policy_rollout", server().port);
+    const std::string refused =
+        "Cryptographic Length 128 is not allowed (allowed: at least 256): 128-bit keys are being "
+        "retired";
+    KMIP_CHECK_EQ(lines.size(), 6u);
+    KMIP_CHECK_EQ(lines[0], "policy strict, rule aes-256: refused (would be, once enforced): " + refused);
+    KMIP_CHECK(lines[1].starts_with("warn mode: made "));
+    KMIP_CHECK_EQ(lines[2], "policy strict, rule aes-256: refused: " + refused);
+    KMIP_CHECK(between(
+        lines[3], "enforced: refused: ", "policy \"strict\", rule \"aes-256\": " + refused));
+    KMIP_CHECK_EQ(
+        lines[4],
+        "policy relaxed, rule aes-128-reported: warned: Cryptographic Length 128 is discouraged");
+    KMIP_CHECK(lines[5].starts_with("policy relaxed: made "));
+}
+
 void the_store() {
     const auto lines = run("store", server().port);
     const std::string applied = "the store put a new version of payments in force";
@@ -171,6 +188,7 @@ int main(int argc, char** argv) {
     return kmipkit::test::run_suite(
         "examples",
         {{"the_policy", the_policy},
+         {"the_rollout", the_rollout},
          {"the_store", the_store},
          {"the_central_server", the_central_server},
          {"the_check", the_check},

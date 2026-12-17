@@ -420,6 +420,72 @@ with one altered, refused: Invalid, Valid
 if one is enough: Invalid, Valid
 ```
 
+## Rolling out a stricter policy
+
+A stricter policy is first tried in Warn mode: every request still goes
+out, and what the policy would refuse is told to a listener. Then it is
+enforced (`Mode`), and the same request is refused. A policy can also be
+replaced while the program runs (`SetPolicy`), as a store does at each new
+version ([`PolicyRolloutExample.cs`](../../bindings/csharp-agility/examples/PolicyRolloutExample.cs)):
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyRolloutExample.cs#rollout -->
+```csharp
+// 1. Warn mode: the key is made, and the finding says what would be
+//    refused.
+guard.OnFinding(Report);
+string first = ShortKey(client);
+Console.WriteLine($"warn mode: made {first}");
+Common.Retire(client, first);
+
+// 2. Enforced: the same request is refused, and nothing is sent.
+guard.Mode = Mode.Enforce;
+try
+{
+    string made = ShortKey(client);
+    Console.Error.WriteLine("the enforced policy did not refuse a 128-bit key");
+    Common.Retire(client, made);
+    return 1;
+}
+catch (KmipException refused) when (refused.Kind == ErrorKind.Refused)
+{
+    Console.WriteLine($"enforced: refused: {refused.Message}");
+}
+
+// 3. A new policy, put in force while the program runs: the requests
+//    sent from now on follow it.
+using (Policy relaxed = Policy.FromYaml(Relaxed))
+{
+    guard.SetPolicy(relaxed);
+}
+string last = ShortKey(client);
+Console.WriteLine($"policy relaxed: made {last}");
+Common.Retire(client, last);
+return 0;
+```
+
+The listener, which says of each finding whether it was applied:
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyRolloutExample.cs#report -->
+```csharp
+/// <summary>What the policy found: on the thread that sends the request.</summary>
+private static void Report(Finding finding)
+{
+    string what = finding.Kind switch
+    {
+        FindingKind.Refused => "refused",
+        FindingKind.Warned => "warned",
+        FindingKind.Filled => "filled in",
+        _ => "found",
+    };
+    string applied = finding.Enforced ? string.Empty : " (would be, once enforced)";
+    Console.WriteLine($"policy {finding.Policy}, rule {finding.Rule}: {what}{applied}: {finding.Message}");
+}
+```
+
+Warn mode is the program's own setting. A rule that says `warn` in the
+policy reports in every program that has it
+([the two ways, as samples](../agility/samples/rollout/1-warn.yaml)).
+
 ## Reporting what the policy found
 
 A listener sees every finding, in Enforce mode and in Warn mode, where

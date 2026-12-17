@@ -51,13 +51,14 @@ run() {
 
 # Rust.
 cargo build -q -p kmipkit-agility --examples --locked || failed+=("rust: build")
-for example in policy policy_store policy_central policy_check policy_rotate policy_migrate; do
+for example in policy policy_rollout policy_store policy_central policy_check policy_rotate policy_migrate; do
     run "rust: $example" target/debug/examples/"$example"
 done
 
 # C.
 make -s -C crates/kmipkit-agility-ffi/examples || failed+=("c: build")
 run "c: policy" crates/kmipkit-agility-ffi/examples/policy
+run "c: policy_rollout" crates/kmipkit-agility-ffi/examples/policy_rollout
 run "c: store" crates/kmipkit-agility-ffi/examples/store
 run "c: central" crates/kmipkit-agility-ffi/examples/central "$(central c)"
 run "c: policy_check" crates/kmipkit-agility-ffi/examples/policy_check "$(central c-check)"
@@ -76,6 +77,7 @@ run "java: PolicyExample" "${java[@]}" PolicyExample
 run "java: StoreExample" "${java[@]}" StoreExample
 run "java: CentralExample" "${java[@]}" CentralExample "$(central java)"
 run "java: PolicyCheckExample" "${java[@]}" PolicyCheckExample "$(central java-check)"
+run "java: PolicyRolloutExample" "${java[@]}" PolicyRolloutExample
 run "java: PolicyRotateExample" "${java[@]}" PolicyRotateExample
 run "java: PolicyMigrateExample" "${java[@]}" PolicyMigrateExample
 
@@ -85,6 +87,7 @@ run "csharp: PolicyExample" "${csharp[@]}" PolicyExample
 run "csharp: StoreExample" "${csharp[@]}" StoreExample
 run "csharp: CentralExample" "${csharp[@]}" CentralExample "$(central csharp)"
 run "csharp: PolicyCheckExample" "${csharp[@]}" PolicyCheckExample "$(central csharp-check)"
+run "csharp: PolicyRolloutExample" "${csharp[@]}" PolicyRolloutExample
 run "csharp: PolicyRotateExample" "${csharp[@]}" PolicyRotateExample
 run "csharp: PolicyMigrateExample" "${csharp[@]}" PolicyMigrateExample
 
@@ -94,6 +97,7 @@ run "c++: policy" "$cpp/agility_example_policy"
 run "c++: store" "$cpp/agility_example_store"
 run "c++: central" "$cpp/agility_example_central" "$(central cpp)"
 run "c++: policy_check" "$cpp/agility_example_policy_check" "$(central cpp-check)"
+run "c++: policy_rollout" "$cpp/agility_example_policy_rollout"
 run "c++: policy_rotate" "$cpp/agility_example_policy_rotate"
 run "c++: policy_migrate" "$cpp/agility_example_policy_migrate"
 
@@ -103,12 +107,14 @@ run "python: policy.py" "$python" bindings/python-agility/examples/policy.py
 run "python: store.py" "$python" bindings/python-agility/examples/store.py
 run "python: central.py" "$python" bindings/python-agility/examples/central.py
 run "python: policy_check.py" "$python" bindings/python-agility/examples/policy_check.py
+run "python: policy_rollout.py" "$python" bindings/python-agility/examples/policy_rollout.py
 run "python: policy_rotate.py" "$python" bindings/python-agility/examples/policy_rotate.py
 run "python: policy_migrate.py" "$python" bindings/python-agility/examples/policy_migrate.py
 
 # Go.
 (cd bindings/go-agility && go build -o "$work/go/" ./examples/...) || failed+=("go: build")
 run "go: policy" "$work/go/policy"
+run "go: policy_rollout" "$work/go/policy_rollout"
 run "go: store" "$work/go/store"
 run "go: central" "$work/go/central" "$(central go)"
 run "go: policy_check" "$work/go/policy_check" "$(central go-check)"

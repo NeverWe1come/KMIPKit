@@ -45,6 +45,20 @@ public sealed class ExamplesTest
         line => Assert.Matches("^refused, as the policy says: .*no-des", line));
 
     [Fact]
+    public void TheRollout()
+    {
+        const string Refused = "Cryptographic Length 128 is not allowed (allowed: at least 256): 128-bit keys are being retired";
+        Assert.Collection(
+            Run("PolicyRolloutExample"),
+            line => Assert.Equal("policy strict, rule aes-256: refused (would be, once enforced): " + Refused, line),
+            line => Assert.StartsWith("warn mode: made ", line),
+            line => Assert.Equal("policy strict, rule aes-256: refused: " + Refused, line),
+            line => Assert.Matches("^enforced: refused: .*policy \"strict\", rule \"aes-256\": ", line),
+            line => Assert.Equal("policy relaxed, rule aes-128-reported: warned: Cryptographic Length 128 is discouraged", line),
+            line => Assert.StartsWith("policy relaxed: made ", line));
+    }
+
+    [Fact]
     public void TheStore()
     {
         const string Applied = "the store put a new version of payments in force";

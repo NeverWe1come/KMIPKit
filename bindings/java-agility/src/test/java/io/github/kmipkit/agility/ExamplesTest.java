@@ -95,6 +95,22 @@ class ExamplesTest {
     }
 
     @Test
+    void theRollout() throws Exception {
+        List<String> lines = run("PolicyRolloutExample");
+        String refused = "Cryptographic Length 128 is not allowed (allowed: at least 256): "
+            + "128-bit keys are being retired";
+        assertEquals(6, lines.size(), lines.toString());
+        assertEquals("policy strict, rule aes-256: refused (would be, once enforced): " + refused, lines.get(0));
+        assertTrue(lines.get(1).startsWith("warn mode: made "), lines.toString());
+        assertEquals("policy strict, rule aes-256: refused: " + refused, lines.get(2));
+        assertTrue(lines.get(3).startsWith("enforced: refused: ")
+            && lines.get(3).endsWith("policy \"strict\", rule \"aes-256\": " + refused), lines.toString());
+        assertEquals("policy relaxed, rule aes-128-reported: warned: Cryptographic Length 128 is discouraged",
+            lines.get(4));
+        assertTrue(lines.get(5).startsWith("policy relaxed: made "), lines.toString());
+    }
+
+    @Test
     void theStore() throws Exception {
         List<String> lines = run("StoreExample");
         assertEquals(6, lines.size(), lines.toString());

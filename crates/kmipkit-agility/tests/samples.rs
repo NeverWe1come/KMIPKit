@@ -98,16 +98,8 @@ fn create(says: Says, attributes: Vec<Ttlv>) -> Case {
 }
 
 /// A request that makes or stores an object of a type, with attributes.
-fn register(
-    says: Says,
-    operation: &'static str,
-    object_type: &str,
-    attributes: Vec<Ttlv>,
-) -> Case {
-    let payload = vec![
-        f("Object Type", object_type),
-        s("Attributes", attributes),
-    ];
+fn register(says: Says, operation: &'static str, object_type: &str, attributes: Vec<Ttlv>) -> Case {
+    let payload = vec![f("Object Type", object_type), s("Attributes", attributes)];
     on(says, operation, payload)
 }
 
@@ -228,7 +220,10 @@ fn prove(file: &str, policy: Policy, cases: Vec<Case>) -> (BTreeSet<String>, usi
             Reports(rule) => {
                 assert_eq!(verdict, Verdict::Send, "{here}");
                 assert!(by(FindingKind::Warned, rule), "{here}");
-                assert!(found.iter().all(|f| f.kind == FindingKind::Warned), "{here}");
+                assert!(
+                    found.iter().all(|f| f.kind == FindingKind::Warned),
+                    "{here}"
+                );
                 proved.insert(rule.to_string());
             }
             Fills(rule) => {
@@ -326,7 +321,13 @@ fn cases(file: &str) -> Vec<Case> {
                 without(aes("256", "a"), "Cryptographic Length"),
             ),
             pair_of(Refuses("rsa-3072-to-8192"), "RSA", "2048", "Sign", "Verify"),
-            pair_of(Refuses("rsa-3072-to-8192"), "RSA", "16384", "Sign", "Verify"),
+            pair_of(
+                Refuses("rsa-3072-to-8192"),
+                "RSA",
+                "16384",
+                "Sign",
+                "Verify",
+            ),
             pair_of(Refuses("ec-sizes"), "ECDSA", "224", "Sign", "Verify"),
             register(
                 Refuses("nothing-under-112"),
@@ -354,7 +355,10 @@ fn cases(file: &str) -> Vec<Case> {
                     without(aes("256", "a"), "Cryptographic Usage Mask"),
                 ),
                 create(Refuses("symmetric-usage"), usage("Sign")),
-                create(Refuses("wrapping-keys-only-wrap"), usage("Wrap Key, Encrypt")),
+                create(
+                    Refuses("wrapping-keys-only-wrap"),
+                    usage("Wrap Key, Encrypt"),
+                ),
                 pair_of(
                     Refuses("private-key-usage"),
                     "RSA",
@@ -389,7 +393,13 @@ fn cases(file: &str) -> Vec<Case> {
                     "Symmetric Key",
                     aes("256", "a"),
                 ),
-                pair_of(Fills("sensitive-by-default"), "RSA", "3072", "Sign", "Verify"),
+                pair_of(
+                    Fills("sensitive-by-default"),
+                    "RSA",
+                    "3072",
+                    "Sign",
+                    "Verify",
+                ),
                 create(
                     Fills("kek-stays-by-default"),
                     and(aes("256", "storage-kek"), "Sensitive", "true"),
@@ -473,9 +483,17 @@ fn cases(file: &str) -> Vec<Case> {
                     and(mode("GCM"), "Padding Method", "PKCS1 v1.5"),
                 ),
                 on(Refuses("destroy-says-which"), "Destroy", vec![]),
-                key("Destroy", Refuses("destroy-no-placeholder"), "ID Placeholder"),
+                key(
+                    "Destroy",
+                    Refuses("destroy-no-placeholder"),
+                    "ID Placeholder",
+                ),
                 delete(Refuses("keep-end-dates"), "Deactivation Date"),
-                using(Reports("pss-soon"), "Sign", signing("SHA-256", "PKCS1 v1.5")),
+                using(
+                    Reports("pss-soon"),
+                    "Sign",
+                    signing("SHA-256", "PKCS1 v1.5"),
+                ),
                 using(Passes, "Encrypt", gcm("16", "true")),
                 using(Passes, "Decrypt", vec![]),
                 using(Passes, "Sign", signing("SHA-256", "PSS")),
@@ -499,8 +517,20 @@ fn cases(file: &str) -> Vec<Case> {
             locate(and(algorithm("AES"), "Cryptographic Length", "128")),
         ],
         "08-post-quantum-hybrid.yaml" => vec![
-            pair_of(Refuses("signature-algorithms"), "RSA", "3072", "Sign", "Verify"),
-            pair_of(Refuses("signature-algorithms"), "ECDSA", "256", "Sign", "Verify"),
+            pair_of(
+                Refuses("signature-algorithms"),
+                "RSA",
+                "3072",
+                "Sign",
+                "Verify",
+            ),
+            pair_of(
+                Refuses("signature-algorithms"),
+                "ECDSA",
+                "256",
+                "Sign",
+                "Verify",
+            ),
             pair_of(Refuses("say-the-algorithm"), "", "", "Sign", "Verify"),
             using(Refuses("long-hashes"), "Sign", hash("SHA-1")),
             using(Refuses("long-hashes"), "Signature Verify", hash("SHA-256")),
@@ -609,7 +639,10 @@ fn cases(file: &str) -> Vec<Case> {
                     Refuses("say-the-usage"),
                     without(whole(aes("256", "a")), "Cryptographic Usage Mask"),
                 ),
-                create(Refuses("wrapping-keys-only-wrap"), usage("Wrap Key, Encrypt")),
+                create(
+                    Refuses("wrapping-keys-only-wrap"),
+                    usage("Wrap Key, Encrypt"),
+                ),
                 pair_with(
                     Refuses("private-key-usage"),
                     "RSA",
@@ -634,7 +667,11 @@ fn cases(file: &str) -> Vec<Case> {
                 sym(Refuses("no-temporary"), aes("256", "orders-tmp")),
                 using(Refuses("no-ecb"), "Encrypt", mode("ECB")),
                 using(Refuses("no-weak-hashes"), "Sign", hash("SHA-1")),
-                key("Destroy", Refuses("destroy-no-placeholder"), "ID Placeholder"),
+                key(
+                    "Destroy",
+                    Refuses("destroy-no-placeholder"),
+                    "ID Placeholder",
+                ),
                 delete(Refuses("keep-end-dates"), "Deactivation Date"),
                 using(Reports("cbc-until-2027"), "Encrypt", mode("CBC")),
                 sym(Passes, aes("256", "a")),
@@ -654,7 +691,13 @@ fn cases(file: &str) -> Vec<Case> {
             using(Passes, "Encrypt", mode("GCM")),
         ],
         "post-quantum.yaml" => vec![
-            pair_of(Refuses("post-quantum-key-pairs"), "ML-KEM-768", "", "Sign", "Verify"),
+            pair_of(
+                Refuses("post-quantum-key-pairs"),
+                "ML-KEM-768",
+                "",
+                "Sign",
+                "Verify",
+            ),
             on(Refuses("say-the-algorithm"), "Create Key Pair", vec![]),
             register(
                 Refuses("rsa-3072"),
@@ -732,7 +775,9 @@ fn every_sample_does_what_its_comments_say() {
     assert_eq!(files.len(), 18, "{files:?}");
     for file in &files {
         let path = samples().join(file);
-        let text = std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+        let text = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("\r\n", "\n");
         let policy = Policy::from_file(&path).unwrap_or_else(|error| panic!("{file}: {error}"));
         the_keys_of_the_recipes_pass(file, &policy);
         let (proved, refused) = prove(file, policy.clone(), cases(file));
@@ -796,7 +841,10 @@ fn the_floor_holds_under_another_sample() {
     )
     .unwrap();
     let problem = weak.under(&floor).unwrap_err().to_string();
-    assert!(problem.contains("below the local floor \"floor\""), "{problem}");
+    assert!(
+        problem.contains("below the local floor \"floor\""),
+        "{problem}"
+    );
 }
 
 /// Every key and every form of value of the two formats is in a sample

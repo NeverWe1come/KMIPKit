@@ -63,6 +63,21 @@ func TestTheExampleOfAPolicy(t *testing.T) {
 	}
 }
 
+func TestTheExampleOfARollout(t *testing.T) {
+	lines := run(t, "policy_rollout")
+	refused := "Cryptographic Length 128 is not allowed (allowed: at least 256): 128-bit keys are being retired"
+	if len(lines) != 6 ||
+		lines[0] != "policy strict, rule aes-256: refused (would be, once enforced): "+refused ||
+		!strings.HasPrefix(lines[1], "warn mode: made ") ||
+		lines[2] != "policy strict, rule aes-256: refused: "+refused ||
+		!strings.HasPrefix(lines[3], "enforced: refused: ") ||
+		!strings.HasSuffix(lines[3], `policy "strict", rule "aes-256": `+refused) ||
+		lines[4] != "policy relaxed, rule aes-128-reported: warned: Cryptographic Length 128 is discouraged" ||
+		!strings.HasPrefix(lines[5], "policy relaxed: made ") {
+		t.Fatalf("printed %q", lines)
+	}
+}
+
 func TestTheExampleOfARotation(t *testing.T) {
 	lines := run(t, "policy_rotate")
 	if len(lines) != 7 {

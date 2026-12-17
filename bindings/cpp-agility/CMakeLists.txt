@@ -143,7 +143,7 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/kmipkit-agility-cpp.pc"
 )
 
 # Here, for the tests that run them.
-set(KMIPKIT_AGILITY_CPP_EXAMPLES policy store central policy_check policy_rotate policy_migrate)
+set(KMIPKIT_AGILITY_CPP_EXAMPLES policy policy_rollout store central policy_check policy_rotate policy_migrate)
 if(KMIPKIT_AGILITY_CPP_BUILD_EXAMPLES AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/CMakeLists.txt")
     add_subdirectory(examples)
 endif()

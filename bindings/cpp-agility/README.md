@@ -32,6 +32,7 @@ const auto key = enforced.create_key(client, "payments-dek", "orders");
 
 The guide: [Crypto-agility in C++](../../docs/cpp/agility.md). The examples:
 [`examples/policy.cpp`](examples/policy.cpp) (a policy, keys by recipe),
+[`examples/policy_rollout.cpp`](examples/policy_rollout.cpp) (a stricter policy tried in warn mode, then enforced),
 [`examples/store.cpp`](examples/store.cpp) (a store of a folder, changed while
 the program runs), [`examples/central.cpp`](examples/central.cpp) (a central
 server, and a program that listens to it),

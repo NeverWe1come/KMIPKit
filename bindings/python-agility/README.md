@@ -35,7 +35,8 @@ may use what is not released yet of the other.
 The guide:
 [Crypto-agility in Python](https://github.com/garaguv/KMIPKit/blob/main/docs/python/agility.md).
 The examples, in [`examples/`](https://github.com/garaguv/KMIPKit/tree/main/bindings/python-agility/examples):
-`policy.py` (a policy, keys by recipe), `store.py` (a store of a folder,
+`policy.py` (a policy, keys by recipe), `policy_rollout.py` (a stricter policy tried in warn mode, then enforced),
+`policy_signed.py` (only signed policies, and no older version), `store.py` (a store of a folder,
 changed while the program runs), `central.py` (a central server, and a
 program that listens to it), `policy_check.py` (whether the KMSs can make
 the keys of a policy), `policy_rotate.py` (a key by its name, its rotation

@@ -1,5 +1,6 @@
 # Build products.
 policy
+policy_rollout
 store
 central
 policy_check

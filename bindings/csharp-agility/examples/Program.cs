@@ -10,6 +10,7 @@ internal static class Program
     private static readonly Dictionary<string, Func<string[], int>> Examples = new(StringComparer.OrdinalIgnoreCase)
     {
         ["PolicyExample"] = PolicyExample.Run,
+        ["PolicyRolloutExample"] = PolicyRolloutExample.Run,
         ["StoreExample"] = StoreExample.Run,
         ["CentralExample"] = CentralExample.Run,
         ["PolicyCheckExample"] = PolicyCheckExample.Run,
