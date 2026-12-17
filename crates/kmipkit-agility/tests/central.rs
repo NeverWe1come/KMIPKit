@@ -606,8 +606,9 @@ fn a_central_server_that_is_lost_is_said_once_and_so_is_its_return() {
         eventually("the store listens", || listening(&first));
         assert!(!guard_refuses_rc4(&guard));
 
+        // Windows takes seconds to say that nobody listens on a port.
         first.stop();
-        let change = changes.recv_timeout(Duration::from_secs(10)).unwrap();
+        let change = changes.recv_timeout(Duration::from_secs(60)).unwrap();
         assert_eq!(change.kind, ChangeKind::Unavailable, "{change:?}");
         // It tries again a few times, and says no more.
         let more = changes.recv_timeout(Duration::from_secs(1));
@@ -616,7 +617,7 @@ fn a_central_server_that_is_lost_is_said_once_and_so_is_its_return() {
 
         let second = server(&certificates, &folders[1]);
         port.store(second.local_addr().port(), Ordering::SeqCst);
-        let change = changes.recv_timeout(Duration::from_secs(10)).unwrap();
+        let change = changes.recv_timeout(Duration::from_secs(60)).unwrap();
         assert_eq!(change.kind, ChangeKind::Available, "{change:?}");
         assert!(!guard_refuses_rc4(&guard));
     }
