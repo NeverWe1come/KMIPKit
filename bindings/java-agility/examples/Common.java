@@ -4,16 +4,30 @@ import io.github.kmipkit.ClientOptions;
 import io.github.kmipkit.CreateRequest;
 import io.github.kmipkit.KmipException;
 import io.github.kmipkit.Structures;
+import io.github.kmipkit.agility.CentralServer;
+import io.github.kmipkit.agility.Change;
+import io.github.kmipkit.agility.Connection;
+import io.github.kmipkit.agility.Source;
 import io.github.kmipkit.spec.ObjectType;
 import io.github.kmipkit.spec.RevocationReasonCode;
 import io.github.kmipkit.spec.Tag;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Duration;
+import java.util.Comparator;
+import java.util.List;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * What the examples share: how to connect to the server the environment
  * names, as the examples of the core do (KMIP_HOST, KMIP_PORT, KMIP_CA,
- * KMIP_CERT, KMIP_KEY), a unique name, and how to leave nothing behind.
+ * KMIP_CERT, KMIP_KEY), a unique name, how to leave nothing behind, and the
+ * central server of the examples that have one.
  */
 final class Common {
     private Common() {}
@@ -87,5 +101,78 @@ final class Common {
         } catch (KmipException error) {
             System.err.println("could not destroy " + identifier + ": " + error.getMessage());
         }
+    }
+
+    /** The sample policy: the examples run from the root of the repository. */
+    static String sample() throws IOException {
+        return Files.readString(Path.of("docs/agility/samples/payments.yaml"));
+    }
+
+    /**
+     * Puts {@code text} in {@code file} of the folder as a whole: written
+     * apart, then renamed over the old one, so that nobody reads half of it.
+     */
+    static void write(Path folder, String file, String text) throws IOException {
+        Path temporary = folder.resolve("." + file + ".new");
+        Files.writeString(temporary, text);
+        Files.move(temporary, folder.resolve(file), StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    /** What an example does in a folder. */
+    interface InFolder {
+        void run(Path folder) throws IOException, InterruptedException;
+    }
+
+    /** Runs {@code example} with a new folder, removed after; a real central server is given one. */
+    static void inFolder(String name, InFolder example) throws IOException, InterruptedException {
+        Path folder = Files.createTempDirectory("kmipkit-example-" + name);
+        try {
+            example.run(folder);
+        } finally {
+            List<Path> left;
+            try (Stream<Path> files = Files.walk(folder)) {
+                left = files.sorted(Comparator.reverseOrder()).toList();
+            }
+            for (Path path : left) {
+                Files.deleteIfExists(path);
+            }
+        }
+    }
+
+    /**
+     * A central server of {@code folder} on a free port, which reads it five
+     * times a second. Its certificate, for localhost, is that of CENTRAL_CERT
+     * and CENTRAL_KEY; it asks the programs for one signed by the authority
+     * of KMIP_CA.
+     */
+    static CentralServer central(Path folder) {
+        return CentralServer.builder(folder, required("CENTRAL_CERT"), required("CENTRAL_KEY"), required("KMIP_CA"))
+            .address("127.0.0.1:0").every(Duration.ofMillis(200)).start();
+    }
+
+    /** What the program reads its policies from: {@code central}, with the certificate of KMIP_CERT. */
+    static Source source(CentralServer central) {
+        return Source.central(new Connection("localhost").port(central.port())
+            .caFile(required("KMIP_CA")).identityFiles(required("KMIP_CERT"), required("KMIP_KEY")));
+    }
+
+    /** Waits until the program listens to the server. */
+    static void waitListening(CentralServer central) throws InterruptedException {
+        for (int tries = 0; tries < 100; tries++) {
+            if (central.status().contains("\"connected\": true")) {
+                return;
+            }
+            Thread.sleep(100);
+        }
+        throw new IllegalStateException("the program does not listen");
+    }
+
+    /** Waits for the next change the store tells, which must be of {@code kind}. */
+    static Change expect(BlockingQueue<Change> changes, Change.Kind kind) throws InterruptedException {
+        Change change = changes.poll(10, TimeUnit.SECONDS);
+        if (change == null || change.kind() != kind) {
+            throw new IllegalStateException("expected " + kind + ", and the store told " + change);
+        }
+        return change;
     }
 }

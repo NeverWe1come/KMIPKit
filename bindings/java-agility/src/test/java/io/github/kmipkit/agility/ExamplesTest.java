@@ -143,6 +143,61 @@ class ExamplesTest {
         assertTrue(lines.get(5).startsWith("made "), lines.toString());
     }
 
+    @Test
+    void theAsynchronousPool() throws Exception {
+        List<String> lines = run("PolicyAsyncExample");
+        assertEquals(2, lines.size(), lines.toString());
+        assertTrue(lines.get(0).startsWith("made ") && lines.get(0).endsWith(" as the recipe payments-dek says"));
+        assertTrue(lines.get(1).startsWith("refused: ") && lines.get(1).contains("no-des"), lines.toString());
+    }
+
+    @Test
+    void theMark() throws Exception {
+        List<String> lines = run("PolicyTagExample");
+        assertEquals(3, lines.size(), lines.toString());
+        assertTrue(lines.get(0).matches("policy \"payments\", version [0-9a-f]{16}, serial 1"), lines.toString());
+        String version = lines.get(0).split(", ")[1].substring("version ".length());
+        String[] made = lines.get(1).split(" was made under ", 2);
+        assertTrue(made[1].contains(version) && made[1].contains("\"recipe\":\"payments-dek\""), lines.toString());
+        // The server is shared by the tests: other keys may have the mark.
+        assertTrue(lines.get(2).matches("a Locate by it finds [1-9][0-9]* key\\(s\\), " + made[0]
+            + " among them: true"), lines.toString());
+    }
+
+    @Test
+    void thePolicyOnTheKms() throws Exception {
+        List<String> lines = run("PolicyFromKmipExample");
+        assertEquals(4, lines.size(), lines.toString());
+        assertTrue(lines.get(0).startsWith("the store read the policy from the object "), lines.toString());
+        assertTrue(lines.get(1).startsWith("made "), lines.toString());
+        assertEquals("the store says of the policy: APPLIED", lines.get(2));
+        assertTrue(lines.get(3).startsWith("refused, as the new version says: ") && lines.get(3).contains("ChaCha20"));
+    }
+
+    @Test
+    void theTargeting() throws Exception {
+        List<String> lines = run("PolicyTargetingExample");
+        assertEquals(5, lines.size(), lines.toString());
+        assertEquals("given: [payments]", lines.get(0));
+        assertTrue(lines.get(1).startsWith("the store: orders APPLIED: fingerprint orders-"), lines.toString());
+        assertEquals("given: [orders, payments]", lines.get(2));
+        assertEquals("the store: orders WITHDRAWN: no longer given; no longer applied", lines.get(3));
+        assertEquals("given: [payments]", lines.get(4));
+    }
+
+    @Test
+    void theDeprecatedPolicy() throws Exception {
+        List<String> lines = run("PolicyDeprecateExample");
+        assertTrue(lines.get(0).startsWith("made "), lines.toString());
+        assertTrue(lines.get(1).endsWith("payments.yaml: deprecated"), lines.toString());
+        assertEquals("the store: payments DEPRECATED", lines.get(2));
+        assertTrue(lines.get(3).startsWith("refused: ") && lines.get(3).contains("payments-dek"), lines.toString());
+        assertEquals("what the server knows:", lines.get(4));
+        assertTrue(String.join("\n", lines).contains("\"state\": \"deprecated\""), lines.toString());
+        assertEquals("the store: payments APPLIED", lines.get(lines.size() - 2));
+        assertTrue(lines.get(lines.size() - 1).matches("made .* again"), lines.toString());
+    }
+
     /** {@code folder}, with the sample policy given to every program. */
     private static String central(Path folder) throws IOException {
         Files.copy(TestServer.repository().resolve("docs/agility/samples/payments.yaml"),
