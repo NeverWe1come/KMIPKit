@@ -95,6 +95,42 @@ class ExamplesTest {
     }
 
     @Test
+    void theRollout() throws Exception {
+        List<String> lines = run("PolicyRolloutExample");
+        String refused = "Cryptographic Length 128 is not allowed (allowed: at least 256): "
+            + "128-bit keys are being retired";
+        assertEquals(6, lines.size(), lines.toString());
+        assertEquals("policy strict, rule aes-256: refused (would be, once enforced): " + refused, lines.get(0));
+        assertTrue(lines.get(1).startsWith("warn mode: made "), lines.toString());
+        assertEquals("policy strict, rule aes-256: refused: " + refused, lines.get(2));
+        assertTrue(lines.get(3).startsWith("enforced: refused: ")
+            && lines.get(3).endsWith("policy \"strict\", rule \"aes-256\": " + refused), lines.toString());
+        assertEquals("policy relaxed, rule aes-128-reported: warned: Cryptographic Length 128 is discouraged",
+            lines.get(4));
+        assertTrue(lines.get(5).startsWith("policy relaxed: made "), lines.toString());
+    }
+
+    @Test
+    void theSignedPolicies(@TempDir Path keys) throws Exception {
+        java.security.KeyPairGenerator generator = java.security.KeyPairGenerator.getInstance("EC");
+        generator.initialize(256);
+        java.security.KeyPair pair = generator.generateKeyPair();
+        Path signing = Files.writeString(
+            keys.resolve("signing.pem"), AgilityTest.pem("PRIVATE KEY", pair.getPrivate().getEncoded()));
+        Path trusted = Files.writeString(
+            keys.resolve("trusted.pem"), AgilityTest.pem("PUBLIC KEY", pair.getPublic().getEncoded()));
+        List<String> lines = run("PolicySignedExample", signing.toString(), trusted.toString());
+        assertEquals(5, lines.size(), lines.toString());
+        assertTrue(lines.get(0).startsWith("made "), lines.toString());
+        assertTrue(lines.get(1).startsWith("the store says: ") && lines.get(1).contains("signature"),
+            lines.toString());
+        assertEquals("AES-128 is still refused", lines.get(2));
+        assertEquals("the store says of the new signed version: APPLIED", lines.get(3));
+        assertTrue(lines.get(4).startsWith("the store says of the older signed version: ")
+            && lines.get(4).contains("serial 1 is not above 2"), lines.toString());
+    }
+
+    @Test
     void theStore() throws Exception {
         List<String> lines = run("StoreExample");
         assertEquals(6, lines.size(), lines.toString());

@@ -16,6 +16,13 @@ library has: policies, signatures, the guard, keys by recipe, keys by name
 with their rotation and the inventory, the store, and the central server with
 its commands.
 
+It also has migration, re-encryption, two signatures and the check of what
+a KMS can make. As the C library, it does not have a recipe's contents, a
+policy put under another (`Policy::under` in Rust) nor a signer other than
+a PEM key. What crypto-agility does not do, in any language (it reads no
+calendar, rotates nothing by itself, destroys no key):
+[what it is not](../agility.md#what-it-is-not).
+
 ## From a release archive
 
 Every release from 1.0.0 on, tagged `cpp-agility-vX.Y.Z`, has the source
@@ -449,6 +456,63 @@ with one altered, refused: INVALID, VALID
 if one is enough: INVALID, VALID
 ```
 
+## Rolling out a stricter policy
+
+A stricter policy is first tried in Warn mode: every request still goes
+out, and what the policy would refuse is told to a listener. Then it is
+enforced (`set_mode`), and the same request is refused. A policy can also be
+replaced while the program runs (`set_policy`), as a store does at each new
+version ([`policy_rollout.cpp`](../../bindings/cpp-agility/examples/policy_rollout.cpp)):
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_rollout.cpp#rollout -->
+```cpp
+// 1. Warn mode: the key is made, and the finding says what would be refused.
+guard.on_finding(report);
+const auto first = short_key(client);
+std::cout << "warn mode: made " << examples::escaped(first) << '\n';
+examples::retire(client, first);
+
+// 2. Enforced: the same request is refused, and nothing is sent.
+guard.set_mode(agility::Mode::Enforce);
+try {
+    const auto made = short_key(client);
+    std::cerr << "the enforced policy did not refuse a 128-bit key\n";
+    examples::retire(client, made);
+    return 1;
+} catch (const RefusedError& refused) {
+    std::cout << "enforced: refused: " << refused.what() << '\n';
+}
+
+// 3. A new policy, put in force while the program runs: the requests sent from now on follow
+//    it.
+guard.set_policy(agility::Policy::from_yaml(relaxed));
+const auto last = short_key(client);
+std::cout << "policy relaxed: made " << examples::escaped(last) << '\n';
+examples::retire(client, last);
+return 0;
+```
+
+The listener, which says of each finding whether it was applied:
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_rollout.cpp#report -->
+```cpp
+// What the policy found: on the thread that sends the request.
+static void report(const agility::Finding& finding) {
+    using Kind = agility::Finding::Kind;
+    const char* what = finding.kind == Kind::Refused  ? "refused"
+                       : finding.kind == Kind::Warned ? "warned"
+                       : finding.kind == Kind::Filled ? "filled in"
+                                                      : "found";
+    std::cout << "policy " << finding.policy << ", rule " << finding.rule << ": " << what
+              << (finding.enforced ? "" : " (would be, once enforced)") << ": " << finding.message
+              << '\n';
+}
+```
+
+Warn mode is the program's own setting. A rule that says `warn` in the
+policy reports in every program that has it
+([the two ways, as samples](../agility/samples/rollout/1-warn.yaml)).
+
 ## Reporting what the policy found
 
 A listener sees every finding, in `Enforce` mode and in `Warn` mode, where
@@ -542,6 +606,94 @@ connection to a central server, maybe two at once. It may use its store
 its own listener (`InvalidArgument`). To stop it, `on_change({})`, as that of a
 guard. Closing the store stops its thread; its
 guards keep the policies they have.
+
+## Signed policies
+
+A store given trusted keys (`signed_by`) takes only policies signed with one of
+their private keys, and a new version only if its `serial` is higher than
+the one in force
+([signed policies](../agility/policy-format.md#signed-policies)). The
+example signs the sample policy, sees a change made without the key
+refused, a later signed version put in force, and the first version, put
+back with its good signature, refused for its serial
+([`policy_signed.cpp`](../../bindings/cpp-agility/examples/policy_signed.cpp)):
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_signed.cpp#signed -->
+```cpp
+// 1. The policy, signed: its last line is the signature.
+const std::string signed_policy = signing.sign(first);
+examples::write_policy(folder, signed_policy);
+
+// 2. A store that takes only what the trusted key signed.
+agility::StoreOptions how;
+how.signed_by = {trusted};
+const agility::Store store(agility::Source::folder(folder), how);
+const auto guard = store.guard(agility::Mode::Enforce);
+auto options = examples::options();
+options.request_hook = guard.hook();
+auto client = Client::connect(options);
+const auto key = guard.create_key(client, "payments-dek", examples::unique_name("dek"));
+std::cout << "made " << examples::escaped(key.unique_identifier)
+          << " as the signed recipe says\n";
+examples::retire(client, key.unique_identifier);
+
+// 3. Someone changes the file without the private key, to let 128-bit AES keys in: refused,
+//    and the signed version stays.
+examples::write_policy(
+    folder, examples::replaced(signed_policy, "at_least: 256", "at_least: 128"));
+const auto changes = store.refresh();
+if (changes.size() != 1 || changes[0].kind != agility::Change::Kind::Invalid) {
+    std::cerr << "an unsigned change was put in force\n";
+    return 1;
+}
+std::cout << "the store says: " << examples::escaped(changes[0].message) << '\n';
+try {
+    const auto made =
+        client.send(examples::symmetric_key(spec::CryptographicAlgorithm::AES, 128));
+    std::cerr << "an unsigned change was put in force\n";
+    examples::retire(client, made.unique_identifier.text);
+    return 1;
+} catch (const RefusedError&) {
+    std::cout << "AES-128 is still refused\n";
+}
+
+// 4. A new version, with a higher serial, signed with the private key: put in force. A signed
+//    version is replaced only by a later one.
+examples::write_policy(
+    folder,
+    signing.sign(examples::replaced(
+        examples::replaced(first, "serial: 1", "serial: 2"), "[DES, 3DES, RC4]",
+        "[DES, 3DES, RC4, ChaCha20]")));
+for (const auto& change : store.refresh()) {
+    if (change.kind == agility::Change::Kind::Applied) {
+        std::cout << "the store put the new signed version in force\n";
+    }
+}
+
+// 5. The first version again, as whoever took the folder over would put it back: its
+//    signature is good, its serial is not higher. Refused.
+examples::write_policy(folder, signed_policy);
+for (const auto& change : store.refresh()) {
+    std::cout << "the store says of the older signed version: "
+              << examples::escaped(change.message) << '\n';
+}
+return 0;
+```
+
+What it prints against the fake server of the tests:
+
+```text
+made fake-1 as the signed recipe says
+the store says: not a valid policy: the signature is not one of a trusted key, or the policy changed after it was signed; the previous one stays in force
+AES-128 is still refused
+the store put the new signed version in force
+the store says of the older signed version: not a valid policy: serial: serial 1 is not above 2, the serial of the version in force: a signed policy is replaced only by a later one; the previous one stays in force
+```
+
+The keys are two PEM files, made as
+[the page of the format](../agility/policy-format.md#signed-policies) says.
+After a restart the store takes the signed version it finds, unless it
+keeps its serials in a file (`remember_serials`).
 
 ## A central server
 

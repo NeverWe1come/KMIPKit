@@ -1,5 +1,15 @@
 # A policy for a payments service: how its keys are made, and what it
-# refuses. The format is docs/agility/policy-format.md.
+# refuses. The format is docs/agility/policy-format.md. The examples of
+# every language use this file.
+#
+# Refuses: making or storing a DES, 3DES or RC4 key (no-des), or a
+#   symmetric key under 256 bits (aes-256); an Encrypt or a Decrypt in ECB
+#   or CBC (no-ecb-no-cbc); a key with no Name (named).
+# Reports, and sends: SHA-1, wherever a request names it (sha1).
+# Fills in: Object Group: payments in a key named "payments-*" that says
+#   no group (group).
+# Lets pass: the keys of its two recipes; an AES key of 256 bits with
+#   another name; an Encrypt in GCM.
 format: 1
 name: payments
 # Raised with every new version: a store that asks for signed policies

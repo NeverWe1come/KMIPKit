@@ -18,6 +18,8 @@ crates/kmipkit-agility-ffi/examples/policy
 
 The guide: [Crypto-agility in C](../../docs/c/agility.md). The examples:
 [`examples/policy.c`](examples/policy.c) (a policy, keys by recipe),
+[`examples/policy_rollout.c`](examples/policy_rollout.c) (a stricter policy tried in warn mode, then enforced),
+[`examples/policy_signed.c`](examples/policy_signed.c) (only signed policies, and no older version),
 [`examples/store.c`](examples/store.c) (a store of a folder, changed while
 the program runs), [`examples/central.c`](examples/central.c) (a central
 server, and a program that listens to it),

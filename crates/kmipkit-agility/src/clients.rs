@@ -204,6 +204,54 @@ clients:
         assert!(narrow.policies_of(None).is_none());
     }
 
+    /// The clients file of the samples (`docs/agility/samples/by-client`)
+    /// gives each program what its comments say, names only policies of
+    /// its folder, and each line's policies go together.
+    #[test]
+    fn the_sample_gives_each_program_its_policies() {
+        use crate::Policy;
+        let clients = Clients::from_yaml(include_str!(
+            "../../../docs/agility/samples/by-client/clients.yaml"
+        ))
+        .unwrap();
+        let of = |cn| clients.policies_of(Some(cn)).map(<[String]>::to_vec);
+        let set = |names: &[&str]| Some(names.iter().map(|name| name.to_string()).collect());
+        assert_eq!(of("cards-07"), set(&["base", "cards-pqc"]));
+        assert_eq!(of("cards-01"), set(&["base", "cards"]));
+        assert_eq!(of("billing-3"), set(&["base", "cards"]));
+        assert_eq!(of("monitoring"), set(&[]));
+        assert_eq!(of("anything-else"), set(&["base"]));
+        assert_eq!(clients.policies_of(None), None);
+
+        let policy = |text| Policy::from_yaml(text).unwrap();
+        let policies = [
+            policy(include_str!(
+                "../../../docs/agility/samples/by-client/base.yaml"
+            )),
+            policy(include_str!(
+                "../../../docs/agility/samples/by-client/cards.yaml"
+            )),
+            policy(include_str!(
+                "../../../docs/agility/samples/by-client/cards-pqc.yaml"
+            )),
+        ];
+        let named = |name: &str| policies.iter().find(|policy| policy.name() == name);
+        assert!(
+            clients
+                .names()
+                .into_iter()
+                .all(|name| named(name).is_some())
+        );
+        for (_, names) in clients.sets() {
+            let members: Vec<&Policy> = names.iter().filter_map(|name| named(name)).collect();
+            crate::policy::combine(&members, None).unwrap();
+        }
+        // The two that share their recipes' names are for different programs.
+        let both = [&policies[1], &policies[2]];
+        let problem = crate::policy::combine(&both, None).unwrap_err();
+        assert!(problem.message.contains("both have a recipe"), "{problem}");
+    }
+
     #[test]
     fn a_mistake_is_said_with_its_line() {
         for (text, said) in [

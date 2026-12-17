@@ -23,11 +23,14 @@ void set_variable(const char* name, const std::string& value) {
 
 /// Runs the example `name` with the server at `port`: the lines it printed.
 std::vector<std::string> run(
-    const std::string& name, std::uint16_t port, const std::string& argument = "") {
+    const std::string& name, std::uint16_t port, const std::string& argument = "",
+    const std::string& second = "") {
     set_variable("KMIP_PORT", std::to_string(port));
     std::string command = "\"" + (programs / ("agility_example_" + name)).string() + "\"";
-    if (!argument.empty()) {
-        command += " \"" + argument + "\"";
+    for (const auto* given : {&argument, &second}) {
+        if (!given->empty()) {
+            command += " \"" + *given + "\"";
+        }
     }
 #ifdef _WIN32
     // cmd takes off the first and the last quote.
@@ -69,6 +72,38 @@ void the_policy() {
     KMIP_CHECK_EQ(lines.size(), 2u);
     KMIP_CHECK(between(lines[0], "made ", " as the recipe payments-dek says"));
     KMIP_CHECK(between(lines[1], "refused, as the policy says: ", "no-des"));
+}
+
+void the_rollout() {
+    const auto lines = run("policy_rollout", server().port);
+    const std::string refused =
+        "Cryptographic Length 128 is not allowed (allowed: at least 256): 128-bit keys are being "
+        "retired";
+    KMIP_CHECK_EQ(lines.size(), 6u);
+    KMIP_CHECK_EQ(lines[0], "policy strict, rule aes-256: refused (would be, once enforced): " + refused);
+    KMIP_CHECK(lines[1].starts_with("warn mode: made "));
+    KMIP_CHECK_EQ(lines[2], "policy strict, rule aes-256: refused: " + refused);
+    KMIP_CHECK(between(
+        lines[3], "enforced: refused: ", "policy \"strict\", rule \"aes-256\": " + refused));
+    KMIP_CHECK_EQ(
+        lines[4],
+        "policy relaxed, rule aes-128-reported: warned: Cryptographic Length 128 is discouraged");
+    KMIP_CHECK(lines[5].starts_with("policy relaxed: made "));
+}
+
+void the_signed_policies() {
+    const Folder keys;
+    std::ofstream(keys.in("signing.pem"), std::ios::binary) << kPrivate;
+    std::ofstream(keys.in("trusted.pem"), std::ios::binary) << kPublic;
+    const auto lines =
+        run("policy_signed", server().port, keys.in("signing.pem"), keys.in("trusted.pem"));
+    KMIP_CHECK_EQ(lines.size(), 5u);
+    KMIP_CHECK(lines[0].starts_with("made "));
+    KMIP_CHECK(between(lines[1], "the store says: ", "signature"));
+    KMIP_CHECK_EQ(lines[2], "AES-128 is still refused");
+    KMIP_CHECK_EQ(lines[3], "the store put the new signed version in force");
+    KMIP_CHECK(between(
+        lines[4], "the store says of the older signed version: ", "serial 1 is not above 2"));
 }
 
 void the_store() {
@@ -171,6 +206,8 @@ int main(int argc, char** argv) {
     return kmipkit::test::run_suite(
         "examples",
         {{"the_policy", the_policy},
+         {"the_rollout", the_rollout},
+         {"the_signed_policies", the_signed_policies},
          {"the_store", the_store},
          {"the_central_server", the_central_server},
          {"the_check", the_check},

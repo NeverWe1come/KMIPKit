@@ -28,6 +28,8 @@ make -C bindings/go-agility test
 
 The guide: [Crypto-agility in Go](../../docs/go/agility.md). The examples:
 [`examples/policy`](examples/policy/main.go) (a policy, keys by recipe),
+[`examples/policy_rollout`](examples/policy_rollout/main.go) (a stricter policy tried in warn mode, then enforced),
+[`examples/policy_signed`](examples/policy_signed/main.go) (only signed policies, and no older version),
 [`examples/store`](examples/store/main.go) (a store of a folder, changed
 while the program runs), [`examples/central`](examples/central/main.go)
 (a central server, and a program that listens to it),

@@ -1,0 +1,70 @@
+# Two signatures while verifiers catch up: one classical, one post-quantum.
+#
+# Shows: two recipes used together (sign_dual signs with a key of each and
+# keeps both signatures), a value only KMIP 3.0 has, and rules that keep
+# new keys within the two families.
+#
+# Refuses: a new RSA or ECDSA pair, or any pair of another algorithm
+#   (signature-algorithms); a Create Key Pair that names no algorithm
+#   (say-the-algorithm); a Sign or a Signature Verify that names SHA-1 or
+#   SHA-256 (long-hashes).
+# Reports, and sends: a new ML-DSA-44 pair (ml-dsa-65-or-more).
+# Lets pass: an Ed25519 pair, in any version of KMIP; an ML-DSA-65 pair,
+#   over KMIP 3.0; a Sign that names no hash, as one with Ed25519 or
+#   ML-DSA does.
+#
+# ML-DSA is of KMIP 3.0. The recipe documents-pqc cannot be made over a
+# 2.0 or 2.1 connection: the call fails before anything is sent. The
+# policy is valid all the same, since one version of KMIP can make it.
+format: 1
+name: signing-hybrid
+
+recipes:
+  # The signature every verifier knows today.
+  documents-classical:
+    object_type: Key Pair
+    attributes:
+      Cryptographic Algorithm: Ed25519
+    private_key_attributes:
+      Cryptographic Usage Mask: Sign
+    public_key_attributes:
+      Cryptographic Usage Mask: Verify
+
+  # The signature that holds against a quantum computer.
+  documents-pqc:
+    object_type: Key Pair
+    attributes:
+      Cryptographic Algorithm: ML-DSA-65
+    private_key_attributes:
+      Cryptographic Usage Mask: Sign
+    public_key_attributes:
+      Cryptographic Usage Mask: Verify
+
+rules:
+  # A Create Key Pair names its algorithm: one that names none would leave
+  # it to the server, and the next rule would not see it.
+  - rule: say-the-algorithm
+    operations: [Create Key Pair]
+    field: Cryptographic Algorithm
+    require: true
+
+  # New pairs are of one of the two families.
+  - rule: signature-algorithms
+    operations: [Create Key Pair]
+    field: Cryptographic Algorithm
+    allow: [Ed25519, Ed448, ML-DSA-44, ML-DSA-65, ML-DSA-87]
+    reason: new signing keys are EdDSA or ML-DSA
+
+  # Allowed above, and reported here: both rules apply.
+  - rule: ml-dsa-65-or-more
+    operations: [Create Key Pair]
+    field: Cryptographic Algorithm
+    warn: ML-DSA-44
+    reason: use ML-DSA-65 for documents kept for years
+
+  # Where a signature names a hash (RSA, ECDSA: keys made before this
+  # policy), it is a long one. Ed25519 and ML-DSA name none, and pass.
+  - rule: long-hashes
+    operations: [Sign, Signature Verify]
+    field: Hashing Algorithm
+    allow: [SHA-384, SHA-512]

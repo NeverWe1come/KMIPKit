@@ -15,6 +15,13 @@ It has what the C library has: policies, signatures, the guard, keys by
 recipe, keys by name with their rotation and the inventory, the store, and
 the central server with its commands.
 
+It also has migration, re-encryption, two signatures and the check of what
+a KMS can make. As the C library, it does not have a recipe's contents, a
+policy put under another (`Policy::under` in Rust) nor a signer other than
+a PEM key. What crypto-agility does not do, in any language (it reads no
+calendar, rotates nothing by itself, destroys no key):
+[what it is not](../agility.md#what-it-is-not).
+
 ## Installing
 
 ```sh
@@ -421,6 +428,63 @@ With an `AsyncPool`, or in a task that may be cancelled, what
 [a rotation needs](#keys-by-name-rotation-and-the-inventory) a migration needs
 too.
 
+## Rolling out a stricter policy
+
+A stricter policy is first tried in Warn mode: every request still goes
+out, and what the policy would refuse is told to a listener. Then it is
+enforced (`mode`), and the same request is refused. A policy can also be
+replaced while the program runs (`set_policy`), as a store does at each new
+version ([`policy_rollout.py`](../../bindings/python-agility/examples/policy_rollout.py)):
+
+<!-- python-example: bindings/python-agility/examples/policy_rollout.py#rollout -->
+```python
+# 1. Warn mode: the key is made, and the finding says what would be
+#    refused.
+guard.on_finding(report)
+first = short_key(client)
+print(f"warn mode: made {first}")
+retire(client, first)
+
+# 2. Enforced: the same request is refused, and nothing is sent.
+guard.mode = Mode.ENFORCE
+try:
+    made = short_key(client)
+    print("the enforced policy did not refuse a 128-bit key", file=sys.stderr)
+    retire(client, made)
+    return 1
+except Refused as refused:
+    print(f"enforced: refused: {refused.message}")
+
+# 3. A new policy, put in force while the program runs: the requests
+#    sent from now on follow it.
+with Policy.from_yaml(RELAXED) as relaxed:
+    guard.set_policy(relaxed)
+last = short_key(client)
+print(f"policy relaxed: made {last}")
+retire(client, last)
+return 0
+```
+
+The listener, which says of each finding whether it was applied:
+
+<!-- python-example: bindings/python-agility/examples/policy_rollout.py#report -->
+```python
+def report(finding: Finding) -> None:
+    """What the policy found: on the thread that sends the request."""
+    kinds: dict[int, str] = {
+        FindingKind.REFUSED: "refused",
+        FindingKind.WARNED: "warned",
+        FindingKind.FILLED: "filled in",
+    }
+    what = kinds.get(finding.kind, "found")
+    applied = "" if finding.enforced else " (would be, once enforced)"
+    print(f"policy {finding.policy}, rule {finding.rule}: {what}{applied}: {finding.message}")
+```
+
+Warn mode is the program's own setting. A rule that says `warn` in the
+policy reports in every program that has it
+([the two ways, as samples](../agility/samples/rollout/1-warn.yaml)).
+
 ## Reporting what the policy found
 
 A listener sees every finding, in Enforce mode and in Warn mode, where
@@ -492,6 +556,83 @@ connection to a central server, maybe two at once. It may use its store
 (a refresh tells its changes on the same thread), but not change any
 listener nor close the store (`INVALID_ARGUMENT`). Closing the store stops
 its thread; its guards keep the policies they have.
+
+## Signed policies
+
+A store given trusted keys (`signed_by`) takes only policies signed with
+one of their private keys, and a new version only if its `serial` is
+higher than the one in force
+([signed policies](../agility/policy-format.md#signed-policies)). The
+example signs the sample policy, sees a change made without the key
+refused, a later signed version put in force, and the first version, put
+back with its good signature, refused for its serial
+([`policy_signed.py`](../../bindings/python-agility/examples/policy_signed.py)):
+
+<!-- python-example: bindings/python-agility/examples/policy_signed.py#signed -->
+```python
+# 1. The policy, signed: its last line is the signature.
+write(folder, signing.sign(first))
+
+# 2. A store that takes only what the trusted key signed.
+with (
+    Store(Source.folder(folder), signed_by=[trusted]) as store,
+    store.guard(Mode.ENFORCE) as guard,
+    Client(options(guard.hook)) as client,
+):
+    key = guard.create_key(client, "payments-dek", unique_name("dek"))
+    print(f"made {key.unique_identifier} as the signed recipe says")
+    retire(client, key.unique_identifier)
+
+    # 3. Someone changes the file without the private key, to let
+    #    128-bit AES keys in: refused, and the signed version stays.
+    signed = (folder / "payments.yaml").read_bytes().decode()
+    write(folder, signed.replace("at_least: 256", "at_least: 128"))
+    changes = store.refresh()
+    if [change.kind for change in changes] != [ChangeKind.INVALID]:
+        print("an unsigned change was put in force", file=sys.stderr)
+        return 1
+    print(f"the store says: {changes[0].message}")
+    try:
+        made = client.send(symmetric_key(CryptographicAlgorithm.AES, 128))
+        print("an unsigned change was put in force", file=sys.stderr)
+        retire(client, str(made.unique_identifier))
+        return 1
+    except Refused:
+        print("AES-128 is still refused")
+
+    # 4. A new version, with a higher serial, signed with the private
+    #    key: put in force. A signed version is replaced only by a
+    #    later one.
+    following = first.replace("serial: 1", "serial: 2").replace(
+        "[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]"
+    )
+    write(folder, signing.sign(following))
+    for change in store.refresh():
+        print(f"the store says of the new signed version: {ChangeKind(change.kind).name}")
+
+    # 5. The first version again, as whoever took the folder over
+    #    would put it back: its signature is good, its serial is not
+    #    higher. Refused.
+    write(folder, signing.sign(first))
+    for change in store.refresh():
+        print(f"the store says of the older signed version: {change.message}")
+    return 0
+```
+
+What it prints against the fake server of the tests:
+
+```text
+made fake-1 as the signed recipe says
+the store says: not a valid policy: the signature is not one of a trusted key, or the policy changed after it was signed; the previous one stays in force
+AES-128 is still refused
+the store says of the new signed version: APPLIED
+the store says of the older signed version: not a valid policy: serial: serial 1 is not above 2, the serial of the version in force: a signed policy is replaced only by a later one; the previous one stays in force
+```
+
+The keys are two PEM files, made as
+[the page of the format](../agility/policy-format.md#signed-policies) says.
+After a restart the store takes the signed version it finds, unless it
+keeps its serials in a file (`remember_serials`).
 
 ## A central server
 

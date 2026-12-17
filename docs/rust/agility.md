@@ -4,7 +4,9 @@ Part of the [Rust guide](../rust.md). The crate `kmipkit-agility` applies a
 policy kept outside the program to every request a client sends, and makes
 keys as the policy's recipes say. What a policy says and how it is applied,
 in every language: [Crypto-agility](../agility.md). The format of a policy:
-[its reference](../agility/policy-format.md).
+[its reference](../agility/policy-format.md). What crypto-agility does not
+do, in any language (it reads no calendar, rotates nothing by itself,
+destroys no key): [what it is not](../agility.md#what-it-is-not).
 
 ```sh
 cargo add kmipkit kmipkit-agility
@@ -1006,7 +1008,7 @@ What it prints against the test server:
 made fake-1 as the recipe payments-dek says
 the store put a new version of "payments" in force
 refused, as the new version says: policy "payments", rule "no-des": Cryptographic Algorithm ChaCha20 is denied: broken algorithms are not used for new keys
-the store says of "payments": not a valid policy: line 36, column 23: rules[0].deny: "Rc4" is not a value of Cryptographic Algorithm: the names are the specification's; the previous one stays in force
+the store says of "payments": not a valid policy: line 46, column 23: rules[0].deny: "Rc4" is not a value of Cryptographic Algorithm: the names are the specification's; the previous one stays in force
 made fake-2 as the recipe payments-dek says
 ```
 
@@ -1317,7 +1319,8 @@ policies signed with its private key
 | `policy.serial()` | The policy's `serial`, 0 if it has none. |
 
 A version changed without the private key is refused and the signed one
-stays; a new version, with a higher `serial`, signed, is put in force:
+stays; a new version, with a higher `serial`, signed, is put in force; the
+first version put back, signed as it was, is refused for its serial:
 
 ```bash
 cargo run -p kmipkit-agility --example policy_signed
@@ -1330,13 +1333,15 @@ made fake-1 as the signed recipe says
 the store says: not a valid policy: the signature is not one of a trusted key, or the policy changed after it was signed; the previous one stays in force
 AES-128 is still refused
 the store says of the new signed version: Applied
+the store says of the older signed version: not a valid policy: serial: serial 1 is not above 2, the serial of the version in force: a signed policy is replaced only by a later one; the previous one stays in force
 ```
 
 <!-- example: crates/kmipkit-agility/examples/policy_signed.rs -->
 ```rust
 //! Accept only policies signed by whoever administers them: a store given a
 //! public key refuses a version that is not signed with its private key, or
-//! that was changed after it was signed, and keeps the previous one.
+//! that was changed after it was signed, or that is older than the one in
+//! force, and keeps the previous one.
 //!
 //! The keys are made here, in memory; a real program reads the public key
 //! from a file, and only whoever signs the policies has the private one.
@@ -1428,6 +1433,16 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
         println!(
             "the store says of the new signed version: {:?}",
             change.kind
+        );
+    }
+
+    // 5. The first version again, as whoever took the folder over would put
+    //    it back: its signature is good, its serial is not higher. Refused.
+    replace(folder, &signing.sign(PAYMENTS)?)?;
+    for change in store.refresh() {
+        println!(
+            "the store says of the older signed version: {}",
+            change.message
         );
     }
     Ok(())

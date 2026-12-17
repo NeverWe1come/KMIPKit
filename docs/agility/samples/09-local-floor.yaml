@@ -1,0 +1,31 @@
+# A local floor: the few rules a program keeps whatever its policies say.
+#
+# A program gives this policy to its store as the floor (`floor`, in
+# StoreBuilder), from a file of its own, not from the source of the
+# others. Its rules come before those of every policy and always apply; a
+# refusal names them "floor/<rule>". A policy from outside whose recipe
+# breaks the floor is not put in force. If the central server or the
+# folder of policies is taken over, this is what still holds.
+#
+# Keep it short and slow to change: it changes only with the program.
+#
+# Refuses: making or storing a DES, 3DES or RC4 key (never-broken), or a
+#   symmetric key under 128 bits (never-under-128).
+# Lets pass: everything else; what the policies above it refuse is theirs
+#   to say.
+format: 1
+name: floor
+
+rules:
+  - rule: never-broken
+    operations: [Create, Create Key Pair, Register, Derive Key, Import]
+    field: Cryptographic Algorithm
+    deny: [DES, 3DES, RC4]
+    reason: the program's own floor
+
+  - rule: never-under-128
+    operations: [Create, Register, Derive Key, Import]
+    object_types: [Symmetric Key]
+    field: Cryptographic Length
+    deny: {at_most: 127}
+    reason: the program's own floor

@@ -21,6 +21,10 @@ the keys. Not yet: a recipe's contents, `Policy::under`, `sign_with` (a
 signer other than a PEM key), and the central server's `policies` and
 `clients` (its status, as JSON, says the same).
 
+What crypto-agility does not do, in any language (it reads no calendar,
+rotates nothing by itself, destroys no key):
+[what it is not](../agility.md#what-it-is-not).
+
 ## From a release archive
 
 Every release from 1.0.0 on, tagged `c-agility-vX.Y.Z`, has an archive for
@@ -502,6 +506,73 @@ with one altered, refused: not valid, valid
 if one is enough: not valid, valid
 ```
 
+## Rolling out a stricter policy
+
+A stricter policy is first tried in Warn mode: every request still goes
+out, and what the policy would refuse is told to a listener. Then it is
+enforced (`kmip_agility_guard_set_mode`), and the same request is refused. A policy can also be
+replaced while the program runs (`kmip_agility_guard_set_policy`), as a store does at each new
+version ([`policy_rollout.c`](../../crates/kmipkit-agility-ffi/examples/policy_rollout.c)):
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_rollout.c#rollout -->
+```c
+/* 1. Warn mode: the key is made, and the finding says what would be
+ *    refused. */
+if (kmip_agility_guard_on_finding(guard, report, NULL, &problem) != KMIP_STATUS_OK) {
+    return failed(problem);
+}
+kmip_status status = short_key(client, "warn mode", &error);
+if (status != KMIP_STATUS_OK) {
+    return common_report(status, error);
+}
+
+/* 2. Enforced: the same request is refused, and nothing is sent. */
+if (kmip_agility_guard_set_mode(guard, KMIP_AGILITY_MODE_ENFORCE, &problem) != KMIP_STATUS_OK) {
+    return failed(problem);
+}
+status = short_key(client, "the enforced policy did not refuse a 128-bit key", &error);
+if (status != KMIP_STATUS_REFUSED) {
+    return status == KMIP_STATUS_OK ? EXIT_FAILURE : common_report(status, error);
+}
+printf("enforced: refused: %s\n", kmip_error_message(error));
+kmip_error_free(error);
+error = NULL;
+
+/* 3. A new policy, put in force while the program runs: the requests
+ *    sent from now on follow it. */
+kmip_agility_policy *relaxed = NULL;
+if (kmip_agility_policy_from_yaml(RELAXED, &relaxed, &problem) != KMIP_STATUS_OK) {
+    return failed(problem);
+}
+status = kmip_agility_guard_set_policy(guard, relaxed, &problem);
+kmip_agility_policy_free(relaxed); /* the guard has its own copy */
+if (status != KMIP_STATUS_OK) {
+    return failed(problem);
+}
+status = short_key(client, "policy relaxed", &error);
+```
+
+The listener, which says of each finding whether it was applied:
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_rollout.c#report -->
+```c
+/* What the policy found: on the thread that sends the request. */
+static void report(void *user, const kmip_agility_finding *finding)
+{
+    (void)user;
+    const char *what = finding->kind == KMIP_AGILITY_FINDING_REFUSED  ? "refused"
+                       : finding->kind == KMIP_AGILITY_FINDING_WARNED ? "warned"
+                       : finding->kind == KMIP_AGILITY_FINDING_FILLED ? "filled in"
+                                                                       : "found";
+    printf("policy %s, rule %s: %s%s: %s\n", finding->policy, finding->rule, what,
+           finding->enforced ? "" : " (would be, once enforced)", finding->message);
+}
+```
+
+Warn mode is the program's own setting. A rule that says `warn` in the
+policy reports in every program that has it
+([the two ways, as samples](../agility/samples/rollout/1-warn.yaml)).
+
 ## Reporting what the policy found
 
 A listener sees every finding, in Enforce mode and in Warn mode, where
@@ -617,6 +688,122 @@ if (kmip_agility_source_kmip(&connection, names, 1, &source, NULL) == KMIP_STATU
 }
 kmip_agility_store_free(store);
 ```
+
+## Signed policies
+
+A store given trusted keys (`signed_by` and `signed_by_count` of its
+options) takes only policies signed with one of their private keys, and a
+new version only if its `serial` is higher than the one in force
+([signed policies](../agility/policy-format.md#signed-policies)). The
+example signs the sample policy, sees a change made without the key
+refused, a later signed version put in force, and the first version, put
+back with its good signature, refused for its serial
+([`policy_signed.c`](../../crates/kmipkit-agility-ffi/examples/policy_signed.c)):
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_signed.c#signed -->
+```c
+/* 1. The policy, signed: its last line is the signature. */
+kmip_status status = publish(signing, path, first);
+
+/* 2. A store that takes only what the trusted key signed. */
+kmip_agility_source *source = NULL;
+kmip_agility_store *store = NULL;
+kmip_agility_guard *guard = NULL;
+kmip_agility_error *problem = NULL;
+kmip_agility_store_options how = KMIP_AGILITY_STORE_OPTIONS_INIT;
+how.signed_by = &trusted;
+how.signed_by_count = 1;
+if (status == KMIP_STATUS_OK) {
+    status = kmip_agility_source_folder(folder, &source, &problem);
+}
+if (status == KMIP_STATUS_OK) {
+    status = kmip_agility_store_new(source, &how, &store, &problem);
+}
+if (status == KMIP_STATUS_OK) {
+    status = kmip_agility_store_guard(store, KMIP_AGILITY_MODE_ENFORCE, &guard, &problem);
+}
+if (status != KMIP_STATUS_OK) {
+    fprintf(stderr, "error: %s\n",
+            problem != NULL ? kmip_agility_error_message(problem) : "the policy cannot be signed");
+    kmip_agility_error_free(problem);
+    kmip_agility_store_free(store);
+    return EXIT_FAILURE;
+}
+kmip_options options = common_options();
+options.request_hook = kmip_agility_hook;
+options.request_hook_user = guard;
+kmip_client *client = NULL;
+kmip_error *error = NULL;
+status = kmip_connect(&options, &client, &error);
+if (status == KMIP_STATUS_OK) {
+    char name[96];
+    common_unique_name(name, sizeof name, "dek");
+    kmip_agility_created key = {0};
+    status = kmip_agility_create_key(client, guard, "payments-dek", name, &key, &problem, &error);
+    if (status == KMIP_STATUS_OK) {
+        printf("made %s as the signed recipe says\n", key.unique_identifier);
+        common_retire(client, key.unique_identifier);
+    }
+    kmip_agility_created_free(&key);
+}
+
+/* 3. Someone changes the file without the private key, to let 128-bit
+ *    AES keys in: refused, and the signed version stays. */
+char *signed_text = read_text(path);
+char *weaker = replaced(signed_text != NULL ? signed_text : "", "at_least: 256", "at_least: 128");
+if (status == KMIP_STATUS_OK) {
+    write_policy(path, weaker);
+    if (refresh(store, "the store says") != KMIP_AGILITY_CHANGE_INVALID) {
+        fprintf(stderr, "an unsigned change was put in force\n");
+        status = KMIP_STATUS_INTERNAL;
+    }
+}
+if (status == KMIP_STATUS_OK) {
+    status = short_key(client, &error);
+    if (status == KMIP_STATUS_REFUSED) {
+        printf("AES-128 is still refused\n");
+        kmip_error_free(error);
+        error = NULL;
+        status = KMIP_STATUS_OK;
+    } else if (status == KMIP_STATUS_OK) {
+        fprintf(stderr, "an unsigned change was put in force\n");
+        status = KMIP_STATUS_INTERNAL;
+    }
+}
+
+/* 4. A new version, with a higher serial, signed with the private key:
+ *    put in force. A signed version is replaced only by a later one. */
+char *second = replaced(first, "serial: 1", "serial: 2");
+char *following = replaced(second != NULL ? second : "", "[DES, 3DES, RC4]",
+                           "[DES, 3DES, RC4, ChaCha20]");
+if (status == KMIP_STATUS_OK) {
+    status = publish(signing, path, following);
+    refresh(store, "the store says of the new signed version");
+}
+
+/* 5. The first version again, as whoever took the folder over would
+ *    put it back: its signature is good, its serial is not higher.
+ *    Refused. */
+if (status == KMIP_STATUS_OK) {
+    write_policy(path, signed_text);
+    refresh(store, "the store says of the older signed version");
+}
+```
+
+What it prints against the fake server of the tests:
+
+```text
+made fake-1 as the signed recipe says
+the store says: not a valid policy: the signature is not one of a trusted key, or the policy changed after it was signed; the previous one stays in force
+AES-128 is still refused
+the store put the new signed version in force
+the store says of the older signed version: not a valid policy: serial: serial 1 is not above 2, the serial of the version in force: a signed policy is replaced only by a later one; the previous one stays in force
+```
+
+The keys are two PEM files, made as
+[the page of the format](../agility/policy-format.md#signed-policies) says.
+After a restart the store takes the signed version it finds, unless it
+keeps its serials in a file (`remember_serials`).
 
 ## A central server
 

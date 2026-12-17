@@ -553,21 +553,6 @@ fn a_policy_file_is_read_from_disk() {
     );
 }
 
-#[test]
-fn the_sample_policies_of_the_documentation_are_valid() {
-    let samples =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/agility/samples");
-    let mut read = 0;
-    for entry in std::fs::read_dir(&samples).unwrap() {
-        let path = entry.unwrap().path();
-        if let Err(error) = Policy::from_file(&path) {
-            panic!("{}: {error}", path.display());
-        }
-        read += 1;
-    }
-    assert_eq!(read, 2);
-}
-
 /// Every YAML example of the reference of the format is a valid policy, or
 /// a valid part of one: the page cannot show what the library refuses.
 #[test]
@@ -1216,15 +1201,6 @@ fn a_name_has_a_limit() {
     assert!(Policy::from_yaml(&text(1024)).is_ok());
     let error = Policy::from_yaml(&text(1025)).unwrap_err().to_string();
     assert!(error.contains("at most 1024"), "{error}");
-}
-
-#[test]
-fn the_post_quantum_sample_asks_for_the_algorithm() {
-    let text = include_str!("../../../docs/agility/samples/post-quantum.yaml");
-    let guard = guard(Policy::from_yaml(text).unwrap(), Mode::Enforce);
-    let item = RequestBatchItem::new(Operation::CreateKeyPair, Vec::new());
-    let message = RequestMessage::new(Version::V3_0, vec![item]);
-    assert!(matches!(guard.decide(&message), Verdict::Refuse(_)));
 }
 
 /// Every form of value, with each effect that takes it: what it lets pass

@@ -12,6 +12,10 @@ A change to the module adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- The example `policy_rollout`: a stricter policy tried in warn mode, then
+  enforced, then replaced while the program runs. The example
+  `policy_signed`: a store that takes only signed policies, and no older
+  version.
 - When the program starts, the module checks that `kmipkit_agility_c` has its
   binary interface (`KMIP_AGILITY_ABI_VERSION`): with another, the program
   stops and says both numbers.

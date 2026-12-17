@@ -1,0 +1,229 @@
+# A company baseline: one policy with what the smaller samples show one by
+# one. Long on purpose; read 01 to 09 first.
+#
+# Recipes: a data key, a key that wraps keys, a secret and a signing pair.
+# Rules, in the order written: what is filled in, then algorithms, sizes,
+# usage, key material, names, and how keys are used.
+#
+# Fills in: Contact Information, in a key that names none
+#   (contact-by-default); Sensitive: true, in a secret key that does not
+#   say it (sensitive-by-default).
+# Refuses, among others: a DES key (no-broken-algorithms); a symmetric key
+#   that is not AES, ChaCha20-Poly1305 or HMAC (symmetric-algorithms), that
+#   names no algorithm (say-the-algorithm), has 128 bits (symmetric-256),
+#   says no usage (say-the-usage) or wraps and encrypts
+#   (wrapping-keys-only-wrap); an RSA pair of 2048 bits (rsa-sizes) or an
+#   ECDSA pair of 224 (ec-sizes); a secret of 80 bits (nothing-under-112);
+#   a key that signs certificates (not-a-ca); a private key that verifies
+#   (private-key-usage) or a public key that signs (public-key-usage); a
+#   key that says Sensitive: false (sensitive); a "*-kek" that says
+#   Extractable: true (kek-stays); a key with no name (named) or named
+#   "*-tmp" (no-temporary); an Encrypt in ECB (no-ecb); a Sign with SHA-1
+#   (no-weak-hashes); a Destroy of "the last one of the batch"
+#   (destroy-no-placeholder); deleting a key's Deactivation Date
+#   (keep-end-dates).
+# Reports, and sends: an Encrypt in CBC (cbc-until-2027).
+# Lets pass: the keys of the four recipes; an Encrypt in GCM; a Locate for
+#   DES keys.
+format: 1
+name: company-baseline
+serial: 12
+
+recipes:
+  # A key that encrypts data.
+  data-key:
+    object_type: Symmetric Key
+    rotate_every: 90 days
+    attributes:
+      Cryptographic Algorithm: AES                   # a value of an enumeration
+      Cryptographic Length: 256                      # a number
+      Cryptographic Usage Mask: [Encrypt, Decrypt]   # bits of a mask
+      Sensitive: true                                # a boolean
+      Contact Information: keys@example.com          # a text
+
+  # A key that wraps data keys, and never leaves the KMS.
+  wrapping-key:
+    object_type: Symmetric Key
+    rotate_every: 365 days
+    attributes:
+      Cryptographic Algorithm: AES
+      Cryptographic Length: 256
+      Cryptographic Usage Mask: [Wrap Key, Unwrap Key]
+      Extractable: false
+
+  # A secret that is not a key: a token, a password. Made with Create, as
+  # a key is; it has no `rotate_every`, since KMIP has no operation that
+  # rotates Secret Data.
+  api-secret:
+    object_type: Secret Data
+    attributes:
+      Cryptographic Length: 256
+
+  # A pair that signs.
+  signing-pair:
+    object_type: Key Pair
+    rotate_every: 365 days
+    attributes:
+      Cryptographic Algorithm: RSA
+      Cryptographic Length: 3072
+    private_key_attributes:
+      Cryptographic Usage Mask: Sign
+    public_key_attributes:
+      Cryptographic Usage Mask: Verify
+
+rules:
+  # --- What is filled in. These run first, whatever their place.
+
+  - rule: contact-by-default
+    operations: [Create, Create Key Pair, Register]
+    field: Contact Information
+    fill: keys@example.com
+
+  - rule: sensitive-by-default
+    operations: [Create, Create Key Pair, Register]
+    object_types: [Symmetric Key, Private Key, Secret Data]
+    field: Sensitive
+    fill: true
+
+  # --- Algorithms.
+
+  - rule: no-broken-algorithms
+    operations: [Create, Create Key Pair, Register, Derive Key, Import]
+    field: Cryptographic Algorithm
+    deny: [DES, 3DES, RC4]
+    reason: broken algorithms are not used for new keys
+
+  - rule: say-the-algorithm
+    operations: [Create, Create Key Pair]
+    object_types: [Symmetric Key, Private Key, Public Key]   # not Secret Data
+    field: Cryptographic Algorithm
+    require: true
+
+  - rule: symmetric-algorithms
+    operations: [Create, Register]
+    object_types: [Symmetric Key]
+    field: Cryptographic Algorithm
+    allow: [AES, ChaCha20Poly1305, HMAC-SHA256, HMAC-SHA384, HMAC-SHA512]
+
+  # --- Sizes.
+
+  - rule: nothing-under-112
+    operations: [Create, Create Key Pair, Register, Derive Key]
+    field: Cryptographic Length
+    deny: {at_most: 111}
+
+  - rule: symmetric-256
+    operations: [Create, Register, Derive Key]
+    object_types: [Symmetric Key]
+    field: Cryptographic Length
+    allow: {at_least: 256}
+    reason: 128-bit keys are retired
+
+  - rule: rsa-sizes
+    operations: [Create Key Pair, Register]
+    when:
+      Cryptographic Algorithm: RSA
+    field: Cryptographic Length
+    allow: {at_least: 3072, at_most: 8192}
+
+  - rule: ec-sizes
+    operations: [Create Key Pair, Register]
+    when:
+      Cryptographic Algorithm: [ECDSA, ECDH]
+    field: Cryptographic Length
+    allow: [256, 384, 521]
+
+  # --- Usage.
+
+  - rule: not-a-ca
+    operations: [Create, Create Key Pair, Register]
+    field: Cryptographic Usage Mask
+    deny: [Certificate Sign, CRL Sign]
+    reason: certificates are signed by the company's authority
+
+  - rule: say-the-usage
+    operations: [Create, Register]
+    object_types: [Symmetric Key]
+    field: Cryptographic Usage Mask
+    require: true
+
+  - rule: wrapping-keys-only-wrap
+    operations: [Create, Register]
+    object_types: [Symmetric Key]
+    when:
+      Cryptographic Usage Mask: [Wrap Key, Unwrap Key]
+    field: Cryptographic Usage Mask
+    allow: [Wrap Key, Unwrap Key]
+    reason: a key that wraps keys does not encrypt data
+
+  - rule: private-key-usage
+    operations: [Create Key Pair]
+    object_types: [Private Key]
+    field: Cryptographic Usage Mask
+    allow: [Sign, Decrypt, Unwrap Key, Key Agreement]
+
+  - rule: public-key-usage
+    operations: [Create Key Pair]
+    object_types: [Public Key]
+    field: Cryptographic Usage Mask
+    allow: [Verify, Encrypt, Wrap Key, Key Agreement]
+
+  # --- Key material.
+
+  - rule: sensitive
+    operations: [Create, Create Key Pair, Register]
+    object_types: [Symmetric Key, Private Key, Secret Data]
+    field: Sensitive
+    allow: true
+    reason: a secret never leaves the KMS unwrapped
+
+  - rule: kek-stays
+    operations: [Create, Register]
+    names: ["*-kek"]
+    field: Extractable
+    deny: true
+    reason: a key that wraps keys is never exported
+
+  # --- Names.
+
+  - rule: named
+    operations: [Create, Create Key Pair, Register]
+    field: Name
+    require: true
+
+  - rule: no-temporary
+    operations: [Create, Create Key Pair, Register]
+    field: Name
+    deny: ["*-tmp", "*-test"]
+    reason: temporary keys are made in the test KMS
+
+  # --- How keys are used.
+
+  - rule: no-ecb
+    operations: [Encrypt, Decrypt]
+    field: Block Cipher Mode
+    deny: ECB
+
+  - rule: cbc-until-2027
+    operations: [Encrypt]
+    field: Block Cipher Mode
+    warn: CBC
+    reason: refused from 2027-01-01; encrypt in GCM
+
+  - rule: no-weak-hashes
+    operations: [Sign, Signature Verify, Hash, MAC, MAC Verify]
+    field: Hashing Algorithm
+    deny: [MD5, SHA-1]
+    reason: use SHA-256 or longer
+
+  - rule: destroy-no-placeholder
+    operations: [Destroy, Revoke]
+    field: Unique Identifier
+    deny: ID Placeholder
+    reason: a Destroy names the key it destroys
+
+  - rule: keep-end-dates
+    operations: [Delete Attribute]
+    field: Attribute Reference
+    deny: [Deactivation Date, Protect Stop Date]
+    reason: a key does not outlive its dates

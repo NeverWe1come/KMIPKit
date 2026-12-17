@@ -400,6 +400,62 @@ fn the_example_of_a_policy_runs() {
     );
 }
 
+/// `examples/policy_rollout.c`: a stricter policy in warn mode, enforced,
+/// and replaced.
+#[test]
+fn the_example_of_a_rollout_runs() {
+    let printed = run_example("policy_rollout");
+    let lines: Vec<&str> = printed.lines().collect();
+    let refused = "Cryptographic Length 128 is not allowed (allowed: at least 256): 128-bit keys are being retired";
+    assert_eq!(lines.len(), 6, "{printed}");
+    assert_eq!(
+        lines[0],
+        format!("policy strict, rule aes-256: refused (would be, once enforced): {refused}")
+    );
+    assert!(lines[1].starts_with("warn mode: made "), "{printed}");
+    assert_eq!(
+        lines[2],
+        format!("policy strict, rule aes-256: refused: {refused}")
+    );
+    // The library's words for a refusal come first.
+    assert!(
+        lines[3].starts_with("enforced: refused: ")
+            && lines[3].ends_with(&format!("policy \"strict\", rule \"aes-256\": {refused}")),
+        "{printed}"
+    );
+    assert_eq!(
+        lines[4],
+        "policy relaxed, rule aes-128-reported: warned: Cryptographic Length 128 is discouraged"
+    );
+    assert!(lines[5].starts_with("policy relaxed: made "), "{printed}");
+}
+
+/// `examples/policy_signed.c`: only signed policies, and no older version.
+#[test]
+fn the_example_of_signed_policies_runs() {
+    let (private, public) = policy_keys();
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("agility-example-signed-keys");
+    fs::create_dir_all(&directory).unwrap();
+    let (signing, trusted) = (directory.join("signing.pem"), directory.join("trusted.pem"));
+    fs::write(&signing, private).unwrap();
+    fs::write(&trusted, public).unwrap();
+    let printed = run_example_with("policy_signed", &[&signing, &trusted], true);
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(lines.len(), 5, "{printed}");
+    assert!(lines[0].starts_with("made "), "{printed}");
+    assert!(
+        lines[1].starts_with("the store says: ") && lines[1].contains("signature"),
+        "{printed}"
+    );
+    assert_eq!(lines[2], "AES-128 is still refused");
+    assert_eq!(lines[3], "the store put the new signed version in force");
+    assert!(
+        lines[4].starts_with("the store says of the older signed version: ")
+            && lines[4].contains("serial 1 is not above 2"),
+        "{printed}"
+    );
+}
+
 /// `examples/store.c`: a policy in a folder, changed while the program
 /// runs; a stricter version is put in force, a mistaken one is reported and
 /// the previous one stays.

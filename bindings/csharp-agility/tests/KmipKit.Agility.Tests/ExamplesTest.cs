@@ -17,7 +17,7 @@ namespace KmipKit.Agility.Tests;
 public sealed class ExamplesTest
 {
     /// <summary>Runs the example <paramref name="name"/> from the root of the repository: the lines it printed.</summary>
-    private static string[] Run(string name, string? argument = null, int? port = null)
+    private static string[] Run(string name, string? argument = null, int? port = null, string? second = null)
     {
         TestServer server = TestServer.Get();
         var start = new ProcessStartInfo(TestServer.Dotnet) { WorkingDirectory = TestServer.Repository };
@@ -27,6 +27,10 @@ public sealed class ExamplesTest
         if (argument is not null)
         {
             start.ArgumentList.Add(argument);
+        }
+        if (second is not null)
+        {
+            start.ArgumentList.Add(second);
         }
         start.Environment["KMIP_HOST"] = "localhost";
         start.Environment["KMIP_PORT"] = (port ?? server.Port).ToString(CultureInfo.InvariantCulture);
@@ -43,6 +47,45 @@ public sealed class ExamplesTest
         Run("PolicyExample"),
         line => Assert.Matches("^made .* as the recipe payments-dek says$", line),
         line => Assert.Matches("^refused, as the policy says: .*no-des", line));
+
+    [Fact]
+    public void TheRollout()
+    {
+        const string Refused = "Cryptographic Length 128 is not allowed (allowed: at least 256): 128-bit keys are being retired";
+        Assert.Collection(
+            Run("PolicyRolloutExample"),
+            line => Assert.Equal("policy strict, rule aes-256: refused (would be, once enforced): " + Refused, line),
+            line => Assert.StartsWith("warn mode: made ", line),
+            line => Assert.Equal("policy strict, rule aes-256: refused: " + Refused, line),
+            line => Assert.Matches("^enforced: refused: .*policy \"strict\", rule \"aes-256\": ", line),
+            line => Assert.Equal("policy relaxed, rule aes-128-reported: warned: Cryptographic Length 128 is discouraged", line),
+            line => Assert.StartsWith("policy relaxed: made ", line));
+    }
+
+    [Fact]
+    public void TheSignedPolicies()
+    {
+        using var pair = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+        DirectoryInfo keys = Directory.CreateTempSubdirectory("kmipkit-agility-signed");
+        try
+        {
+            string signing = Path.Combine(keys.FullName, "signing.pem");
+            string trusted = Path.Combine(keys.FullName, "trusted.pem");
+            File.WriteAllText(signing, pair.ExportPkcs8PrivateKeyPem());
+            File.WriteAllText(trusted, pair.ExportSubjectPublicKeyInfoPem());
+            Assert.Collection(
+                Run("PolicySignedExample", signing, second: trusted),
+                line => Assert.StartsWith("made ", line),
+                line => Assert.Matches("^the store says: .*signature", line),
+                line => Assert.Equal("AES-128 is still refused", line),
+                line => Assert.Equal("the store says of the new signed version: Applied", line),
+                line => Assert.Matches("^the store says of the older signed version: .*serial 1 is not above 2", line));
+        }
+        finally
+        {
+            keys.Delete(recursive: true);
+        }
+    }
 
     [Fact]
     public void TheStore()

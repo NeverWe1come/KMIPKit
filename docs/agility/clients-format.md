@@ -35,6 +35,9 @@ clients:
 
 A key the format does not have is a mistake, as in a policy.
 
+A whole folder, with its policies, is among the
+[samples](samples.md): [`by-client/`](samples/by-client/clients.yaml).
+
 ## How a program's line is found
 
 - **From the top, the first line whose `cn` matches decides, and only

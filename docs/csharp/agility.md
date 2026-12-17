@@ -15,6 +15,13 @@ policies, signatures, the guard, keys by recipe, keys by name with their
 rotation and the inventory, the store, and the central server with its
 commands.
 
+It also has migration, re-encryption, two signatures and the check of what
+a KMS can make. As the C library, it does not have a recipe's contents, a
+policy put under another (`Policy::under` in Rust) nor a signer other than
+a PEM key. What crypto-agility does not do, in any language (it reads no
+calendar, rotates nothing by itself, destroys no key):
+[what it is not](../agility.md#what-it-is-not).
+
 ## Installing
 
 The package is on NuGet from 1.0.0 on, and brings `KmipKit`:
@@ -420,6 +427,72 @@ with one altered, refused: Invalid, Valid
 if one is enough: Invalid, Valid
 ```
 
+## Rolling out a stricter policy
+
+A stricter policy is first tried in Warn mode: every request still goes
+out, and what the policy would refuse is told to a listener. Then it is
+enforced (`Mode`), and the same request is refused. A policy can also be
+replaced while the program runs (`SetPolicy`), as a store does at each new
+version ([`PolicyRolloutExample.cs`](../../bindings/csharp-agility/examples/PolicyRolloutExample.cs)):
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyRolloutExample.cs#rollout -->
+```csharp
+// 1. Warn mode: the key is made, and the finding says what would be
+//    refused.
+guard.OnFinding(Report);
+string first = ShortKey(client);
+Console.WriteLine($"warn mode: made {first}");
+Common.Retire(client, first);
+
+// 2. Enforced: the same request is refused, and nothing is sent.
+guard.Mode = Mode.Enforce;
+try
+{
+    string made = ShortKey(client);
+    Console.Error.WriteLine("the enforced policy did not refuse a 128-bit key");
+    Common.Retire(client, made);
+    return 1;
+}
+catch (KmipException refused) when (refused.Kind == ErrorKind.Refused)
+{
+    Console.WriteLine($"enforced: refused: {refused.Message}");
+}
+
+// 3. A new policy, put in force while the program runs: the requests
+//    sent from now on follow it.
+using (Policy relaxed = Policy.FromYaml(Relaxed))
+{
+    guard.SetPolicy(relaxed);
+}
+string last = ShortKey(client);
+Console.WriteLine($"policy relaxed: made {last}");
+Common.Retire(client, last);
+return 0;
+```
+
+The listener, which says of each finding whether it was applied:
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyRolloutExample.cs#report -->
+```csharp
+/// <summary>What the policy found: on the thread that sends the request.</summary>
+private static void Report(Finding finding)
+{
+    string what = finding.Kind switch
+    {
+        FindingKind.Refused => "refused",
+        FindingKind.Warned => "warned",
+        FindingKind.Filled => "filled in",
+        _ => "found",
+    };
+    string applied = finding.Enforced ? string.Empty : " (would be, once enforced)";
+    Console.WriteLine($"policy {finding.Policy}, rule {finding.Rule}: {what}{applied}: {finding.Message}");
+}
+```
+
+Warn mode is the program's own setting. A rule that says `warn` in the
+policy reports in every program that has it
+([the two ways, as samples](../agility/samples/rollout/1-warn.yaml)).
+
 ## Reporting what the policy found
 
 A listener sees every finding, in Enforce mode and in Warn mode, where
@@ -500,6 +573,89 @@ connection to a central server, maybe two at once. It may use its store
 listener (`InvalidArgument`) nor dispose the store
 (`InvalidOperationException`). Disposing the store stops its thread; its
 guards keep the policies they have.
+
+## Signed policies
+
+A store given trusted keys (`SignedBy`) takes only policies signed with one of
+their private keys, and a new version only if its `serial` is higher than
+the one in force
+([signed policies](../agility/policy-format.md#signed-policies)). The
+example signs the sample policy, sees a change made without the key
+refused, a later signed version put in force, and the first version, put
+back with its good signature, refused for its serial
+([`PolicySignedExample.cs`](../../bindings/csharp-agility/examples/PolicySignedExample.cs)):
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicySignedExample.cs#signed -->
+```csharp
+// 1. The policy, signed: its last line is the signature.
+string signed = signing.Sign(first);
+Common.Write(folder, signed);
+
+// 2. A store that takes only what the trusted key signed.
+using var store = new Store(Source.Folder(folder), new StoreOptions { SignedBy = [trusted] });
+using Guard guard = store.Guard(Mode.Enforce);
+using Client client = Client.Connect(Common.Options().WithRequestHook(guard.Hook));
+Created key = guard.CreateKey(client, "payments-dek", Common.UniqueName("dek"));
+Console.WriteLine($"made {key.UniqueIdentifier} as the signed recipe says");
+Common.Retire(client, key.UniqueIdentifier);
+
+// 3. Someone changes the file without the private key, to let
+//    128-bit AES keys in: refused, and the signed version stays.
+Common.Write(folder, signed.Replace("at_least: 256", "at_least: 128"));
+IReadOnlyList<Change> changes = store.Refresh();
+if (changes.Count != 1 || changes[0].Kind != ChangeKind.Invalid)
+{
+    Console.Error.WriteLine("an unsigned change was put in force");
+    return 1;
+}
+Console.WriteLine($"the store says: {changes[0].Message}");
+try
+{
+    CreateResponse made = client.Send(Common.SymmetricKey(CryptographicAlgorithm.Aes, 128));
+    Console.Error.WriteLine("an unsigned change was put in force");
+    Common.Retire(client, made.UniqueIdentifier!.Text!);
+    return 1;
+}
+catch (KmipException refused) when (refused.Kind == ErrorKind.Refused)
+{
+    Console.WriteLine("AES-128 is still refused");
+}
+
+// 4. A new version, with a higher serial, signed with the private
+//    key: put in force. A signed version is replaced only by a
+//    later one.
+Common.Write(folder, signing.Sign(first.Replace("serial: 1", "serial: 2")
+    .Replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]")));
+foreach (Change change in store.Refresh())
+{
+    Console.WriteLine($"the store says of the new signed version: {change.Kind}");
+}
+
+// 5. The first version again, as whoever took the folder over would
+//    put it back: its signature is good, its serial is not higher.
+//    Refused.
+Common.Write(folder, signed);
+foreach (Change change in store.Refresh())
+{
+    Console.WriteLine($"the store says of the older signed version: {change.Message}");
+}
+return 0;
+```
+
+What it prints against the fake server of the tests:
+
+```text
+made fake-1 as the signed recipe says
+the store says: not a valid policy: the signature is not one of a trusted key, or the policy changed after it was signed; the previous one stays in force
+AES-128 is still refused
+the store says of the new signed version: Applied
+the store says of the older signed version: not a valid policy: serial: serial 1 is not above 2, the serial of the version in force: a signed policy is replaced only by a later one; the previous one stays in force
+```
+
+The keys are two PEM files, made as
+[the page of the format](../agility/policy-format.md#signed-policies) says.
+After a restart the store takes the signed version it finds, unless it
+keeps its serials in a file (`RememberSerials`).
 
 ## A central server
 

@@ -1,0 +1,15 @@
+# The second version of "hashes" (1-warn.yaml is the first): the same
+# rule, now a `deny`, and a higher `serial`. Published once the logs show
+# no warning.
+#
+# Refuses: a Sign, a Hash or a MAC with SHA-1 or MD5 (old-hashes).
+# Lets pass: SHA-256; a request that names no hash.
+format: 1
+name: hashes
+serial: 2                            # higher: a store that asks for signed
+                                     # policies takes no version that is not
+rules:
+  - rule: old-hashes
+    field: Hashing Algorithm
+    deny: [SHA-1, MD5]
+    reason: use SHA-256

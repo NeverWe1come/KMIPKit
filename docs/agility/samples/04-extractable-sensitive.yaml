@@ -1,0 +1,66 @@
+# Key material stays in the KMS.
+#
+# Shows: boolean values, `fill` (what the program left out is added), a
+# `fill` next to the `allow` that checks the same field, `names`, and a
+# `require` on a field that is not an attribute (of a Get).
+#
+# Fills in: Sensitive: true in a Create or a Register of a symmetric key
+#   that does not say it, and in the private key's attributes of a Create
+#   Key Pair (sensitive-by-default); Extractable: false in a key named
+#   "*-kek" that does not say it (kek-stays-by-default).
+# Refuses: a key that says Sensitive: false (sensitive); a key named
+#   "*-kek" that says Extractable: true (kek-stays); a Get that does not
+#   ask for the key wrapped (get-wrapped).
+# Lets pass: a key that says Sensitive: true itself; a Get with a Key
+#   Wrapping Specification.
+#
+# The KMS is what keeps the key in: Sensitive and Extractable are its
+# attributes, and it enforces them. The policy makes the program ask for
+# them.
+format: 1
+name: key-material
+
+rules:
+  # A secret key that does not say Sensitive gets Sensitive: true. A rule
+  # never changes what the program wrote: one that says false is left for
+  # the next rule to refuse.
+  - rule: sensitive-by-default
+    operations: [Create, Create Key Pair, Register]
+    object_types: [Symmetric Key, Private Key]   # not the public key
+    field: Sensitive
+    fill: true
+
+  # Rules that fill in run first, so this one sees the request as it will
+  # be sent. A boolean: `true` or `false`.
+  - rule: sensitive
+    operations: [Create, Create Key Pair, Register]
+    object_types: [Symmetric Key, Private Key]
+    field: Sensitive
+    allow: true
+    reason: a secret key never leaves the KMS unwrapped
+
+  # Keys that wrap other keys never leave at all, wrapped or not. `names`
+  # limits a rule to the keys whose Name matches; * is any text.
+  - rule: kek-stays-by-default
+    operations: [Create, Register]
+    names: ["*-kek"]                 # quoted: a bare * starts a YAML alias
+    field: Extractable
+    fill: false
+
+  - rule: kek-stays
+    operations: [Create, Register]
+    names: ["*-kek"]
+    field: Extractable
+    deny: true
+    reason: a key that wraps keys is never exported
+
+  # For a program that fetches only secret keys: a Get asks for the key
+  # wrapped. The Wrapping Method is inside the Key Wrapping Specification
+  # of the request; a rule finds its field anywhere in the payload. Do not
+  # give this rule to a program that also reads certificates or public
+  # keys: a Get names an identifier, and the rule cannot tell what it is.
+  - rule: get-wrapped
+    operations: [Get]
+    field: Wrapping Method
+    require: true
+    reason: this program fetches keys wrapped

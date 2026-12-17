@@ -1,6 +1,7 @@
 //! Accept only policies signed by whoever administers them: a store given a
 //! public key refuses a version that is not signed with its private key, or
-//! that was changed after it was signed, and keeps the previous one.
+//! that was changed after it was signed, or that is older than the one in
+//! force, and keeps the previous one.
 //!
 //! The keys are made here, in memory; a real program reads the public key
 //! from a file, and only whoever signs the policies has the private one.
@@ -92,6 +93,16 @@ fn run(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
         println!(
             "the store says of the new signed version: {:?}",
             change.kind
+        );
+    }
+
+    // 5. The first version again, as whoever took the folder over would put
+    //    it back: its signature is good, its serial is not higher. Refused.
+    replace(folder, &signing.sign(PAYMENTS)?)?;
+    for change in store.refresh() {
+        println!(
+            "the store says of the older signed version: {}",
+            change.message
         );
     }
     Ok(())

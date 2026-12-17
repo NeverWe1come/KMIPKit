@@ -1,0 +1,14 @@
+# The smallest useful policy: one rule, no recipe.
+#
+# Refuses: any request that names DES or 3DES as its Cryptographic
+#   Algorithm (no-des). The rule has no `operations`, so that is every
+#   operation: a Create of a DES key, and also a Locate that searches for
+#   DES keys.
+# Lets pass: everything else. A Create of an AES key; an Encrypt, which
+#   names a key and not its algorithm.
+format: 1                           # the version of the format: always 1
+name: first                         # what refusals and logs call the policy
+rules:
+  - rule: no-des                    # the rule's name, said with a refusal
+    field: Cryptographic Algorithm  # the field looked at, by KMIP's name
+    deny: [DES, 3DES]               # no value of the field may be one of these

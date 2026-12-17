@@ -43,18 +43,7 @@ rules:
     deny: [128]
 )";
 
-// Two keys made for these tests alone: they protect nothing.
-constexpr const char* kPrivate = R"(-----BEGIN PRIVATE KEY-----
-MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgZdpW6PLwffPgfoiR
-2PanIMI5HApDHxFr1+5extNNizChRANCAASCzq3guG4pimhDyayvb7ExV/zdW2qr
-zKiYIx8RyBo3ED7TrBg7HhK0HUgRMxvX4pbPgh+zm+Q3ziOnoM9tK/uU
------END PRIVATE KEY-----
-)";
-constexpr const char* kPublic = R"(-----BEGIN PUBLIC KEY-----
-MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEgs6t4LhuKYpoQ8msr2+xMVf83Vtq
-q8yomCMfEcgaNxA+06wYOx4StB1IETMb1+KWz4Ifs5vkN84jp6DPbSv7lA==
------END PUBLIC KEY-----
-)";
+// A key made for these tests alone: it protects nothing.
 constexpr const char* kStranger = R"(-----BEGIN PUBLIC KEY-----
 MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEU3xgS6tTX3hdz9Nx+QJcLYaRAiEw
 S/U6Le2r7cepXIr23MXVQMdm7zbR6LG/tTXRCGooXU+YPNQ8yRYtK7MwZw==

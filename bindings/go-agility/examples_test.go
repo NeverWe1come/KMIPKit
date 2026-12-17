@@ -63,6 +63,21 @@ func TestTheExampleOfAPolicy(t *testing.T) {
 	}
 }
 
+func TestTheExampleOfARollout(t *testing.T) {
+	lines := run(t, "policy_rollout")
+	refused := "Cryptographic Length 128 is not allowed (allowed: at least 256): 128-bit keys are being retired"
+	if len(lines) != 6 ||
+		lines[0] != "policy strict, rule aes-256: refused (would be, once enforced): "+refused ||
+		!strings.HasPrefix(lines[1], "warn mode: made ") ||
+		lines[2] != "policy strict, rule aes-256: refused: "+refused ||
+		!strings.HasPrefix(lines[3], "enforced: refused: ") ||
+		!strings.HasSuffix(lines[3], `policy "strict", rule "aes-256": `+refused) ||
+		lines[4] != "policy relaxed, rule aes-128-reported: warned: Cryptographic Length 128 is discouraged" ||
+		!strings.HasPrefix(lines[5], "policy relaxed: made ") {
+		t.Fatalf("printed %q", lines)
+	}
+}
+
 func TestTheExampleOfARotation(t *testing.T) {
 	lines := run(t, "policy_rotate")
 	if len(lines) != 7 {
@@ -93,6 +108,26 @@ func TestTheExampleOfAMigration(t *testing.T) {
 		"if one is enough: invalid, valid",
 	}
 	if lines := runOn(t, needServer(t).forgets, "policy_migrate"); !reflect.DeepEqual(lines, want) {
+		t.Fatalf("printed %q", lines)
+	}
+}
+
+func TestTheExampleOfSignedPolicies(t *testing.T) {
+	private, public := keyPair(t)
+	folder := t.TempDir()
+	signing, trusted := filepath.Join(folder, "signing.pem"), filepath.Join(folder, "trusted.pem")
+	if err := os.WriteFile(signing, private, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(trusted, public, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lines := run(t, "policy_signed", signing, trusted)
+	if len(lines) != 5 || !strings.HasPrefix(lines[0], "made ") ||
+		!strings.HasPrefix(lines[1], "the store says: ") || !strings.Contains(lines[1], "signature") ||
+		lines[2] != "AES-128 is still refused" || lines[3] != "the store put the new signed version in force" ||
+		!strings.HasPrefix(lines[4], "the store says of the older signed version: ") ||
+		!strings.Contains(lines[4], "serial 1 is not above 2") {
 		t.Fatalf("printed %q", lines)
 	}
 }

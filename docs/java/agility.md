@@ -15,6 +15,13 @@ policies, signatures, the guard, keys by recipe, keys by name with their
 rotation and the inventory, the store, and the central server with its
 commands.
 
+It also has migration, re-encryption, two signatures and the check of what
+a KMS can make. As the C library, it does not have a recipe's contents, a
+policy put under another (`Policy::under` in Rust) nor a signer other than
+a PEM key. What crypto-agility does not do, in any language (it reads no
+calendar, rotates nothing by itself, destroys no key):
+[what it is not](../agility.md#what-it-is-not).
+
 ## Installing
 
 The package is on Maven Central from 1.0.0 on, and brings the core's jar:
@@ -418,6 +425,70 @@ with one altered, refused: INVALID, VALID
 if one is enough: INVALID, VALID
 ```
 
+## Rolling out a stricter policy
+
+A stricter policy is first tried in Warn mode: every request still goes
+out, and what the policy would refuse is told to a listener. Then it is
+enforced (`setMode`), and the same request is refused. A policy can also be
+replaced while the program runs (`setPolicy`), as a store does at each new
+version ([`PolicyRolloutExample.java`](../../bindings/java-agility/examples/PolicyRolloutExample.java)):
+
+<!-- java-example: bindings/java-agility/examples/PolicyRolloutExample.java#rollout -->
+```java
+// 1. Warn mode: the key is made, and the finding says what would be
+//    refused.
+guard.onFinding(PolicyRolloutExample::report);
+String first = shortKey(client);
+System.out.println("warn mode: made " + first);
+Common.retire(client, first);
+
+// 2. Enforced: the same request is refused, and nothing is sent.
+guard.setMode(Mode.ENFORCE);
+try {
+    String made = shortKey(client);
+    System.err.println("the enforced policy did not refuse a 128-bit key");
+    Common.retire(client, made);
+    return 1;
+} catch (KmipException refused) {
+    if (refused.kind() != ErrorKind.REFUSED) {
+        throw refused;
+    }
+    System.out.println("enforced: refused: " + refused.getMessage());
+}
+
+// 3. A new policy, put in force while the program runs: the requests
+//    sent from now on follow it.
+try (Policy relaxed = Policy.fromYaml(RELAXED)) {
+    guard.setPolicy(relaxed);
+}
+String last = shortKey(client);
+System.out.println("policy relaxed: made " + last);
+Common.retire(client, last);
+return 0;
+```
+
+The listener, which says of each finding whether it was applied:
+
+<!-- java-example: bindings/java-agility/examples/PolicyRolloutExample.java#report -->
+```java
+/** What the policy found: on the thread that sends the request. */
+static void report(Finding finding) {
+    String what = switch (finding.kind()) {
+        case REFUSED -> "refused";
+        case WARNED -> "warned";
+        case FILLED -> "filled in";
+        default -> "found";
+    };
+    String applied = finding.enforced() ? "" : " (would be, once enforced)";
+    System.out.println("policy " + finding.policy() + ", rule " + finding.rule() + ": " + what + applied
+        + ": " + finding.message());
+}
+```
+
+Warn mode is the program's own setting. A rule that says `warn` in the
+policy reports in every program that has it
+([the two ways, as samples](../agility/samples/rollout/1-warn.yaml)).
+
 ## Reporting what the policy found
 
 A listener sees every finding, in Enforce mode and in Warn mode, where
@@ -490,6 +561,88 @@ connection to a central server, maybe two at once. It may use its store
 listener (`INVALID_ARGUMENT`) nor close the store
 (`IllegalStateException`). Closing the store stops its thread; its guards
 keep the policies they have.
+
+## Signed policies
+
+A store given trusted keys (`signedBy`) takes only policies signed with one of
+their private keys, and a new version only if its `serial` is higher than
+the one in force
+([signed policies](../agility/policy-format.md#signed-policies)). The
+example signs the sample policy, sees a change made without the key
+refused, a later signed version put in force, and the first version, put
+back with its good signature, refused for its serial
+([`PolicySignedExample.java`](../../bindings/java-agility/examples/PolicySignedExample.java)):
+
+<!-- java-example: bindings/java-agility/examples/PolicySignedExample.java#signed -->
+```java
+// 1. The policy, signed: its last line is the signature.
+String signed = signing.sign(first);
+write(folder, signed);
+
+// 2. A store that takes only what the trusted key signed.
+try (Store store = Store.builder(Source.folder(folder)).signedBy(List.of(trusted)).build();
+     Guard guard = store.guard(Mode.ENFORCE);
+     Client client = Client.connect(Common.options().requestHook(guard.hook()))) {
+    Created key = guard.createKey(client, "payments-dek", Common.uniqueName("dek"));
+    System.out.println("made " + key.uniqueIdentifier() + " as the signed recipe says");
+    Common.retire(client, key.uniqueIdentifier());
+
+    // 3. Someone changes the file without the private key, to let
+    //    128-bit AES keys in: refused, and the signed version stays.
+    write(folder, signed.replace("at_least: 256", "at_least: 128"));
+    List<Change> changes = store.refresh();
+    if (changes.size() != 1 || changes.get(0).kind() != Change.Kind.INVALID) {
+        System.err.println("an unsigned change was put in force");
+        return 1;
+    }
+    System.out.println("the store says: " + changes.get(0).message());
+    try {
+        String made = client.send(Common.symmetricKey(CryptographicAlgorithm.AES, 128))
+            .uniqueIdentifier().text();
+        System.err.println("an unsigned change was put in force");
+        Common.retire(client, made);
+        return 1;
+    } catch (KmipException refused) {
+        if (refused.kind() != ErrorKind.REFUSED) {
+            throw refused;
+        }
+        System.out.println("AES-128 is still refused");
+    }
+
+    // 4. A new version, with a higher serial, signed with the
+    //    private key: put in force. A signed version is replaced
+    //    only by a later one.
+    write(folder, signing.sign(first.replace("serial: 1", "serial: 2")
+        .replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]")));
+    for (Change change : store.refresh()) {
+        System.out.println("the store says of the new signed version: " + change.kind());
+    }
+
+    // 5. The first version again, as whoever took the folder over
+    //    would put it back: its signature is good, its serial is
+    //    not higher. Refused.
+    write(folder, signed);
+    for (Change change : store.refresh()) {
+        System.out.println("the store says of the older signed version: " + change.message());
+    }
+    return 0;
+}
+```
+
+What it prints against the fake server of the tests:
+
+```text
+made fake-1 as the signed recipe says
+the store says: not a valid policy: the signature is not one of a trusted key, or the policy changed after it was signed; the previous one stays in force
+AES-128 is still refused
+the store says of the new signed version: APPLIED
+the store says of the older signed version: not a valid policy: serial: serial 1 is not above 2, the serial of the version in force: a signed policy is replaced only by a later one; the previous one stays in force
+```
+
+The keys are two PEM files, made as
+[the page of the format](../agility/policy-format.md#signed-policies) says.
+After a restart the store takes the signed version it finds, unless it
+keeps its serials in a file (`rememberSerials`).
 
 ## A central server
 
