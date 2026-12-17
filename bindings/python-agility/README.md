@@ -36,9 +36,14 @@ The guide:
 [Crypto-agility in Python](https://github.com/garaguv/KMIPKit/blob/main/docs/python/agility.md).
 The examples, in [`examples/`](https://github.com/garaguv/KMIPKit/tree/main/bindings/python-agility/examples):
 `policy.py` (a policy, keys by recipe), `policy_rollout.py` (a stricter policy tried in warn mode, then enforced),
-`policy_signed.py` (only signed policies, and no older version), `store.py` (a store of a folder,
-changed while the program runs), `central.py` (a central server, and a
-program that listens to it), `policy_check.py` (whether the KMSs can make
+`policy_signed.py` (only signed policies, and no older version),
+`policy_tag.py` (which policies a key was made under), `policy_async.py` (one
+guard for an asynchronous pool), `store.py` (a store of a folder,
+changed while the program runs), `policy_from_kmip.py` (a policy kept on the
+KMS, and replaced), `central.py` (a central server, and a
+program that listens to it), `policy_targeting.py` (which policies each
+program is given), `policy_deprecate.py` (a policy deprecated, and restored),
+`policy_check.py` (whether the KMSs can make
 the keys of a policy), `policy_rotate.py` (a key by its name, its rotation
 and the inventory) and `policy_migrate.py` (a key of another length, its
 data encrypted again, and two signatures). The tests run the package and the examples

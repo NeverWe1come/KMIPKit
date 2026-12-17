@@ -45,9 +45,9 @@ under the table says so.
 | [0035](0035-the-documentation-by-language-and-level.md) | The documentation: by language, then by level, with a page for each operation | Accepted |
 | [0036](0036-crypto-agility-a-package-of-its-own.md) | Crypto-agility: a package of its own, driven by policies kept outside the application | Accepted |
 | [0037](0037-the-central-server-who-gets-what.md) | The central server, version 2: each client gets its own policies, and nothing is deleted | Accepted |
-| [0038](0038-the-central-server-asks-what-a-kms-can-do.md) | The central server asks its programs what their KMS can do: a *Query* and the measured tables, only information | Points 1 to 4 accepted; 5 to 9 proposed |
-| [0039](0039-keys-by-name-rotation-inventory.md) | Keys by name, rotation with *Re-key* and an inventory, as the policy says | Proposed |
-| [0040](0040-migration-and-dual-signatures.md) | Another algorithm for a key, its data encrypted again, and two signatures | Proposed |
+| [0038](0038-the-central-server-asks-what-a-kms-can-do.md) | The central server asks its programs what their KMS can do: a *Query* and the measured tables, only information | Accepted |
+| [0039](0039-keys-by-name-rotation-inventory.md) | Keys by name, rotation with *Re-key* and an inventory, as the policy says | Accepted |
+| [0040](0040-migration-and-dual-signatures.md) | Another algorithm for a key, its data encrypted again, and two signatures | Accepted |
 | [0041](0041-the-asynchronous-pool-changes-and-takes-a-transport.md) | The asynchronous pool can be changed, and takes a transport | Accepted |
 
 [0026](0026-branches-and-contributions.md) supersedes

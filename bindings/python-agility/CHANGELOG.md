@@ -14,7 +14,12 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 - The example `policy_rollout.py`: a stricter policy tried in warn mode, then
   enforced, then replaced while the program runs. The example `policy_signed.py`: a store
-  that takes only signed policies, and no older version.
+  that takes only signed policies, and no older version. The examples
+  `policy_async.py` (one guard for an asynchronous pool), `policy_tag.py`
+  (which policies a key was made under), `policy_from_kmip.py` (a policy kept
+  on the KMS, and replaced), `policy_targeting.py` (which policies each
+  program is given) and `policy_deprecate.py` (a policy deprecated, and
+  restored).
 - When the library `kmipkit_agility_c` is loaded, the package checks its
   binary interface (`KMIP_AGILITY_ABI_VERSION`): one of another is refused, and
   the error has both numbers.

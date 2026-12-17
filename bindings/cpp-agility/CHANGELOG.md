@@ -15,7 +15,11 @@ A change to the package adds a line under **Unreleased** in the same commit.
 - The example `policy_rollout.cpp`: a stricter policy tried in warn mode, then
   enforced, then replaced while the program runs. The example
   `policy_signed.cpp`: a store that takes only signed policies, and no older
-  version.
+  version. The examples `policy_async.cpp` (one guard for an asynchronous
+  pool), `policy_tag.cpp` (which policies a key was made under),
+  `policy_from_kmip.cpp` (a policy kept on the KMS, and replaced),
+  `policy_targeting.cpp` (which policies each program is given) and
+  `policy_deprecate.cpp` (a policy deprecated, and restored).
 - Whatever calls the library `kmipkit_agility_c` first checks its
   binary interface (`KMIP_AGILITY_ABI_VERSION`): one of another is refused, and
   the error has both numbers.

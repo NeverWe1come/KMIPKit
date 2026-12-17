@@ -5,6 +5,7 @@ the C and Java examples print."""
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -91,6 +92,56 @@ def test_the_store(server: Server) -> None:
     assert lines[3].startswith("refused, as the new version says: ") and "ChaCha20" in lines[3]
     assert lines[4].startswith("the store says of payments: ")
     assert lines[5].startswith("made ")
+
+
+def test_the_asynchronous_pool(server: Server) -> None:
+    made, refused = run(server, "policy_async.py")
+    assert made.startswith("made ") and made.endswith(" as the recipe payments-dek says")
+    assert refused.startswith("refused: ") and "no-des" in refused
+
+
+def test_the_mark(server: Server) -> None:
+    policy, made, found = run(server, "policy_tag.py")
+    says = re.fullmatch(r'policy "payments", version ([0-9a-f]{16}), serial 1', policy)
+    assert says, policy
+    key, _, mark = made.partition(" was made under ")
+    assert f'"version":"{says[1]}"' in mark and '"recipe":"payments-dek"' in mark
+    # The server is shared by the tests: other keys may have the mark.
+    assert re.fullmatch(
+        rf"a Locate by it finds [1-9]\d* key\(s\), {re.escape(key)} among them: True", found
+    ), found
+
+
+def test_the_policy_on_the_kms(server: Server) -> None:
+    read, made, replaced, refused = run(server, "policy_from_kmip.py")
+    assert read.startswith("the store read the policy from the object ")
+    assert made.startswith("made ")
+    assert replaced == "the store says of the policy: APPLIED"
+    assert refused.startswith("refused, as the new version says: ") and "ChaCha20" in refused
+
+
+def test_the_targeting(server: Server) -> None:
+    lines = run(server, "policy_targeting.py")
+    applied = lines.pop(1)
+    assert applied.startswith("the store: orders APPLIED: fingerprint orders-")
+    assert lines == [
+        "given: ['payments']",
+        "given: ['orders', 'payments']",
+        "the store: orders WITHDRAWN: no longer given; no longer applied",
+        "given: ['payments']",
+    ]
+
+
+def test_the_deprecated_policy(server: Server) -> None:
+    lines = run(server, "policy_deprecate.py")
+    assert lines[0].startswith("made "), lines
+    assert lines[1].endswith("payments.yaml: deprecated")
+    assert lines[2] == "the store: payments DEPRECATED"
+    assert lines[3].startswith("refused: ") and "payments-dek" in lines[3]
+    assert lines[4] == "what the server knows:"
+    assert '"state": "deprecated"' in "\n".join(lines), lines
+    assert lines[-2] == "the store: payments APPLIED"
+    assert lines[-1].startswith("made ") and lines[-1].endswith(" again")
 
 
 def test_the_check(server: Server) -> None:

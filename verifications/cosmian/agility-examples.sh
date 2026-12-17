@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# The examples of crypto-agility of every language (a policy, a store of
-# a folder, a central server, a check of what the KMS can do, a rotation,
-# a migration) against the KMS that verifications/cosmian/start.sh started:
+# The examples of crypto-agility of every language (a policy, its rollout,
+# signed, with an asynchronous client; a store of a folder, of the KMS; a
+# central server, by program; the mark; a check of what the KMS can do, a
+# rotation, a migration) against the KMS that verifications/cosmian/start.sh started:
 # that each package makes its keys there as the policy says, refuses what it
 # forbids, and follows a new version, against a real server and not only the
 # fake one of the tests. The interoperability check of the packages, run every night by .github/workflows/interop.yml.
@@ -39,6 +40,11 @@ central() {
     echo "$folder"
 }
 
+# The keys that sign the policies of the signed example.
+signing=("$work/signing.pem" "$work/trusted.pem")
+openssl genpkey -algorithm ed25519 -out "${signing[0]}"
+openssl pkey -in "${signing[0]}" -pubout -out "${signing[1]}"
+
 failed=()
 run() {
     local name=$1
@@ -50,8 +56,9 @@ run() {
 }
 
 # Rust.
-cargo build -q -p kmipkit-agility --examples --locked || failed+=("rust: build")
-for example in policy policy_rollout policy_store policy_central policy_check policy_rotate policy_migrate; do
+cargo build -q -p kmipkit-agility --examples --all-features --locked || failed+=("rust: build")
+for example in policy policy_rollout policy_store policy_central policy_check policy_rotate policy_migrate \
+    policy_async policy_deprecate policy_from_kmip policy_signed policy_tag policy_targeting; do
     run "rust: $example" target/debug/examples/"$example"
 done
 
@@ -64,6 +71,13 @@ run "c: central" crates/kmipkit-agility-ffi/examples/central "$(central c)"
 run "c: policy_check" crates/kmipkit-agility-ffi/examples/policy_check "$(central c-check)"
 run "c: policy_rotate" crates/kmipkit-agility-ffi/examples/policy_rotate
 run "c: policy_migrate" crates/kmipkit-agility-ffi/examples/policy_migrate
+for example in async from_kmip tag; do
+    run "c: policy_$example" "crates/kmipkit-agility-ffi/examples/policy_$example"
+done
+for example in deprecate targeting; do
+    run "c: policy_$example" "crates/kmipkit-agility-ffi/examples/policy_$example" "$work/c-$example"
+done
+run "c: policy_signed" crates/kmipkit-agility-ffi/examples/policy_signed "${signing[@]}"
 
 # Java.
 classes="$work/java"
@@ -80,6 +94,10 @@ run "java: PolicyCheckExample" "${java[@]}" PolicyCheckExample "$(central java-c
 run "java: PolicyRolloutExample" "${java[@]}" PolicyRolloutExample
 run "java: PolicyRotateExample" "${java[@]}" PolicyRotateExample
 run "java: PolicyMigrateExample" "${java[@]}" PolicyMigrateExample
+for example in Async Deprecate FromKmip Tag Targeting; do
+    run "java: Policy${example}Example" "${java[@]}" "Policy${example}Example"
+done
+run "java: PolicySignedExample" "${java[@]}" PolicySignedExample "${signing[@]}"
 
 # C#.
 csharp=(dotnet bindings/csharp-agility/examples/bin/Debug/net8.0/KmipKit.Agility.Examples.dll)
@@ -90,6 +108,10 @@ run "csharp: PolicyCheckExample" "${csharp[@]}" PolicyCheckExample "$(central cs
 run "csharp: PolicyRolloutExample" "${csharp[@]}" PolicyRolloutExample
 run "csharp: PolicyRotateExample" "${csharp[@]}" PolicyRotateExample
 run "csharp: PolicyMigrateExample" "${csharp[@]}" PolicyMigrateExample
+for example in Async Deprecate FromKmip Tag Targeting; do
+    run "csharp: Policy${example}Example" "${csharp[@]}" "Policy${example}Example"
+done
+run "csharp: PolicySignedExample" "${csharp[@]}" PolicySignedExample "${signing[@]}"
 
 # C++.
 cpp=bindings/cpp-agility/build/examples
@@ -100,6 +122,10 @@ run "c++: policy_check" "$cpp/agility_example_policy_check" "$(central cpp-check
 run "c++: policy_rollout" "$cpp/agility_example_policy_rollout"
 run "c++: policy_rotate" "$cpp/agility_example_policy_rotate"
 run "c++: policy_migrate" "$cpp/agility_example_policy_migrate"
+for example in async deprecate from_kmip tag targeting; do
+    run "c++: policy_$example" "$cpp/agility_example_policy_$example"
+done
+run "c++: policy_signed" "$cpp/agility_example_policy_signed" "${signing[@]}"
 
 # Python.
 python=bindings/python-agility/.venv/bin/python
@@ -110,6 +136,10 @@ run "python: policy_check.py" "$python" bindings/python-agility/examples/policy_
 run "python: policy_rollout.py" "$python" bindings/python-agility/examples/policy_rollout.py
 run "python: policy_rotate.py" "$python" bindings/python-agility/examples/policy_rotate.py
 run "python: policy_migrate.py" "$python" bindings/python-agility/examples/policy_migrate.py
+for example in async deprecate from_kmip tag targeting; do
+    run "python: policy_$example.py" "$python" "bindings/python-agility/examples/policy_$example.py"
+done
+run "python: policy_signed.py" "$python" bindings/python-agility/examples/policy_signed.py "${signing[@]}"
 
 # Go.
 (cd bindings/go-agility && go build -o "$work/go/" ./examples/...) || failed+=("go: build")
@@ -120,6 +150,10 @@ run "go: central" "$work/go/central" "$(central go)"
 run "go: policy_check" "$work/go/policy_check" "$(central go-check)"
 run "go: policy_rotate" "$work/go/policy_rotate"
 run "go: policy_migrate" "$work/go/policy_migrate"
+for example in async deprecate from_kmip tag targeting; do
+    run "go: policy_$example" "$work/go/policy_$example"
+done
+run "go: policy_signed" "$work/go/policy_signed" "${signing[@]}"
 
 if [ ${#failed[@]} -ne 0 ]; then
     printf 'failed: %s\n' "${failed[@]}" >&2

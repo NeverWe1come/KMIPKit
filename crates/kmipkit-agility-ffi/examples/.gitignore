@@ -7,3 +7,8 @@ central
 policy_check
 policy_rotate
 policy_migrate
+policy_async
+policy_from_kmip
+policy_tag
+policy_targeting
+policy_deprecate

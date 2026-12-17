@@ -1,22 +1,28 @@
 #pragma once
 
 // What the examples share: how to connect to the server the environment names, as the examples of
-// the core do (KMIP_HOST, KMIP_PORT, KMIP_CA, KMIP_CERT, KMIP_KEY), a unique name, and how to
-// leave nothing behind.
+// the core do (KMIP_HOST, KMIP_PORT, KMIP_CA, KMIP_CERT, KMIP_KEY), a unique name, how to leave
+// nothing behind, and the central server of the examples that have one.
 
 #include <charconv>
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
+#include <deque>
 #include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
+#include <utility>
 
 #ifdef _WIN32
 #include <process.h>
@@ -126,17 +132,21 @@ inline std::string read_file(const std::filesystem::path& path) {
     return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 }
 
-/// Puts `text` in `folder` as payments.yaml, as a whole: written apart, then renamed over the old
-/// one.
-inline void write_policy(const std::filesystem::path& folder, std::string_view text) {
-    const auto temporary = folder / ".payments.yaml.new";
+/// The sample policy: the examples run from the root of the repository.
+inline std::string sample() { return read_file("docs/agility/samples/payments.yaml"); }
+
+/// Puts `text` in `folder` as `name`, as a whole: written apart, then renamed over the old one.
+inline void write_policy(
+    const std::filesystem::path& folder, std::string_view text,
+    const std::string& name = "payments.yaml") {
+    const auto temporary = folder / ("." + name + ".new");
     std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
     file << text;
     file.close();
     if (!file) {
         throw std::runtime_error("cannot write " + temporary.string());
     }
-    std::filesystem::rename(temporary, folder / "payments.yaml");
+    std::filesystem::rename(temporary, folder / name);
 }
 
 /// `text` with the first `from` changed to `to`.
@@ -158,5 +168,102 @@ int run(Example&& example) {
         return 1;
     }
 }
+
+/// Runs `example` with a new folder, removed at the end; a real central server is given one.
+template <typename Example>
+int in_folder(std::string_view name, Example&& example) {
+    const auto folder = std::filesystem::temp_directory_path() / unique_name(name);
+    if (!std::filesystem::create_directory(folder)) {
+        // It is removed at the end: not one that was there.
+        throw std::runtime_error(folder.string() + " exists already");
+    }
+    const int outcome = run([&] { return example(folder.string()); });
+    std::filesystem::remove_all(folder);
+    return outcome;
+}
+
+/// A central server of `folder` on a free port, which reads it five times a second. Its
+/// certificate, for localhost, is that of CENTRAL_CERT and CENTRAL_KEY; it asks the programs for
+/// one signed by the authority of KMIP_CA.
+inline kmipkit::agility::CentralServer central(const std::string& folder) {
+    return kmipkit::agility::CentralServer::start({
+        .folder = folder,
+        .certificate_file = required("CENTRAL_CERT"),
+        .key_file = required("CENTRAL_KEY"),
+        .ca_file = required("KMIP_CA"),
+        .address = "127.0.0.1:0",
+        .every = std::chrono::milliseconds(200),
+    });
+}
+
+/// What the program reads its policies from: `central`, with the certificate of KMIP_CERT.
+inline kmipkit::agility::Source source(const kmipkit::agility::CentralServer& central) {
+    return kmipkit::agility::Source::central({
+        .host = "localhost",
+        .port = central.port(),
+        .ca_file = required("KMIP_CA"),
+        .certificate_file = required("KMIP_CERT"),
+        .key_file = required("KMIP_KEY"),
+    });
+}
+
+/// Waits until the program listens to the server.
+inline void wait_listening(const kmipkit::agility::CentralServer& central) {
+    for (int tries = 0; tries < 100; ++tries) {
+        if (central.status().find("\"connected\": true") != std::string::npos) {
+            return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    throw std::runtime_error("the program does not listen");
+}
+
+/// What happened to a policy, in a word.
+inline std::string change_name(kmipkit::agility::Change::Kind kind) {
+    using Kind = kmipkit::agility::Change::Kind;
+    switch (kind) {
+    case Kind::Applied: return "Applied";
+    case Kind::Invalid: return "Invalid";
+    case Kind::Unavailable: return "Unavailable";
+    case Kind::Available: return "Available";
+    case Kind::Deprecated: return "Deprecated";
+    case Kind::Withdrawn: return "Withdrawn";
+    case Kind::Kept: return "Kept";
+    }
+    return "change " + std::to_string(static_cast<std::uint32_t>(kind));
+}
+
+/// The changes a store tells, which come on a thread of its own, for the program to wait for.
+class Changes {
+public:
+    void add(const kmipkit::agility::Change& change) {
+        {
+            const std::lock_guard lock(mutex_);
+            told_.push_back(change);
+        }
+        arrived_.notify_one();
+    }
+
+    /// Waits for the next change, which must be of `kind`.
+    kmipkit::agility::Change expect(kmipkit::agility::Change::Kind kind) {
+        std::unique_lock lock(mutex_);
+        if (!arrived_.wait_for(lock, std::chrono::seconds(10), [&] { return !told_.empty(); })) {
+            throw std::runtime_error("expected " + change_name(kind) + ", and the store told nothing");
+        }
+        auto change = std::move(told_.front());
+        told_.pop_front();
+        if (change.kind != kind) {
+            throw std::runtime_error(
+                "expected " + change_name(kind) + ", and the store told " +
+                change_name(change.kind) + ": " + change.message);
+        }
+        return change;
+    }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable arrived_;
+    std::deque<kmipkit::agility::Change> told_;
+};
 
 } // namespace examples

@@ -20,21 +20,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-from _common import options, retire, symmetric_key, unique_name
+from _common import SAMPLE, options, retire, symmetric_key, unique_name, write
 from kmipkit import Client, Refused
 from kmipkit.constants import CryptographicAlgorithm
 
 from kmipkit_agility import ChangeKind, Mode, SigningKey, Source, Store, TrustedKey
-
-SAMPLE = Path(__file__).resolve().parents[3] / "docs" / "agility" / "samples" / "payments.yaml"
-
-
-def write(folder: Path, text: str) -> None:
-    """Puts a new version in the folder as a whole: written apart, then
-    renamed over the old one. Bytes, as they were signed."""
-    temporary = folder / ".payments.yaml.new"
-    temporary.write_bytes(text.encode())
-    temporary.replace(folder / "payments.yaml")
 
 
 def run(folder: Path, signing: SigningKey, trusted: TrustedKey) -> int:

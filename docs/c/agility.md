@@ -597,6 +597,90 @@ kmip_agility_guard_on_finding(guard, report, NULL, NULL);
 kmip_client_set_request_hook(client, kmip_agility_hook, guard, &error);
 ```
 
+## Which policies a key was made under
+
+The guard writes them in the key, in an *Application Specific Information* of
+the namespace `KMIP_AGILITY_TAG_NAMESPACE` ([the
+mark](../agility.md#which-policies-each-object-was-made-under)). The program
+reads it back with *Get Attributes*, and a *Locate* by the same text finds
+every key made under the same versions, by the same recipe
+([`policy_tag.c`](../../crates/kmipkit-agility-ffi/examples/policy_tag.c)).
+Reading the mark:
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_tag.c#read -->
+```c
+/* The mark of the key `id`, as the server keeps it, for the caller to free
+ * with kmip_string_free; null if it has none. */
+static kmip_status read_mark(kmip_client *client, const char *id, char **mark, kmip_error **error)
+{
+    kmip_item *wanted = kmip_item_attribute_reference(KMIP_TAG_APPLICATION_SPECIFIC_INFORMATION);
+    const kmip_item *const references[] = {wanted};
+    kmip_get_attributes_request request = KMIP_GET_ATTRIBUTES_REQUEST_INIT;
+    request.unique_identifier.text = id;
+    request.attribute_references.items = references;
+    request.attribute_references.count = 1;
+    kmip_get_attributes_response read = KMIP_GET_ATTRIBUTES_RESPONSE_INIT;
+    kmip_status status = kmip_get_attributes(client, &request, &read, error);
+    /* A key may have several, each of a namespace: the guard's is one. */
+    for (size_t index = 0; *mark == NULL && index < kmip_attributes_count(read.attributes); index++) {
+        const kmip_item *attribute = kmip_attributes_at(read.attributes, index);
+        if (kmip_item_tag(attribute) != KMIP_TAG_APPLICATION_SPECIFIC_INFORMATION) {
+            continue;
+        }
+        char *space = kmip_item_copy_text(kmip_item_child(attribute, KMIP_TAG_APPLICATION_NAMESPACE));
+        if (space != NULL && strcmp(space, KMIP_AGILITY_TAG_NAMESPACE) == 0) {
+            *mark = kmip_item_copy_text(kmip_item_child(attribute, KMIP_TAG_APPLICATION_DATA));
+        }
+        kmip_string_free(space);
+    }
+    kmip_response_free(&read);
+    kmip_item_free(wanted);
+    return status;
+}
+```
+
+Looking for it:
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_tag.c#locate -->
+```c
+/* Every key made under the same versions, by recipe: those with the same
+ * mark. */
+static kmip_status find(kmip_client *client, const char *mark, const char *id, kmip_error **error)
+{
+    kmip_item *information = kmip_item_structure(KMIP_TAG_APPLICATION_SPECIFIC_INFORMATION);
+    kmip_item_add(information, kmip_item_text(KMIP_TAG_APPLICATION_NAMESPACE, KMIP_AGILITY_TAG_NAMESPACE));
+    kmip_item_add(information, kmip_item_text(KMIP_TAG_APPLICATION_DATA, mark));
+    kmip_attributes *attributes = kmip_attributes_new();
+    kmip_attributes_add_item(attributes, information);
+    kmip_locate_request request = KMIP_LOCATE_REQUEST_INIT;
+    request.attributes = attributes;
+    kmip_locate_response found = KMIP_LOCATE_RESPONSE_INIT;
+    kmip_status status = kmip_locate(client, &request, &found, error);
+    if (status == KMIP_STATUS_OK) {
+        bool among = false;
+        for (size_t index = 0; index < found.unique_identifiers.count; index++) {
+            const char *one = found.unique_identifiers.items[index].text;
+            among = among || (one != NULL && strcmp(one, id) == 0);
+        }
+        printf("a Locate by it finds %zu key(s), %s among them: %s\n", found.unique_identifiers.count,
+               id, among ? "true" : "false");
+    }
+    kmip_response_free(&found);
+    kmip_attributes_free(attributes);
+    return status;
+}
+```
+
+The client keeps apart the attributes it cannot read
+(`KMIP_UNREADABLE_ATTRIBUTES_KEEP`), so that another attribute of the answer
+does not hide the mark. What it prints against the fake server of the tests:
+
+```text
+policy "payments", version 2d44d300b9854cc3, serial 1
+fake-1 was made under {"policies":[{"name":"payments","version":"2d44d300b9854cc3","serial":1}],"recipe":"payments-dek"}
+a Locate by it finds 1 key(s), fake-1 among them: true
+```
+
 ## Policies kept outside the program: the store
 
 A **store** reads every policy of a **source**, keeps them up to date, and
@@ -668,6 +752,10 @@ static void told(void *user, const kmip_agility_change *change)
 The example then makes a key, writes a version that also refuses ChaCha20
 (in force at the next refresh: a ChaCha20 key is refused), and a version
 with a mistake (reported; the previous one stays, and a key is still made).
+Each version is written to another file of the folder and renamed over the
+old one, so that the store never reads half a policy: `agility_write`, in
+[`agility_common.h`](../../crates/kmipkit-agility-ffi/examples/agility_common.h),
+which the examples share.
 
 From a KMIP server, with a connection of the store's own:
 
@@ -689,6 +777,148 @@ if (kmip_agility_source_kmip(&connection, names, 1, &source, NULL) == KMIP_STATU
 kmip_agility_store_free(store);
 ```
 
+### From a KMIP server, and replacing it
+
+The policy is an *Opaque Object* whose *Name* is the policy's, on the server
+the keys are made in
+([`policy_from_kmip.c`](../../crates/kmipkit-agility-ffi/examples/policy_from_kmip.c)).
+The store reads it with a connection of its own (`kmip_agility_source_kmip`),
+and again when the program calls `kmip_agility_store_refresh`, or every so
+often with `every_ms`:
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_from_kmip.c#store -->
+```c
+/* A store that reads the policy `name` from the server, with a connection
+ * of its own; and a guard of it. Without every_ms, the program says when to
+ * refresh. */
+static kmip_status open_store(const char *name, kmip_agility_store **store,
+                              kmip_agility_guard **guard, kmip_agility_error **problem)
+{
+    const kmip_options server = common_options();
+    kmip_agility_connection connection = KMIP_AGILITY_CONNECTION_INIT;
+    connection.host = server.host;
+    connection.port = server.port;
+    connection.ca_file = server.ca_file;
+    connection.certificate_file = server.certificate_file;
+    connection.key_file = server.key_file;
+    connection.profile_product = server.profile_product;
+    connection.profile_version = server.profile_version;
+    kmip_agility_source *source = NULL;
+    kmip_status status = kmip_agility_source_kmip(&connection, &name, 1, &source, problem);
+    if (status == KMIP_STATUS_OK) {
+        status = kmip_agility_store_new(source, NULL, store, problem);
+    }
+    if (status == KMIP_STATUS_OK) {
+        status = kmip_agility_store_guard(*store, KMIP_AGILITY_MODE_ENFORCE, guard, problem);
+    }
+    return status;
+}
+```
+
+Whoever administers the policies registers it. Before an object is removed,
+its *Name* is read back, so that nothing of someone else's is removed:
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_from_kmip.c#publish -->
+```c
+/* Keeps `text` on the server as an Opaque Object named `name`; `id`
+ * receives its identifier, for the caller to free with free(). */
+static kmip_status publish(kmip_client *admin, const char *name, const char *text, char **id,
+                           kmip_error **error)
+{
+    kmip_item *object = kmip_item_structure(KMIP_TAG_OPAQUE_OBJECT);
+    kmip_item_add(object, kmip_item_enumeration(KMIP_TAG_OPAQUE_DATA_TYPE, POLICY_DATA_TYPE));
+    kmip_item_add(object,
+                  kmip_item_bytes(KMIP_TAG_OPAQUE_DATA_VALUE, (const uint8_t *)text, strlen(text)));
+    kmip_attributes *attributes = kmip_attributes_new();
+    kmip_attributes_add_name(attributes, name, 0);
+    kmip_register_request request = KMIP_REGISTER_REQUEST_INIT;
+    kmip_register_response registered = KMIP_REGISTER_RESPONSE_INIT;
+    kmip_status status = kmip_register_request_set_object(&request, attributes, object, error);
+    if (status == KMIP_STATUS_OK) {
+        status = kmip_register(admin, &request, &registered, error);
+    }
+    if (status == KMIP_STATUS_OK) {
+        *id = common_copy(registered.unique_identifier.text);
+    }
+    kmip_response_free(&registered);
+    kmip_attributes_free(attributes);
+    kmip_item_free(object);
+    return status;
+}
+
+/* Removes the object `*id`, once its Get Attributes says it is named
+ * `name`: never an object of someone else's. Null for `*id` is accepted,
+ * and left there. */
+static void retire_policy(kmip_client *admin, char **id, const char *name)
+{
+    if (*id == NULL) {
+        return;
+    }
+    kmip_item *wanted = kmip_item_attribute_reference(KMIP_TAG_NAME);
+    const kmip_item *const references[] = {wanted};
+    kmip_get_attributes_request request = KMIP_GET_ATTRIBUTES_REQUEST_INIT;
+    request.unique_identifier.text = *id;
+    request.attribute_references.items = references;
+    request.attribute_references.count = 1;
+    kmip_get_attributes_response read = KMIP_GET_ATTRIBUTES_RESPONSE_INIT;
+    kmip_error *error = NULL;
+    if (kmip_get_attributes(admin, &request, &read, &error) != KMIP_STATUS_OK) {
+        fprintf(stderr, "could not read the name of %s: %s\n", *id, kmip_error_message(error));
+    } else {
+        char *named = kmip_attributes_copy_name(read.attributes);
+        if (named != NULL && strcmp(named, name) == 0) {
+            common_retire(admin, *id);
+        } else {
+            fprintf(stderr, "%s is not named \"%s\": left as it is\n", *id, name);
+        }
+        kmip_string_free(named);
+    }
+    kmip_error_free(error);
+    kmip_response_free(&read);
+    kmip_item_free(wanted);
+    free(*id);
+    *id = NULL;
+}
+```
+
+To replace it, the old object is removed and then the new one added, since
+names are unique on a server:
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_from_kmip.c#replace -->
+```c
+/* The new version, which also refuses ChaCha20. Names are unique on a
+ * server, so the old object is removed first, then the new one added. A
+ * refresh in between finds no policy, and keeps the version in force (or
+ * refuses, with KMIP_AGILITY_UNAVAILABLE_REFUSE) until the next. */
+retire_policy(admin, id, name);
+status = publish(admin, name, second, id, &error);
+if (status != KMIP_STATUS_OK) {
+    common_report(status, error);
+    goto done;
+}
+kmip_agility_changes *changes = NULL;
+if (kmip_agility_store_refresh(store, &changes, &problem) != KMIP_STATUS_OK) {
+    agility_failed(problem);
+    goto done;
+}
+for (size_t index = 0; index < kmip_agility_changes_count(changes); index++) {
+    printf("the store says of the policy: %s\n",
+           agility_change_name(kmip_agility_changes_at(changes, index)->kind));
+}
+kmip_agility_changes_free(changes);
+outcome = refused(client);
+```
+
+What it prints against the fake server of the tests (the name changes with
+each run):
+
+```text
+the store read the policy from the object fake-1
+made fake-2 as the recipe payments-dek says
+the store says of the policy: Applied
+refused, as the new version says: KMIPKit: the request was refused before it was sent: policy "kmipkit-example-policy-563288", rule "no-des": Cryptographic Algorithm ChaCha20 is denied: broken algorithms are not used for new keys
+```
+
 ## Signed policies
 
 A store given trusted keys (`signed_by` and `signed_by_count` of its
@@ -703,7 +933,7 @@ back with its good signature, refused for its serial
 <!-- c-example: crates/kmipkit-agility-ffi/examples/policy_signed.c#signed -->
 ```c
 /* 1. The policy, signed: its last line is the signature. */
-kmip_status status = publish(signing, path, first);
+kmip_status status = publish(signing, folder, first);
 
 /* 2. A store that takes only what the trusted key signed. */
 kmip_agility_source *source = NULL;
@@ -724,7 +954,7 @@ if (status == KMIP_STATUS_OK) {
 }
 if (status != KMIP_STATUS_OK) {
     fprintf(stderr, "error: %s\n",
-            problem != NULL ? kmip_agility_error_message(problem) : "the policy cannot be signed");
+            problem != NULL ? kmip_agility_error_message(problem) : "the policy cannot be signed or written");
     kmip_agility_error_free(problem);
     kmip_agility_store_free(store);
     return EXIT_FAILURE;
@@ -749,14 +979,15 @@ if (status == KMIP_STATUS_OK) {
 
 /* 3. Someone changes the file without the private key, to let 128-bit
  *    AES keys in: refused, and the signed version stays. */
-char *signed_text = read_text(path);
-char *weaker = replaced(signed_text != NULL ? signed_text : "", "at_least: 256", "at_least: 128");
-if (status == KMIP_STATUS_OK) {
-    write_policy(path, weaker);
-    if (refresh(store, "the store says") != KMIP_AGILITY_CHANGE_INVALID) {
-        fprintf(stderr, "an unsigned change was put in force\n");
-        status = KMIP_STATUS_INTERNAL;
-    }
+char *signed_text = agility_read(path);
+char *weaker = agility_replaced(signed_text, "at_least: 256", "at_least: 128");
+if (status == KMIP_STATUS_OK && !agility_write(folder, "payments.yaml", weaker)) {
+    status = KMIP_STATUS_INTERNAL;
+}
+if (status == KMIP_STATUS_OK
+    && refresh(store, "the store says") != KMIP_AGILITY_CHANGE_INVALID) {
+    fprintf(stderr, "an unsigned change was put in force\n");
+    status = KMIP_STATUS_INTERNAL;
 }
 if (status == KMIP_STATUS_OK) {
     status = short_key(client, &error);
@@ -773,19 +1004,22 @@ if (status == KMIP_STATUS_OK) {
 
 /* 4. A new version, with a higher serial, signed with the private key:
  *    put in force. A signed version is replaced only by a later one. */
-char *second = replaced(first, "serial: 1", "serial: 2");
-char *following = replaced(second != NULL ? second : "", "[DES, 3DES, RC4]",
-                           "[DES, 3DES, RC4, ChaCha20]");
+char *second = agility_replaced(first, "serial: 1", "serial: 2");
+char *following = agility_replaced(second, "[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
 if (status == KMIP_STATUS_OK) {
-    status = publish(signing, path, following);
+    status = publish(signing, folder, following);
+}
+if (status == KMIP_STATUS_OK) {
     refresh(store, "the store says of the new signed version");
 }
 
 /* 5. The first version again, as whoever took the folder over would
  *    put it back: its signature is good, its serial is not higher.
  *    Refused. */
+if (status == KMIP_STATUS_OK && !agility_write(folder, "payments.yaml", signed_text)) {
+    status = KMIP_STATUS_INTERNAL;
+}
 if (status == KMIP_STATUS_OK) {
-    write_policy(path, signed_text);
     refresh(store, "the store says of the older signed version");
 }
 ```
@@ -830,9 +1064,9 @@ A central server and a program of the same process that listens to it
  *    certificates are signed by, and its folder. Port 0 is any free port. */
 kmip_agility_central_options options = KMIP_AGILITY_CENTRAL_OPTIONS_INIT;
 options.folder = folder;
-options.certificate_file = required("CENTRAL_CERT");
-options.key_file = required("CENTRAL_KEY");
-options.ca_file = required("KMIP_CA");
+options.certificate_file = agility_required("CENTRAL_CERT");
+options.key_file = agility_required("CENTRAL_KEY");
+options.ca_file = agility_required("KMIP_CA");
 options.address = "127.0.0.1:0";
 kmip_agility_central *central = NULL;
 kmip_agility_error *problem = NULL;
@@ -849,9 +1083,9 @@ printf("the central server listens on %s\n", kmip_agility_central_address(centra
 kmip_agility_connection connection = KMIP_AGILITY_CONNECTION_INIT;
 connection.host = "localhost";
 connection.port = kmip_agility_central_port(central);
-connection.ca_file = required("KMIP_CA");
-connection.certificate_file = required("KMIP_CERT");
-connection.key_file = required("KMIP_KEY");
+connection.ca_file = agility_required("KMIP_CA");
+connection.certificate_file = agility_required("KMIP_CERT");
+connection.key_file = agility_required("KMIP_KEY");
 kmip_agility_source *source = NULL;
 kmip_agility_store *store = NULL;
 kmip_agility_guard *guard = NULL;
@@ -871,16 +1105,15 @@ A new version, pushed:
 /* 3. Whoever administers the policies writes a new version, which also
  *    refuses ChaCha20, in the server's folder. The server reads it
  *    within a second and pushes it; here it is asked to now. */
-char *next = read_text(path);
-next = replace(next, "serial: 1", "serial: 2");
-next = replace(next, "[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
-/* Opened, which empties it, only with the new text at hand. */
-FILE *file = next != NULL ? fopen(path, "wb") : NULL;
-bool written = file != NULL && fputs(next, file) >= 0;
-written = file != NULL && fclose(file) == 0 && written;
+char *first = agility_read(path);
+char *second = agility_replaced(first, "serial: 1", "serial: 2");
+char *next = agility_replaced(second, "[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
+bool written = agility_write(folder, "payments.yaml", next);
+free(first);
+free(second);
 free(next);
 if (!written) {
-    fprintf(stderr, "error: %s cannot be read or written\n", path);
+    fprintf(stderr, "error: the new version of %s was not written\n", path);
     return KMIP_STATUS_INTERNAL;
 }
 kmip_agility_strings *pushed = NULL;
@@ -912,6 +1145,145 @@ CENTRAL_CERT=server.pem CENTRAL_KEY=server.key crates/kmipkit-agility-ffi/exampl
 `CENTRAL_CERT` and `CENTRAL_KEY` are the server's certificate for
 `localhost` and its key, signed by the authority of `KMIP_CA`, which also
 signed the program's certificate (`KMIP_CERT`).
+
+### Which policies each program is given
+
+The server's `clients.yaml` says it ([its
+format](../agility/clients-format.md)), by the Common Name of each program's
+certificate. The example
+([`policy_targeting.c`](../../crates/kmipkit-agility-ffi/examples/policy_targeting.c))
+writes the assignments:
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_targeting.c#assign -->
+```c
+/* The assignments: the programs whose Common Name starts with "pay-" are
+ * given `pay`; every other program, `others`. The first line that matches
+ * decides. */
+static bool assign(const char *folder, const char *pay, const char *others)
+{
+    char text[512];
+    snprintf(text, sizeof text,
+             "format: 1\n"
+             "clients:\n"
+             "  - cn: pay-*\n"
+             "    policies: [%s]\n"
+             "  - cn: \"*\"\n"
+             "    policies: [%s]\n",
+             pay, others);
+    return agility_write(folder, "clients.yaml", text);
+}
+```
+
+and gives every program `payments`, then also `orders`, then `payments` alone
+again. The second policy is sent to the store (*Put*), and then taken away
+(*Notify*, and the store reads its set again):
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_targeting.c#targeting -->
+```c
+/* The program: its certificate is that of KMIP_CERT, whose Common Name
+ * does not start with "pay-": it is given payments only. */
+given(service->guard);
+
+/* Every program is given orders too: the server sends it. */
+if (!assign(folder, "payments, orders", "payments, orders")
+    || !expect(service, KMIP_AGILITY_CHANGE_APPLIED)) {
+    return false;
+}
+given(service->guard);
+
+/* And then no longer: the server tells the program, which reads its set
+ * again, and stops applying it. */
+if (!assign(folder, "payments, orders", "payments")
+    || !expect(service, KMIP_AGILITY_CHANGE_WITHDRAWN)) {
+    return false;
+}
+given(service->guard);
+```
+
+What it prints:
+
+```text
+given: ["payments"]
+the store: "orders" Applied: fingerprint orders-202dd4c5e458f456 digest 202dd4c5e458f4566e709c4602eb147387e1cdcbc8f82405ca8a4151d68d2dd2
+given: ["orders", "payments"]
+the store: "orders" Withdrawn: no longer given; no longer applied
+given: ["payments"]
+```
+
+The variables are those of the example above. The argument is a folder that
+does not exist yet: the program makes it and leaves it.
+
+### Deprecating a policy, and restoring it
+
+`kmip_agility_deprecate` writes a new version of the policy's file, with
+`deprecated: true` and its serial raised by one; its rules and recipes stay in
+it, and `kmip_agility_restore` takes it back. The command
+`kmipkit-agility-server deprecate` [does the
+same](../agility/central-server.md). A program that listens stops applying the
+policy, and the server's status says so
+([`policy_deprecate.c`](../../crates/kmipkit-agility-ffi/examples/policy_deprecate.c)):
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_deprecate.c#deprecate -->
+```c
+/* Deprecated: a new version of the file, serial raised, with
+ * deprecated: true; its rules and recipes stay in it. The file is not
+ * signed, so no key to sign it again with. */
+char *written = NULL;
+if (kmip_agility_deprecate(folder, "payments", NULL, &written, &problem) != KMIP_STATUS_OK) {
+    agility_failed(problem);
+    return false;
+}
+printf("%s: deprecated\n", written);
+kmip_agility_string_free(written);
+if (!expect(service, KMIP_AGILITY_CHANGE_DEPRECATED)) {
+    return false;
+}
+if (make(client, service->guard, "of a deprecated policy", &problem)) {
+    fprintf(stderr, "error: a recipe of a deprecated policy was used\n");
+    return false;
+}
+if (problem == NULL) {
+    return false;
+}
+printf("refused: %s\n", kmip_agility_error_message(problem));
+kmip_agility_error_free(problem);
+problem = NULL;
+/* Where the program stands, once its answer is there. */
+portable_sleep(500);
+char *json = NULL;
+if (kmip_agility_central_status(service->central, &json, NULL) == KMIP_STATUS_OK) {
+    printf("what the server knows:\n%s", json);
+    kmip_agility_string_free(json);
+}
+
+/* Restored: the next version, as it was. */
+if (kmip_agility_restore(folder, "payments", NULL, NULL, &problem) != KMIP_STATUS_OK) {
+    agility_failed(problem);
+    return false;
+}
+if (!expect(service, KMIP_AGILITY_CHANGE_APPLIED)) {
+    return false;
+}
+if (!make(client, service->guard, "again", &problem)) {
+    if (problem != NULL) {
+        agility_failed(problem);
+    }
+    return false;
+}
+```
+
+What it prints, the status cut short:
+
+```text
+made fake-1 as the recipe payments-dek says
+deprecate/payments.yaml: deprecated
+the store: "payments" Deprecated
+refused: KMIPKit: the request was refused before it was sent: the recipe "payments-dek" is of the policy "payments", which is deprecated: it is no longer applied
+what the server knows:
+...
+the store: "payments" Applied
+made fake-2 again
+```
 
 ## Whether a KMS can make the keys
 
@@ -1068,4 +1440,104 @@ static void receipts_key(const kmip_agility_guard *guard)
     }
     kmip_agility_error_free(refused);
 }
+```
+
+### With an asynchronous pool
+
+`kmip_agility_create_key` takes a client and waits, so with a
+`kmip_async_pool` the program asks the guard for the request
+(`kmip_agility_guard_key_request`) and gives it to `kmip_async_create`. The
+hook is in the options of the pool: every connection asks the same guard, on
+the thread of the pool
+([`policy_async.c`](../../crates/kmipkit-agility-ffi/examples/policy_async.c)):
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_async.c#pool -->
+```c
+/* Every connection the pool opens asks this guard. */
+kmip_options options = common_options();
+options.request_hook = kmip_agility_hook;
+options.request_hook_user = guard;
+kmip_async_pool *pool = NULL;
+kmip_error *error = NULL;
+kmip_status status = kmip_async_pool_new(&options, 2, &pool, &error);
+```
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_async.c#create -->
+```c
+/* Asks the pool for the key the recipe says, which the guard writes: the
+ * request kmip_agility_create_key sends on a client, here without waiting. */
+static kmip_status create_by_recipe(const kmip_async_pool *pool, const kmip_agility_guard *guard,
+                                    const char *recipe, const char *name, struct answer *answer,
+                                    kmip_error **error)
+{
+    kmip_agility_key_request made = KMIP_AGILITY_KEY_REQUEST_INIT;
+    kmip_agility_error *problem = NULL;
+    kmip_status status = kmip_agility_guard_key_request(
+        guard, recipe, name, kmip_async_pool_version(pool), &made, &problem);
+    if (status != KMIP_STATUS_OK) {
+        agility_failed(problem);
+        return status;
+    }
+    /* The recipe is of one object, so `attributes` is the whole list: an
+     * Attributes structure in TTLV. */
+    kmip_item *structure = NULL;
+    status = kmip_item_decode(KMIP_ENCODING_TTLV, made.attributes, made.attributes_len, &structure,
+                              error);
+    kmip_attributes *attributes = kmip_attributes_new();
+    for (size_t index = 0; index < kmip_item_count(structure); index++) {
+        kmip_attributes_add_item(attributes, kmip_item_clone(kmip_item_at(structure, index)));
+    }
+    if (status == KMIP_STATUS_OK) {
+        kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+        request.object_type = made.object_type;
+        request.attributes = attributes;
+        /* Read before the call returns: all of it can go. */
+        status = kmip_async_create(pool, &request, on_created, answer, error);
+    }
+    kmip_attributes_free(attributes);
+    kmip_item_free(structure);
+    kmip_agility_key_request_free(&made);
+    return status;
+}
+```
+
+<!-- c-example: crates/kmipkit-agility-ffi/examples/policy_async.c#async -->
+```c
+char name[96];
+common_unique_name(name, sizeof name, "async-dek");
+char *key = NULL;
+kmip_status status = create_by_recipe(pool, guard, "payments-dek", name, answer, error);
+status = wait_for(answer, status, &key, error);
+if (status != KMIP_STATUS_OK) {
+    return status;
+}
+printf("made %s as the recipe payments-dek says\n", key);
+
+/* Another request, on any connection of the pool: the same policy
+ * refuses a DES key, and nothing is sent. */
+kmip_attributes *attributes = kmip_attributes_new();
+kmip_create_request legacy = KMIP_CREATE_REQUEST_INIT;
+status = kmip_create_request_set_symmetric_key(&legacy, attributes,
+                                               KMIP_CRYPTOGRAPHIC_ALGORITHM_DES, 64, error);
+if (status == KMIP_STATUS_OK) {
+    status = kmip_async_create(pool, &legacy, on_created, answer, error);
+}
+char *made = NULL;
+status = wait_for(answer, status, &made, error);
+if (status == KMIP_STATUS_REFUSED) {
+    printf("refused: %s\n", kmip_error_message(*error));
+    kmip_error_free(*error);
+    *error = NULL;
+    status = KMIP_STATUS_OK;
+} else if (status == KMIP_STATUS_OK) {
+    fprintf(stderr, "the policy did not refuse %s\n", made);
+    status = KMIP_STATUS_INTERNAL;
+}
+```
+
+What it prints against the fake server of the tests:
+
+```text
+made fake-1 as the recipe payments-dek says
+refused: KMIPKit: the request was refused before it was sent: policy "payments", rule "no-des": Cryptographic Algorithm DES is denied: broken algorithms are not used for new keys
 ```

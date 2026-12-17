@@ -1,7 +1,7 @@
 # 0038. The central server asks its programs what their KMS can do
 
-Date: 2026-12-15. Status: accepted (points 1 to 4, by the owner on
-2026-12-13); points 5 to 9 are proposals, pending the owner's OK.
+Date: 2026-12-15. Status: accepted (points 1 to 4 on 2026-12-13,
+points 5 to 9 with their merge on 2026-12-15).
 
 Completes the "capabilities" of phase 1 of
 [0036](0036-crypto-agility-a-package-of-its-own.md).

@@ -34,9 +34,14 @@ The guide:
 The examples, in [`examples/`](https://github.com/garaguv/KMIPKit/tree/main/bindings/csharp-agility/examples):
 `PolicyExample` (a policy, keys by recipe), `PolicyRolloutExample`
 (a stricter policy tried in warn mode, then enforced),
-`PolicySignedExample` (only signed policies, and no older version), `StoreExample` (a store of a
-folder, changed while the program runs), `CentralExample` (a central server,
-and a program that listens to it), `PolicyCheckExample` (whether the KMSs can
+`PolicySignedExample` (only signed policies, and no older version),
+`PolicyTagExample` (which policies a key was made under),
+`PolicyAsyncExample` (one guard for an asynchronous pool), `StoreExample` (a store of a
+folder, changed while the program runs), `PolicyFromKmipExample` (a policy
+kept on the KMS, and replaced), `CentralExample` (a central server,
+and a program that listens to it), `PolicyTargetingExample` (which policies
+each program is given), `PolicyDeprecateExample` (a policy deprecated, and
+restored), `PolicyCheckExample` (whether the KMSs can
 make the keys of a policy), `PolicyRotateExample` (a key by its name, its
 rotation and the inventory) and `PolicyMigrateExample` (a key of another
 length, its data encrypted again, and two signatures). The tests run the

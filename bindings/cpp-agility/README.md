@@ -34,9 +34,15 @@ The guide: [Crypto-agility in C++](../../docs/cpp/agility.md). The examples:
 [`examples/policy.cpp`](examples/policy.cpp) (a policy, keys by recipe),
 [`examples/policy_rollout.cpp`](examples/policy_rollout.cpp) (a stricter policy tried in warn mode, then enforced),
 [`examples/policy_signed.cpp`](examples/policy_signed.cpp) (only signed policies, and no older version),
+[`examples/policy_tag.cpp`](examples/policy_tag.cpp) (which policies a key was made under),
+[`examples/policy_async.cpp`](examples/policy_async.cpp) (one guard for an asynchronous pool),
 [`examples/store.cpp`](examples/store.cpp) (a store of a folder, changed while
-the program runs), [`examples/central.cpp`](examples/central.cpp) (a central
+the program runs),
+[`examples/policy_from_kmip.cpp`](examples/policy_from_kmip.cpp) (a policy kept on the KMS, and replaced),
+[`examples/central.cpp`](examples/central.cpp) (a central
 server, and a program that listens to it),
+[`examples/policy_targeting.cpp`](examples/policy_targeting.cpp) (which policies each program is given),
+[`examples/policy_deprecate.cpp`](examples/policy_deprecate.cpp) (a policy deprecated, and restored),
 [`examples/policy_check.cpp`](examples/policy_check.cpp) (whether the KMSs can
 make the keys of a policy),
 [`examples/policy_rotate.cpp`](examples/policy_rotate.cpp) (a key by its name,

@@ -1,6 +1,6 @@
 # 0040. Migration: another algorithm, re-encryption and two signatures
 
-Date: 2026-12-15. Status: proposed, pending the owner's OK.
+Date: 2026-12-15. Status: accepted, merged on 2026-12-15.
 
 Phase 3 of [0036](0036-crypto-agility-a-package-of-its-own.md).
 

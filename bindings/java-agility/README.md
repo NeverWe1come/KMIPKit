@@ -30,10 +30,20 @@ policy, keys by recipe),
 stricter policy tried in warn mode, then enforced),
 [`examples/PolicySignedExample.java`](examples/PolicySignedExample.java)
 (only signed policies, and no older version),
+[`examples/PolicyTagExample.java`](examples/PolicyTagExample.java) (which
+policies a key was made under),
+[`examples/PolicyAsyncExample.java`](examples/PolicyAsyncExample.java) (one
+guard for an asynchronous pool),
 [`examples/StoreExample.java`](examples/StoreExample.java)
 (a store of a folder, changed while the program runs),
+[`examples/PolicyFromKmipExample.java`](examples/PolicyFromKmipExample.java)
+(a policy kept on the KMS, and replaced),
 [`examples/CentralExample.java`](examples/CentralExample.java) (a central
 server, and a program that listens to it),
+[`examples/PolicyTargetingExample.java`](examples/PolicyTargetingExample.java)
+(which policies each program is given),
+[`examples/PolicyDeprecateExample.java`](examples/PolicyDeprecateExample.java)
+(a policy deprecated, and restored),
 [`examples/PolicyCheckExample.java`](examples/PolicyCheckExample.java)
 (whether the KMSs can make the keys of a policy),
 [`examples/PolicyRotateExample.java`](examples/PolicyRotateExample.java) (a

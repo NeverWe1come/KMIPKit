@@ -13,7 +13,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from _common import options, retire, symmetric_key, unique_name
+from _common import SAMPLE, options, retire, symmetric_key, unique_name, write
 from kmipkit import Client, Refused
 from kmipkit.constants import CryptographicAlgorithm
 
@@ -36,14 +36,6 @@ def make(client: Client, guard: Guard) -> None:
     key = guard.create_key(client, "payments-dek", unique_name("dek"))
     print(f"made {key.unique_identifier} as the recipe payments-dek says")
     retire(client, key.unique_identifier)
-
-
-def write(folder: Path, text: str) -> None:
-    """Puts a new version in the folder as a whole: written apart, then
-    renamed over the old one."""
-    temporary = folder / ".payments.yaml.new"
-    temporary.write_text(text)
-    temporary.replace(folder / "payments.yaml")
 
 
 def run(folder: Path, first: str) -> int:
@@ -74,9 +66,6 @@ def run(folder: Path, first: str) -> int:
             store.refresh()
             make(client, guard)
             return 0
-
-
-SAMPLE = Path(__file__).resolve().parents[3] / "docs" / "agility" / "samples" / "payments.yaml"
 
 
 def main() -> int:

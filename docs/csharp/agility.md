@@ -512,6 +512,119 @@ guard (a request of its own is decided, and its findings told, on the same
 thread), but not change any listener (`AgilityException` of status
 `InvalidArgument`) nor dispose its guard (`InvalidOperationException`).
 
+## Which policies a key was made under
+
+The guard writes them in the key, in an *Application Specific Information* of
+the namespace `Guard.TagNamespace` ([the
+mark](../agility.md#which-policies-each-object-was-made-under)). The program
+reads it back with *Get Attributes*, and a *Locate* by the same text finds
+every key made under the same versions, by the same recipe
+([`PolicyTagExample.cs`](../../bindings/csharp-agility/examples/PolicyTagExample.cs)).
+Reading the mark:
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyTagExample.cs#read -->
+```csharp
+/// <summary>
+/// The mark of a key, as the server keeps it; null if it has none. A key may have several <em>Application Specific
+/// Information</em>, each of a namespace: the guard's is one.
+/// </summary>
+private static string? Mark(Client client, string key) =>
+    client.GetAttributes(key).WithAttribute(Tag.ApplicationSpecificInformation).Send()
+        .Attributes!.All(Tag.ApplicationSpecificInformation)
+        .FirstOrDefault(information =>
+            information.Child(Tag.ApplicationNamespace)?.TextValue == Guard.TagNamespace)
+        ?.Child(Tag.ApplicationData)?.TextValue;
+```
+
+Looking for it:
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyTagExample.cs#locate -->
+```csharp
+// Every key made under the same versions, by recipe.
+LocateResponse found = client.Locate()
+    .WithAttribute(Item.Structure(
+        Tag.ApplicationSpecificInformation,
+        Item.Text(Tag.ApplicationNamespace, Guard.TagNamespace),
+        Item.Text(Tag.ApplicationData, mark)))
+    .Send();
+string[] keys = (found.UniqueIdentifiers ?? []).Select(id => id.Text!).ToArray();
+string among = keys.Contains(key) ? "true" : "false";
+Console.WriteLine($"a Locate by it finds {keys.Length} key(s), {key} among them: {among}");
+```
+
+The client keeps apart the attributes it cannot read
+(`UnreadableAttributes.Keep`), so that another attribute of the answer does
+not hide the mark. What it prints against the fake server of the tests:
+
+```text
+policy "payments", version 2d44d300b9854cc3, serial 1
+fake-1 was made under {"policies":[{"name":"payments","version":"2d44d300b9854cc3","serial":1}],"recipe":"payments-dek"}
+a Locate by it finds 1 key(s), fake-1 among them: true
+```
+
+## With an asynchronous pool
+
+`CreateKey` takes a client and blocks, so with an `AsyncPool` the program asks
+the guard for the request (`KeyRequest`) and gives it to `SendAsync`. The hook
+is in the options of the pool: every connection asks the same guard, on the
+thread of the pool
+([`PolicyAsyncExample.cs`](../../bindings/csharp-agility/examples/PolicyAsyncExample.cs)):
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyAsyncExample.cs#pool -->
+```csharp
+// Every connection the pool opens asks this guard.
+using Policy policy = Policy.FromFile("docs/agility/samples/payments.yaml");
+using var guard = new Guard(policy, Mode.Enforce);
+await using AsyncPool pool = await AsyncPool.OpenAsync(Common.Options().WithRequestHook(guard.Hook), 2);
+```
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyAsyncExample.cs#create -->
+```csharp
+/// <summary>
+/// Asks the pool for the key the recipe says, which the guard writes: the request CreateKey sends on a client, here
+/// without blocking. Returns the identifier of the key.
+/// </summary>
+private static async Task<string> CreateKeyAsync(AsyncPool pool, Guard guard, string recipe, string name)
+{
+    if (guard.KeyRequest(recipe, name, pool.Version) is not KeyRequest.Key key)
+    {
+        throw new ArgumentException($"{recipe} is the recipe of a pair", nameof(recipe));
+    }
+    CreateResponse created = await pool.SendAsync(key.Create);
+    return created.UniqueIdentifier!.Text!;
+}
+```
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyAsyncExample.cs#async -->
+```csharp
+string key = await CreateKeyAsync(pool, guard, "payments-dek", Common.UniqueName("async-dek"));
+Console.WriteLine($"made {key} as the recipe payments-dek says");
+try
+{
+    // Another request, on any connection of the pool: the same policy
+    // refuses a DES key, and nothing is sent.
+    CreateResponse made = await pool.CreateSymmetricKey(CryptographicAlgorithm.Des, 64).Send();
+    Console.Error.WriteLine($"the policy did not refuse {made.UniqueIdentifier!.Text}");
+    return 1;
+}
+catch (KmipException refused) when (refused.Kind == ErrorKind.Refused)
+{
+    Console.WriteLine($"refused: {refused.Message}");
+    return 0;
+}
+finally
+{
+    await pool.Retire(key, Structures.RevocationReason(RevocationReasonCode.CessationOfOperation)).Send();
+}
+```
+
+What it prints against the fake server of the tests:
+
+```text
+made fake-1 as the recipe payments-dek says
+refused: KMIPKit: the request was refused before it was sent: policy "payments", rule "no-des": Cryptographic Algorithm DES is denied: broken algorithms are not used for new keys
+```
+
 ## Policies kept outside the program: the store
 
 A `Store` reads its policies from a `Source`, puts them in force in the
@@ -573,6 +686,104 @@ connection to a central server, maybe two at once. It may use its store
 listener (`InvalidArgument`) nor dispose the store
 (`InvalidOperationException`). Disposing the store stops its thread; its
 guards keep the policies they have.
+
+### From a KMIP server, and replacing it
+
+The policy is an *Opaque Object* whose *Name* is the policy's, on the server
+the keys are made in
+([`PolicyFromKmipExample.cs`](../../bindings/csharp-agility/examples/PolicyFromKmipExample.cs)).
+The store reads it with a connection of its own (`Source.Kmip`), and again
+when the program calls `Refresh()`, or every so often with `Every` of its
+`StoreOptions`:
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyFromKmipExample.cs#store -->
+```csharp
+/// <summary>
+/// A store that reads the policy <paramref name="name"/> from the server, with a connection of its own. Without
+/// <c>Every</c>, the program says when to refresh.
+/// </summary>
+private static Store Open(string name) => new(Source.Kmip(
+    new ServerConnection(Common.Variable("KMIP_HOST") ?? "localhost")
+    {
+        Port = Common.Port(),
+        CaFile = Common.Required("KMIP_CA"),
+        CertificateFile = Common.Required("KMIP_CERT"),
+        KeyFile = Common.Required("KMIP_KEY"),
+    },
+    [name]));
+```
+
+Whoever administers the policies registers it. Before an object is removed,
+its *Name* is read back, so that nothing of someone else's is removed:
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyFromKmipExample.cs#publish -->
+```csharp
+/// <summary>Keeps <paramref name="text"/> on the server as an <em>Opaque Object</em> named <paramref name="name"/>.</summary>
+private static string Publish(Client admin, string name, string text) =>
+    admin.Register(Item.Structure(
+            Tag.OpaqueObject,
+            Item.Enumeration(Tag.OpaqueDataType, PolicyDataType),
+            Item.Bytes(Tag.OpaqueDataValue, System.Text.Encoding.UTF8.GetBytes(text))))
+        .WithName(name).Send().UniqueIdentifier!.Text!;
+
+/// <summary>
+/// Removes the object <paramref name="id"/>, once its <em>Get Attributes</em> says it is named <paramref name="name"/>:
+/// never an object of someone else's.
+/// </summary>
+private static void RetirePolicy(Client admin, string id, string name)
+{
+    if (admin.GetAttributes(id).WithAttribute(Tag.Name).Send().Attributes!.Name() == name)
+    {
+        Common.Retire(admin, id);
+    }
+    else
+    {
+        Console.Error.WriteLine($"{id} is not named \"{name}\": left as it is");
+    }
+}
+```
+
+To replace it, the old object is removed and then the new one added, since
+names are unique on a server:
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyFromKmipExample.cs#replace -->
+```csharp
+// The new version, which also refuses ChaCha20. Names are unique on a
+// server, so the old object is removed first, then the new one added.
+// A refresh in between finds no policy, and keeps the version in force
+// (or refuses, with WhenUnavailable.Refuse) until the next.
+string second = first.Replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
+string old = kept;
+kept = null;
+RetirePolicy(admin, old, name);
+kept = Publish(admin, name, second);
+foreach (Change change in store.Refresh())
+{
+    Console.WriteLine($"the store says of the policy: {change.Kind}");
+}
+try
+{
+    CreateResponse made = client.Send(Common.SymmetricKey(CryptographicAlgorithm.ChaCha20, 256));
+    Console.Error.WriteLine("the new version did not refuse ChaCha20");
+    Common.Retire(client, made.UniqueIdentifier!.Text!);
+    return 1;
+}
+catch (KmipException refused) when (refused.Kind == ErrorKind.Refused)
+{
+    Console.WriteLine($"refused, as the new version says: {refused.Message}");
+    return 0;
+}
+```
+
+What it prints against the fake server of the tests (the name changes with
+each run):
+
+```text
+the store read the policy from the object fake-1
+made fake-2 as the recipe payments-dek says
+the store says of the policy: Applied
+refused, as the new version says: KMIPKit: the request was refused before it was sent: policy "kmipkit-example-policy-563288", rule "no-des": Cryptographic Algorithm ChaCha20 is denied: broken algorithms are not used for new keys
+```
 
 ## Signed policies
 
@@ -716,6 +927,123 @@ Console.WriteLine($"the server pushed {central.Refresh().Count} new version(s)")
 store.Refresh();
 ```
 
+### Which policies each program is given
+
+The server's `clients.yaml` says it ([its
+format](../agility/clients-format.md)), by the Common Name of each program's
+certificate. The example
+([`PolicyTargetingExample.cs`](../../bindings/csharp-agility/examples/PolicyTargetingExample.cs))
+writes the assignments:
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyTargetingExample.cs#assign -->
+```csharp
+/// <summary>
+/// The assignments: the programs whose Common Name starts with <c>pay-</c> are given <paramref name="pay"/>; every
+/// other program, <paramref name="others"/>. The first line that matches decides.
+/// </summary>
+private static void Assign(string folder, string pay, string others) => Common.Write(
+    folder,
+    $"""
+    format: 1
+    clients:
+      - cn: pay-*
+        policies: [{pay}]
+      - cn: "*"
+        policies: [{others}]
+
+    """,
+    "clients.yaml");
+```
+
+and gives every program `payments`, then also `orders`, then `payments` alone
+again. The second policy is sent to the store (*Put*), and then taken away
+(*Notify*, and the store reads its set again):
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyTargetingExample.cs#targeting -->
+```csharp
+// The program: its certificate is that of KMIP_CERT, whose Common Name
+// does not start with pay-: it is given payments only.
+using var changes = new BlockingCollection<Change>();
+using CentralServer central = Common.Central(folder);
+using var store = new Store(Common.CentralSource(central));
+using Guard guard = store.Guard(Mode.Enforce);
+store.OnChange(changes.Add);
+Given(guard);
+Common.WaitListening(central);
+
+// Every program is given orders too: the server sends it.
+Assign(folder, "payments, orders", "payments, orders");
+Told(Common.Expect(changes, ChangeKind.Applied));
+Given(guard);
+
+// And then no longer: the server tells the program, which reads its
+// set again, and stops applying it.
+Assign(folder, "payments, orders", "payments");
+Told(Common.Expect(changes, ChangeKind.Withdrawn));
+Given(guard);
+```
+
+What it prints:
+
+```text
+given: [payments]
+the store: orders Applied: fingerprint orders-202dd4c5e458f456 digest 202dd4c5e458f4566e709c4602eb147387e1cdcbc8f82405ca8a4151d68d2dd2
+given: [orders, payments]
+the store: orders Withdrawn: no longer given; no longer applied
+given: [payments]
+```
+
+The variables are those of the example above. The folder of the server is one
+of its own, removed at the end.
+
+### Deprecating a policy, and restoring it
+
+`Admin.Deprecate` writes a new version of the policy's file, with `deprecated:
+true` and its serial raised by one; its rules and recipes stay in it, and
+`Admin.Restore` takes it back. The command `kmipkit-agility-server deprecate`
+[does the same](../agility/central-server.md). A program that listens stops
+applying the policy, and the server's status says so
+([`PolicyDeprecateExample.cs`](../../bindings/csharp-agility/examples/PolicyDeprecateExample.cs)):
+
+<!-- csharp-example: bindings/csharp-agility/examples/PolicyDeprecateExample.cs#deprecate -->
+```csharp
+// Deprecated: a new version of the file, serial raised, with
+// deprecated: true; its rules and recipes stay in it.
+Console.WriteLine($"{Admin.Deprecate(folder, "payments")}: deprecated");
+Told(Common.Expect(changes, ChangeKind.Deprecated));
+try
+{
+    Make(client, guard);
+    Console.Error.WriteLine("a recipe of a deprecated policy was used");
+    return 1;
+}
+catch (AgilityException refused) when (refused.Status == AgilityStatus.Refused)
+{
+    Console.WriteLine($"refused: {refused.Message}");
+}
+// Where the program stands, once its answer is there.
+Thread.Sleep(500);
+Console.Write("what the server knows:\n" + central.Status());
+
+// Restored: the next version, as it was.
+Admin.Restore(folder, "payments");
+Told(Common.Expect(changes, ChangeKind.Applied));
+Console.WriteLine($"made {Make(client, guard)} again");
+```
+
+What it prints, the status cut short:
+
+```text
+made fake-1 as the recipe payments-dek says
+/tmp/kmipkit-example-deprecate4x9Kq2/payments.yaml: deprecated
+the store: payments Deprecated
+refused: KMIPKit: the request was refused before it was sent: the recipe "payments-dek" is of the policy "payments", which is deprecated: it is no longer applied
+what the server knows:
+...
+the store: payments Applied
+made fake-2 again
+```
+
 ## Whether a KMS can make the keys
 
 Before a policy is published, a check says whether a KMS can make the keys
@@ -810,7 +1138,8 @@ named as for the core's examples (`KMIP_HOST`, `KMIP_PORT`, `KMIP_CA`,
 dotnet run --project bindings/csharp-agility/examples -- PolicyExample docs/agility/samples/payments.yaml
 ```
 
-`CentralExample` and `PolicyCheckExample` also need `CENTRAL_CERT` and
-`CENTRAL_KEY`, the central server's certificate for `localhost` and its key,
-signed by the authority of `KMIP_CA`, and the server's folder as their
+`CentralExample`, `PolicyCheckExample`, `PolicyTargetingExample` and
+`PolicyDeprecateExample` also need `CENTRAL_CERT` and `CENTRAL_KEY`, the
+central server's certificate for `localhost` and its key, signed by the
+authority of `KMIP_CA`; the first two, the server's folder as their
 argument.

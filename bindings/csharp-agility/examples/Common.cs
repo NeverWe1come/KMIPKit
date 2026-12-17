@@ -1,17 +1,20 @@
 #nullable enable
 
 using System;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using KmipKit.Spec;
 
 namespace KmipKit.Agility.Examples;
 
 /// <summary>
 /// What the examples share: how to connect to the server the environment names, as the examples of the core do
-/// (KMIP_HOST, KMIP_PORT, KMIP_CA, KMIP_CERT, KMIP_KEY), a unique name, and how to leave nothing behind.
+/// (KMIP_HOST, KMIP_PORT, KMIP_CA, KMIP_CERT, KMIP_KEY), a unique name, how to leave nothing behind, and the central server
+/// of the examples that have one.
 /// </summary>
 internal static class Common
 {
@@ -76,11 +79,76 @@ internal static class Common
     };
 
     /// <summary>Puts a new version in the folder as a whole: written apart, then renamed over the old one.</summary>
-    internal static void Write(string folder, string text)
+    internal static void Write(string folder, string text, string file = "payments.yaml")
     {
-        string temporary = Path.Combine(folder, ".payments.yaml.new");
+        string temporary = Path.Combine(folder, $".{file}.new");
         File.WriteAllText(temporary, text);
-        File.Move(temporary, Path.Combine(folder, "payments.yaml"), overwrite: true);
+        File.Move(temporary, Path.Combine(folder, file), overwrite: true);
+    }
+
+    /// <summary>The sample policy: the examples run from the root of the repository.</summary>
+    internal static string Sample() => File.ReadAllText("docs/agility/samples/payments.yaml");
+
+    /// <summary>
+    /// Runs <paramref name="example"/> with a new folder, removed after; a real central server is given one.
+    /// </summary>
+    internal static int InFolder(string name, Func<string, int> example)
+    {
+        DirectoryInfo folder = Directory.CreateTempSubdirectory("kmipkit-example-" + name);
+        try
+        {
+            return example(folder.FullName);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// A central server of <paramref name="folder"/> on a free port, which reads it five times a second. Its certificate,
+    /// for localhost, is that of CENTRAL_CERT and CENTRAL_KEY; it asks the programs for one signed by the authority of
+    /// KMIP_CA.
+    /// </summary>
+    internal static CentralServer Central(string folder) => CentralServer.Start(new CentralOptions(
+        folder, Required("CENTRAL_CERT"), Required("CENTRAL_KEY"), Required("KMIP_CA"))
+    {
+        Address = "127.0.0.1:0",
+        Every = TimeSpan.FromMilliseconds(200),
+    });
+
+    /// <summary>
+    /// What the program reads its policies from: <paramref name="central"/>, with the certificate of KMIP_CERT.
+    /// </summary>
+    internal static Source CentralSource(CentralServer central) => Source.Central(new ServerConnection("localhost")
+    {
+        Port = central.Port,
+        CaFile = Required("KMIP_CA"),
+        CertificateFile = Required("KMIP_CERT"),
+        KeyFile = Required("KMIP_KEY"),
+    });
+
+    /// <summary>Waits until the program listens to the server.</summary>
+    internal static void WaitListening(CentralServer central)
+    {
+        for (int tries = 0; tries < 100; tries++)
+        {
+            if (central.Status().Contains("\"connected\": true"))
+            {
+                return;
+            }
+            Thread.Sleep(100);
+        }
+        throw new InvalidOperationException("the program does not listen");
+    }
+
+    /// <summary>Waits for the next change the store tells, which must be of <paramref name="kind"/>.</summary>
+    internal static Change Expect(BlockingCollection<Change> changes, ChangeKind kind)
+    {
+        changes.TryTake(out Change? change, TimeSpan.FromSeconds(10));
+        return change?.Kind == kind
+            ? change
+            : throw new InvalidOperationException($"expected {kind}, and the store told {change?.ToString() ?? "nothing"}");
     }
 
     /// <summary>Removes an object from the server whatever state it is in.</summary>

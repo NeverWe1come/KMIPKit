@@ -17,61 +17,16 @@
  * the private one, and signs them elsewhere.
  */
 
-#include "common.h"
-
-#include "kmipkit_agility.h"
-
-/* The text of a file, for the caller to free; null if it cannot be read. */
-static char *read_text(const char *path)
-{
-    FILE *file = fopen(path, "rb");
-    if (file == NULL) {
-        return NULL;
-    }
-    char *text = calloc(1, 65536);
-    if (text != NULL) {
-        size_t read = fread(text, 1, 65535, file);
-        text[read] = '\0';
-    }
-    fclose(file);
-    return text;
-}
-
-/* Writes the policy of the folder: payments.yaml. */
-static void write_policy(const char *path, const char *text)
-{
-    FILE *file = fopen(path, "wb");
-    if (file != NULL) {
-        fputs(text, file);
-        fclose(file);
-    }
-}
-
-/* `text` with `from` replaced by `to`, once, for the caller to free. */
-static char *replaced(const char *text, const char *from, const char *to)
-{
-    const char *at = strstr(text, from);
-    size_t before = at != NULL ? (size_t)(at - text) : strlen(text);
-    size_t after = at != NULL ? strlen(at + strlen(from)) : 0;
-    char *result = calloc(1, before + strlen(to) + after + 1);
-    if (result != NULL) {
-        memcpy(result, text, before);
-        if (at != NULL) {
-            memcpy(result + before, to, strlen(to));
-            memcpy(result + before + strlen(to), at + strlen(from), after);
-        }
-    }
-    return result;
-}
+#include "agility_common.h"
 
 /* Signs `text` and writes it as the policy of the folder. */
-static kmip_status publish(const kmip_agility_signing_key *signing, const char *path,
+static kmip_status publish(const kmip_agility_signing_key *signing, const char *folder,
                            const char *text)
 {
     char *signed_text = NULL;
     kmip_status status = kmip_agility_signing_key_sign(signing, text, &signed_text, NULL);
-    if (status == KMIP_STATUS_OK) {
-        write_policy(path, signed_text);
+    if (status == KMIP_STATUS_OK && !agility_write(folder, "payments.yaml", signed_text)) {
+        status = KMIP_STATUS_INTERNAL;
     }
     kmip_agility_string_free(signed_text);
     return status;
@@ -120,7 +75,7 @@ static int run(const char *folder, const char *path, const char *first,
 {
     /* [signed] */
     /* 1. The policy, signed: its last line is the signature. */
-    kmip_status status = publish(signing, path, first);
+    kmip_status status = publish(signing, folder, first);
 
     /* 2. A store that takes only what the trusted key signed. */
     kmip_agility_source *source = NULL;
@@ -141,7 +96,7 @@ static int run(const char *folder, const char *path, const char *first,
     }
     if (status != KMIP_STATUS_OK) {
         fprintf(stderr, "error: %s\n",
-                problem != NULL ? kmip_agility_error_message(problem) : "the policy cannot be signed");
+                problem != NULL ? kmip_agility_error_message(problem) : "the policy cannot be signed or written");
         kmip_agility_error_free(problem);
         kmip_agility_store_free(store);
         return EXIT_FAILURE;
@@ -166,14 +121,15 @@ static int run(const char *folder, const char *path, const char *first,
 
     /* 3. Someone changes the file without the private key, to let 128-bit
      *    AES keys in: refused, and the signed version stays. */
-    char *signed_text = read_text(path);
-    char *weaker = replaced(signed_text != NULL ? signed_text : "", "at_least: 256", "at_least: 128");
-    if (status == KMIP_STATUS_OK) {
-        write_policy(path, weaker);
-        if (refresh(store, "the store says") != KMIP_AGILITY_CHANGE_INVALID) {
-            fprintf(stderr, "an unsigned change was put in force\n");
-            status = KMIP_STATUS_INTERNAL;
-        }
+    char *signed_text = agility_read(path);
+    char *weaker = agility_replaced(signed_text, "at_least: 256", "at_least: 128");
+    if (status == KMIP_STATUS_OK && !agility_write(folder, "payments.yaml", weaker)) {
+        status = KMIP_STATUS_INTERNAL;
+    }
+    if (status == KMIP_STATUS_OK
+        && refresh(store, "the store says") != KMIP_AGILITY_CHANGE_INVALID) {
+        fprintf(stderr, "an unsigned change was put in force\n");
+        status = KMIP_STATUS_INTERNAL;
     }
     if (status == KMIP_STATUS_OK) {
         status = short_key(client, &error);
@@ -190,19 +146,22 @@ static int run(const char *folder, const char *path, const char *first,
 
     /* 4. A new version, with a higher serial, signed with the private key:
      *    put in force. A signed version is replaced only by a later one. */
-    char *second = replaced(first, "serial: 1", "serial: 2");
-    char *following = replaced(second != NULL ? second : "", "[DES, 3DES, RC4]",
-                               "[DES, 3DES, RC4, ChaCha20]");
+    char *second = agility_replaced(first, "serial: 1", "serial: 2");
+    char *following = agility_replaced(second, "[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
     if (status == KMIP_STATUS_OK) {
-        status = publish(signing, path, following);
+        status = publish(signing, folder, following);
+    }
+    if (status == KMIP_STATUS_OK) {
         refresh(store, "the store says of the new signed version");
     }
 
     /* 5. The first version again, as whoever took the folder over would
      *    put it back: its signature is good, its serial is not higher.
      *    Refused. */
+    if (status == KMIP_STATUS_OK && !agility_write(folder, "payments.yaml", signed_text)) {
+        status = KMIP_STATUS_INTERNAL;
+    }
     if (status == KMIP_STATUS_OK) {
-        write_policy(path, signed_text);
         refresh(store, "the store says of the older signed version");
     }
     /* [/signed] */
@@ -231,9 +190,9 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: %s <signing.pem> <trusted.pem>\n", argv[0]);
         return 2;
     }
-    char *private_pem = read_text(argv[1]);
-    char *public_pem = read_text(argv[2]);
-    char *first = read_text("docs/agility/samples/payments.yaml");
+    char *private_pem = agility_read(argv[1]);
+    char *public_pem = agility_read(argv[2]);
+    char *first = agility_read(AGILITY_SAMPLE);
     kmip_agility_signing_key *signing = NULL;
     kmip_agility_trusted_key *trusted = NULL;
     kmip_agility_error *problem = NULL;

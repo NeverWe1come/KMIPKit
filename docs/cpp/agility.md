@@ -535,6 +535,128 @@ not wait for the calls in progress on other threads. It may use its guard (a req
 findings told, on the same thread), and close it, but not change its own
 listener (`AgilityError` of status `InvalidArgument`).
 
+## Which policies a key was made under
+
+The guard writes them in the key, in an *Application Specific Information* of
+the namespace `Guard::kTagNamespace` ([the
+mark](../agility.md#which-policies-each-object-was-made-under)). The program
+reads it back with *Get Attributes*, and a *Locate* by the same text finds
+every key made under the same versions, by the same recipe
+([`policy_tag.cpp`](../../bindings/cpp-agility/examples/policy_tag.cpp)).
+Reading the mark:
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_tag.cpp#read -->
+```cpp
+/// The mark of a key, as the server keeps it; none if it has none. A key may have several
+/// Application Specific Information, each of a namespace: the guard's is one.
+static std::optional<std::string> mark(Client& client, const std::string& key) {
+    const auto answer =
+        client.get_attributes(key).attribute(Tag::ApplicationSpecificInformation).send();
+    for (const Item* information : answer.attributes.all(Tag::ApplicationSpecificInformation)) {
+        const Item* const space = information->child(Tag::ApplicationNamespace);
+        const Item* const data = information->child(Tag::ApplicationData);
+        if (space != nullptr && data != nullptr && data->as_text() &&
+            space->as_text() == agility::Guard::kTagNamespace) {
+            return std::string(*data->as_text());
+        }
+    }
+    return std::nullopt;
+}
+```
+
+Looking for it:
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_tag.cpp#locate -->
+```cpp
+// Every key made under the same versions, by recipe.
+const auto found =
+    client.locate()
+        .attribute(Item::structure(
+            Tag::ApplicationSpecificInformation,
+            {Item::text(Tag::ApplicationNamespace, std::string(agility::Guard::kTagNamespace)),
+             Item::text(Tag::ApplicationData, *found_mark)}))
+        .send()
+        .unique_identifiers;
+const bool among =
+    std::any_of(found.begin(), found.end(), [&](const Id& id) { return id.text == key; });
+std::cout << "a Locate by it finds " << found.size() << " key(s), " << examples::escaped(key)
+          << " among them: " << (among ? "true" : "false") << '\n';
+```
+
+The client keeps apart the attributes it cannot read
+(`UnreadableAttributes::Keep`), so that another attribute of the answer does
+not hide the mark. What it prints against the fake server of the tests:
+
+```text
+policy "payments", version 2d44d300b9854cc3, serial 1
+fake-1 was made under {"policies":[{"name":"payments","version":"2d44d300b9854cc3","serial":1}],"recipe":"payments-dek"}
+a Locate by it finds 1 key(s), fake-1 among them: true
+```
+
+## With an asynchronous pool
+
+`create_key` takes a client and waits, so with an `AsyncPool` the program asks
+the guard for the request (`key_request`) and gives it to the pool, whose
+answer is a `std::future`. The hook is in the options of the pool: every
+connection asks the same guard, on the thread of the pool
+([`policy_async.cpp`](../../bindings/cpp-agility/examples/policy_async.cpp)):
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_async.cpp#pool -->
+```cpp
+// Every connection the pool opens asks this guard.
+const auto policy = agility::Policy::from_file("docs/agility/samples/payments.yaml");
+const agility::Guard guard(policy, agility::Mode::Enforce);
+auto options = examples::options();
+options.request_hook = guard.hook();
+auto pool = AsyncPool::open(options, 2);
+```
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_async.cpp#create -->
+```cpp
+/// Asks the pool for the key the recipe says, which the guard writes: the request create_key sends
+/// on a client, here without blocking.
+static std::future<CreateResponse> create_key_async(
+    AsyncPool& pool, const agility::Guard& guard, const std::string& recipe,
+    const std::string& name) {
+    const auto request = guard.key_request(recipe, name, pool.version());
+    const auto* const key = std::get_if<CreateRequest>(&request);
+    if (key == nullptr) {
+        throw std::invalid_argument(recipe + " is the recipe of a pair");
+    }
+    return pool.send(*key);
+}
+```
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_async.cpp#async -->
+```cpp
+auto creating = create_key_async(pool, guard, "payments-dek", examples::unique_name("async-dek"));
+// The thread is free until the answer is asked for.
+const std::string key = creating.get().unique_identifier.text;
+std::cout << "made " << examples::escaped(key) << " as the recipe payments-dek says\n";
+int outcome = 1;
+try {
+    // Another request, on any connection of the pool: the same policy refuses a DES key, and
+    // nothing is sent.
+    const auto made =
+        pool.create_symmetric_key(spec::CryptographicAlgorithm::DES, 64).send().get();
+    std::cerr << "the policy did not refuse " << examples::escaped(made.unique_identifier.text)
+              << '\n';
+} catch (const RefusedError& refused) {
+    std::cout << "refused: " << examples::escaped(refused.what()) << '\n';
+    outcome = 0;
+}
+pool.retire(key, Structures::revocation_reason(
+                     spec::RevocationReasonCode::CessationOfOperation)).get();
+return outcome;
+```
+
+What it prints against the fake server of the tests:
+
+```text
+made fake-1 as the recipe payments-dek says
+refused: KMIPKit: the request was refused before it was sent: policy "payments", rule "no-des": Cryptographic Algorithm DES is denied: broken algorithms are not used for new keys
+```
+
 ## Policies kept outside the program: the store
 
 A `Store` reads its policies from a `Source`, puts them in force in the
@@ -606,6 +728,98 @@ connection to a central server, maybe two at once. It may use its store
 its own listener (`InvalidArgument`). To stop it, `on_change({})`, as that of a
 guard. Closing the store stops its thread; its
 guards keep the policies they have.
+
+### From a KMIP server, and replacing it
+
+The policy is an *Opaque Object* whose *Name* is the policy's, on the server
+the keys are made in
+([`policy_from_kmip.cpp`](../../bindings/cpp-agility/examples/policy_from_kmip.cpp)).
+The store reads it with a connection of its own (`Source::kmip`), and again
+when the program calls `refresh()`, or every so often with `every` of its
+`StoreOptions`:
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_from_kmip.cpp#store -->
+```cpp
+/// A store that reads the policy `name` from the server, with a connection of its own. Without
+/// `every`, the program says when to refresh.
+static agility::Store open(const std::string& name) {
+    const agility::Connection server{
+        .host = examples::variable("KMIP_HOST").value_or("localhost"),
+        .port = examples::port(5696),
+        .ca_file = examples::variable("KMIP_CA"),
+        .certificate_file = examples::required("KMIP_CERT"),
+        .key_file = examples::required("KMIP_KEY"),
+    };
+    return agility::Store(agility::Source::kmip(server, {name}));
+}
+```
+
+Whoever administers the policies registers it. Before an object is removed,
+its *Name* is read back, so that nothing of someone else's is removed:
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_from_kmip.cpp#publish -->
+```cpp
+/// Keeps `text` on the server as an Opaque Object named `name`: its identifier.
+static std::string publish(Client& admin, const std::string& name, const std::string& text) {
+    return admin
+        .register_object(Item::structure(
+            Tag::OpaqueObject,
+            {Item::enumeration(Tag::OpaqueDataType, kPolicyDataType),
+             Item::bytes(
+                 Tag::OpaqueDataValue, std::vector<std::uint8_t>(text.begin(), text.end()))}))
+        .name(name)
+        .send()
+        .unique_identifier.text;
+}
+
+/// Removes the object `id`, once its Get Attributes says it is named `name`: never an object of
+/// someone else's.
+static void retire_policy(Client& admin, const std::string& id, const std::string& name) {
+    if (admin.get_attributes(id).attribute(Tag::Name).send().attributes.name() == name) {
+        examples::retire(admin, id);
+    } else {
+        std::cerr << examples::escaped(id) << " is not named \"" << name << "\": left as it is\n";
+    }
+}
+```
+
+To replace it, the old object is removed and then the new one added, since
+names are unique on a server:
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_from_kmip.cpp#replace -->
+```cpp
+// The new version, which also refuses ChaCha20. Names are unique on a server, so the old
+// object is removed first, then the new one added. A refresh in between finds no policy, and
+// keeps the version in force (or refuses, with Unavailable::Refuse) until the next.
+const std::string second =
+    examples::replaced(first, "[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
+retire_policy(admin, std::exchange(kept, {}), name);
+kept = publish(admin, name, second);
+for (const auto& change : store.refresh()) {
+    std::cout << "the store says of the policy: " << examples::change_name(change.kind) << '\n';
+}
+try {
+    const auto made =
+        client.send(examples::symmetric_key(spec::CryptographicAlgorithm::ChaCha20, 256));
+    std::cerr << "the new version did not refuse ChaCha20\n";
+    examples::retire(client, made.unique_identifier.text);
+    return 1;
+} catch (const RefusedError& refused) {
+    std::cout << "refused, as the new version says: " << examples::escaped(refused.what())
+              << '\n';
+    return 0;
+}
+```
+
+What it prints against the fake server of the tests (the name changes with
+each run):
+
+```text
+the store read the policy from the object fake-1
+made fake-2 as the recipe payments-dek says
+the store says of the policy: Applied
+refused, as the new version says: KMIPKit: the request was refused before it was sent: policy "kmipkit-example-policy-563288", rule "no-des": Cryptographic Algorithm ChaCha20 is denied: broken algorithms are not used for new keys
+```
 
 ## Signed policies
 
@@ -756,6 +970,118 @@ std::cout << "the server pushed " << central.refresh().size() << " new version(s
 store.refresh();
 ```
 
+### Which policies each program is given
+
+The server's `clients.yaml` says it ([its
+format](../agility/clients-format.md)), by the Common Name of each program's
+certificate. The example
+([`policy_targeting.cpp`](../../bindings/cpp-agility/examples/policy_targeting.cpp))
+writes the assignments:
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_targeting.cpp#assign -->
+```cpp
+/// The assignments: the programs whose Common Name starts with `pay-` are given `pay`; every other
+/// program, `others`. The first line that matches decides.
+static void assign(
+    const std::string& folder, const std::string& pay, const std::string& others) {
+    examples::write_policy(
+        folder,
+        "format: 1\nclients:\n"
+        "  - cn: pay-*\n    policies: [" + pay + "]\n"
+        "  - cn: \"*\"\n    policies: [" + others + "]\n",
+        "clients.yaml");
+}
+```
+
+and gives every program `payments`, then also `orders`, then `payments` alone
+again. The second policy is sent to the store (*Put*), and then taken away
+(*Notify*, and the store reads its set again):
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_targeting.cpp#targeting -->
+```cpp
+// The program: its certificate is that of KMIP_CERT, whose Common Name does not start with
+// pay-: it is given payments only.
+examples::Changes changes;
+const auto central = examples::central(folder);
+agility::Store store(examples::source(central));
+const auto guard = store.guard(agility::Mode::Enforce);
+store.on_change([&changes](const agility::Change& change) { changes.add(change); });
+given(guard);
+examples::wait_listening(central);
+
+// Every program is given orders too: the server sends it.
+assign(folder, "payments, orders", "payments, orders");
+told(changes.expect(Kind::Applied));
+given(guard);
+
+// And then no longer: the server tells the program, which reads its set again, and stops
+// applying it.
+assign(folder, "payments, orders", "payments");
+told(changes.expect(Kind::Withdrawn));
+given(guard);
+```
+
+What it prints:
+
+```text
+given: [payments]
+the store: orders Applied: fingerprint orders-202dd4c5e458f456 digest 202dd4c5e458f4566e709c4602eb147387e1cdcbc8f82405ca8a4151d68d2dd2
+given: [orders, payments]
+the store: orders Withdrawn: no longer given; no longer applied
+given: [payments]
+```
+
+The variables are those of the example above. The folder of the server is one
+of its own, removed at the end.
+
+### Deprecating a policy, and restoring it
+
+`agility::deprecate` writes a new version of the policy's file, with
+`deprecated: true` and its serial raised by one; its rules and recipes stay in
+it, and `agility::restore` takes it back. The command `kmipkit-agility-server
+deprecate` [does the same](../agility/central-server.md). A program that
+listens stops applying the policy, and the server's status says so
+([`policy_deprecate.cpp`](../../bindings/cpp-agility/examples/policy_deprecate.cpp)):
+
+<!-- cpp-example: bindings/cpp-agility/examples/policy_deprecate.cpp#deprecate -->
+```cpp
+// Deprecated: a new version of the file, serial raised, with deprecated: true; its rules and
+// recipes stay in it.
+std::cout << agility::deprecate(folder, "payments") << ": deprecated\n";
+told(changes.expect(Kind::Deprecated));
+try {
+    make(client, guard);
+    std::cerr << "a recipe of a deprecated policy was used\n";
+    return 1;
+} catch (const agility::AgilityError& refused) {
+    if (refused.status() != agility::Status::Refused) {
+        throw;
+    }
+    std::cout << "refused: " << examples::escaped(refused.what()) << '\n';
+}
+// Where the program stands, once its answer is there.
+std::this_thread::sleep_for(std::chrono::milliseconds(500));
+std::cout << "what the server knows:\n" << central.status();
+
+// Restored: the next version, as it was.
+agility::restore(folder, "payments");
+told(changes.expect(Kind::Applied));
+std::cout << "made " << make(client, guard) << " again\n";
+```
+
+What it prints, the status cut short:
+
+```text
+made fake-1 as the recipe payments-dek says
+/tmp/kmipkit-example-deprecate-4811/payments.yaml: deprecated
+the store: payments Deprecated
+refused: KMIPKit: the request was refused before it was sent: the recipe "payments-dek" is of the policy "payments", which is deprecated: it is no longer applied
+what the server knows:
+...
+the store: payments Applied
+made fake-2 again
+```
+
 ## Whether a KMS can make the keys
 
 Before a policy is published, a check says whether a KMS can make the keys
@@ -837,7 +1163,8 @@ named as for the core's examples (`KMIP_HOST`, `KMIP_PORT`, `KMIP_CA`,
 bindings/cpp-agility/build/examples/agility_example_policy docs/agility/samples/payments.yaml
 ```
 
-`agility_example_central` and `agility_example_policy_check` also need
-`CENTRAL_CERT` and `CENTRAL_KEY`, the central server's certificate for
-`localhost` and its key, signed by the authority of `KMIP_CA`, and the
-server's folder as their argument.
+`agility_example_central`, `agility_example_policy_check`,
+`agility_example_policy_targeting` and `agility_example_policy_deprecate` also
+need `CENTRAL_CERT` and `CENTRAL_KEY`, the central server's certificate for
+`localhost` and its key, signed by the authority of `KMIP_CA`; the first two,
+the server's folder as their argument.

@@ -152,7 +152,7 @@ func main() {
 	trusted, err := agility.TrustedKeyFromPEM(public)
 	common.Exit(err)
 	defer trusted.Close()
-	first, err := os.ReadFile("docs/agility/samples/payments.yaml")
+	first, err := os.ReadFile(common.Sample())
 	common.Exit(err)
 	// The folder the policies are kept in; a real program is given one.
 	folder, err := os.MkdirTemp("", "kmipkit-example-signed")

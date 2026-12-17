@@ -1,9 +1,10 @@
 /*
  * What the examples need from the system besides the C library: the number
- * of the process, a clock, threads and folders. On Linux and macOS it is POSIX; on
- * Windows this file gives the same names over the Windows API, so that the
- * examples are written once. Not an example itself, and nothing a program
- * that uses KMIPKit needs: the library has no such requirement.
+ * of the process, a clock, threads, files and folders. On Linux and macOS
+ * it is POSIX; on Windows this file gives the same names over the Windows
+ * API, so that the examples are written once. Not an example itself, and
+ * nothing a program that uses KMIPKit needs: the library has no such
+ * requirement.
  */
 
 #ifndef KMIPKIT_EXAMPLES_PORTABLE_H
@@ -37,6 +38,17 @@ static inline int portable_mkdir(const char *path)
 static inline int portable_rmdir(const char *path)
 {
     return _rmdir(path);
+}
+
+/* Renames `from` over `to`, which may exist: 0 if it did. */
+static inline int portable_replace(const char *from, const char *to)
+{
+    return MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING) ? 0 : -1;
+}
+
+static inline void portable_sleep(unsigned milliseconds)
+{
+    Sleep(milliseconds);
 }
 
 static inline long portable_process(void)
@@ -148,12 +160,13 @@ static inline int pthread_cond_wait(pthread_cond_t *condition, pthread_mutex_t *
 
 #else /* POSIX */
 
-/* Asks the C library for getpid, strdup and clock_gettime. */
+/* Asks the C library for getpid, strdup, nanosleep and clock_gettime. */
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #endif
 
 #include <pthread.h>
+#include <stdio.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -166,6 +179,18 @@ static inline int portable_mkdir(const char *path)
 static inline int portable_rmdir(const char *path)
 {
     return rmdir(path);
+}
+
+/* Renames `from` over `to`, which may exist: 0 if it did. */
+static inline int portable_replace(const char *from, const char *to)
+{
+    return rename(from, to);
+}
+
+static inline void portable_sleep(unsigned milliseconds)
+{
+    const struct timespec wait = {(time_t)(milliseconds / 1000), (long)(milliseconds % 1000) * 1000000L};
+    nanosleep(&wait, NULL);
 }
 
 static inline long portable_process(void)

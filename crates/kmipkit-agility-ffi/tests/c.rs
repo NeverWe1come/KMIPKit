@@ -587,6 +587,119 @@ fn the_example_of_a_central_server_runs() {
     assert!(printed.contains("\"payments\""), "{printed}");
 }
 
+/// `examples/policy_async.c`: one guard for an asynchronous pool.
+#[test]
+fn the_example_of_an_asynchronous_pool_runs() {
+    let printed = run_example("policy_async");
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(lines.len(), 2, "{printed}");
+    assert!(
+        lines[0].starts_with("made ") && lines[0].ends_with(" as the recipe payments-dek says"),
+        "{printed}"
+    );
+    assert!(
+        lines[1].starts_with("refused: ") && lines[1].contains("no-des"),
+        "{printed}"
+    );
+}
+
+/// `examples/policy_tag.c`: the mark of a key, read back and looked for.
+#[test]
+fn the_example_of_the_mark_runs() {
+    let printed = run_example("policy_tag");
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(lines.len(), 3, "{printed}");
+    assert!(
+        lines[0].starts_with("policy \"payments\", version ") && lines[0].ends_with(", serial 1"),
+        "{printed}"
+    );
+    let version = lines[0]
+        .split(", ")
+        .nth(1)
+        .unwrap()
+        .trim_start_matches("version ");
+    let (key, mark) = lines[1].split_once(" was made under ").unwrap();
+    assert!(
+        mark.contains(version) && mark.contains(r#""recipe":"payments-dek""#),
+        "{printed}"
+    );
+    assert_eq!(
+        lines[2],
+        format!("a Locate by it finds 1 key(s), {key} among them: true")
+    );
+}
+
+/// `examples/policy_from_kmip.c`: a policy kept on the KMS, replaced. The
+/// objects of both versions are removed.
+#[test]
+fn the_example_of_a_policy_on_the_kms_runs() {
+    let printed = run_example("policy_from_kmip");
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(lines.len(), 4, "{printed}");
+    assert!(
+        lines[0].starts_with("the store read the policy from the object "),
+        "{printed}"
+    );
+    assert!(lines[1].starts_with("made "), "{printed}");
+    assert_eq!(lines[2], "the store says of the policy: Applied");
+    assert!(
+        lines[3].starts_with("refused, as the new version says: ") && lines[3].contains("ChaCha20"),
+        "{printed}"
+    );
+}
+
+/// A folder the example `name` makes.
+fn new_folder(name: &str) -> PathBuf {
+    let folder =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("agility-example-{name}-folder"));
+    let _ = fs::remove_dir_all(&folder);
+    folder
+}
+
+/// `examples/policy_targeting.c`: a policy given to the program, and taken
+/// away. Without the leak checker, as every example of a central server.
+#[test]
+fn the_example_of_targeting_runs() {
+    let folder = new_folder("policy_targeting");
+    let printed = run_example_with("policy_targeting", &[&folder], false);
+    let lines: Vec<&str> = printed.lines().collect();
+    assert_eq!(lines.len(), 5, "{printed}");
+    assert_eq!(lines[0], r#"given: ["payments"]"#);
+    assert!(
+        lines[1].starts_with(r#"the store: "orders" Applied: fingerprint orders-"#),
+        "{printed}"
+    );
+    assert_eq!(lines[2], r#"given: ["orders", "payments"]"#);
+    assert_eq!(
+        lines[3],
+        r#"the store: "orders" Withdrawn: no longer given; no longer applied"#
+    );
+    assert_eq!(lines[4], r#"given: ["payments"]"#);
+}
+
+/// `examples/policy_deprecate.c`: a policy deprecated, and restored.
+#[test]
+fn the_example_of_a_deprecated_policy_runs() {
+    let folder = new_folder("policy_deprecate");
+    let printed = run_example_with("policy_deprecate", &[&folder], false);
+    let lines: Vec<&str> = printed.lines().collect();
+    assert!(lines[0].starts_with("made "), "{printed}");
+    assert!(lines[1].ends_with("payments.yaml: deprecated"), "{printed}");
+    assert_eq!(lines[2], r#"the store: "payments" Deprecated"#);
+    assert!(
+        lines[3].starts_with("refused: ") && lines[3].contains("payments-dek"),
+        "{printed}"
+    );
+    assert_eq!(lines[4], "what the server knows:");
+    assert!(printed.contains(r#""state": "deprecated""#), "{printed}");
+    let last = &lines[lines.len() - 2..];
+    assert_eq!(last[0], r#"the store: "payments" Applied"#);
+    assert!(
+        last[1].starts_with("made ") && last[1].ends_with(" again"),
+        "{printed}"
+    );
+}
+
 /// The shared libraries, as `-l` flags.
 fn shared(library: &Path) -> Vec<String> {
     vec![

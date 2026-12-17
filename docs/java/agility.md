@@ -509,6 +509,120 @@ guard (a request of its own is decided, and its findings told, on the same
 thread), but not change any listener (`AgilityException` of status
 `INVALID_ARGUMENT`) nor close its guard (`IllegalStateException`).
 
+## Which policies a key was made under
+
+The guard writes them in the key, in an *Application Specific Information* of
+the namespace `Guard.TAG_NAMESPACE` ([the
+mark](../agility.md#which-policies-each-object-was-made-under)). The program
+reads it back with *Get Attributes*, and a *Locate* by the same text finds
+every key made under the same versions, by the same recipe
+([`PolicyTagExample.java`](../../bindings/java-agility/examples/PolicyTagExample.java)).
+Reading the mark:
+
+<!-- java-example: bindings/java-agility/examples/PolicyTagExample.java#read -->
+```java
+/** The mark of a key, as the server keeps it; null if it has none. */
+static String mark(Client client, String key) {
+    // A key may have several, each of a namespace: the guard's is one.
+    for (Item information : client.getAttributes(key).attribute(Tag.APPLICATION_SPECIFIC_INFORMATION)
+            .send().attributes().all(Tag.APPLICATION_SPECIFIC_INFORMATION)) {
+        Item namespace = information.child(Tag.APPLICATION_NAMESPACE);
+        Item data = information.child(Tag.APPLICATION_DATA);
+        if (namespace != null && data != null && Guard.TAG_NAMESPACE.equals(namespace.textValue())) {
+            return data.textValue();
+        }
+    }
+    return null;
+}
+```
+
+Looking for it:
+
+<!-- java-example: bindings/java-agility/examples/PolicyTagExample.java#locate -->
+```java
+// Every key made under the same versions, by recipe.
+LocateResponse found = client.locate()
+    .attribute(Item.structure(Tag.APPLICATION_SPECIFIC_INFORMATION,
+        Item.text(Tag.APPLICATION_NAMESPACE, Guard.TAG_NAMESPACE),
+        Item.text(Tag.APPLICATION_DATA, mark)))
+    .send();
+System.out.println("a Locate by it finds " + found.uniqueIdentifiers().size() + " key(s), " + key
+    + " among them: " + found.uniqueIdentifiers().stream().anyMatch(id -> key.equals(id.text())));
+```
+
+The client keeps apart the attributes it cannot read
+(`UnreadableAttributes.KEEP`), so that another attribute of the answer does
+not hide the mark. What it prints against the fake server of the tests:
+
+```text
+policy "payments", version 2d44d300b9854cc3, serial 1
+fake-1 was made under {"policies":[{"name":"payments","version":"2d44d300b9854cc3","serial":1}],"recipe":"payments-dek"}
+a Locate by it finds 1 key(s), fake-1 among them: true
+```
+
+## With an asynchronous pool
+
+`createKey` takes a client and waits, so with an `AsyncPool` the program asks
+the guard for the request (`keyRequest`) and gives it to the pool, whose
+answer is a `CompletableFuture`. The hook is in the options of the pool: every
+connection asks the same guard, on the thread of the pool
+([`PolicyAsyncExample.java`](../../bindings/java-agility/examples/PolicyAsyncExample.java)):
+
+<!-- java-example: bindings/java-agility/examples/PolicyAsyncExample.java#pool -->
+```java
+// Every connection the pool opens asks this guard.
+try (Policy policy = Policy.fromFile(Path.of("docs/agility/samples/payments.yaml"));
+     Guard guard = Guard.of(policy, Mode.ENFORCE);
+     AsyncPool pool = AsyncPool.open(Common.options().requestHook(guard.hook()), 2)) {
+    example(pool, guard);
+}
+```
+
+<!-- java-example: bindings/java-agility/examples/PolicyAsyncExample.java#create -->
+```java
+/**
+ * Asks the pool for the key the recipe says, which the guard writes: the
+ * request createKey sends on a client, here without waiting. The future
+ * is of the identifier of the key.
+ */
+static CompletableFuture<String> createKey(AsyncPool pool, Guard guard, String recipe, String name) {
+    if (guard.keyRequest(recipe, name, pool.version()) instanceof KeyRequest.Key key) {
+        return pool.send(key.create()).thenApply(created -> created.uniqueIdentifier().text());
+    }
+    throw new IllegalArgumentException(recipe + " is the recipe of a pair");
+}
+```
+
+<!-- java-example: bindings/java-agility/examples/PolicyAsyncExample.java#async -->
+```java
+// join() waits for an answer: this program has nothing else to do.
+String key = createKey(pool, guard, "payments-dek", Common.uniqueName("async-dek")).join();
+System.out.println("made " + key + " as the recipe payments-dek says");
+try {
+    // Another request, on any connection of the pool: the same
+    // policy refuses a DES key, and nothing is sent.
+    String made = pool.createSymmetricKey(CryptographicAlgorithm.DES, 64).send()
+        .join().uniqueIdentifier().text();
+    throw new IllegalStateException("the policy did not refuse " + made);
+} catch (CompletionException failed) {
+    // A future that failed gives its error wrapped.
+    if (!(failed.getCause() instanceof KmipException refused) || refused.kind() != ErrorKind.REFUSED) {
+        throw failed;
+    }
+    System.out.println("refused: " + refused.getMessage());
+} finally {
+    pool.retire(key, Structures.revocationReason(RevocationReasonCode.CESSATION_OF_OPERATION, null))
+        .send().join();
+}
+```
+
+What it prints against the fake server of the tests:
+
+```text
+made fake-1 as the recipe payments-dek says
+refused: KMIPKit: the request was refused before it was sent: policy "payments", rule "no-des": Cryptographic Algorithm DES is denied: broken algorithms are not used for new keys
+```
+
 ## Policies kept outside the program: the store
 
 A `Store` reads its policies from a `Source`, puts them in force in the
@@ -561,6 +675,98 @@ connection to a central server, maybe two at once. It may use its store
 listener (`INVALID_ARGUMENT`) nor close the store
 (`IllegalStateException`). Closing the store stops its thread; its guards
 keep the policies they have.
+
+### From a KMIP server, and replacing it
+
+The policy is an *Opaque Object* whose *Name* is the policy's, on the server
+the keys are made in
+([`PolicyFromKmipExample.java`](../../bindings/java-agility/examples/PolicyFromKmipExample.java)).
+The store reads it with a connection of its own (`Source.kmip`), and again
+when the program calls `refresh()`, or every so often with `every(duration)`:
+
+<!-- java-example: bindings/java-agility/examples/PolicyFromKmipExample.java#store -->
+```java
+/**
+ * A store that reads the policy {@code name} from the server, with a
+ * connection of its own. Without {@code every}, the program says when to
+ * refresh.
+ */
+static Store store(String name) {
+    String host = Common.variable("KMIP_HOST");
+    String port = Common.variable("KMIP_PORT");
+    return Store.of(Source.kmip(new Connection(host != null ? host : "localhost")
+        .port(port != null ? Integer.parseInt(port) : 0)
+        .caFile(Common.required("KMIP_CA"))
+        .identityFiles(Common.required("KMIP_CERT"), Common.required("KMIP_KEY")), List.of(name)));
+}
+```
+
+Whoever administers the policies registers it. Before an object is removed,
+its *Name* is read back, so that nothing of someone else's is removed:
+
+<!-- java-example: bindings/java-agility/examples/PolicyFromKmipExample.java#publish -->
+```java
+/** Keeps {@code text} on the server as an <em>Opaque Object</em> named {@code name}. */
+static String publish(Client admin, String name, String text) {
+    return admin.register(Item.structure(Tag.OPAQUE_OBJECT,
+            Item.enumeration(Tag.OPAQUE_DATA_TYPE, POLICY_DATA_TYPE),
+            Item.bytes(Tag.OPAQUE_DATA_VALUE, text.getBytes(StandardCharsets.UTF_8))))
+        .name(name).send().uniqueIdentifier().text();
+}
+
+/**
+ * Removes the object {@code id}, once its <em>Get Attributes</em> says it
+ * is named {@code name}: never an object of someone else's.
+ */
+static void retirePolicy(Client admin, String id, String name) {
+    if (name.equals(admin.getAttributes(id).attribute(Tag.NAME).send().attributes().name())) {
+        Common.retire(admin, id);
+    } else {
+        System.err.println(id + " is not named \"" + name + "\": left as it is");
+    }
+}
+```
+
+To replace it, the old object is removed and then the new one added, since
+names are unique on a server:
+
+<!-- java-example: bindings/java-agility/examples/PolicyFromKmipExample.java#replace -->
+```java
+// The new version, which also refuses ChaCha20. Names are unique
+// on a server, so the old object is removed first, then the new
+// one added. A refresh in between finds no policy, and keeps the
+// version in force (or refuses, with Store.Unavailable.REFUSE)
+// until the next.
+String second = first.replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
+String old = kept;
+kept = null;
+retirePolicy(admin, old, name);
+kept = publish(admin, name, second);
+for (Change change : store.refresh()) {
+    System.out.println("the store says of the policy: " + change.kind());
+}
+try {
+    String made = client.send(Common.symmetricKey(CryptographicAlgorithm.CHACHA20, 256))
+        .uniqueIdentifier().text();
+    Common.retire(client, made);
+    throw new IllegalStateException("the new version did not refuse ChaCha20");
+} catch (KmipException refused) {
+    if (refused.kind() != ErrorKind.REFUSED) {
+        throw refused;
+    }
+    System.out.println("refused, as the new version says: " + refused.getMessage());
+}
+```
+
+What it prints against the fake server of the tests (the name changes with
+each run):
+
+```text
+the store read the policy from the object fake-1
+made fake-2 as the recipe payments-dek says
+the store says of the policy: APPLIED
+refused, as the new version says: KMIPKit: the request was refused before it was sent: policy "kmipkit-example-policy-563288", rule "no-des": Cryptographic Algorithm ChaCha20 is denied: broken algorithms are not used for new keys
+```
 
 ## Signed policies
 
@@ -696,6 +902,123 @@ System.out.println("the server pushed " + central.refresh().size() + " new versi
 store.refresh();
 ```
 
+### Which policies each program is given
+
+The server's `clients.yaml` says it ([its
+format](../agility/clients-format.md)), by the Common Name of each program's
+certificate. The example
+([`PolicyTargetingExample.java`](../../bindings/java-agility/examples/PolicyTargetingExample.java))
+writes the assignments:
+
+<!-- java-example: bindings/java-agility/examples/PolicyTargetingExample.java#assign -->
+```java
+/**
+ * The assignments: the programs whose Common Name starts with
+ * {@code pay-} are given {@code pay}; every other program,
+ * {@code others}. The first line that matches decides.
+ */
+static void assign(Path folder, String pay, String others) throws IOException {
+    Common.write(folder, "clients.yaml", """
+        format: 1
+        clients:
+          - cn: pay-*
+            policies: [%s]
+          - cn: "*"
+            policies: [%s]
+        """.formatted(pay, others));
+}
+```
+
+and gives every program `payments`, then also `orders`, then `payments` alone
+again. The second policy is sent to the store (*Put*), and then taken away
+(*Notify*, and the store reads its set again):
+
+<!-- java-example: bindings/java-agility/examples/PolicyTargetingExample.java#targeting -->
+```java
+// The program: its certificate is that of KMIP_CERT, whose Common
+// Name does not start with pay-: it is given payments only.
+BlockingQueue<Change> changes = new LinkedBlockingQueue<>();
+try (CentralServer central = Common.central(folder);
+     Store store = Store.of(Common.source(central));
+     Guard guard = store.guard(Mode.ENFORCE)) {
+    store.onChange(changes::add);
+    System.out.println("given: " + names(guard));
+    Common.waitListening(central);
+
+    // Every program is given orders too: the server sends it.
+    assign(folder, "payments, orders", "payments, orders");
+    told(Common.expect(changes, Change.Kind.APPLIED));
+    System.out.println("given: " + names(guard));
+
+    // And then no longer: the server tells the program, which reads
+    // its set again, and stops applying it.
+    assign(folder, "payments, orders", "payments");
+    told(Common.expect(changes, Change.Kind.WITHDRAWN));
+    System.out.println("given: " + names(guard));
+}
+```
+
+What it prints:
+
+```text
+given: [payments]
+the store: orders APPLIED: fingerprint orders-202dd4c5e458f456 digest 202dd4c5e458f4566e709c4602eb147387e1cdcbc8f82405ca8a4151d68d2dd2
+given: [orders, payments]
+the store: orders WITHDRAWN: no longer given; no longer applied
+given: [payments]
+```
+
+The variables are those of the example above. The folder of the server is one
+of its own, removed at the end.
+
+### Deprecating a policy, and restoring it
+
+`Admin.deprecate` writes a new version of the policy's file, with `deprecated:
+true` and its serial raised by one; its rules and recipes stay in it, and
+`Admin.restore` takes it back. The command `kmipkit-agility-server deprecate`
+[does the same](../agility/central-server.md). A program that listens stops
+applying the policy, and the server's status says so
+([`PolicyDeprecateExample.java`](../../bindings/java-agility/examples/PolicyDeprecateExample.java)):
+
+<!-- java-example: bindings/java-agility/examples/PolicyDeprecateExample.java#deprecate -->
+```java
+// Deprecated: a new version of the file, serial raised, with
+// deprecated: true; its rules and recipes stay in it. The file is
+// not signed, so no key to sign it again with.
+System.out.println(Admin.deprecate(folder, "payments", null) + ": deprecated");
+told(Common.expect(changes, Change.Kind.DEPRECATED));
+try {
+    make(client, guard);
+    throw new IllegalStateException("a recipe of a deprecated policy was used");
+} catch (AgilityException refused) {
+    if (refused.status() != AgilityException.REFUSED) {
+        throw refused;
+    }
+    System.out.println("refused: " + refused.getMessage());
+}
+// Where the program stands, once its answer is there.
+Thread.sleep(500);
+System.out.print("what the server knows:\n" + central.status());
+
+// Restored: the next version, as it was.
+Admin.restore(folder, "payments", null);
+told(Common.expect(changes, Change.Kind.APPLIED));
+System.out.println("made " + make(client, guard) + " again");
+```
+
+What it prints, the status cut short:
+
+```text
+made fake-1 as the recipe payments-dek says
+/tmp/kmipkit-example-deprecate4811/payments.yaml: deprecated
+the store: payments DEPRECATED
+refused: KMIPKit: the request was refused before it was sent: the recipe "payments-dek" is of the policy "payments", which is deprecated: it is no longer applied
+what the server knows:
+...
+the store: payments APPLIED
+made fake-2 again
+```
+
 ## Whether a KMS can make the keys
 
 Before a policy is published, a check says whether a KMS can make the keys
@@ -785,6 +1108,8 @@ java --enable-native-access=ALL-UNNAMED \
      examples/PolicyExample.java ../../docs/agility/samples/payments.yaml
 ```
 
-`CentralExample.java` and `PolicyCheckExample.java` also need `CENTRAL_CERT` and `CENTRAL_KEY`, the
-central server's certificate for `localhost` and its key, signed by the
-authority of `KMIP_CA`, and the server's folder as its argument.
+`CentralExample.java`, `PolicyCheckExample.java`,
+`PolicyTargetingExample.java` and `PolicyDeprecateExample.java` also need
+`CENTRAL_CERT` and `CENTRAL_KEY`, the central server's certificate for
+`localhost` and its key, signed by the authority of `KMIP_CA`; the first two,
+the server's folder as their argument.
