@@ -12,8 +12,8 @@ library handles the versions *of KMIP* is another page:
 
 | | Today |
 |---|---|
-| Versions | Each published package has its own. Today all are `1.0.0`, the first stable version. |
-| Releases | Built by CI ([`release.yml`](../.github/workflows/release.yml)). Rust, C, Java, Python and Go have 0.1.0, 0.2.0, 0.3.0, 0.4.0 and 1.0.0; the [profile probe](probe.md) has 0.1.0, 0.2.0 and 1.0.0; C#, C++ and [crypto-agility](agility.md) in each language start at 1.0.0. The first release of a package is started by hand; the later ones start by themselves from their release commit. |
+| Versions | Each published package has its own. Today the crates `kmipkit` and `kmipkit-agility` are `1.0.1` and the others `1.0.0`, the first stable version. |
+| Releases | Built by CI ([`release.yml`](../.github/workflows/release.yml)). Rust, C, Java, Python and Go have 0.1.0, 0.2.0, 0.3.0, 0.4.0 and 1.0.0, and Rust 1.0.1; the [profile probe](probe.md) has 0.1.0, 0.2.0 and 1.0.0; C#, C++ and [crypto-agility](agility.md) in each language start at 1.0.0 (its crate has 1.0.1). The first release of a package is started by hand; the later ones start by themselves from their release commit. |
 | Registries | Published with each release: the crates [`kmipkit`](https://crates.io/crates/kmipkit), [`kmipkit-probe`](https://crates.io/crates/kmipkit-probe) and `kmipkit-agility` on crates.io; `io.github.kmipkit:kmipkit` and `kmipkit-agility` on Maven Central; `KmipKit` and `KmipKit.Agility` on NuGet; [`kmipkit`](https://pypi.org/project/kmipkit/) and `kmipkit-agility` on PyPI. The Go modules are fetched by their tags; the C libraries and the C++ sources are the archives of their GitHub releases (of the C library, [`c-v1.0.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v1.0.0)). |
 | Changelogs | One per package: a section per release, and what is not released yet under *Unreleased*. |
 | ABI of the C libraries | `1` (`KMIP_ABI_VERSION`), the same since 0.1.0; that of crypto-agility, `1` (`KMIP_AGILITY_ABI_VERSION`). |

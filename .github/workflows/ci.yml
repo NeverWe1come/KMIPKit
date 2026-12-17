@@ -51,6 +51,10 @@ jobs:
       # No crate of the workspace turns on the `tokio` of kmipkit-agility.
       - name: Clippy, crypto-agility with the asynchronous client
         run: cargo clippy -p kmipkit-agility --features tokio --all-targets --locked -- -D warnings
+      # Without the development dependencies, which add features of tokio:
+      # what a program that takes the crate compiles.
+      - name: The feature tokio alone
+        run: cargo check --lib -p kmipkit-agility --features tokio --locked
       - name: Clippy, the C library without the asynchronous pool and the probe
         run: cargo clippy -p kmipkit-ffi --all-targets --no-default-features --locked -- -D warnings
       - name: Docs

@@ -10,6 +10,13 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-17
+
+### Fixed
+
+- The feature `tokio` alone did not compile, for a reason of `kmipkit` 1.0.0, nor
+  did docs.rs make the documentation of the crate: it asks for `kmipkit` 1.0.1.
+
 ## [1.0.0] - 2026-12-17
 
 The first release of crypto-agility for KMIPKit: policies kept outside the
@@ -53,5 +60,6 @@ is](https://github.com/garaguv/KMIPKit/blob/rust-agility-v1.0.0/docs/agility.md)
   `Guard::steps` gives them a request at a time, for a client of another
   language.
 
-[Unreleased]: https://github.com/garaguv/KMIPKit/compare/rust-agility-v1.0.0...HEAD
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/rust-agility-v1.0.1...HEAD
+[1.0.1]: https://github.com/garaguv/KMIPKit/releases/tag/rust-agility-v1.0.1
 [1.0.0]: https://github.com/garaguv/KMIPKit/releases/tag/rust-agility-v1.0.0

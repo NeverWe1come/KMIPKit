@@ -14,6 +14,14 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-17
+
+### Fixed
+
+- The feature `tokio` alone did not compile in a program whose `tokio` had not the
+  feature `rt`: the crate uses it and did not ask for it. Found by the build of
+  docs.rs of `kmipkit-agility`.
+
 ## [1.0.0] - 2026-12-17
 
 The first stable release: from here on a change that breaks a program is a
@@ -733,7 +741,8 @@ a MINOR release may change the interface
   *Vendor Attribute* by the vendor and name of an
   `AttributeReference::Vendor`.
 
-[Unreleased]: https://github.com/garaguv/KMIPKit/compare/rust-v1.0.0...HEAD
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/rust-v1.0.1...HEAD
+[1.0.1]: https://github.com/garaguv/KMIPKit/releases/tag/rust-v1.0.1
 [1.0.0]: https://github.com/garaguv/KMIPKit/releases/tag/rust-v1.0.0
 [0.4.0]: https://github.com/garaguv/KMIPKit/releases/tag/rust-v0.4.0
 [0.3.0]: https://github.com/garaguv/KMIPKit/releases/tag/rust-v0.3.0
