@@ -721,6 +721,35 @@ registers no KMS answers that it has none to check.
 The engine is written once, in Rust; the other languages reach it through a
 C ABI of its own, as they reach the library.
 
+### The same examples in every language
+
+Each is a whole program. In the six languages on the C library, the tests
+of the package run it against the repository's test server; the nightly
+run against Cosmian KMS runs them in the seven, but for the signed one:
+
+| What it shows | Rust | C | Java | C# | C++ | Python | Go |
+|---|---|---|---|---|---|---|---|
+| A policy, a key by recipe, a refusal | [`policy.rs`](../crates/kmipkit-agility/examples/policy.rs) | [`policy.c`](../crates/kmipkit-agility-ffi/examples/policy.c) | [`PolicyExample.java`](../bindings/java-agility/examples/PolicyExample.java) | [`PolicyExample.cs`](../bindings/csharp-agility/examples/PolicyExample.cs) | [`policy.cpp`](../bindings/cpp-agility/examples/policy.cpp) | [`policy.py`](../bindings/python-agility/examples/policy.py) | [`policy`](../bindings/go-agility/examples/policy/main.go) |
+| Warn, then Enforce, then another policy | [`policy_rollout.rs`](../crates/kmipkit-agility/examples/policy_rollout.rs) | [`policy_rollout.c`](../crates/kmipkit-agility-ffi/examples/policy_rollout.c) | [`PolicyRolloutExample.java`](../bindings/java-agility/examples/PolicyRolloutExample.java) | [`PolicyRolloutExample.cs`](../bindings/csharp-agility/examples/PolicyRolloutExample.cs) | [`policy_rollout.cpp`](../bindings/cpp-agility/examples/policy_rollout.cpp) | [`policy_rollout.py`](../bindings/python-agility/examples/policy_rollout.py) | [`policy_rollout`](../bindings/go-agility/examples/policy_rollout/main.go) |
+| A folder, changed while the program runs | [`policy_store.rs`](../crates/kmipkit-agility/examples/policy_store.rs) | [`store.c`](../crates/kmipkit-agility-ffi/examples/store.c) | [`StoreExample.java`](../bindings/java-agility/examples/StoreExample.java) | [`StoreExample.cs`](../bindings/csharp-agility/examples/StoreExample.cs) | [`store.cpp`](../bindings/cpp-agility/examples/store.cpp) | [`store.py`](../bindings/python-agility/examples/store.py) | [`store`](../bindings/go-agility/examples/store/main.go) |
+| Signed policies, and no older version | [`policy_signed.rs`](../crates/kmipkit-agility/examples/policy_signed.rs) | [`policy_signed.c`](../crates/kmipkit-agility-ffi/examples/policy_signed.c) | [`PolicySignedExample.java`](../bindings/java-agility/examples/PolicySignedExample.java) | [`PolicySignedExample.cs`](../bindings/csharp-agility/examples/PolicySignedExample.cs) | [`policy_signed.cpp`](../bindings/cpp-agility/examples/policy_signed.cpp) | [`policy_signed.py`](../bindings/python-agility/examples/policy_signed.py) | [`policy_signed`](../bindings/go-agility/examples/policy_signed/main.go) |
+| A central server that pushes | [`policy_central.rs`](../crates/kmipkit-agility/examples/policy_central.rs) | [`central.c`](../crates/kmipkit-agility-ffi/examples/central.c) | [`CentralExample.java`](../bindings/java-agility/examples/CentralExample.java) | [`CentralExample.cs`](../bindings/csharp-agility/examples/CentralExample.cs) | [`central.cpp`](../bindings/cpp-agility/examples/central.cpp) | [`central.py`](../bindings/python-agility/examples/central.py) | [`central`](../bindings/go-agility/examples/central/main.go) |
+| Whether the KMSs can make the keys | [`policy_check.rs`](../crates/kmipkit-agility/examples/policy_check.rs) | [`policy_check.c`](../crates/kmipkit-agility-ffi/examples/policy_check.c) | [`PolicyCheckExample.java`](../bindings/java-agility/examples/PolicyCheckExample.java) | [`PolicyCheckExample.cs`](../bindings/csharp-agility/examples/PolicyCheckExample.cs) | [`policy_check.cpp`](../bindings/cpp-agility/examples/policy_check.cpp) | [`policy_check.py`](../bindings/python-agility/examples/policy_check.py) | [`policy_check`](../bindings/go-agility/examples/policy_check/main.go) |
+| A key by name, rotation, the inventory | [`policy_rotate.rs`](../crates/kmipkit-agility/examples/policy_rotate.rs) | [`policy_rotate.c`](../crates/kmipkit-agility-ffi/examples/policy_rotate.c) | [`PolicyRotateExample.java`](../bindings/java-agility/examples/PolicyRotateExample.java) | [`PolicyRotateExample.cs`](../bindings/csharp-agility/examples/PolicyRotateExample.cs) | [`policy_rotate.cpp`](../bindings/cpp-agility/examples/policy_rotate.cpp) | [`policy_rotate.py`](../bindings/python-agility/examples/policy_rotate.py) | [`policy_rotate`](../bindings/go-agility/examples/policy_rotate/main.go) |
+| Migration, re-encryption, two signatures | [`policy_migrate.rs`](../crates/kmipkit-agility/examples/policy_migrate.rs) | [`policy_migrate.c`](../crates/kmipkit-agility-ffi/examples/policy_migrate.c) | [`PolicyMigrateExample.java`](../bindings/java-agility/examples/PolicyMigrateExample.java) | [`PolicyMigrateExample.cs`](../bindings/csharp-agility/examples/PolicyMigrateExample.cs) | [`policy_migrate.cpp`](../bindings/cpp-agility/examples/policy_migrate.cpp) | [`policy_migrate.py`](../bindings/python-agility/examples/policy_migrate.py) | [`policy_migrate`](../bindings/go-agility/examples/policy_migrate/main.go) |
+
+Only in Rust for now: the asynchronous client
+([`policy_async.rs`](../crates/kmipkit-agility/examples/policy_async.rs)),
+policies kept in the KMS
+([`policy_from_kmip.rs`](../crates/kmipkit-agility/examples/policy_from_kmip.rs)),
+the mark of each object
+([`policy_tag.rs`](../crates/kmipkit-agility/examples/policy_tag.rs)), a
+policy for some programs only
+([`policy_targeting.rs`](../crates/kmipkit-agility/examples/policy_targeting.rs))
+and a policy deprecated and restored
+([`policy_deprecate.rs`](../crates/kmipkit-agility/examples/policy_deprecate.rs)).
+The other languages have the calls, and no program that shows them.
+
 ## What it is not
 
 A policy in the client is a guard rail for the program, not a security
