@@ -1405,12 +1405,14 @@ jobs:
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
           rustup default "$RUST_TOOLCHAIN"
       # Which to publish, as `<crate> <version>` lines: those this run
-      # released, without a version already there (a run started again) and
-      # without a crate crates.io does not know.
+      # released, without a version already there (a run started again) and,
+      # unless the environment has a token, without a crate crates.io does
+      # not know: trusted publishing cannot create one.
       - name: What crates.io has already
         id: there
         env:
           RELEASED: ${{ needs.publish.outputs.released }}
+          HAS_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
         run: |
           set -euo pipefail
           crates=()
@@ -1429,8 +1431,9 @@ jobs:
                   echo "$each" >> "$RUNNER_TEMP/publish.txt"
                 fi ;;
               404)
-                echo "::warning::crates.io has no crate $crate yet: its first publish is made by hand (docs/releases.md, crates.io)"
-                echo "**$crate $version was not published**: crates.io has no such crate yet, and its first publish is made by hand (docs/releases.md, \"crates.io\")." >> "$GITHUB_STEP_SUMMARY" ;;
+                if [ "$HAS_TOKEN" = true ]; then echo "$each" >> "$RUNNER_TEMP/publish.txt"; continue; fi
+                echo "::warning::crates.io has no crate $crate yet: its first publish needs a token (docs/releases.md, crates.io)"
+                echo "**$crate $version was not published**: crates.io has no such crate yet, and its first publish needs a token (docs/releases.md, \"crates.io\")." >> "$GITHUB_STEP_SUMMARY" ;;
               *) echo "::error::crates.io's index answered $code for $crate"; exit 1 ;;
             esac
           done

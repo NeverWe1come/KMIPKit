@@ -500,18 +500,12 @@ stops. Then, in this order:
    crate and the wheel are tried against crates.io and PyPI. Approve `pypi`,
    `maven-central`, `nuget` and `crates-io`. The last publishes nothing: it
    says that crates.io has no crate `kmipkit-agility` yet.
-5. The first publish of that crate, by hand, with a token of crates.io of the
-   scope `publish-new` and the pattern `kmipkit-agility`, revoked after:
-
-   ```sh
-   git clone --branch rust-agility-v1.0.0 https://github.com/garaguv/KMIPKit && cd KMIPKit
-   cargo publish -p kmipkit-agility --locked --dry-run     # packs it and compiles it
-   sha256sum target/package/kmipkit-agility-1.0.0.crate    # the one in the release's SHA256SUMS
-   cargo login                                             # asks for the token
-   cargo publish -p kmipkit-agility --locked
-   cargo logout
-   ```
-
+5. The first publish of that crate, with a token. On crates.io, *Account
+   Settings > API Tokens > New Token*: a short expiry, only the scope
+   `publish-new`, and the crate pattern `kmipkit-agility`. Paste it as the
+   secret `CARGO_REGISTRY_TOKEN` of the environment `crates-io`, start
+   `gh workflow run release.yml --ref main -f package=crates -f publish=true`
+   and approve `crates-io`. Then delete the secret and revoke the token.
 6. On crates.io, trusted publishing for `kmipkit-agility`, with the same values
    as for `kmipkit` ([below](#cratesio)).
 
@@ -531,7 +525,7 @@ described below ([what is set up](#what-is-set-up)). The reasons are in [decisio
 | `java` | Maven Central | `io.github.kmipkit:kmipkit` | `maven-central` | `maven-central` | A Central Portal user token and the project's GPG key, as secrets ([Maven Central](#maven-central)) |
 | `csharp` | NuGet | [`KmipKit`](https://www.nuget.org/packages/KmipKit) | `nuget` | `nuget` | NuGet's trusted publishing: no secret ([NuGet](#nuget)) |
 | `probe` | crates.io | [`kmipkit-probe`](https://crates.io/crates/kmipkit-probe) | `crates-io` | `crates-io` | As `rust`; the first publish was by hand ([how](#the-first-release-of-the-probe)) |
-| `rust-agility` | crates.io | `kmipkit-agility` | `crates-io` | `crates-io` | As `rust`; the first publish is by hand ([how](#the-first-release-of-crypto-agility)) |
+| `rust-agility` | crates.io | `kmipkit-agility` | `crates-io` | `crates-io` | As `rust`; the first publish is with a token ([how](#the-first-release-of-crypto-agility)) |
 | `python-agility` | PyPI | `kmipkit-agility` | `pypi` | `pypi` | As `python` |
 | `java-agility` | Maven Central | `io.github.kmipkit:kmipkit-agility` | `maven-central` | `maven-central` | As `java` |
 | `csharp-agility` | NuGet | `KmipKit.Agility` | `nuget` | `nuget` | As `csharp` |
@@ -631,8 +625,8 @@ deleted ([what GitHub enforces](branching.md#what-github-enforces)).
 
 One job publishes the three crates, `kmipkit` first and then `kmipkit-probe`
 and `kmipkit-agility`, which need it: those that the run released. A crate that
-crates.io does not have at all is not published, and the job says so: the
-first publish of a crate is made by hand, once.
+crates.io does not have at all is published only with a token in the
+environment (below); without one, the job says so and goes on.
 
 For each, the job checks out the commit of its tag and runs `cargo package
 --locked`. cargo cannot upload a `.crate` made somewhere else, so the job
