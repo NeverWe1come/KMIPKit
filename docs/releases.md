@@ -40,6 +40,8 @@ library handles the versions *of KMIP* is another page:
 | `cli` | The [command line](cli.md): the crate `kmipkit-cli` and the program `kmipkit` (from 1.1.0 on; not released yet) | [`crates/kmipkit-cli/Cargo.toml`](../crates/kmipkit-cli/Cargo.toml) | `cli-vX.Y.Z` | [CHANGELOG](../crates/kmipkit-cli/CHANGELOG.md) |
 | `java-spring-boot` | The [Spring Boot starter](java/spring-boot.md), the jar `io.github.kmipkit:kmipkit-spring-boot-starter` (from 1.1.0 on; not released yet) | [`bindings/java-spring-boot/pom.xml`](../bindings/java-spring-boot/pom.xml) | `java-spring-boot-vX.Y.Z` | [CHANGELOG](../bindings/java-spring-boot/CHANGELOG.md) |
 | `csharp-aspnetcore` | The [package for ASP.NET Core](csharp/aspnetcore.md), `KmipKit.AspNetCore` (from 1.1.0 on; not released yet) | [`bindings/csharp-aspnetcore/src/KmipKit.AspNetCore/KmipKit.AspNetCore.csproj`](../bindings/csharp-aspnetcore/src/KmipKit.AspNetCore/KmipKit.AspNetCore.csproj) | `csharp-aspnetcore-vX.Y.Z` | [CHANGELOG](../bindings/csharp-aspnetcore/CHANGELOG.md) |
+| `vscode` | The [extension for VS Code](editors.md#vs-code), `kmipkit.kmipkit` (from 1.1.0 on; not released yet) | [`ides/vscode/package.json`](../ides/vscode/package.json) (`"version"`, and the two of its `package-lock.json`: `npm version X.Y.Z --no-git-tag-version` writes the three) | `vscode-vX.Y.Z` | [CHANGELOG](../ides/vscode/CHANGELOG.md) |
+| `jetbrains` | The [plugin for JetBrains IDEs](editors.md#jetbrains-ides), `io.github.kmipkit` (from 1.1.0 on; not released yet) | [`ides/jetbrains/build.gradle.kts`](../ides/jetbrains/build.gradle.kts) (`version = `) | `jetbrains-vX.Y.Z` | [CHANGELOG](../ides/jetbrains/CHANGELOG.md) |
 
 The Go tag has the module's directory in front because Go requires it of a
 module that is not at the root of its repository:
@@ -261,6 +263,8 @@ SHA-256, as are `wheel` and `auditwheel`
 | `go-agility` | The tag and the notes, as `go`. |
 | `java-spring-boot` | `kmipkit-spring-boot-starter-X.Y.Z.jar`, `-sources.jar`, `-javadoc.jar` and the pom, as `java`, without a C library: the jar of the core it brings has it. |
 | `csharp-aspnetcore` | `KmipKit.AspNetCore.X.Y.Z.nupkg`, without a C library: the package `KmipKit` it brings has it. |
+| `vscode` | `kmipkit-X.Y.Z.vsix`, tested (`node --test`) and packed with `vsce`. |
+| `jetbrains` | `kmipkit-jetbrains-X.Y.Z.zip`, built and tested with its Gradle wrapper. |
 | `cli` | As `probe`: one archive per platform with the program `kmipkit`, `kmipkit-cli-X.Y.Z-<platform>.tar.gz` (`.zip` on Windows), its `README.md`, `CHANGELOG.md` and `LICENSE`; `kmipkit-cli-X.Y.Z.crate`; two SBOMs. Each program is tried before it is packed: `--help`, `policy validate` of a sample, `completions bash`. |
 
 The platforms of the C libraries, of the wheels and of the programs
@@ -571,6 +575,37 @@ come first, or in the same run:
 
 From then on `cli` is released as the others are.
 
+### The first release of the plugins of the editors
+
+`vscode` and `jetbrains` need no other package: they are released alone
+(`gh workflow run release.yml --ref main -f package=vscode -f publish=true`,
+and `jetbrains`), each with its changelog's `## [1.1.0] - YYYY-MM-DD`.
+The GitHub release is enough to install them ([editors](editors.md)); to
+have the job `marketplaces` publish them too, the maintainer creates once:
+
+1. **The environment `marketplaces`** (*Settings > Environments*), with the
+   protection of the others ([environments](#environments-and-secrets)).
+   Without it the first release makes it, with no protection and no
+   secret, and the job only says how to install from the files.
+2. **VS Code Marketplace.** A publisher with the id `kmipkit` at
+   <https://marketplace.visualstudio.com/manage> (signed in with a Microsoft
+   account), and a personal access token of Azure DevOps
+   (<https://dev.azure.com>, *User settings > Personal access tokens*,
+   organisation *All accessible organizations*, scope *Marketplace >
+   Manage*), as the secret `VSCE_PAT`. It expires: a year at most.
+3. **Open VSX.** An account at <https://open-vsx.org> (through GitHub),
+   its publisher agreement signed, an access token (*Settings > Access
+   Tokens*) as the secret `OVSX_PAT`, and once, with it, the namespace:
+   `npx ovsx create-namespace kmipkit -p <token>` (from `ides/vscode`,
+   after `npm ci`). To have it shown as verified, claim the namespace
+   (an issue on `EclipseFdn/open-vsx.org`).
+4. **JetBrains Marketplace.** An account at <https://plugins.jetbrains.com>,
+   a vendor profile `KMIPKit`, and **the first upload by hand**: *Upload
+   plugin*, the `kmipkit-jetbrains-1.1.0.zip` of the GitHub release
+   (JetBrains reviews a new plugin before it is listed). Then a permanent
+   token (*My Tokens*) as the secret `JETBRAINS_MARKETPLACE_TOKEN`: later
+   versions are uploaded by the job (plugin `io.github.kmipkit`).
+
 ### The first release of the integrations with frameworks
 
 The Spring Boot starter and `KmipKit.AspNetCore` 1.1.0 need the core of
@@ -609,6 +644,8 @@ described below ([what is set up](#what-is-set-up)). The reasons are in [decisio
 | `csharp-agility` | NuGet | `KmipKit.Agility` | `nuget` | `nuget` | As `csharp` |
 | `java-spring-boot` | Maven Central | `io.github.kmipkit:kmipkit-spring-boot-starter` | `maven-central` | `maven-central` | As `java` |
 | `csharp-aspnetcore` | NuGet | `KmipKit.AspNetCore` | `nuget` | `nuget` | As `csharp`; the trusted publishing policy must allow the new package name |
+| `vscode` | VS Code Marketplace, Open VSX | `kmipkit.kmipkit` | `marketplaces` | `marketplaces` | Tokens as secrets, `VSCE_PAT` and `OVSX_PAT`; without them, nothing is published ([how](#the-first-release-of-the-plugins-of-the-editors)) |
+| `jetbrains` | JetBrains Marketplace | `io.github.kmipkit` | `marketplaces` | `marketplaces` | A token as a secret, `JETBRAINS_MARKETPLACE_TOKEN`; the first upload by hand ([how](#the-first-release-of-the-plugins-of-the-editors)) |
 | `go`, `go-agility` | none: proxy.golang.org reads the tag | `github.com/garaguv/KMIPKit/bindings/go`, `.../bindings/go-agility` | `go-proxy` | none | None ([Go](#go)) |
 | `cpp`, `cpp-agility` | none | | | | The GitHub release is the publication |
 | `c`, `c-agility` | none | | | | The GitHub release is the publication ([C](#c)) |
@@ -673,6 +710,7 @@ of that environment, after its approval.
 | `pypi` | None ([PyPI](#pypi)) |
 | `maven-central` | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` ([Maven Central](#maven-central)) |
 | `nuget` | None; one variable, `NUGET_USER` ([NuGet](#nuget)) |
+| `marketplaces` | `VSCE_PAT`, `OVSX_PAT`, `JETBRAINS_MARKETPLACE_TOKEN`, each optional ([the plugins](#the-first-release-of-the-plugins-of-the-editors)) |
 
 Each has the same protection: *Settings > Environments > (the
 environment)*, *Required reviewers*: the maintainer; *Deployment branches
@@ -697,8 +735,9 @@ As last checked, on 2026-12-17, before the release of 1.0.0:
 | Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central), found on keyserver.ubuntu.com on 2026-12-10; the namespace `io.github.kmipkit`, *Verified* through the GitHub organisation `KMIPKit`; `io.github.kmipkit:kmipkit` 0.1.0 to 1.0.0 and `kmipkit-agility` 1.0.0 uploaded and validated, published by Central. | Nothing. |
 | NuGet | The environment `nuget` (approval; `main`, `release/*`, `hotfix/*`), with no secret; the account on nuget.org and its trusted publishing policy (`garaguv/KMIPKit`, `release.yml`, environment `nuget`; of 2026-12-17); the variable `NUGET_USER`; `KmipKit` and `KmipKit.Agility` 1.0.0 pushed. | Nothing. |
 | Go | Nothing is needed; proxy.golang.org serves `v0.1.0` to `v0.4.0` at the old path, and 1.0.0 of both modules at the new one. | |
+| The editors' marketplaces | Nothing. | Everything, if they are wanted: [the plugins](#the-first-release-of-the-plugins-of-the-editors). |
 
-The release tags of the fifteen packages are protected: none can be moved or
+The release tags of the packages are protected: none can be moved or
 deleted ([what GitHub enforces](branching.md#what-github-enforces)).
 
 ### crates.io

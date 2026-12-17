@@ -53,6 +53,7 @@ under the table says so.
 | [0043](0043-envelope-encryption.md) | Envelope encryption: a format of its own, sealed here, the data key wrapped by the KMS | Accepted |
 | [0044](0044-the-command-line.md) | The command line `kmipkit`: a crate over the library, for administrators and scripts | Accepted |
 | [0045](0045-integrations-with-frameworks.md) | Integrations with Spring Boot and ASP.NET Core: thin packages of their own | Accepted |
+| [0046](0046-help-in-the-editor.md) | Help in the editor: schemas, and two thin plugins | Accepted |
 
 [0026](0026-branches-and-contributions.md) supersedes
 [0009](0009-commit-directly-to-master.md) as a whole: the default branch is
@@ -128,6 +129,8 @@ deleted.
 [0025](0025-publishing-to-registries.md) and [0033](0033-the-profile-probe.md).
 [0045](0045-integrations-with-frameworks.md) adds to
 [0025](0025-publishing-to-registries.md), [0036](0036-crypto-agility-a-package-of-its-own.md) and [0043](0043-envelope-encryption.md).
+[0046](0046-help-in-the-editor.md) adds to
+[0025](0025-publishing-to-registries.md), [0031](0031-discovering-and-loading-server-profiles.md) and [0044](0044-the-command-line.md).
 
 ## By question
 

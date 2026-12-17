@@ -87,6 +87,7 @@ guide says how its language spells it.
 | [envelope.md](envelope.md) | Envelope encryption: data sealed in the program with a key of its own that a KMS key protects; when to use it, rotating the KMS key, and [its format](envelope/format.md). |
 | [agility.md](agility.md) | Crypto-agility: policies outside the program that say how keys are made and what is refused, in every language. |
 | [java/spring-boot.md](java/spring-boot.md), [csharp/aspnetcore.md](csharp/aspnetcore.md) | KMIPKit in Spring Boot (settings in `application.yml`, a pool, health, the envelope, policies) and in ASP.NET Core (`AddKmipKit`, health, the key ring of Data Protection sealed with a KMS key). |
+| [editors.md](editors.md) | Help in the editor: JSON Schemas of policies, profiles and the tool's configuration for any editor; the plugins for VS Code and the JetBrains IDEs (snippets, validation of a policy as you save). |
 | [cli.md](cli.md) | The command line `kmipkit`: keys, files sealed with envelope encryption and crypto-agility policies from a terminal or a script; its configuration file, `--json`, exit status and safety. |
 | [probe.md](probe.md) | `kmipkit-probe`: measuring what a server needs, setting by setting, and writing its profile; what it leaves on the server; where it is in each language. |
 | [adding-a-server.md](adding-a-server.md) | From a server nobody has tried to its profile, its report and its analysis, step by step, and what usually goes wrong. |
