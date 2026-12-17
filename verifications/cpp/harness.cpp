@@ -336,6 +336,20 @@ void connection_identify(void* client, server_identity* server) {
     }
 }
 
+/// Destroy. The record of what is destroyed already, which some servers still answer for, counts as
+/// destroyed.
+static kmip_status destroy_once(Client& c, const char* id) {
+    try {
+        (void)c.destroy(id).send();
+    } catch (const Error& error) {
+        if (error.kind() != ErrorKind::Server ||
+            error.result_reason() != spec::ResultReason::ItemNotFound) {
+            return static_cast<kmip_status>(error.kind());
+        }
+    }
+    return KMIP_STATUS_OK;
+}
+
 kmip_status connection_destroy(void* client, const char* id) {
     Client& c = *static_cast<Client*>(client);
     try {
@@ -346,12 +360,17 @@ kmip_status connection_destroy(void* client, const char* id) {
     } catch (const Error&) {
         // Not active, or gone already.
     }
-    try {
-        (void)c.destroy(id).send();
-        return KMIP_STATUS_OK;
-    } catch (const Error& error) {
-        return static_cast<kmip_status>(error.kind());
+    const kmip_status status = destroy_once(c, id);
+    if (status != KMIP_STATUS_SERVER) {
+        return status;
     }
+    try {
+        // An archived object is not destroyed until it is recovered.
+        (void)c.recover(RecoverRequest{.unique_identifier = Id::of(id)});
+    } catch (const Error&) {
+        return status;
+    }
+    return destroy_once(c, id);
 }
 
 bool connection_exists(void* client, const char* id) {

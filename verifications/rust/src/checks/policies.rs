@@ -13,12 +13,8 @@ use std::sync::{Arc, Mutex};
 
 use kmipkit::Error;
 use kmipkit::protocol::Identifier;
-use kmipkit::protocol::attributes::{
-    ApplicationSpecificInformation, Attribute, CryptographicParameters,
-};
-use kmipkit::spec::{
-    BlockCipherMode, CryptographicAlgorithm, HashingAlgorithm, PaddingMethod, Tag,
-};
+use kmipkit::protocol::attributes::{ApplicationSpecificInformation, Attribute};
+use kmipkit::spec::{CryptographicAlgorithm, HashingAlgorithm, PaddingMethod, Tag};
 use kmipkit_agility::{
     Capability, ChangeKind, Created, Encrypted, FindingKind, Guard, InventoryOptions, KeyError,
     MadeUnder, Mode, Policy, ReencryptOptions, RotateOptions, Rotated, RulesToday, SignWith,
@@ -158,21 +154,19 @@ fn replaced(s: &mut Session, guard: &Guard, name: &str, done: &Rotated) -> Check
     Ok(new)
 }
 
-fn gcm() -> CryptographicParameters {
-    kit::mode(CryptographicAlgorithm::Aes, BlockCipherMode::Gcm, None)
-}
-
 fn encrypt(s: &mut Session, id: &Identifier) -> Checked<Encrypted> {
-    let answer = s.go("Encrypt", |c| c.encrypt(id, PLAINTEXT).parameters(gcm()))?;
+    let answer = s.go("Encrypt", |c| {
+        c.encrypt(id, PLAINTEXT).parameters(kit::gcm())
+    })?;
     let encrypted = Encrypted::try_from(answer).map_err(|e| Session::fail("Encrypt", e))?;
-    Ok(encrypted.parameters(gcm()))
+    Ok(encrypted.parameters(kit::gcm()))
 }
 
 fn expect_decrypts(s: &mut Session, encrypted: &Encrypted) -> Checked {
     let answer = s.go("Decrypt", |c| {
         let mut call = c
             .decrypt(&encrypted.unique_identifier, encrypted.data.clone())
-            .parameters(gcm());
+            .parameters(kit::gcm());
         if let Some(iv) = &encrypted.iv_counter_nonce {
             call = call.iv(iv.clone());
         }
@@ -595,7 +589,7 @@ fn encrypting_again(s: &mut Session) {
                     s.track(&new);
                     let options = ReencryptOptions::default()
                         .through_the_client(through_the_client)
-                        .parameters(gcm());
+                        .parameters(kit::gcm());
                     let moved = guard.reencrypt(s.client()?, "dek", &name, &before, &options);
                     let moved = step(s, "encrypting again", moved)?
                         .ok_or_else(|| Fail::wrong("the data was taken for encrypted already"))?;

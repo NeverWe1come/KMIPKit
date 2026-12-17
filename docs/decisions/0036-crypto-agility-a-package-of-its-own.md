@@ -55,7 +55,8 @@ registry:
 
 Each has its own version line, changelog and tag, as in
 [0021](0021-versions-and-releases.md); their tags and the release workflow
-are settled in the pull request that first releases them. A program that
+are settled in the pull request that first releases them (settled on
+2026-12-16: [releases](../releases.md#each-package-has-its-own-version)). A program that
 does not install the package gets no new dependency and no change in what
 the library sends.
 
@@ -164,6 +165,9 @@ Each language has a class that starts it, and there is an executable for
 Linux, macOS and Windows. It reads its policies from a local folder and
 accepts no writes over the network: whoever administers it edits files.
 It is a small server: one open TLS connection per client process.
+(2026-12-17: for 1.0.0 the executable, `kmipkit-agility-server`, is installed
+with `cargo install --locked kmipkit-agility`, on the three systems; no
+prebuilt one is released.)
 
 **6. The phases.** Each is a series of small pull requests.
 

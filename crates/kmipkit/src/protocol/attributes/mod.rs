@@ -62,6 +62,7 @@ use super::{Enumerated, Identifier};
 use crate::Version;
 use crate::spec::{self, Tag};
 use crate::ttlv::{Ttlv, Value};
+use structures::Pointer;
 
 // --- The attributes ---------------------------------------------------------------
 
@@ -305,46 +306,46 @@ attributes! {
     /// *Link*. KMIP 2.0 and 2.1.
     Link(Link) = Typed<Link> => link,
     /// *Links*: *Certificate Link*. KMIP 3.0, like every link below.
-    CertificateLink(Identifier) = Typed<Identifier> => certificate_link,
+    CertificateLink(Identifier) = Pointer => certificate_link,
     /// *Certificate Request Link*.
-    CertificateRequestLink(Identifier) = Typed<Identifier> => certificate_request_link,
+    CertificateRequestLink(Identifier) = Pointer => certificate_request_link,
     /// *Child Link*.
-    ChildLink(Identifier) = Typed<Identifier> => child_link,
+    ChildLink(Identifier) = Pointer => child_link,
     /// *Credential Link*.
-    CredentialLink(Identifier) = Typed<Identifier> => credential_link,
+    CredentialLink(Identifier) = Pointer => credential_link,
     /// *Derivation Base Object Link* (the tag table calls it *Derivation
     /// Object Link*).
-    DerivationObjectLink(Identifier) = Typed<Identifier> => derivation_object_link,
+    DerivationObjectLink(Identifier) = Pointer => derivation_object_link,
     /// *Derived Object Link*.
-    DerivedObjectLink(Identifier) = Typed<Identifier> => derived_object_link,
+    DerivedObjectLink(Identifier) = Pointer => derived_object_link,
     /// *Group Link*.
-    GroupLink(Identifier) = Typed<Identifier> => group_link,
+    GroupLink(Identifier) = Pointer => group_link,
     /// *Joined Split Key Parts Link*.
-    JoinedSplitKeyPartsLink(Identifier) = Typed<Identifier> => joined_split_key_parts_link,
+    JoinedSplitKeyPartsLink(Identifier) = Pointer => joined_split_key_parts_link,
     /// *Next Link*.
-    NextLink(Identifier) = Typed<Identifier> => next_link,
+    NextLink(Identifier) = Pointer => next_link,
     /// *Parent Link*.
-    ParentLink(Identifier) = Typed<Identifier> => parent_link,
+    ParentLink(Identifier) = Pointer => parent_link,
     /// *Password Link*.
-    PasswordLink(Identifier) = Typed<Identifier> => password_link,
+    PasswordLink(Identifier) = Pointer => password_link,
     /// *PKCS#12 Certificate Link*.
-    Pkcs12CertificateLink(Identifier) = Typed<Identifier> => pkcs12_certificate_link,
+    Pkcs12CertificateLink(Identifier) = Pointer => pkcs12_certificate_link,
     /// *PKCS#12 Password Link*.
-    Pkcs12PasswordLink(Identifier) = Typed<Identifier> => pkcs12_password_link,
+    Pkcs12PasswordLink(Identifier) = Pointer => pkcs12_password_link,
     /// *Previous Link*.
-    PreviousLink(Identifier) = Typed<Identifier> => previous_link,
+    PreviousLink(Identifier) = Pointer => previous_link,
     /// *Private Key Link*.
-    PrivateKeyLink(Identifier) = Typed<Identifier> => private_key_link,
+    PrivateKeyLink(Identifier) = Pointer => private_key_link,
     /// *Public Key Link*.
-    PublicKeyLink(Identifier) = Typed<Identifier> => public_key_link,
+    PublicKeyLink(Identifier) = Pointer => public_key_link,
     /// *Replaced Object Link*.
-    ReplacedObjectLink(Identifier) = Typed<Identifier> => replaced_object_link,
+    ReplacedObjectLink(Identifier) = Pointer => replaced_object_link,
     /// *Replacement Object Link*.
-    ReplacementObjectLink(Identifier) = Typed<Identifier> => replacement_object_link,
+    ReplacementObjectLink(Identifier) = Pointer => replacement_object_link,
     /// *Split Key Base Link*.
-    SplitKeyBaseLink(Identifier) = Typed<Identifier> => split_key_base_link,
+    SplitKeyBaseLink(Identifier) = Pointer => split_key_base_link,
     /// *Wrapping Key Link*.
-    WrappingKeyLink(Identifier) = Typed<Identifier> => wrapping_key_link,
+    WrappingKeyLink(Identifier) = Pointer => wrapping_key_link,
     /// *Name*.
     Name(Name) = Typed<Name> => name,
     /// *Never Extractable*: whether *Extractable* has always been false.

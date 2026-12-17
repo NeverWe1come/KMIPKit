@@ -46,7 +46,7 @@ updates:
 
   # The Java binding (Maven plugins, JUnit) and its battery.
   - package-ecosystem: maven
-    directories: [/bindings/java, /verifications/java]
+    directories: [/bindings/java, /bindings/java-agility, /verifications/java]
     schedule:
       interval: weekly
       day: monday

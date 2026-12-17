@@ -271,9 +271,11 @@ GitHub release, then publishes to the registries
    with `kBindingVersion` in `include/kmipkit/version.hpp`,
    `bindings/python/pyproject.toml` with `__version__` in
    `src/kmipkit/__init__.py`, `bindings/go/version.go`, or
-   `crates/kmipkit-probe/Cargo.toml`. A new version of
-   the crate `kmipkit` is also the one `crates/kmipkit-probe/Cargo.toml`
-   asks for.
+   `crates/kmipkit-probe/Cargo.toml`; for crypto-agility, the same file of
+   `crates/kmipkit-agility`, `crates/kmipkit-agility-ffi` or
+   `bindings/<language>-agility`. A new version of a package of the core is
+   also the one that what depends on it asks for
+   ([where](docs/releases.md#what-asks-for-the-version-of-another)).
 2. In its `CHANGELOG.md`, move the lines under *Unreleased* to
    `## [X.Y.Z] - YYYY-MM-DD`, and leave an empty *Unreleased*. For the
    crate and the Python package, the links of the page the registry shows
@@ -284,6 +286,8 @@ GitHub release, then publishes to the registries
 3. For the C library, if its binary interface broke since its last
    release, give `KMIP_ABI_VERSION` (in `crates/kmipkit-ffi/src/item.rs`)
    the next number and run `cargo xtask ffi`, `java`, `csharp`, `cpp`, `python` and `go`.
+   For that of crypto-agility, `KMIP_AGILITY_ABI_VERSION`
+   ([where](docs/releases.md#the-abi-of-the-c-library-of-crypto-agility)).
    A fix of the core that Python users need is also a PATCH of the Python
    package, whose wheels carry the library.
 4. `cargo xtask check` (it checks the versions against the changelogs),
@@ -306,7 +310,8 @@ files of a release and publishes nothing. The first release of a package,
 0.1.0 for each of the first five, was started by hand
 (`gh workflow run release.yml --ref <branch> -f package=<package> -f publish=true`);
 a package released before is released by the workflow itself, and the
-profile probe has [steps of its own](docs/releases.md#the-first-release-of-the-probe).
+profile probe and crypto-agility have
+[steps of their own](docs/releases.md#the-first-release-of-crypto-agility).
 
 ## Documentation
 

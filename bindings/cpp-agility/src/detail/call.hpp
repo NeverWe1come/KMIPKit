@@ -22,9 +22,14 @@ namespace kmipkit::agility::detail {
 /// An error of this package's own.
 [[noreturn]] void fail(Status status, const std::string& message);
 
-/// Calls `call` with where the error goes, and throws it if there is one.
+/// Refuses a library whose ABI, `found`, is not that of the header this was compiled with.
+void check_abi(std::uint32_t found);
+
+/// Calls `call` with where the error goes, and throws it if there is one. Whatever the library
+/// makes is made through here, so it checks the ABI of the library first.
 template <typename Call>
 void call_c(Call&& call) {
+    check_abi(kmip_agility_abi_version());
     kmip_agility_error* error = nullptr;
     const kmip_status status = call(&error);
     if (status != KMIP_STATUS_OK) {

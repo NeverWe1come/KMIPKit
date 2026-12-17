@@ -765,3 +765,259 @@ rules:
         "{mistakes:?}"
     );
 }
+
+#[test]
+fn a_status_is_shown_whole_and_only_a_status_is_read() {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let client = |line: &str, connected: bool, ago: u64, policies: &str| {
+        format!(
+            r#"{{"number": 1, "identity": "CN=x, O=y", "cn": null, "line": {line}, "connected": {connected}, "since": {}, "policies": [{policies}]}}"#,
+            now - ago
+        )
+    };
+    let given = r#"{"policy": "a", "state": "pending"}, {"policy": "b", "state": "kept", "why": "signed"}, {"policy": "c", "state": "applied"}, {"policy": "d", "state": "deprecated"}"#;
+    let text = format!(
+        r#"{{"policies": [{{"name": "a", "version": "a-1", "serial": 3, "state": "in force", "since": {}}}], "clients": [{}, {}], "problems": ["wrong file"]}}"#,
+        now - 2 * 86_400 - 60,
+        client("4", true, 2 * 3600 + 60, given),
+        client("null", false, 150, ""),
+    );
+    let status = kmipkit_agility::Status::from_json(&text).unwrap();
+    assert!(status.has_trouble());
+    assert_eq!(
+        status.to_string(),
+        "POLICIES
+  a  a-1  serial 3  in force  for 2 days
+
+CLIENTS
+  CN=x, O=y  line 4  connected 2 h  a: pending  b: kept (signed)  c: applied  d: deprecated
+  CN=x, O=y  no line  gone 2 min  refused
+
+PROBLEMS
+  wrong file
+"
+    );
+    assert_eq!(
+        kmipkit_agility::Status::from_json(&status.to_json()).unwrap(),
+        status
+    );
+    for wrong in [
+        "",
+        "[]",
+        r#"{"policies": [{}], "clients": [], "problems": []}"#,
+        r#"{"policies": [], "clients": [{}], "problems": []}"#,
+        r#"{"policies": [], "clients": [], "problems": [1]}"#,
+    ] {
+        let error = kmipkit_agility::Status::from_json(wrong).unwrap_err();
+        assert_eq!(error, "not a status of the central server", "{wrong}");
+    }
+}
+
+fn program() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_kmipkit-agility-server"))
+}
+
+/// The program as it is run: every option is used, and a store is served.
+#[cfg(unix)] // stopped with a signal
+#[test]
+fn the_program_serves_with_each_of_its_options() {
+    use std::io::BufRead as _;
+    let certificates = Certificates::new();
+    let (folder, own) = (folder("serves"), folder("serves-own"));
+    let (signing, trusted) = {
+        let key = openssl::pkey::PKey::generate_ed25519().unwrap();
+        std::fs::write(own.join("trusted.pem"), key.public_key_to_pem().unwrap()).unwrap();
+        let private = key.private_key_to_pem_pkcs8().unwrap();
+        std::fs::write(own.join("signing.pem"), &private).unwrap();
+        (SigningKey::from_pem(&private).unwrap(), "trusted.pem")
+    };
+    write(
+        &folder,
+        "pay",
+        &signing.sign(&policy("payments", 1, "DES")).unwrap(),
+    );
+    // Not signed: not published.
+    write(&folder, "bill", &policy("billing", 1, "DES"));
+    everyone(&own, "payments");
+    let file = |name: &str, bytes: Vec<u8>| {
+        std::fs::write(own.join(name), bytes).unwrap();
+        own.join(name)
+    };
+    let certificate = file("server.pem", certificates.server.certificate_pem());
+    let key = file("server.key", certificates.server.key_pem());
+    let ca = file("ca.pem", certificates.authority.certificate_pem());
+
+    /// Stopped when the test ends, however it does.
+    struct Running(std::process::Child);
+    impl Drop for Running {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut running = Running(
+        program()
+            .arg("--folder")
+            .arg(&folder)
+            .arg("--certificate")
+            .arg(&certificate)
+            .arg("--key")
+            .arg(&key)
+            .arg("--ca")
+            .arg(&ca)
+            .arg("--clients")
+            .arg(own.join("clients.yaml"))
+            .arg("--state")
+            .arg(own.join("state"))
+            .arg("--trusted")
+            .arg(own.join(trusted))
+            .args(["--address", "127.0.0.1:0", "--every", "0.2"])
+            .args([
+                "--ping",
+                "0.5",
+                "--timeout",
+                "5",
+                "--handshake-timeout",
+                "3",
+            ])
+            .args(["--handshakes", "4", "--handshakes-per-address", "2"])
+            .args(["--max-connections", "8"])
+            .env("KMIPKIT_LOG", "info")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut line = String::new();
+    std::io::BufReader::new(running.0.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let port: u16 = line
+        .trim()
+        .strip_prefix("listening on 127.0.0.1:")
+        .unwrap_or_else(|| panic!("{line:?}"))
+        .parse()
+        .unwrap();
+    let config = certificates.config();
+    let store = kmipkit_agility::Store::builder(kmipkit_agility::Source::central(move || {
+        kmipkit::Client::builder("localhost")
+            .port(port)
+            .tls(config.clone())
+            .connect()
+    }))
+    .build();
+    let guard = store.guard(Mode::Enforce).unwrap();
+    assert_eq!(guard.policies().len(), 1);
+    // `deprecate` signs with the key given, and --every reads it.
+    let output = program()
+        .args(["deprecate", "payments", "--folder"])
+        .arg(&folder)
+        .arg("--sign-with")
+        .arg(own.join("signing.pem"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    eventually("deprecated", || guard.policies().is_empty().then_some(()));
+    // The state is where it was told, and `status` reads it there.
+    let shown = eventually("the status", || {
+        let output = program()
+            .args(["status", "--state"])
+            .arg(own.join("state"))
+            .output()
+            .unwrap();
+        let shown = String::from_utf8(output.stdout).unwrap();
+        shown.contains("payments: deprecated").then_some(shown)
+    });
+    assert!(
+        shown.contains("PROBLEMS") && shown.contains("billing"),
+        "{shown}"
+    );
+    assert!(!folder.join(".state").exists());
+
+    // `validate` with the same files says the same.
+    let validate = |clients: &Path| {
+        program()
+            .args(["validate", "--folder"])
+            .arg(&folder)
+            .arg("--clients")
+            .arg(clients)
+            .arg("--trusted")
+            .arg(own.join(trusted))
+            .arg("--state")
+            .arg(own.join("state"))
+            .output()
+            .unwrap()
+    };
+    let output = validate(&own.join("clients.yaml"));
+    let said = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{said}");
+    assert_eq!(said.lines().count(), 1, "{said}");
+    assert!(said.contains("bill.yaml"), "{said}");
+
+    let _ = running.0.kill();
+    let mut log = String::new();
+    std::io::Read::read_to_string(&mut running.0.stderr.take().unwrap(), &mut log).unwrap();
+    assert!(
+        log.contains("INFO central server of policies listening on"),
+        "{log}"
+    );
+}
+
+#[test]
+fn the_program_says_what_is_wrong_with_its_options() {
+    let run = |arguments: &[&str]| {
+        let output = program().args(arguments).output().unwrap();
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        (
+            output.status.code(),
+            text(&output.stdout),
+            text(&output.stderr),
+        )
+    };
+    let (code, out, _) = run(&["--help"]);
+    assert_eq!(code, Some(0));
+    assert!(out.contains("Usage:"), "{out}");
+    for (arguments, says) in [
+        (&[][..], "--folder is required"),
+        (&["--folder", "x"], "--certificate is required"),
+        (&["--folder"], "--folder: a value is missing"),
+        (&["--folders", "x"], "--folders: not an option"),
+        (&["--every", "0"], "not a number of seconds above 0"),
+        (&["--ping", "soon"], "not a number of seconds above 0"),
+        (&["--handshakes", "0"], "not a whole number above 0"),
+        (&["--max-connections", "1.5"], "not a whole number above 0"),
+        (&["status"], "--state or --folder is required"),
+        (&["validate"], "--folder is required"),
+        (
+            &["validate", "--cn", "x"],
+            "--cn: not an option of validate",
+        ),
+        (&["deprecate", "--folder", "x"], "takes one policy's name"),
+        (&["check", "--cn", "x"], "takes the file of one policy"),
+        (
+            &["validate", "--folder", "x", "--trusted", "/nonexistent.pem"],
+            "/nonexistent.pem: ",
+        ),
+    ] {
+        let (code, _, error) = run(arguments);
+        assert_eq!(code, Some(2), "{arguments:?}: {error}");
+        let first = error.lines().next().unwrap_or_default();
+        assert!(first.contains(says), "{arguments:?}: {first}");
+    }
+    // Options that are right, of a server that cannot start.
+    let (code, _, error) = run(&[
+        "--folder",
+        "/nonexistent",
+        "--certificate",
+        "a",
+        "--key",
+        "b",
+        "--ca",
+        "c",
+    ]);
+    assert_eq!(code, Some(1));
+    assert!(error.contains("the server could not start: "), "{error}");
+}

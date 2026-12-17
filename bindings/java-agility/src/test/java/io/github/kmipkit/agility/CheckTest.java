@@ -136,4 +136,24 @@ class CheckTest {
                 assertThrows(AgilityException.class, () -> Json.read(broken)).status(), broken);
         }
     }
+
+    /** The words are those of {@code crates/kmipkit-agility/src/check.rs}. */
+    @Test
+    void everyWordOfTheLibraryIsKnown() {
+        for (CheckOutcome.State state : CheckOutcome.State.values()) {
+            String word = state.name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ');
+            assertEquals(new CheckOutcome(state, List.of(), "w"), CheckAnswer.all("[{\"cn\":\"a\",\"connection\":null,"
+                + "\"trouble\":true,\"outcome\":{\"state\":\"" + word + "\",\"why\":\"w\"}}]").get(0).outcome());
+        }
+        assertEquals(
+            new KmsReport("v", "s", "p", "1", KmipVersion.V3_0, new MeasuredOn("m", "2"), List.of(
+                new RecipeCheck("a", Capability.YES, "w"), new RecipeCheck("b", Capability.NO, "w"),
+                new RecipeCheck("c", Capability.UNKNOWN, "w"))),
+            KmsReport.of((Map<?, ?>) Json.read("""
+                {"vendor": "v", "server": "s", "product": "p", "server_version": "1", "kmip": "3.0",
+                 "measured": {"product": "m", "version": "2"}, "recipes": [
+                   {"recipe": "a", "can": "yes", "why": "w"}, {"recipe": "b", "can": "no", "why": "w"},
+                   {"recipe": "c", "can": "unknown", "why": "w"}]}
+                """)));
+    }
 }

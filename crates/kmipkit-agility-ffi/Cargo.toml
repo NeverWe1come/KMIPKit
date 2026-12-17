@@ -1,4 +1,5 @@
 [package]
+# Its ABI has a number of its own: KMIP_AGILITY_ABI_VERSION in src/lib.rs.
 name = "kmipkit-agility-ffi"
 description = "The C ABI of kmipkit-agility: policies kept outside the program, behind a C header."
 # The version of the C library of agility, released as `c-agility-vX.Y.Z`.
@@ -8,6 +9,13 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
+# The name of the installed library: that crate's script does it for this one.
+build = "../kmipkit-ffi/build.rs"
+
+[features]
+# As in kmipkit-ffi: OpenSSL built from source and linked into the library,
+# for the prebuilt libraries of macOS and Windows and the Python wheels.
+vendored-openssl = ["dep:openssl", "openssl/vendored"]
 
 [lib]
 name = "kmipkit_agility_c"
@@ -19,6 +27,8 @@ kmipkit = { path = "../kmipkit", features = ["profile-files"] }
 kmipkit-agility = { path = "../kmipkit-agility" }
 # The logger of `KMIPKIT_LOG` (src/lib.rs, `logs`).
 log = "0.4"
+# Only to turn on its `vendored` feature: the library uses OpenSSL through kmipkit.
+openssl = { version = "0.10", optional = true }
 # The message of a decision, wiped before it is freed.
 zeroize = "1"
 

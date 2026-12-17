@@ -1226,3 +1226,570 @@ fn the_post_quantum_sample_asks_for_the_algorithm() {
     let message = RequestMessage::new(Version::V3_0, vec![item]);
     assert!(matches!(guard.decide(&message), Verdict::Refuse(_)));
 }
+
+/// Every form of value, with each effect that takes it: what it lets pass
+/// and what it refuses.
+#[test]
+fn each_form_of_value_is_accepted_and_refused() {
+    let algorithm = |value: u32| enumeration(Tag::CryptographicAlgorithm, value);
+    let aes = || algorithm(CryptographicAlgorithm::Aes.value());
+    let des = || algorithm(CryptographicAlgorithm::Des.value());
+    let length = |value| Ttlv::new(Tag::CryptographicLength, Value::Integer(value));
+    let usage = |bits| Ttlv::new(Tag::CryptographicUsageMask, Value::Integer(bits));
+    let rotate = |flag| Ttlv::new(Tag::RotateAutomatic, Value::Boolean(flag));
+    let group = |text: &str| Ttlv::new(Tag::ObjectGroup, Value::TextString(text.into()));
+    let interval = |seconds| Ttlv::new(Tag::RotateInterval, Value::Interval(seconds));
+    let until = |seconds| Ttlv::new(Tag::ProtectStopDate, Value::DateTime(seconds));
+    // The field and effect, the attributes that pass, those that do not and
+    // what the refusal says.
+    type Fields = Vec<Ttlv>;
+    /// A rule, what it lets pass, and what it refuses and why.
+    type Case = (&'static str, Vec<Fields>, Vec<(Fields, &'static str)>);
+    let cases: Vec<Case> = vec![
+        (
+            "field: Cryptographic Algorithm\n    allow: [AES, ChaCha20]",
+            // Without the field there is nothing to refuse.
+            vec![vec![aes()], vec![]],
+            vec![
+                (vec![des()], "DES is not allowed (allowed: AES, ChaCha20)"),
+                // One of two values is enough.
+                (vec![aes(), des()], "DES is not allowed"),
+                (vec![algorithm(0x8123_4567)], "0x81234567 is not allowed"),
+            ],
+        ),
+        (
+            "field: Cryptographic Algorithm\n    deny: DES",
+            vec![vec![aes()], vec![]],
+            vec![(vec![aes(), des()], "DES is denied")],
+        ),
+        (
+            "field: Cryptographic Usage Mask\n    allow: [Encrypt, Decrypt]",
+            vec![vec![usage(4)], vec![usage(4 | 8)], vec![usage(0)]],
+            vec![(vec![usage(4 | 1)], "[Sign, Encrypt] is not allowed")],
+        ),
+        (
+            "field: Cryptographic Usage Mask\n    deny: [Sign, Verify]",
+            vec![vec![usage(4 | 8)], vec![usage(0)]],
+            vec![(vec![usage(4 | 2)], "[Verify, Encrypt] is denied")],
+        ),
+        (
+            "field: Cryptographic Length\n    allow: [128, 256]",
+            vec![vec![length(128)], vec![length(256)]],
+            vec![(vec![length(192)], "192 is not allowed (allowed: 128, 256)")],
+        ),
+        (
+            "field: Cryptographic Length\n    deny: [128, 192]",
+            vec![vec![length(256)]],
+            vec![(vec![length(192)], "192 is denied")],
+        ),
+        (
+            "field: Cryptographic Length\n    allow: {at_least: 128, at_most: 256}",
+            vec![vec![length(128)], vec![length(256)]],
+            vec![
+                (
+                    vec![length(127)],
+                    "127 is not allowed (allowed: from 128 to 256)",
+                ),
+                (vec![length(257)], "257 is not allowed"),
+            ],
+        ),
+        (
+            "field: Cryptographic Length\n    allow: {at_most: 256}",
+            vec![vec![length(256)]],
+            vec![(
+                vec![length(257)],
+                "257 is not allowed (allowed: at most 256)",
+            )],
+        ),
+        (
+            "field: Cryptographic Length\n    deny: {at_most: 2047}",
+            vec![vec![length(2048)]],
+            vec![(vec![length(2047)], "2047 is denied")],
+        ),
+        // A number of another type.
+        (
+            "field: Rotate Interval\n    allow: {at_most: 86400}",
+            vec![vec![interval(86_400)]],
+            vec![(vec![interval(86_401)], "86401 is not allowed")],
+        ),
+        (
+            "field: Protect Stop Date\n    deny: {at_least: 5000000000}",
+            vec![vec![until(4_999_999_999)]],
+            vec![(vec![until(5_000_000_000)], "5000000000 is denied")],
+        ),
+        (
+            "field: Rotate Automatic\n    allow: false",
+            vec![vec![rotate(false)]],
+            vec![(
+                vec![rotate(true)],
+                "Rotate Automatic true is not allowed (allowed: false)",
+            )],
+        ),
+        (
+            "field: Rotate Automatic\n    deny: [false]",
+            vec![vec![rotate(true)]],
+            vec![(vec![rotate(false)], "Rotate Automatic false is denied")],
+        ),
+        (
+            "field: Object Group\n    allow: [payments, pay-*]",
+            vec![vec![group("payments")], vec![group("pay-1")]],
+            vec![(
+                vec![group("payments-1")],
+                "Object Group payments-1 is not allowed (allowed: payments, pay-*)",
+            )],
+        ),
+        (
+            "field: Object Group\n    deny: [test-*]",
+            vec![vec![group("a-test-1")]],
+            vec![(vec![group("test-1")], "Object Group test-1 is denied")],
+        ),
+        (
+            "field: Object Group\n    require: true",
+            vec![vec![group("any")]],
+            vec![(vec![aes()], "Object Group is required")],
+        ),
+    ];
+    for (rule, passes, refuses) in cases {
+        let guard = rules(&format!("  - rule: r\n    {rule}\n"));
+        for attributes in passes {
+            let request = message(vec![create(attributes)]);
+            assert_eq!(guard.decide(&request), Verdict::Send, "{rule}\n{request:?}");
+        }
+        for (attributes, says) in refuses {
+            let reason = refusal(guard.decide(&message(vec![create(attributes)])));
+            assert!(
+                reason.contains(says),
+                "{rule}\n  gave: {reason}\n  expected: {says}"
+            );
+        }
+    }
+}
+
+/// A rule that denies DES everywhere but in its scope: each key of the
+/// scope, with a request in it and others out of it.
+#[test]
+fn each_key_of_the_scope_limits_the_rule() {
+    let des = || {
+        enumeration(
+            Tag::CryptographicAlgorithm,
+            CryptographicAlgorithm::Des.value(),
+        )
+    };
+    let usage = |bits| Ttlv::new(Tag::CryptographicUsageMask, Value::Integer(bits));
+    let length = |value| Ttlv::new(Tag::CryptographicLength, Value::Integer(value));
+    let of = |operation, object_type: Option<ObjectType>, attributes: Vec<Ttlv>| {
+        let mut payload: Vec<Ttlv> = object_type
+            .map(|object_type| enumeration(Tag::ObjectType, object_type.value()))
+            .into_iter()
+            .collect();
+        payload.push(Ttlv::structure(Tag::Attributes, attributes));
+        RequestBatchItem::new(operation, payload)
+    };
+    let pair = |attributes: Vec<Ttlv>| {
+        let common = Ttlv::structure(Tag::CommonAttributes, attributes);
+        RequestBatchItem::new(Operation::CreateKeyPair, vec![common])
+    };
+    let secret = Some(ObjectType::SecretData);
+    let symmetric = Some(ObjectType::SymmetricKey);
+    let cases: Vec<(&str, RequestBatchItem, Vec<RequestBatchItem>)> = vec![
+        (
+            "operations: [Register, Create]",
+            of(Operation::Create, symmetric, vec![des()]),
+            vec![
+                of(Operation::Locate, symmetric, vec![des()]),
+                pair(vec![des()]),
+            ],
+        ),
+        (
+            "object_types: [Public Key, Symmetric Key]",
+            of(Operation::Create, symmetric, vec![des()]),
+            vec![
+                of(Operation::Create, secret, vec![des()]),
+                // It does not say its type.
+                of(Operation::Create, None, vec![des()]),
+            ],
+        ),
+        // A Create Key Pair makes both, and says neither.
+        (
+            "object_types: Private Key",
+            pair(vec![des()]),
+            vec![of(Operation::Create, symmetric, vec![des()])],
+        ),
+        (
+            "names: [x, pay-*]",
+            of(Operation::Create, symmetric, vec![des(), name("pay-1")]),
+            vec![
+                of(Operation::Create, symmetric, vec![des(), name("orders")]),
+                of(Operation::Create, symmetric, vec![des()]),
+            ],
+        ),
+        // Every field of `when` must have one of its values.
+        (
+            "when:\n      Cryptographic Usage Mask: [Encrypt, Sign]\n      Cryptographic Length: {at_most: 64}",
+            of(
+                Operation::Create,
+                symmetric,
+                vec![des(), usage(4 | 8), length(56)],
+            ),
+            vec![
+                of(
+                    Operation::Create,
+                    symmetric,
+                    vec![des(), usage(8), length(56)],
+                ),
+                of(
+                    Operation::Create,
+                    symmetric,
+                    vec![des(), usage(4), length(65)],
+                ),
+                of(Operation::Create, symmetric, vec![des(), usage(4)]),
+            ],
+        ),
+    ];
+    for (scope, inside, outside) in cases {
+        let guard = rules(&format!(
+            "  - rule: r\n    {scope}\n    field: Cryptographic Algorithm\n    deny: DES\n"
+        ));
+        refusal(guard.decide(&message(vec![inside])));
+        for item in outside {
+            let request = message(vec![item]);
+            assert_eq!(
+                guard.decide(&request),
+                Verdict::Send,
+                "{scope}\n{request:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_field_the_version_does_not_have_is_neither_required_nor_filled_in() {
+    // Object Group is of KMIP 2.x.
+    let require = rules("  - rule: r\n    field: Object Group\n    require: true\n");
+    let fill = rules("  - rule: r\n    field: Object Group\n    fill: payments\n");
+    for version in [Version::V2_0, Version::V2_1] {
+        refusal(require.decide(&create_in(version, vec![])));
+        let filled = fill.decide(&create_in(version, vec![]));
+        assert!(matches!(filled, Verdict::Fill(_)), "{version}");
+    }
+    let request = create_in(Version::V3_0, vec![]);
+    assert_eq!(require.decide(&request), Verdict::Send);
+    assert_eq!(fill.decide(&request), Verdict::Send);
+}
+
+#[test]
+fn an_attribute_is_required_of_a_re_key_only_by_a_rule_that_names_it() {
+    let re_key = || {
+        message(vec![RequestBatchItem::new(
+            Operation::ReKey,
+            vec![Ttlv::new(
+                Tag::UniqueIdentifier,
+                Value::TextString("1".into()),
+            )],
+        )])
+    };
+    let pair = message(vec![RequestBatchItem::new(
+        Operation::ReKeyKeyPair,
+        Vec::new(),
+    )]);
+    let any = rules("  - rule: r\n    field: Object Group\n    require: true\n");
+    assert_eq!(any.decide(&re_key()), Verdict::Send);
+    assert_eq!(any.decide(&pair), Verdict::Send);
+    refusal(any.decide(&message(vec![create(vec![])])));
+    let named = rules(
+        "  - rule: r\n    operations: [Re-key, Re-key Key Pair]\n    field: Object Group\n    require: true\n",
+    );
+    refusal(named.decide(&re_key()));
+    refusal(named.decide(&pair));
+}
+
+#[test]
+fn a_field_is_filled_in_every_request_that_makes_an_object() {
+    let guard = rules("  - rule: r\n    field: Object Group\n    fill: payments\n");
+    let group = Ttlv::new(Tag::ObjectGroup, Value::TextString("payments".into()));
+    for (operation, tag) in [
+        (Operation::Create, Tag::Attributes),
+        (Operation::Register, Tag::Attributes),
+        (Operation::DeriveKey, Tag::Attributes),
+        (Operation::ReKey, Tag::Attributes),
+        (Operation::Import, Tag::Attributes),
+        (Operation::CreateKeyPair, Tag::CommonAttributes),
+        (Operation::ReKeyKeyPair, Tag::CommonAttributes),
+    ] {
+        let asking = |attributes| {
+            let attributes = Ttlv::structure(tag, attributes);
+            asking(Version::V2_1, operation, attributes)
+        };
+        let filled = asking(vec![group.clone()]);
+        assert_eq!(guard.decide(&asking(vec![])), Verdict::Fill(filled));
+        // Without attributes there is nowhere to put it.
+        let bare = RequestBatchItem::new(operation, Vec::new());
+        assert_eq!(guard.decide(&message(vec![bare])), Verdict::Send);
+    }
+    // Where no object is made, nothing is added.
+    let attributes = Ttlv::structure(Tag::Attributes, Vec::new());
+    let request = asking(Version::V2_1, Operation::Validate, attributes);
+    assert_eq!(guard.decide(&request), Verdict::Send);
+}
+
+#[test]
+fn the_rules_are_applied_in_order_and_fills_first() {
+    let guard = rules(
+        "  - rule: length\n    field: Cryptographic Length\n    allow: {at_least: 256}\n  - rule: first\n    field: Cryptographic Length\n    fill: 128\n  - rule: second\n    field: Cryptographic Length\n    fill: 256\n  - rule: last\n    field: Cryptographic Length\n    deny: 128\n",
+    );
+    // The first fill is the one that stays, and `length`, written before
+    // it, sees what it added; `last` is not reached.
+    let reason = refusal(guard.decide(&message(vec![create(vec![])])));
+    assert!(reason.contains("rule \"length\""), "{reason}");
+    assert!(reason.contains("128 is not allowed"), "{reason}");
+}
+
+#[test]
+fn a_warning_has_its_reason_and_only_for_the_values_it_lists() {
+    let guard = rules(
+        "  - rule: short\n    field: Cryptographic Length\n    warn: {at_most: 128}\n    reason: 128 bits are being retired\n",
+    );
+    let found = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&found);
+    guard.on_finding(move |finding| kept.lock().unwrap().push(finding.clone()));
+    let request = |length| message(vec![create(aes(length, "x"))]);
+    assert_eq!(guard.decide(&request(256)), Verdict::Send);
+    assert!(found.lock().unwrap().is_empty());
+    assert_eq!(guard.decide(&request(128)), Verdict::Send);
+    let found = found.lock().unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].policy, "test");
+    assert_eq!(
+        found[0].message,
+        "Cryptographic Length 128 is discouraged: 128 bits are being retired"
+    );
+}
+
+/// Each mistake `every_mistake_is_refused_with_where_it_is` does not have,
+/// with the whole place: the line, the column and the key.
+#[test]
+fn a_mistake_says_its_line_its_column_and_its_key() {
+    let head = "format: 1\nname: x\n";
+    let rule = |body: &str| format!("{head}rules:\n  - rule: a\n    {body}\n");
+    let recipe = |body: &str| format!("{head}recipes:\n  k:\n    {body}\n");
+    let cases = [
+        // The document.
+        (String::new(), (0, 0, ""), "the policy is empty"),
+        (
+            "---\n...\n".into(),
+            (2, 1, ""),
+            "a policy is a mapping of keys",
+        ),
+        ("format: [1\n".into(), (2, 1, ""), "not YAML: "),
+        ("- x\n".into(), (1, 1, ""), "a policy is a mapping of keys"),
+        ("[x]: y\n".into(), (1, 1, ""), "a key is a text"),
+        (format!("{head}rules: *r\n"), (3, 8, ""), "not YAML: "),
+        ("format: [1]\n".into(), (1, 9, "format"), "a text"),
+        (
+            format!("{head}serial: -1\n"),
+            (3, 9, "serial"),
+            "a whole number, 0 or more",
+        ),
+        (
+            format!("{head}serial: 1.5\n"),
+            (3, 9, "serial"),
+            "a whole number, 0 or more",
+        ),
+        (
+            format!("{head}deprecated: yes\n"),
+            (3, 13, "deprecated"),
+            "true or false",
+        ),
+        (
+            format!("{head}recipes: [k]\n"),
+            (3, 10, "recipes"),
+            "a mapping of recipes by name",
+        ),
+        (
+            format!("{head}rules: {{a: b}}\n"),
+            (3, 8, "rules"),
+            "a list of rules",
+        ),
+        (
+            format!("{head}rules:\n  - x\n"),
+            (4, 5, "rules[0]"),
+            "a rule is a mapping of keys",
+        ),
+        // A rule.
+        (
+            rule("object_types: [Symetric Key]\n    field: Name\n    require: true"),
+            (5, 20, "rules[0].object_types"),
+            "\"Symetric Key\" is not an Object Type of the specification",
+        ),
+        (
+            rule("names: [[x]]\n    field: Name\n    require: true"),
+            (5, 13, "rules[0].names"),
+            "a list of texts",
+        ),
+        (
+            rule("names: {a: b}\n    field: Name\n    require: true"),
+            (5, 12, "rules[0].names"),
+            "a text or a list of texts",
+        ),
+        (
+            rule("when: RSA\n    field: Name\n    require: true"),
+            (5, 11, "rules[0].when"),
+            "a mapping of fields to their values",
+        ),
+        (
+            rule("when: {Algorithm: RSA}\n    field: Name\n    require: true"),
+            (5, 12, "rules[0].when.Algorithm"),
+            "\"Algorithm\" is not a field",
+        ),
+        (
+            rule("when: {Cryptographic Length: long}\n    field: Name\n    require: true"),
+            (5, 34, "rules[0].when.Cryptographic Length"),
+            "Cryptographic Length is a number, not \"long\"",
+        ),
+        (
+            rule("field: Name\n    require: false"),
+            (6, 14, "rules[0].require"),
+            "require: true",
+        ),
+        (
+            rule("field: Name\n    require: true\n    because: x"),
+            (7, 5, "rules[0].because"),
+            "the format has no such key",
+        ),
+        (
+            rule("field: Cryptographic Length\n    allow: {at_least: many}"),
+            (6, 23, "rules[0].allow.at_least"),
+            "a whole number",
+        ),
+        (
+            rule("field: Cryptographic Length\n    allow: {over: 1}"),
+            (6, 13, "rules[0].allow.over"),
+            "the format has no such key",
+        ),
+        (
+            rule("field: Cryptographic Length\n    allow: {}"),
+            (6, 12, "rules[0].allow"),
+            "a range has at_least, at_most or both",
+        ),
+        (
+            rule("field: Cryptographic Usage Mask\n    deny: [Encrypt, Encript]"),
+            (6, 21, "rules[0].deny"),
+            "\"Encript\" is not a value of Cryptographic Usage Mask",
+        ),
+        (
+            rule("field: Cryptographic Algorithm\n    fill: [AES, RSA]"),
+            (6, 5, "rules[0].fill"),
+            "an enumeration takes one value",
+        ),
+        (
+            rule("field: Object Group\n    fill: [a, b]"),
+            (6, 5, "rules[0].fill"),
+            "this field takes one value",
+        ),
+        (
+            rule("field: Cryptographic Length\n    fill: long"),
+            (6, 5, "rules[0].fill"),
+            "not a value of its type",
+        ),
+        // A recipe.
+        (
+            recipe("attributes: {}"),
+            (5, 5, "recipes.k.object_type"),
+            "required",
+        ),
+        (
+            recipe("object_type: Symmetric Key\n    attributes: [AES]"),
+            (6, 17, "recipes.k.attributes"),
+            "a mapping of attributes",
+        ),
+        (
+            recipe("object_type: Symmetric Key\n    attributes: {Name: a}"),
+            (6, 18, "recipes.k.attributes.Name"),
+            "a recipe does not name the key",
+        ),
+        // A date, and a structure.
+        (
+            recipe("object_type: Symmetric Key\n    attributes: {Activation Date: 1}"),
+            (6, 18, "recipes.k.attributes.Activation Date"),
+            "not an attribute a policy can set",
+        ),
+        (
+            recipe("object_type: Symmetric Key\n    attributes: {Cryptographic Parameters: x}"),
+            (6, 18, "recipes.k.attributes.Cryptographic Parameters"),
+            "not an attribute a policy can set",
+        ),
+        // Object Group is of 2.x and ML-KEM-768 of 3.0.
+        (
+            recipe(
+                "object_type: Key Pair\n    attributes: {Cryptographic Algorithm: ML-KEM-768, Object Group: g}",
+            ),
+            (4, 3, "recipes.k"),
+            "no version of KMIP has all its attributes",
+        ),
+    ];
+    for (text, (line, column, key), says) in cases {
+        let Err(PolicyError::Invalid(problem)) = Policy::from_yaml(&text) else {
+            panic!("read as valid:\n{text}");
+        };
+        assert_eq!(
+            (problem.line, problem.column, &problem.key[..]),
+            (line, column, key),
+            "{text}\n  gave: {problem}"
+        );
+        assert!(
+            problem.message.contains(says),
+            "{text}\n  gave: {problem}\n  expected: {says}"
+        );
+    }
+}
+
+#[test]
+fn a_policy_under_a_floor_keeps_both() {
+    let floor = Policy::from_yaml(
+        "format: 1\nname: floor\nrules:\n  - rule: no-des\n    field: Cryptographic Algorithm\n    deny: DES\n",
+    )
+    .unwrap();
+    let guard = guard(policy().under(&floor).unwrap(), Mode::Enforce);
+    let hash = |algorithm| {
+        let field = enumeration(Tag::CryptographicAlgorithm, algorithm);
+        asking(Version::V2_1, Operation::Locate, field)
+    };
+    // The floor's rule, where the policy's own does not apply.
+    let reason = refusal(guard.decide(&hash(CryptographicAlgorithm::Des.value())));
+    assert!(reason.contains("rule \"floor/no-des\""), "{reason}");
+    let request = message(vec![create(aes(128, "x"))]);
+    assert!(refusal(guard.decide(&request)).contains("rule \"aes-256\""));
+    assert!(guard.policies()[0].recipe("payments-dek").is_some());
+
+    // A recipe below the floor, and a rule with a name of the floor's.
+    let weak = "format: 1\nname: weak\nrecipes:\n  k:\n    object_type: Symmetric Key\n    attributes: {Cryptographic Algorithm: DES}\n";
+    let problem = Policy::from_yaml(weak).unwrap().under(&floor).unwrap_err();
+    assert_eq!(problem.key, "recipes.k");
+    assert!(
+        problem
+            .message
+            .starts_with("below the local floor \"floor\": ")
+            && problem.message.contains("floor/no-des"),
+        "{problem}"
+    );
+    let named =
+        "format: 1\nname: x\nrules:\n  - rule: floor/a\n    field: Name\n    require: true\n";
+    let problem = Policy::from_yaml(named).unwrap().under(&floor).unwrap_err();
+    assert_eq!(problem.key, "rules");
+    assert!(problem.message.contains("floor/a"), "{problem}");
+}
+
+#[test]
+fn a_file_that_is_not_text_is_an_error_of_reading_with_its_cause() {
+    use std::error::Error as _;
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("not-text.yaml");
+    std::fs::write(&path, b"format: 1\nname: \xff\n").unwrap();
+    let error = Policy::from_file(&path).unwrap_err();
+    let PolicyError::Io(cause) = &error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(cause.kind(), std::io::ErrorKind::InvalidData);
+    assert!(error.source().is_some());
+    let invalid = Policy::from_yaml("format: 2\n").unwrap_err();
+    assert!(invalid.source().unwrap().to_string().contains("format"));
+}

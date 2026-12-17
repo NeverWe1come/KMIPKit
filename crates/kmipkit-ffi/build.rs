@@ -4,7 +4,8 @@
 //! `KMIPKIT_INSTALL_NAME` is that name: on Linux the soname
 //! (`libkmipkit_c.so.0`), on macOS the install name
 //! (`/usr/local/lib/libkmipkit_c.0.dylib`). The `Makefile` of this crate
-//! sets it for `make install`. Without it the library has no such name, and
+//! sets it for `make install`, and that of `kmipkit-agility-ffi`, whose build
+//! script this is too, for `make dist`. Without it the library has no such name, and
 //! a program finds it by the path it was linked with, which is what the
 //! tests and the examples do with the library in `target/`.
 

@@ -225,12 +225,16 @@ pub fn parse(name: &str) -> Result<Branch, String> {
             }
             // A name that starts like a package's release and is not one is
             // taken for a mistake, not for a release of every package.
-            if let Some(package) = PACKAGES.iter().find(|package| {
-                rest == package.name
-                    || rest
-                        .strip_prefix(package.name)
-                        .is_some_and(|after| after.starts_with('-'))
-            }) {
+            // The longest: `go-agility-1.0` is of `go-agility`, not of `go`.
+            let starts = |package: &&release::Package| {
+                rest.strip_prefix(package.name)
+                    .is_some_and(|after| after.is_empty() || after.starts_with('-'))
+            };
+            if let Some(package) = PACKAGES
+                .iter()
+                .filter(starts)
+                .max_by_key(|package| package.name.len())
+            {
                 return Err(format!(
                     "`{name}`: the release of one package is `release/{0}-X.Y.Z`, the version \
                      as three numbers (`release/{0}-0.2.0`); a release of several packages takes \

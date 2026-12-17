@@ -1,11 +1,13 @@
 // The package against the fake server, as the C tests of kmipkit-agility-ffi do.
 
+#include <algorithm>
 #include <atomic>
 #include <barrier>
 #include <chrono>
 #include <cstddef>
 #include <mutex>
 #include <thread>
+#include <tuple>
 
 #include "agility_harness.hpp"
 #include "detail/state.hpp"
@@ -401,6 +403,9 @@ void the_options_of_a_central_server_arrive() {
 void what_cannot_cross_is_refused() {
     const Folder folder;
     const auto refused = [](auto&& body) { return fails(Status::InvalidArgument, body); };
+    // A library of another ABI.
+    const auto other = fails(Status::Internal, [] { detail::check_abi(99); });
+    KMIP_CHECK(contains(other.what(), "has ABI 99, and this program was built for ABI 1"));
     // A zero byte, which C would cut the text short at.
     refused([] { (void)Policy::from_yaml(kPolicy + std::string("\0# more", 7)); });
     refused([&] { deprecate(folder.string(), std::string_view("payments\0-staging", 17)); });
@@ -812,6 +817,254 @@ void a_profile_is_loaded_into_the_agility_library() {
     fails(Status::InvalidArgument, [] { load_profile_text("format: 1\nnothing: here\n"); });
 }
 
+void a_mistake_says_its_whole_place() {
+    const auto invalid = fails(Status::InvalidPolicy, [] {
+        (void)Policy::from_yaml(
+            "format: 1\nname: x\nserial: 1\nrules:\n  - rule: y\n    field: Nothing\n    deny: [1]\n");
+    });
+    KMIP_CHECK_EQ(invalid.line(), 6u);
+    KMIP_CHECK_EQ(invalid.column(), 12u);
+    KMIP_CHECK_EQ(invalid.key(), "rules[0].field");
+    KMIP_CHECK(contains(invalid.what(), "Nothing"));
+    const auto missing =
+        fails(Status::Io, [] { (void)Policy::from_file("/nonexistent/kmipkit.yaml"); });
+    KMIP_CHECK(missing.line() == 0 && missing.column() == 0 && missing.key().empty());
+}
+
+constexpr const char* kEach = R"(format: 1
+name: each
+rules:
+  - {rule: warns, field: Cryptographic Length, warn: 256}
+  - {rule: fills, field: Object Group, fill: payments}
+)";
+
+/// Every text in `item`, at any depth.
+void texts(const Item& item, std::vector<std::string>& found) {
+    if (const auto text = item.as_text()) {
+        found.emplace_back(*text);
+    } else if (item.type() == ItemType::Structure) {
+        for (const Item& child : item.children()) {
+            texts(child, found);
+        }
+    }
+}
+
+void each_place_of_the_mark_and_each_finding() {
+    Guard guard(Policy::from_yaml(kEach), Mode::Enforce);
+    std::vector<std::string> written;
+    auto client = Client::connect(options(0, [&](Item message) {
+        const Verdict verdict = guard.decide(message);
+        written.clear();
+        if (verdict.message() != nullptr) {
+            texts(*verdict.message(), written);
+        }
+        return verdict;
+    }));
+    Told<Finding> told;
+    guard.on_finding(told.listener());
+    using Places = std::vector<std::string_view>;
+    for (const auto& [tag, others] : {
+             std::pair{PolicyTag::ApplicationSpecificInformation, Places{Guard::kTagNamespace}},
+             std::pair{PolicyTag::VendorAttribute, Places{Guard::kTagVendor, Guard::kTagAttribute}},
+             std::pair{PolicyTag::Description, Places{}},
+         }) {
+        guard.set_tag(tag);
+        KMIP_CHECK(guard.tag() == tag);
+        (void)client.send(aes(256));
+        // The field filled in, the mark, and where it is.
+        KMIP_CHECK_EQ(written.size(), 2 + others.size());
+        KMIP_CHECK_EQ(std::count(written.begin(), written.end(), "payments"), 1);
+        KMIP_CHECK_EQ(
+            std::count_if(written.begin(), written.end(), [](const auto& text) {
+                return contains(text, "\"name\":\"each\"");
+            }),
+            1);
+        for (const std::string_view other : others) {
+            KMIP_CHECK_EQ(std::count(written.begin(), written.end(), other), 1);
+        }
+    }
+    const auto findings = told.all();
+    KMIP_CHECK_EQ(findings.size(), 6u);
+    KMIP_CHECK(findings[0].kind == Finding::Kind::Filled && findings[0].rule == "fills");
+    KMIP_CHECK(findings[1].kind == Finding::Kind::Warned && findings[1].rule == "warns");
+    KMIP_CHECK_EQ(findings[1].message, "Cryptographic Length 256 is discouraged");
+
+    // Off: sent as written, and nothing is told.
+    guard.set_mode(Mode::Off);
+    KMIP_CHECK(guard.mode() == Mode::Off);
+    (void)client.send(aes(256));
+    KMIP_CHECK(written.empty() && told.all().size() == 6);
+    KMIP_CHECK_EQ(to_string(Mode::Off), "OFF");
+    KMIP_CHECK_EQ(to_string(Mode::Warn), "WARN");
+    KMIP_CHECK_EQ(to_string(Mode::Enforce), "ENFORCE");
+    KMIP_CHECK_EQ(to_string(static_cast<Mode>(99)), "OTHER");
+}
+
+void the_request_of_each_kind_of_key() {
+    const Guard guard(
+        Policy::from_yaml(R"(format: 1
+name: kinds
+recipes:
+  pair:
+    object_type: Key Pair
+    attributes: {Cryptographic Algorithm: RSA, Cryptographic Length: 3072}
+    private_key_attributes: {Cryptographic Usage Mask: Sign}
+    public_key_attributes: {Cryptographic Usage Mask: Verify}
+  secret:
+    object_type: Secret Data
+    attributes: {Cryptographic Length: 256}
+  rotates:
+    object_type: Symmetric Key
+    attributes: {Cryptographic Algorithm: AES, Rotate Automatic: true}
+)"),
+        Mode::Enforce);
+    const auto asked = guard.key_request("pair", "signer", Version::V2_1);
+    const auto& pair = std::get<CreateKeyPairRequest>(asked);
+    const auto& own = pair.private_key_attributes.value();
+    const auto& shared = pair.public_key_attributes.value();
+    KMIP_CHECK_EQ(own.name().value(), "signer");
+    KMIP_CHECK_EQ(shared.name().value(), "signer" + std::string(Guard::kPublicSuffix));
+    KMIP_CHECK(own.get(Tag::CryptographicUsageMask)->as_integer() == 1);
+    KMIP_CHECK(shared.get(Tag::CryptographicUsageMask)->as_integer() == 2);
+    const auto secret = guard.key_request("secret", "token", Version::V2_1);
+    KMIP_CHECK(std::get<CreateRequest>(secret).object_type == spec::ObjectType::SecretData);
+    // Rotate Automatic is not in KMIP 2.0.
+    const auto not_there = fails(Status::InvalidRequest, [&] {
+        (void)guard.key_request("rotates", "k", Version::V2_0);
+    });
+    KMIP_CHECK(contains(not_there.what(), "Rotate Automatic"));
+}
+
+void a_policy_kept_in_a_kms() {
+    const std::string name = "kept-in-the-kms";
+    const std::string text = replaced(version(5, "DES"), "payments", name);
+    auto client = Client::connect(options(0, {}));
+    RegisterRequest keep{};
+    keep.object_type = spec::ObjectType::OpaqueObject;
+    keep.attributes.name(name);
+    keep.object = Item::structure(
+        Tag::OpaqueObject,
+        {Item::enumeration(Tag::OpaqueDataType, 0x80000001u),
+         Item::bytes(Tag::OpaqueDataValue, std::vector<std::uint8_t>(text.begin(), text.end()))});
+    (void)client.send(keep);
+    Connection kms = connection(server().port);
+    kms.version = Version::V2_1;
+    kms.timeout = 10s;
+    const Store store(Source::kmip(kms, {name}));
+    const Guard guard = store.guard(Mode::Enforce);
+    KMIP_CHECK_EQ(guard.policies().at(0).name(), name);
+    KMIP_CHECK_EQ(serial(guard), 5u);
+}
+
+void each_change_of_a_folder_and_what_a_floor_refuses() {
+    const Folder folder;
+    put(folder.string(), version(1, "DES"));
+    const Store store(
+        Source::folder(folder.string()),
+        {
+            .floor = Policy::from_yaml(
+                "format: 1\nname: floor\nrules:\n"
+                "  - {rule: no-rc4, field: Cryptographic Algorithm, deny: RC4}\n"),
+            .when_unavailable = StoreOptions::Unavailable::Refuse,
+        });
+    Guard guard = store.guard(Mode::Enforce);
+    Told<Finding> told;
+    guard.on_finding(told.listener());
+    auto client = Client::connect(options(0, guard.hook()));
+    const auto refreshed = [&](Change::Kind kind, std::string_view says) {
+        const auto changes = store.refresh();
+        KMIP_CHECK_EQ(changes.size(), 1u);
+        KMIP_CHECK(changes[0].kind == kind);
+        KMIP_CHECK(contains(changes[0].message, says));
+    };
+
+    put(folder.string(),
+        "format: 1\nname: payments\nserial: 2\nrecipes:\n  old:\n    object_type: Symmetric Key\n"
+        "    attributes: {Cryptographic Algorithm: RC4}\n");
+    refreshed(Change::Kind::Invalid, "floor/no-rc4");
+    put(folder.string(), "format: 1\nname: payments\nserial: 3\ndeprecated: true\n");
+    refreshed(Change::Kind::Deprecated, "");
+    KMIP_CHECK(store.policies().at(0).policy.deprecated());
+    put(folder.string(), version(4, "DES"));
+    refreshed(Change::Kind::Applied, "");
+
+    // Without its policy, the guard refuses every request.
+    std::filesystem::remove(folder.in("payments.yaml"));
+    refreshed(Change::Kind::Unavailable, "refuse every request");
+    const auto refused = kmipkit::test::error_of<RefusedError>(
+        [&] { (void)client.send(aes(256)); }, ErrorKind::Refused);
+    KMIP_CHECK(contains(refused.what(), "the policies cannot be had"));
+    KMIP_CHECK_EQ(told.all().size(), 1u);
+    KMIP_CHECK(told.all().at(0).kind == Finding::Kind::Unavailable);
+    put(folder.string(), version(4, "DES"));
+    refreshed(Change::Kind::Available, "");
+    (void)client.send(aes(256));
+}
+
+void signed_policies_of_a_central_server() {
+    const Folder folder;
+    const std::string policies = folder.in("policies");
+    std::filesystem::create_directory(policies);
+    const std::optional<SigningKey> signing = SigningKey::from_pem(kPrivate);
+    const std::vector<TrustedKey> trusted{TrustedKey::from_pem(kPublic)};
+    const std::string clients = folder.in("who.yaml");
+    const auto give = [&](const std::string& names) {
+        write(clients, "format: 1\nclients:\n  - cn: client\n    policies: [" + names + "]\n");
+    };
+    put(policies, signing->sign(version(1, "DES")));
+    write(policies + "/other.yaml", signing->sign("format: 1\nname: other\n"));
+    write(policies + "/unsigned.yaml", "format: 1\nname: unsigned\n");
+    give("other, payments");
+    const auto mistakes = validate(policies, clients, trusted);
+    KMIP_CHECK_EQ(mistakes.size(), 1u);
+    KMIP_CHECK(contains(mistakes[0], "unsigned.yaml"));
+
+    auto central = CentralServer::start({
+        .folder = policies,
+        .certificate_file = file("server.pem"),
+        .key_file = file("server.key"),
+        .ca_file = file("ca.pem"),
+        .address = "127.0.0.1:0",
+        .every = 1h,
+        .signed_by = trusted,
+        .clients_file = clients,
+        .state_folder = folder.in("state"),
+    });
+    KMIP_CHECK(contains(central.status(), "unsigned.yaml"));
+    for (const auto& [signed_by, kind, left] :
+         {std::tuple{std::vector<TrustedKey>{}, Change::Kind::Withdrawn, 1u},
+          std::tuple{trusted, Change::Kind::Kept, 2u}}) {
+        give("other, payments");
+        (void)central.refresh();
+        Told<Change> told;
+        Store store(Source::central(connection(central.port())), {.signed_by = signed_by});
+        const Guard guard = store.guard(Mode::Enforce);
+        KMIP_CHECK_EQ(guard.policies().size(), 2u);
+        store.on_change(told.listener());
+        give("payments");
+        (void)central.refresh();
+        (void)store.refresh(); // Told by the server, or read now: once either way.
+        KMIP_CHECK_EQ(told.all().at(0).policy, "other");
+        KMIP_CHECK(told.all().at(0).kind == kind);
+        KMIP_CHECK_EQ(guard.policies().size(), std::size_t{left});
+    }
+
+    // A signed file is written again with its key, not without.
+    fails(Status::Failed, [&] { deprecate(policies, "payments"); });
+    deprecate(policies, "payments", signing);
+    KMIP_CHECK_EQ(central.refresh(), std::vector<std::string>{"payments"});
+    restore(policies, "payments", signing);
+    KMIP_CHECK_EQ(central.refresh(), std::vector<std::string>{"payments"});
+
+    // The state knows a later serial than the file.
+    central.close();
+    std::filesystem::remove(policies + "/unsigned.yaml");
+    put(policies, signing->sign(version(1, "DES")));
+    const auto older = validate(policies, clients, trusted, folder.in("state"));
+    KMIP_CHECK_EQ(older.size(), 1u);
+    KMIP_CHECK(contains(older[0], "serial 1 is not above 3"));
+}
+
 } // namespace
 
 int main() {
@@ -848,5 +1101,13 @@ int main() {
          {"a_store_moved_by_its_first_change_gives_its_guard",
           a_store_moved_by_its_first_change_gives_its_guard},
          {"a_profile_is_loaded_into_the_agility_library",
-          a_profile_is_loaded_into_the_agility_library}});
+          a_profile_is_loaded_into_the_agility_library},
+         {"a_mistake_says_its_whole_place", a_mistake_says_its_whole_place},
+         {"each_place_of_the_mark_and_each_finding",
+          each_place_of_the_mark_and_each_finding},
+         {"the_request_of_each_kind_of_key", the_request_of_each_kind_of_key},
+         {"a_policy_kept_in_a_kms", a_policy_kept_in_a_kms},
+         {"each_change_of_a_folder_and_what_a_floor_refuses",
+          each_change_of_a_folder_and_what_a_floor_refuses},
+         {"signed_policies_of_a_central_server", signed_policies_of_a_central_server}});
 }

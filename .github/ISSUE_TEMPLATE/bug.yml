@@ -23,6 +23,7 @@ body:
         - Python
         - Go
         - The profile probe (kmipkit-probe)
+        - Crypto-agility (kmipkit-agility, in any language)
         - A verification battery (verifications/)
         - The documentation
     validations:

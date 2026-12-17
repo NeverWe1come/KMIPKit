@@ -689,4 +689,260 @@ public sealed class AgilityTest
             Assert.Throws<ArgumentException>(() => Encrypted.Of(new EncryptResponse(id, new byte[1], null, null, null)));
         }
     }
+
+    [Fact]
+    public void AMistakeSaysItsWholePlace()
+    {
+        AgilityException invalid = Fails(AgilityStatus.InvalidPolicy, () => Policy.FromYaml(
+            "format: 1\nname: x\nserial: 1\nrules:\n  - rule: y\n    field: Nothing\n    deny: [1]\n"));
+        Assert.Equal((6L, 12L, "rules[0].field"), (invalid.Line, invalid.Column, invalid.Key));
+        Assert.Contains("Nothing", invalid.Message);
+        AgilityException missing = Fails(AgilityStatus.Io, () => Policy.FromFile("/nonexistent/kmipkit.yaml"));
+        Assert.Equal((0L, 0L, ""), (missing.Line, missing.Column, missing.Key));
+    }
+
+    [Fact]
+    public void EachPlaceOfTheMarkAndEachFinding()
+    {
+        var findings = new ConcurrentQueue<Finding>();
+        string written = "";
+        using Policy policy = Policy.FromYaml("""
+            format: 1
+            name: each
+            rules:
+              - {rule: warns, field: Cryptographic Length, warn: 256}
+              - {rule: fills, field: Object Group, fill: payments}
+            """);
+        using var guard = new Guard(policy, Mode.Enforce);
+        using Client client = Client.Connect(TestServer.Get().Options().WithRequestHook(message =>
+        {
+            Verdict verdict = guard.Decide(message);
+            written = verdict.Message?.ToString() ?? "";
+            return verdict;
+        }));
+        guard.OnFinding(findings.Enqueue);
+        foreach (PolicyTag tag in new[]
+        {
+            PolicyTag.ApplicationSpecificInformation, PolicyTag.VendorAttribute, PolicyTag.Description,
+        })
+        {
+            guard.Tag = tag;
+            Assert.Equal(tag, guard.Tag);
+            client.Send(Aes(256));
+            Assert.Contains("payments", written);
+            Assert.Contains("each", written);
+            Assert.Equal(tag == PolicyTag.ApplicationSpecificInformation, written.Contains(Guard.TagNamespace));
+            Assert.Equal(tag == PolicyTag.VendorAttribute, written.Contains(Guard.TagAttribute));
+        }
+        Finding[] told = [.. findings];
+        Assert.Equal(6, told.Length);
+        for (int index = 0; index < told.Length; index += 2)
+        {
+            Assert.Equal(("fills", FindingKind.Filled), (told[index].Rule, told[index].Kind));
+            Finding warned = told[index + 1];
+            Assert.Equal(
+                new Finding(
+                    "each", "warns", FindingKind.Warned, Operation.Create, "Cryptographic Length 256 is discouraged",
+                    warned.Enforced),
+                warned);
+        }
+
+        // Off: sent as written, and nothing is told.
+        guard.Mode = Mode.Off;
+        Assert.Equal(Mode.Off, guard.Mode);
+        client.Send(Aes(256));
+        Assert.Equal(("", 6), (written, findings.Count));
+    }
+
+    [Fact]
+    public void TheRequestOfEachKindOfKey()
+    {
+        using Policy policy = Policy.FromYaml("""
+            format: 1
+            name: kinds
+            recipes:
+              pair:
+                object_type: Key Pair
+                attributes: {Cryptographic Algorithm: RSA, Cryptographic Length: 3072}
+                private_key_attributes: {Cryptographic Usage Mask: Sign}
+                public_key_attributes: {Cryptographic Usage Mask: Verify}
+              secret:
+                object_type: Secret Data
+                attributes: {Cryptographic Length: 256}
+              rotates:
+                object_type: Symmetric Key
+                attributes: {Cryptographic Algorithm: AES, Rotate Automatic: true}
+            """);
+        using var guard = new Guard(policy, Mode.Enforce);
+        CreateKeyPairRequest pair =
+            Assert.IsType<KeyRequest.Pair>(guard.KeyRequest("pair", "signer", KmipVersion.V2_1)).CreateKeyPair;
+        Assert.Equal("signer", pair.PrivateKeyAttributes!.Name());
+        Assert.Equal("signer" + Guard.PublicSuffix, pair.PublicKeyAttributes!.Name());
+        Assert.Equal(1, pair.PrivateKeyAttributes.All(Tag.CryptographicUsageMask).Single().IntegerValue);
+        Assert.Equal(2, pair.PublicKeyAttributes.All(Tag.CryptographicUsageMask).Single().IntegerValue);
+        Assert.Equal(
+            ObjectType.SecretData,
+            Assert.IsType<KeyRequest.Key>(guard.KeyRequest("secret", "token", KmipVersion.V2_1)).Create.ObjectType);
+        // Rotate Automatic is not in KMIP 2.0.
+        AgilityException notThere =
+            Fails(AgilityStatus.InvalidRequest, () => guard.KeyRequest("rotates", "k", KmipVersion.V2_0));
+        Assert.Contains("Rotate Automatic", notThere.Message);
+    }
+
+    [Fact]
+    public void APolicyKeptInAKms()
+    {
+        const string Name = "kept-in-the-kms";
+        TestServer server = TestServer.Get();
+        using (Client client = Client.Connect(server.Options()))
+        {
+            client.Send(new RegisterRequest
+            {
+                ObjectType = ObjectType.OpaqueObject,
+                Attributes = new Attributes().AddName(Name),
+                Object = Item.Structure(
+                    Tag.OpaqueObject,
+                    Item.Enumeration(Tag.OpaqueDataType, 0x80000001),
+                    Item.Bytes(Tag.OpaqueDataValue, Ascii(Version(5, "DES").Replace("payments", Name)))),
+            });
+        }
+        var kms = new ServerConnection("localhost")
+        {
+            Port = (ushort)server.Port,
+            CaFile = server.File("ca.pem"),
+            CertificateFile = server.File("client.pem"),
+            KeyFile = server.File("client.key"),
+            Version = KmipVersion.V2_1,
+            Timeout = TimeSpan.FromSeconds(10),
+        };
+        Assert.Equal("localhost", kms.Host);
+        using var store = new Store(Source.Kmip(kms, [Name]));
+        using Guard guard = store.Guard(Mode.Enforce);
+        using Policy held = Assert.Single(guard.Policies());
+        Assert.Equal((Name, 5ul), (held.Name, held.Serial));
+    }
+
+    [Fact]
+    public void EachChangeOfAFolderAndWhatAFloorRefuses()
+    {
+        using var folder = new Folder();
+        Write(folder.Path, Version(1, "DES"));
+        using Policy floor = Policy.FromYaml(
+            "format: 1\nname: floor\nrules:\n  - {rule: no-rc4, field: Cryptographic Algorithm, deny: RC4}\n");
+        using var store = new Store(
+            Source.Folder(folder.Path), new StoreOptions { Floor = floor, WhenUnavailable = WhenUnavailable.Refuse });
+        using Guard guard = store.Guard(Mode.Enforce);
+        var found = new ConcurrentQueue<FindingKind>();
+        guard.OnFinding(finding => found.Enqueue(finding.Kind));
+        using Client client = Client.Connect(TestServer.Get().Options().WithRequestHook(guard.Hook));
+        void Refreshed(ChangeKind kind, string says)
+        {
+            Change change = Assert.Single(store.Refresh());
+            Assert.Equal(kind, change.Kind);
+            Assert.Contains(says, change.Message);
+        }
+
+        Write(folder.Path, "format: 1\nname: payments\nserial: 2\nrecipes:\n  old:\n    object_type: Symmetric Key\n"
+            + "    attributes: {Cryptographic Algorithm: RC4}\n");
+        Refreshed(ChangeKind.Invalid, "floor/no-rc4");
+        Write(folder.Path, "format: 1\nname: payments\nserial: 3\ndeprecated: true\n");
+        Refreshed(ChangeKind.Deprecated, "");
+        using (Policy deprecated = Assert.Single(store.Policies()).Policy)
+        {
+            Assert.True(deprecated.Deprecated);
+        }
+        Write(folder.Path, Version(4, "DES"));
+        Refreshed(ChangeKind.Applied, "");
+
+        // Without its policy, the guard refuses every request.
+        File.Delete(folder.At("payments.yaml"));
+        Refreshed(ChangeKind.Unavailable, "refuse every request");
+        Assert.Contains(
+            "the policies cannot be had", Assert.ThrowsAny<KmipException>(() => client.Send(Aes(256))).Message);
+        Assert.Equal([FindingKind.Unavailable], found);
+        Write(folder.Path, Version(4, "DES"));
+        Refreshed(ChangeKind.Available, "");
+        client.Send(Aes(256));
+    }
+
+    [Fact]
+    public void SignedPoliciesOfACentralServer()
+    {
+        TestServer server = TestServer.Get();
+        using var pair = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using SigningKey signing = SigningKey.FromPem(Ascii(pair.ExportPkcs8PrivateKeyPem()));
+        using TrustedKey trusted = TrustedKey.FromPem(Ascii(pair.ExportSubjectPublicKeyInfoPem()));
+        using var folder = new Folder();
+        string policies = Directory.CreateDirectory(folder.At("policies")).FullName;
+        string clients = folder.At("who.yaml");
+        void Give(string names) => File.WriteAllText(
+            clients, $"format: 1\nclients:\n  - cn: client\n    policies: [{names}]\n");
+        Write(policies, signing.Sign(Version(1, "DES")));
+        File.WriteAllText(Path.Combine(policies, "other.yaml"), signing.Sign("format: 1\nname: other\n"));
+        File.WriteAllText(Path.Combine(policies, "unsigned.yaml"), "format: 1\nname: unsigned\n");
+        Give("other, payments");
+        Assert.Contains("unsigned.yaml", Assert.Single(Admin.Validate(policies, clients, [trusted])));
+
+        using (CentralServer central = CentralServer.Start(
+            new CentralOptions(policies, server.File("server.pem"), server.File("server.key"), server.File("ca.pem"))
+            {
+                Address = "127.0.0.1:0",
+                Every = TimeSpan.FromHours(1),
+                SignedBy = [trusted],
+                Clients = clients,
+                State = folder.At("state"),
+            }))
+        {
+            Assert.Contains("unsigned.yaml", central.Status());
+            foreach (bool signed in new[] { false, true })
+            {
+                Give("other, payments");
+                central.Refresh();
+                var told = new ConcurrentQueue<Change>();
+                using var store = new Store(
+                    Source.Central(server.Connection(central.Port)), new StoreOptions { SignedBy = signed ? [trusted] : [] });
+                using Guard guard = store.Guard(Mode.Enforce);
+                store.OnChange(told.Enqueue);
+                Give("payments");
+                central.Refresh();
+                store.Refresh(); // Told by the server, or read now: once either way.
+                Assert.True(told.TryPeek(out Change? change));
+                Assert.Equal(("other", signed ? ChangeKind.Kept : ChangeKind.Withdrawn), (change.Policy, change.Kind));
+                IReadOnlyList<Policy> held = guard.Policies();
+                Assert.Equal(signed ? 2 : 1, held.Count);
+                foreach (Policy policy in held)
+                {
+                    policy.Dispose();
+                }
+            }
+
+            // A signed file is written again with its key, not without.
+            Fails(AgilityStatus.Failed, () => Admin.Deprecate(policies, "payments"));
+            Admin.Deprecate(policies, "payments", signing);
+            Assert.Equal(["payments"], central.Refresh());
+            Admin.Restore(policies, "payments", signing);
+            Assert.Equal(["payments"], central.Refresh());
+        }
+
+        // The state knows a later serial than the file.
+        File.Delete(Path.Combine(policies, "unsigned.yaml"));
+        Write(policies, signing.Sign(Version(1, "DES")));
+        Assert.Contains(
+            "serial 1 is not above 3", Assert.Single(Admin.Validate(policies, clients, [trusted], folder.At("state"))));
+    }
+
+    /// <summary>What holds bytes is compared by them, and hashed alike.</summary>
+    [Fact]
+    public void WhatHoldsBytesIsComparedByThem()
+    {
+        var one = new KeySignature("k", [1]);
+        Assert.Equal(one, new KeySignature("k", [1]));
+        Assert.Equal(one.GetHashCode(), new KeySignature("k", [1]).GetHashCode());
+        Assert.NotEqual(one, new KeySignature("k", [2]));
+        Assert.NotEqual(one, new KeySignature("other", [1]));
+        static Encrypted Made(byte last) => new("k", [1]) { AuthenticatedEncryptionTag = [last] };
+        Assert.Equal(Made(1), Made(1));
+        Assert.Equal(Made(1).GetHashCode(), Made(1).GetHashCode());
+        Assert.NotEqual(Made(1), Made(2));
+    }
 }

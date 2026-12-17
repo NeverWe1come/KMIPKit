@@ -49,6 +49,7 @@ from .operations import (
     clear_constraints,
     create_aes,
     expect_link,
+    gcm_random_iv,
     ids_line,
     only_id,
     quoted,
@@ -75,6 +76,7 @@ class Sealed:
         """A Decrypt of it with `identifier`."""
         return DecryptRequest(
             unique_identifier=identifier,
+            cryptographic_parameters=gcm_random_iv(),
             data=self.data,
             iv_counter_nonce=self.iv,
             authenticated_encryption_tag=self.tag,
@@ -92,12 +94,18 @@ def _sealed(s: Session, encrypted: EncryptResponse) -> Sealed | None:
     )
 
 
+def _encrypt(identifier: str) -> EncryptRequest:
+    return EncryptRequest(
+        unique_identifier=identifier, cryptographic_parameters=gcm_random_iv(), data=PLAINTEXT
+    )
+
+
 def _key_with_ciphertext(s: Session, bits: int) -> tuple[str, Sealed] | None:
     """An Active AES key and what it encrypted."""
     identifier = kit.active_aes(s, bits, CIPHER_USAGE)
     if identifier is None:
         return None
-    encrypted = s.go("Encrypt", EncryptRequest(unique_identifier=identifier, data=PLAINTEXT))
+    encrypted = s.go("Encrypt", _encrypt(identifier))
     if encrypted is None:
         return None
     sealed = _sealed(s, encrypted)
@@ -311,7 +319,11 @@ def _ephemeral_batch(s: Session, argument: Any) -> bool:
     batch = Batch()
     decrypted = batch.add(ciphertext.decrypt(old))
     encrypted = batch.add(
-        EncryptRequest(unique_identifier=new, data=DataSource.output_of(Data.DECRYPT))
+        EncryptRequest(
+            unique_identifier=new,
+            cryptographic_parameters=gcm_random_iv(),
+            data=DataSource.output_of(Data.DECRYPT),
+        )
     )
     batch.ephemeral(decrypted)
     client = s.client()
@@ -630,7 +642,7 @@ def _protect_stop_date(s: Session, argument: Any) -> bool:
     s.track(identifier)
     if not kit.activate(s, identifier):
         return False
-    encrypt = EncryptRequest(unique_identifier=identifier, data=PLAINTEXT)
+    encrypt = _encrypt(identifier)
     if s.go("Encrypt before the date", encrypt) is None:
         return False
     # The margins allow the clocks of the two sides to differ by a second or

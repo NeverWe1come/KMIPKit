@@ -45,6 +45,7 @@ from kmipkit.constants import (
     EnumerationNames,
     ExtensionNames,
     MaskNames,
+    ResultReason,
     RevocationReasonCode,
     State,
     Status,
@@ -361,6 +362,20 @@ class Record:
 # ---- The session ------------------------------------------------------------
 
 
+def _destroy(client: Client, identifier: str) -> None:
+    """Destroy; an archived object is not destroyed until it is recovered."""
+    try:
+        client.destroy(unique_identifier=identifier)
+    except KmipError as error:
+        if error.kind != Status.SERVER:
+            raise
+        try:
+            client.recover(unique_identifier=identifier)
+        except KmipError:
+            raise error from None
+        client.destroy(unique_identifier=identifier)
+
+
 def _exists(client: Client, identifier: str) -> bool:
     """Whether the server still has an object it did not destroy: it answers
     for it with a State other than the destroyed ones."""
@@ -644,12 +659,15 @@ class Session:
             except KmipError:
                 pass
             try:
-                client.destroy(unique_identifier=identifier)
+                _destroy(client, identifier)
             except KmipError as error:
                 if error.kind == Status.SERVER:
                     # Destroyed already, with its key pair or by the check, or
-                    # refused and still there.
-                    if _exists(client, identifier):
+                    # refused and still there. Some servers still answer for
+                    # the record of what they destroyed.
+                    if error.result_reason != ResultReason.ITEM_NOT_FOUND and _exists(
+                        client, identifier
+                    ):
                         self.left_behind.append(identifier)
                 else:
                     # Nor were the ones before it destroyed.

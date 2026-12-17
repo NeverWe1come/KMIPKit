@@ -83,6 +83,13 @@ public static class Operations
 
     internal static Item Gcm() => Kit.Mode(CryptographicAlgorithm.Aes, BlockCipherMode.Gcm, 0);
 
+    /// <summary>
+    /// AES-GCM with an IV the server chooses: some servers refuse to choose the
+    /// parameters, or the IV, without being asked.
+    /// </summary>
+    internal static Item GcmRandomIv() => new Kit.Parameters().Mode(BlockCipherMode.Gcm)
+        .Algorithm(CryptographicAlgorithm.Aes).RandomIv(true).ToItem();
+
     internal static string CreateAes(Session s, int bits, string? name, Item? extra)
     {
         KmipAttributes attributes = new KmipAttributes()

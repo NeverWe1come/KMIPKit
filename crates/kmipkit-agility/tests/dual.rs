@@ -10,8 +10,8 @@ use kmipkit::protocol::attributes::{
 };
 use kmipkit::protocol::operations::DeleteAttributeRequest;
 use kmipkit::spec::{
-    CryptographicAlgorithm, DigitalSignatureAlgorithm, HashingAlgorithm, LinkType, MaskGenerator,
-    Operation, PaddingMethod, RevocationReasonCode, Tag,
+    CryptographicAlgorithm, DigitalSignatureAlgorithm, Enumeration as _, HashingAlgorithm,
+    LinkType, MaskGenerator, Operation, PaddingMethod, RevocationReasonCode, Tag,
 };
 use kmipkit::ttlv::{Ttlv, Value};
 use kmipkit::{Client, Error, Version};
@@ -924,4 +924,46 @@ fn a_signature_is_not_verified_by_a_name() {
     let error = guard.verify_dual(&mut client, DATA, &[named, other], options);
     assert!(matches!(error, Err(KeyError::Client(_))), "{error:?}");
     assert!(sent(&shared).is_empty());
+}
+
+#[test]
+fn the_parameters_given_are_those_sent() {
+    let (mut client, shared, guard, _) = signed(Version::V2_1);
+    let [rsa, ed] = both();
+    let rsa = rsa.parameters(hash(HashingAlgorithm::Sha512));
+    let made = guard.sign_dual(&mut client, &[rsa, ed], DATA).unwrap();
+    let wanted = Some(hash(HashingAlgorithm::Sha512));
+    assert_eq!(made[0].cryptographic_parameters, wanted);
+    let sent_with = |operation: Operation| {
+        let server = shared.0.lock().unwrap();
+        let items = server.received.iter().flat_map(|m| &m.batch_items);
+        items
+            .filter(|item| item.operation == operation)
+            .map(|item| {
+                let sha512 = HashingAlgorithm::Sha512.value();
+                item.payload.iter().any(|field| {
+                    field.tag == Tag::CryptographicParameters
+                        && matches!(&field.value, Value::Structure(inside)
+                            if inside.iter().any(|one| one.value == Value::Enumeration(sha512)))
+                })
+            })
+            .filter(|with| *with)
+            .count()
+    };
+    assert!(sent_with(Operation::Sign) >= 1);
+
+    // A signature kept as its parts, with what it was made with.
+    let kept = made.clone().map(|one| {
+        let again = KeySignature::new(one.public_key.clone(), one.signature.clone());
+        match one.cryptographic_parameters {
+            Some(parameters) => again.parameters(parameters),
+            None => again,
+        }
+    });
+    assert_eq!(kept, made);
+    let before = sent_with(Operation::SignatureVerify);
+    let options = VerifyOptions::default();
+    let checks = guard.verify_dual(&mut client, DATA, &kept, options);
+    assert_eq!(checks.unwrap(), [Valid, Valid]);
+    assert!(sent_with(Operation::SignatureVerify) > before);
 }

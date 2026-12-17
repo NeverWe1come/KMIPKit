@@ -589,3 +589,15 @@ fn an_iv_used_twice_is_an_error() {
         );
     }
 }
+
+#[test]
+fn what_a_program_kept_apart_is_put_together_again() {
+    let (mut client, _, _, data) = encrypted(Version::V2_1);
+    let kept = Encrypted::new(data.unique_identifier.clone(), data.data.clone())
+        .iv(data.iv_counter_nonce.clone().unwrap())
+        .tag(data.authenticated_encryption_tag.clone().unwrap())
+        .additional_data(*b"row 7")
+        .parameters(gcm());
+    assert_eq!(kept, data);
+    assert_eq!(open(&mut client, &kept), PLAIN);
+}

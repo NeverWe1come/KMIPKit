@@ -20,6 +20,10 @@ template <typename Enum>
 }
 /// The parameters of AES in GCM.
 [[nodiscard]] Item gcm();
+
+/// AES-GCM with an IV the server chooses: some servers refuse to choose the parameters, or the
+/// IV, without being asked.
+[[nodiscard]] Item gcm_random_iv();
 /// Create: an AES key that Encrypts and Decrypts, with `name` (empty: none) and one more
 /// attribute (empty: none). The attributes go in the order the Rust verifier sends them.
 std::string create_aes(

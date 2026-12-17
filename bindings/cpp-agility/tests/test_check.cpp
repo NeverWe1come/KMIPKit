@@ -4,6 +4,7 @@
 #include <chrono>
 #include <optional>
 #include <thread>
+#include <tuple>
 
 #include "agility_harness.hpp"
 #include "detail/read.hpp"
@@ -149,11 +150,46 @@ void what_a_newer_library_answers_is_not_lost() {
     fails(Status::Internal, [] { (void)detail::answers_of(Json::read("[{\"cn\":1}]")); });
 }
 
+/// The words are those of `crates/kmipkit-agility/src/check.rs`.
+void every_word_of_the_library_is_known() {
+    using State = CheckOutcome::State;
+    for (const auto& [word, state, name] :
+         {std::tuple{"checked", State::Checked, "CHECKED"},
+          std::tuple{"no connections", State::NoConnections, "NO_CONNECTIONS"},
+          std::tuple{"invalid", State::Invalid, "INVALID"},
+          std::tuple{"unsupported", State::Unsupported, "UNSUPPORTED"},
+          std::tuple{"not connected", State::NotConnected, "NOT_CONNECTED"},
+          std::tuple{"no answer", State::NoAnswer, "NO_ANSWER"},
+          std::tuple{"failed", State::Failed, "FAILED"}, std::tuple{"new", State::Other, "OTHER"}}) {
+        const auto answers = detail::answers_of(Json::read(
+            std::string(R"([{"cn":"a","connection":null,"trouble":true,"outcome":{"state":")") +
+            word + R"(","why":"w"}}])"));
+        KMIP_CHECK(answers.at(0).outcome == (CheckOutcome{state, {}, "w"}));
+        KMIP_CHECK_EQ(to_string(state), name);
+    }
+    const KmsReport report = detail::report_of(Json::read(R"(
+        {"vendor": "v", "server": "s", "product": "p", "server_version": "1", "kmip": "3.0",
+         "measured": {"product": "m", "version": "2"}, "recipes": [
+           {"recipe": "a", "can": "yes", "why": "w"}, {"recipe": "b", "can": "no", "why": "w"},
+           {"recipe": "c", "can": "unknown", "why": "w"}]})"));
+    KMIP_CHECK(
+        report ==
+        (KmsReport{
+            "v", "s", "p", "1", Version::V3_0, MeasuredOn{"m", "2"},
+            {{"a", Capability::Yes, "w"},
+             {"b", Capability::No, "w"},
+             {"c", Capability::Unknown, "w"}}}));
+    KMIP_CHECK_EQ(to_string(Capability::Yes), "YES");
+    KMIP_CHECK_EQ(to_string(Capability::No), "NO");
+    KMIP_CHECK_EQ(to_string(Capability::Unknown), "UNKNOWN");
+}
+
 } // namespace
 
 int main() {
     return kmipkit::test::run_suite(
         "check",
         {{"whether_a_kms_can_make_the_keys", whether_a_kms_can_make_the_keys},
-         {"what_a_newer_library_answers_is_not_lost", what_a_newer_library_answers_is_not_lost}});
+         {"what_a_newer_library_answers_is_not_lost", what_a_newer_library_answers_is_not_lost},
+         {"every_word_of_the_library_is_known", every_word_of_the_library_is_known}});
 }

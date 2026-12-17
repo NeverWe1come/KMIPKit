@@ -56,6 +56,15 @@ void fail(Status status, const std::string& message) {
     throw AgilityError(std::move(fields));
 }
 
+void check_abi(std::uint32_t found) {
+    if (found != KMIP_AGILITY_ABI_VERSION) {
+        fail(Status::Internal,
+             "kmipkit_agility_c has ABI " + std::to_string(found) + ", and this program was built for ABI " +
+                 std::to_string(KMIP_AGILITY_ABI_VERSION) +
+                 ": install a matching kmipkit_agility_c, or build the program again against its headers");
+    }
+}
+
 std::string c_text(std::string_view value) {
     if (value.find('\0') != std::string_view::npos) {
         fail(Status::InvalidArgument, "a text has a zero byte");

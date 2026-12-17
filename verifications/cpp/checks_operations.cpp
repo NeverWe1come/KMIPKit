@@ -61,6 +61,14 @@ Item gcm() {
     return kit::mode(CryptographicAlgorithm::AES, BlockCipherMode::GCM);
 }
 
+Item gcm_random_iv() {
+    return CryptographicParameters{
+        .block_cipher_mode = BlockCipherMode::GCM,
+        .cryptographic_algorithm = CryptographicAlgorithm::AES,
+        .random_iv = true}
+        .to_item();
+}
+
 std::string create_aes(Session& s, std::int32_t bits, const std::string& name, const Item& extra) {
     auto attributes = Attributes{}
                           .cryptographic_algorithm(CryptographicAlgorithm::AES)

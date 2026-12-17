@@ -11,7 +11,11 @@ It is a package of its own, next to the core's jar
 ([`bindings/java`](../java/README.md)), which a program that does not use
 crypto-agility does not need. It runs on the C library of crypto-agility,
 `kmipkit_agility_c` ([`crates/kmipkit-agility-ffi`](../../crates/kmipkit-agility-ffi/README.md)),
-as the core's jar runs on `kmipkit_c`.
+as the core's jar runs on `kmipkit_c`. Both come as archives, one per
+platform, of the releases `c-vX.Y.Z` and `c-agility-vX.Y.Z`; the jar is on
+Maven Central ([how to use it](../../docs/java/agility.md#installing)).
+
+From a clone of the repository:
 
 ```sh
 cargo build -p kmipkit-ffi -p kmipkit-agility-ffi
@@ -33,5 +37,3 @@ key by its name, its rotation and the inventory) and
 key of another length, its data encrypted again, and two signatures). The tests run the package and
 the examples against the fake server of the core's tests, and check that
 the guide shows what the package has. Changes: [CHANGELOG.md](CHANGELOG.md).
-
-Not released yet: it comes from the repository.

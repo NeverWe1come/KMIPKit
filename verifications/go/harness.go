@@ -680,11 +680,19 @@ func (s *session) cleanUp() {
 		id := kmipkit.TextID(created[i])
 		// Only an active object needs revoking; the result does not matter.
 		_, _ = s.client.Revoke(ctx, &kmipkit.RevokeRequest{UniqueIdentifier: id, RevocationReason: reason})
-		_, err := s.client.Destroy(ctx, &kmipkit.DestroyRequest{UniqueIdentifier: id})
+		destroy := &kmipkit.DestroyRequest{UniqueIdentifier: id}
+		_, err := s.client.Destroy(ctx, destroy)
+		if err != nil && failure(err).Kind == kmipkit.StatusServer {
+			// An archived object is not destroyed until it is recovered.
+			if _, refused := s.client.Recover(ctx, &kmipkit.RecoverRequest{UniqueIdentifier: id}); refused == nil {
+				_, err = s.client.Destroy(ctx, destroy)
+			}
+		}
 		if err != nil && failure(err).Kind == kmipkit.StatusServer {
 			// Destroyed already, with its key pair or by the check, or
-			// refused and still there.
-			if exists(s.client, created[i]) {
+			// refused and still there. Some servers still answer for the
+			// record of what they destroyed.
+			if failure(err).ResultReason != kmipkit.ResultReasonItemNotFound && exists(s.client, created[i]) {
 				s.leftBehind = append(s.leftBehind, created[i])
 			}
 		} else if err != nil {

@@ -5,6 +5,10 @@ policy kept outside the program says how each kind of key is made and what
 cryptography is refused, so that a program can change algorithms without
 changing its code.
 
+```sh
+cargo add kmipkit kmipkit-agility
+```
+
 ```yaml
 format: 1
 name: payments

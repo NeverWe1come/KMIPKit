@@ -115,6 +115,13 @@ kmip_item *gcm(session *s)
     return kit_mode(s, KMIP_CRYPTOGRAPHIC_ALGORITHM_AES, KMIP_BLOCK_CIPHER_MODE_GCM, 0);
 }
 
+kmip_item *gcm_random_iv(session *s)
+{
+    kmip_item *parameters = gcm(s);
+    kmip_item_add(parameters, kmip_item_boolean(KMIP_TAG_RANDOM_IV, true));
+    return parameters;
+}
+
 bool create_aes(session *s, int32_t bits, const char *name, kmip_item *extra, const char **id)
 {
     kmip_attributes *attributes = keep_attributes(s);

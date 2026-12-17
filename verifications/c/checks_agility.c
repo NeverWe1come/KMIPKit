@@ -94,10 +94,11 @@ static bool sealed_of(session *s, const kmip_encrypt_response *encrypted, sealed
 }
 
 /* A Decrypt of it with `id`. */
-static kmip_decrypt_request decrypt_request(const sealed *ciphertext, const char *id)
+static kmip_decrypt_request decrypt_request(session *s, const sealed *ciphertext, const char *id)
 {
     kmip_decrypt_request request = KMIP_DECRYPT_REQUEST_INIT;
     request.unique_identifier.text = id;
+    request.cryptographic_parameters = gcm_random_iv(s);
     request.data = data_of(ciphertext->data);
     request.iv_counter_nonce = ciphertext->iv;
     request.authenticated_encryption_tag = ciphertext->tag;
@@ -112,6 +113,7 @@ static bool key_with_ciphertext(session *s, int32_t bits, const char **id, seale
     }
     kmip_encrypt_request request = KMIP_ENCRYPT_REQUEST_INIT;
     request.unique_identifier.text = *id;
+    request.cryptographic_parameters = gcm_random_iv(s);
     request.data = data_of(plaintext());
     kmip_encrypt_response encrypted = KMIP_ENCRYPT_RESPONSE_INIT;
     return GO(s, "Encrypt", kmip_encrypt, &request, &encrypted) &&
@@ -121,7 +123,7 @@ static bool key_with_ciphertext(session *s, int32_t bits, const char **id, seale
 static bool decrypt(session *s, const char *step, const char *id, const sealed *ciphertext,
                     kmip_bytes *opened)
 {
-    kmip_decrypt_request request = decrypt_request(ciphertext, id);
+    kmip_decrypt_request request = decrypt_request(s, ciphertext, id);
     kmip_decrypt_response decrypted = KMIP_DECRYPT_RESPONSE_INIT;
     if (!GO(s, step, kmip_decrypt, &request, &decrypted)) {
         return false;
@@ -375,9 +377,10 @@ static bool batch_re_encrypt(session *s, const void *argument)
     if (client == NULL) {
         return false;
     }
-    kmip_decrypt_request decrypt_old = decrypt_request(&ciphertext, old);
+    kmip_decrypt_request decrypt_old = decrypt_request(s, &ciphertext, old);
     kmip_encrypt_request encrypt_new = KMIP_ENCRYPT_REQUEST_INIT;
     encrypt_new.unique_identifier.text = new_id;
+    encrypt_new.cryptographic_parameters = gcm_random_iv(s);
     encrypt_new.data.kind = KMIP_DATA_OUTPUT_OF;
     encrypt_new.data.number = (int32_t)KMIP_DATA_DECRYPT;
 
@@ -743,6 +746,7 @@ static bool protect_stop_date(session *s, const void *argument)
     }
     kmip_encrypt_request request = KMIP_ENCRYPT_REQUEST_INIT;
     request.unique_identifier.text = id;
+    request.cryptographic_parameters = gcm_random_iv(s);
     request.data = data_of(plaintext());
     kmip_encrypt_response before = KMIP_ENCRYPT_RESPONSE_INIT;
     if (!GO(s, "Encrypt before the date", kmip_encrypt, &request, &before)) {

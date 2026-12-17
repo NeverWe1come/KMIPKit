@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -21,6 +22,7 @@ import io.github.kmipkit.Id;
 import io.github.kmipkit.Item;
 import io.github.kmipkit.KmipException;
 import io.github.kmipkit.KmipVersion;
+import io.github.kmipkit.RegisterRequest;
 import io.github.kmipkit.UnreadableAttributes;
 import io.github.kmipkit.Verdict;
 import io.github.kmipkit.spec.CryptographicAlgorithm;
@@ -109,6 +111,13 @@ class AgilityTest {
     }
 
     /** A check of a closed policy sends nothing; one of a policy closed meanwhile ends. */
+    @Test
+    void aLibraryOfAnotherAbiIsRefused() {
+        assertEquals(null, Native.abiProblem(Native.ABI));
+        assertTrue(Native.abiProblem(99).startsWith(
+            "the library kmipkit_agility_c has ABI 99, and this jar needs ABI 1: "));
+    }
+
     @Test
     void aPolicyIsHeldWhileItIsChecked() {
         Policy policy = Policy.fromYaml(POLICY);
@@ -798,5 +807,244 @@ class AgilityTest {
         Profiles.loadText(Files.readString(file));
         assertEquals(AgilityException.INVALID_ARGUMENT,
             assertThrows(AgilityException.class, () -> Profiles.loadText("format: 1\nnothing: here\n")).status());
+    }
+
+    @Test
+    void aMistakeSaysItsWholePlace() {
+        AgilityException invalid = assertThrows(AgilityException.class, () -> Policy.fromYaml(
+            "format: 1\nname: x\nserial: 1\nrules:\n  - rule: y\n    field: Nothing\n    deny: [1]\n"));
+        assertEquals(List.of(6L, 12L, "rules[0].field"), List.of(invalid.line(), invalid.column(), invalid.key()));
+        assertTrue(invalid.getMessage().contains("Nothing"), invalid.getMessage());
+        AgilityException missing = assertThrows(AgilityException.class,
+            () -> Policy.fromFile(Path.of("/nonexistent/kmipkit.yaml")));
+        assertEquals(List.of(0L, 0L, ""), List.of(missing.line(), missing.column(), missing.key()));
+    }
+
+    private static final String EACH = """
+        format: 1
+        name: each
+        rules:
+          - {rule: warns, field: Cryptographic Length, warn: 256}
+          - {rule: fills, field: Object Group, fill: payments}
+        """;
+
+    @Test
+    void eachPlaceOfTheMarkAndEachFinding() {
+        List<Finding> findings = Collections.synchronizedList(new ArrayList<>());
+        AtomicReference<String> written = new AtomicReference<>();
+        try (Policy policy = Policy.fromYaml(EACH);
+             Guard guard = Guard.of(policy, Mode.ENFORCE);
+             Client client = Client.connect(TestServer.get().options().requestHook(message -> {
+                 Verdict verdict = guard.decide(message);
+                 written.set(verdict instanceof Verdict.Fill fill ? fill.message().toString() : "");
+                 return verdict;
+             }))) {
+            guard.onFinding(findings::add);
+            for (PolicyTag tag : List.of(PolicyTag.APPLICATION_SPECIFIC_INFORMATION, PolicyTag.VENDOR_ATTRIBUTE,
+                    PolicyTag.DESCRIPTION)) {
+                guard.setTag(tag);
+                assertEquals(tag, guard.tag());
+                client.send(aes(256));
+                String text = written.get();
+                assertTrue(text.contains("payments") && text.contains("each"), text);
+                assertEquals(tag == PolicyTag.APPLICATION_SPECIFIC_INFORMATION, text.contains(Guard.TAG_NAMESPACE), text);
+                assertEquals(tag == PolicyTag.VENDOR_ATTRIBUTE, text.contains(Guard.TAG_ATTRIBUTE), text);
+            }
+            assertEquals(Collections.nCopies(3, List.of(Finding.Kind.FILLED, Finding.Kind.WARNED)).stream()
+                .flatMap(List::stream).toList(), findings.stream().map(Finding::kind).toList());
+            assertEquals(new Finding("each", "warns", Finding.Kind.WARNED, Operation.CREATE,
+                "Cryptographic Length 256 is discouraged", findings.get(1).enforced()), findings.get(1));
+            assertEquals("fills", findings.get(0).rule());
+
+            // Off: sent as written, and nothing is told.
+            guard.setMode(Mode.OFF);
+            assertEquals(Mode.OFF, guard.mode());
+            findings.clear();
+            client.send(aes(256));
+            assertEquals("", written.get());
+            assertEquals(List.of(), findings);
+        }
+    }
+
+    @Test
+    void theRequestOfEachKindOfKey() {
+        String recipes = """
+            format: 1
+            name: kinds
+            recipes:
+              pair:
+                object_type: Key Pair
+                attributes: {Cryptographic Algorithm: RSA, Cryptographic Length: 3072}
+                private_key_attributes: {Cryptographic Usage Mask: Sign}
+                public_key_attributes: {Cryptographic Usage Mask: Verify}
+              secret:
+                object_type: Secret Data
+                attributes: {Cryptographic Length: 256}
+              rotates:
+                object_type: Symmetric Key
+                attributes: {Cryptographic Algorithm: AES, Rotate Automatic: true}
+            """;
+        try (Policy policy = Policy.fromYaml(recipes); Guard guard = Guard.of(policy, Mode.ENFORCE)) {
+            var pair = assertInstanceOf(KeyRequest.Pair.class,
+                guard.keyRequest("pair", "signer", KmipVersion.V2_1)).createKeyPair();
+            Attributes own = pair.privateKeyAttributes();
+            Attributes shared = pair.publicKeyAttributes();
+            assertEquals(List.of("signer", "signer" + Guard.PUBLIC_SUFFIX), List.of(own.name(), shared.name()));
+            assertEquals(1, own.first(Tag.CRYPTOGRAPHIC_USAGE_MASK).integerValue());
+            assertEquals(2, shared.first(Tag.CRYPTOGRAPHIC_USAGE_MASK).integerValue());
+            assertEquals(ObjectType.SECRET_DATA, assertInstanceOf(KeyRequest.Key.class,
+                guard.keyRequest("secret", "token", KmipVersion.V2_1)).create().objectType());
+            // Rotate Automatic is not in KMIP 2.0.
+            AgilityException notThere = assertThrows(AgilityException.class,
+                () -> guard.keyRequest("rotates", "k", KmipVersion.V2_0));
+            assertEquals(AgilityException.INVALID_REQUEST, notThere.status());
+            assertTrue(notThere.getMessage().contains("Rotate Automatic"), notThere.getMessage());
+        }
+    }
+
+    @Test
+    void aPolicyKeptInAKms() {
+        TestServer server = TestServer.get();
+        String name = "kept-in-the-kms";
+        byte[] text = version(5, "DES").replace("payments", name).getBytes(StandardCharsets.UTF_8);
+        try (Client client = Client.connect(server.options())) {
+            client.send(new RegisterRequest().objectType(ObjectType.OPAQUE_OBJECT)
+                .attributes(new Attributes().addName(name))
+                .object(Item.structure(Tag.OPAQUE_OBJECT,
+                    Item.enumeration(Tag.OPAQUE_DATA_TYPE, 0x80000001), Item.bytes(Tag.OPAQUE_DATA_VALUE, text))));
+        }
+        Connection kms = server.connection(server.port).version(KmipVersion.V2_1).timeout(Duration.ofSeconds(10));
+        try (Store store = Store.of(Source.kmip(kms, List.of(name))); Guard guard = store.guard(Mode.ENFORCE)) {
+            List<Policy> held = guard.policies();
+            assertEquals(List.of(name), held.stream().map(Policy::name).toList());
+            held.forEach(Policy::close);
+            assertEquals(5, serial(guard));
+        }
+    }
+
+    private static void refreshed(Store store, Change.Kind kind, String says) {
+        List<Change> changes = store.refresh();
+        assertEquals(List.of(kind), changes.stream().map(Change::kind).toList());
+        assertTrue(changes.get(0).message().contains(says), changes.get(0).message());
+    }
+
+    @Test
+    void eachChangeOfAFolderAndWhatAFloorRefuses(@TempDir Path folder) throws Exception {
+        write(folder, version(1, "DES"));
+        List<Finding.Kind> found = Collections.synchronizedList(new ArrayList<>());
+        try (Policy floor = Policy.fromYaml("format: 1\nname: floor\nrules:\n"
+                 + "  - {rule: no-rc4, field: Cryptographic Algorithm, deny: RC4}\n");
+             Store store = Store.builder(Source.folder(folder)).floor(floor)
+                 .whenUnavailable(Store.Unavailable.REFUSE).build();
+             Guard guard = store.guard(Mode.ENFORCE);
+             Client client = Client.connect(TestServer.get().options().requestHook(guard.hook()))) {
+            guard.onFinding(finding -> found.add(finding.kind()));
+            write(folder, "format: 1\nname: payments\nserial: 2\nrecipes:\n  old:\n    object_type: Symmetric Key\n"
+                + "    attributes: {Cryptographic Algorithm: RC4}\n");
+            refreshed(store, Change.Kind.INVALID, "floor/no-rc4");
+            write(folder, "format: 1\nname: payments\nserial: 3\ndeprecated: true\n");
+            refreshed(store, Change.Kind.DEPRECATED, "");
+            try (Policy deprecated = store.policies().get(0).policy()) {
+                assertTrue(deprecated.deprecated());
+            }
+            write(folder, version(4, "DES"));
+            refreshed(store, Change.Kind.APPLIED, "");
+
+            // Without its policy, the guard refuses every request.
+            Files.delete(folder.resolve("payments.yaml"));
+            refreshed(store, Change.Kind.UNAVAILABLE, "refuse every request");
+            KmipException refused = assertThrows(KmipException.class, () -> client.send(aes(256)));
+            assertTrue(refused.getMessage().contains("the policies cannot be had"), refused.getMessage());
+            assertEquals(List.of(Finding.Kind.UNAVAILABLE), found);
+            write(folder, version(4, "DES"));
+            refreshed(store, Change.Kind.AVAILABLE, "");
+            client.send(aes(256));
+        }
+    }
+
+    private static void give(Path clients, String names) throws Exception {
+        Files.writeString(clients, "format: 1\nclients:\n  - cn: client\n    policies: [" + names + "]\n");
+    }
+
+    @Test
+    void signedPoliciesOfACentralServer(@TempDir Path folder) throws Exception {
+        TestServer server = TestServer.get();
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+        generator.initialize(256);
+        KeyPair pair = generator.generateKeyPair();
+        Path policies = Files.createDirectory(folder.resolve("policies"));
+        Path clients = folder.resolve("who.yaml");
+        Path state = folder.resolve("state");
+        try (SigningKey signing = SigningKey.fromPem(
+                 pem("PRIVATE KEY", pair.getPrivate().getEncoded()).getBytes(StandardCharsets.US_ASCII));
+             TrustedKey trusted = TrustedKey.fromPem(
+                 pem("PUBLIC KEY", pair.getPublic().getEncoded()).getBytes(StandardCharsets.US_ASCII))) {
+            write(policies, signing.sign(version(1, "DES")));
+            Files.writeString(policies.resolve("other.yaml"), signing.sign("format: 1\nname: other\n"));
+            Files.writeString(policies.resolve("unsigned.yaml"), "format: 1\nname: unsigned\n");
+            give(clients, "other, payments");
+            List<String> mistakes = Admin.validate(policies, clients, List.of(trusted), null);
+            assertTrue(mistakes.size() == 1 && mistakes.get(0).contains("unsigned.yaml"), mistakes.toString());
+
+            try (CentralServer central = CentralServer.builder(policies, server.file("server.pem"),
+                     server.file("server.key"), server.file("ca.pem"))
+                     .address("127.0.0.1:0")
+                     .every(Duration.ofHours(1))
+                     .signedBy(List.of(trusted))
+                     .clients(clients)
+                     .state(state)
+                     .start()) {
+                assertTrue(central.status().contains("unsigned.yaml"), central.status());
+                for (boolean signed : new boolean[] {false, true}) {
+                    give(clients, "other, payments");
+                    central.refresh();
+                    List<Change> told = Collections.synchronizedList(new ArrayList<>());
+                    try (Store store = Store.builder(Source.central(server.connection(central.port())))
+                             .signedBy(signed ? List.of(trusted) : List.of()).build();
+                         Guard guard = store.guard(Mode.ENFORCE)) {
+                        store.onChange(told::add);
+                        give(clients, "payments");
+                        central.refresh();
+                        store.refresh(); // Told by the server, or read now: once either way.
+                        assertEquals("other", told.get(0).policy());
+                        assertEquals(signed ? Change.Kind.KEPT : Change.Kind.WITHDRAWN, told.get(0).kind());
+                        List<Policy> held = guard.policies();
+                        assertEquals(signed ? 2 : 1, held.size());
+                        held.forEach(Policy::close);
+                    }
+                }
+
+                // A signed file is written again with its key, not without.
+                assertEquals(AgilityException.FAILED, assertThrows(AgilityException.class,
+                    () -> Admin.deprecate(policies, "payments", null)).status());
+                Admin.deprecate(policies, "payments", signing);
+                assertEquals(List.of("payments"), central.refresh());
+                Admin.restore(policies, "payments", signing);
+                assertEquals(List.of("payments"), central.refresh());
+            }
+
+            // The state knows a later serial than the file.
+            Files.delete(policies.resolve("unsigned.yaml"));
+            write(policies, signing.sign(version(1, "DES")));
+            mistakes = Admin.validate(policies, clients, List.of(trusted), state);
+            assertTrue(mistakes.size() == 1 && mistakes.get(0).contains("serial 1 is not above 3"), mistakes.toString());
+        }
+    }
+
+    /** What holds bytes is compared by them, and hashed alike. */
+    @Test
+    void whatHoldsBytesIsComparedByThem() {
+        KeySignature one = new KeySignature("k", new byte[] {1}, null);
+        assertEquals(one, new KeySignature("k", new byte[] {1}, null));
+        assertEquals(one.hashCode(), new KeySignature("k", new byte[] {1}, null).hashCode());
+        assertNotEquals(one, new KeySignature("k", new byte[] {2}, null));
+        assertNotEquals(one, new KeySignature("other", new byte[] {1}, null));
+        List<Encrypted> same = new ArrayList<>();
+        for (byte last : new byte[] {1, 1, 2}) {
+            same.add(new Encrypted("k", new byte[] {1}, null, new byte[] {last}, null, null));
+        }
+        assertEquals(same.get(0), same.get(1));
+        assertEquals(same.get(0).hashCode(), same.get(1).hashCode());
+        assertNotEquals(same.get(0), same.get(2));
     }
 }

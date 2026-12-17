@@ -186,16 +186,16 @@ public static class Policies
     private static Encrypted Encrypt(Session s, string key)
     {
         EncryptResponse answer = s.Go("Encrypt", new EncryptRequest().WithUniqueIdentifier(key).WithData(Plaintext)
-            .WithCryptographicParameters(Operations.Gcm()));
+            .WithCryptographicParameters(Operations.GcmRandomIv()));
         Session.Ensure(answer.Data is not null, "Encrypt returned no data");
-        return Encrypted.Of(answer, null, Operations.Gcm());
+        return Encrypted.Of(answer, null, Operations.GcmRandomIv());
     }
 
     private static void ExpectDecrypts(Session s, Encrypted encrypted)
     {
         DecryptResponse answer = s.Go("Decrypt", new DecryptRequest()
             .WithUniqueIdentifier(encrypted.UniqueIdentifier).WithData(encrypted.Data)
-            .WithCryptographicParameters(Operations.Gcm()).WithIvCounterNonce(encrypted.IvCounterNonce)
+            .WithCryptographicParameters(Operations.GcmRandomIv()).WithIvCounterNonce(encrypted.IvCounterNonce)
             .WithAuthenticatedEncryptionTag(encrypted.AuthenticatedEncryptionTag));
         Session.Ensure(answer.Data is not null && answer.Data.AsSpan().SequenceEqual(Plaintext),
             "Decrypt gave something else than what was encrypted");
@@ -545,7 +545,7 @@ public static class Policies
         var options = new ReencryptOptions
         {
             ThroughTheClient = throughTheClient,
-            CryptographicParameters = Operations.Gcm(),
+            CryptographicParameters = Operations.GcmRandomIv(),
         };
         Encrypted moved = Step(s, "encrypting again", c => guard.Reencrypt(c, "dek", name, before, options))
             ?? throw Fail.Wrong("the data was taken for encrypted already");

@@ -118,7 +118,7 @@ so its text is not that of an object made through the hook.
 | Server | The default |
 |---|---|
 | Cosmian KMS 5.30.0 | Works: written by *Create*, *Create Key Pair* (on both keys) and *Register*, read back, found by *Locate*, and given by *Re-key* to the new key (2026-12-13). The examples of every language (a policy, a store, a central server, a check of what the KMS can do, a rotation, a migration) run against it every night ([`agility-examples.sh`](../verifications/cosmian/agility-examples.sh)). But it refuses **two** instances in one request (`duplicate field`), which KMIP allows: a program whose policy adds one with `fill` gets its *Create* refused once the guard adds the mark. For such a program, `PolicyTag::VendorAttribute` or `PolicyTag::Description`. (A program that writes its own gets no mark: see above.) |
-| Utimaco ESKM 8.54.9 | Written by *Create* and found by *Locate* in the [verification battery](interop/utimaco-eskm-8.54.9.md); not yet tried with the guard. |
+| Utimaco ESKM 8.54.9 | Works: written by the guard, read back, found by *Locate*, kept by *Register* and given by *Re-key* to the new key, in KMIP 2.0, 2.1 and 3.0 ([2026-12-16](interop/utimaco-eskm-8.54.9.md#18-crypto-agility-changing-keys-and-algorithms)). It takes two instances in one request. |
 
 ## Keys by name, rotation and the inventory
 
@@ -321,8 +321,7 @@ Things to know:
   take the name from the old key, *Modify Attribute* changes it to
   `<name>-replaced-<identifier>`. Utimaco ESKM 8.54.9 needs it, by
   [what was measured on it](interop/utimaco-eskm-8.54.9.md#check-1-delete-attribute).
-  The migration itself **was not run on an ESKM**, only on the tests' server
-  made to answer like it.
+  The migration was run on it on 2026-12-16, in KMIP 2.0, 2.1 and 3.0.
 - **The old key is left *Active***, without the name. What it
   encrypted needs it. Nothing is destroyed, revoked or deactivated.
 - **Migrate from one place**, as with a rotation. Two programs at once do not

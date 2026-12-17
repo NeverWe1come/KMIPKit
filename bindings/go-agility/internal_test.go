@@ -8,12 +8,19 @@ import (
 	"errors"
 	"reflect"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
+
+func TestALibraryOfAnotherABIIsRefused(t *testing.T) {
+	if abiProblem(abi) != "" || !strings.Contains(abiProblem(99), "has ABI 99, and this program was built for ABI 1:") {
+		t.Fatalf("got %q and %q", abiProblem(abi), abiProblem(99))
+	}
+}
 
 func TestAVerdictThisPackageDoesNotKnowRefuses(t *testing.T) {
 	none := func() []byte { t.Fatal("no message to read"); return nil }
@@ -260,5 +267,48 @@ func TestTheHookWipesItsMessage(t *testing.T) {
 	new(Guard).Hook()(message)
 	if !bytes.Equal(key, make([]byte, len(key))) {
 		t.Fatal("not wiped")
+	}
+}
+
+// Every word of the library is known: those of steps.rs and check.rs.
+func TestEveryWordOfTheLibraryIsKnown(t *testing.T) {
+	for _, word := range []string{
+		"name not moved", "not active", "dates", "replaced not active", "not marked", "unread", "not as recipe",
+		"not linked", "other names",
+	} {
+		rotated, err := readCheck[*Rotated](`{"created": {}, "replaced": {}, "problems": [{"kind": "` + word + `", "message": "m"}]}`)
+		if err != nil || string(rotated.Problems[0].Kind) != word {
+			t.Errorf("%s: %+v, %v", word, rotated, err)
+		}
+	}
+	for _, mark := range []string{"in force", "other", "unmarked", "unknown"} {
+		for _, rules := range []string{"allowed", "refused", "unknown"} {
+			inventory, err := readCheck[*Inventory](`{"complete": true, "keys": [{"made_under": "` + mark +
+				`", "today": {"rules": "` + rules + `", "why": "w"}}]}`)
+			if err != nil || !inventory.Complete || string(inventory.Keys[0].MadeUnder) != mark ||
+				inventory.Keys[0].Today != (RulesToday{Rules: Rules(rules), Why: "w"}) {
+				t.Errorf("%s, %s: %+v, %v", mark, rules, inventory, err)
+			}
+		}
+	}
+	for _, state := range []string{"checked", "no connections", "invalid", "unsupported", "not connected", "no answer", "failed"} {
+		answers, err := readCheck[[]CheckAnswer](`[{"cn": "a", "outcome": {"state": "` + state + `", "why": "w"}}]`)
+		if err != nil || string(answers[0].Outcome.State) != state || answers[0].Outcome.Why != "w" {
+			t.Errorf("%s: %+v, %v", state, answers, err)
+		}
+	}
+	report, err := readCheck[*KMSReport](`{"vendor": "v", "server": "s", "product": "p", "server_version": "1",
+		"kmip": "3.0", "measured": {"product": "m", "version": "2"}, "recipes": [{"recipe": "a", "can": "yes", "why": "w"},
+		{"recipe": "b", "can": "no", "why": "w"}, {"recipe": "c", "can": "unknown", "why": "w"}]}`)
+	want := &KMSReport{
+		VendorIdentification: "v", ServerName: "s", ProductName: "p", ServerVersion: "1", Version: kmipkit.Version30,
+		Measured: &MeasuredOn{Product: "m", Version: "2"},
+		Recipes:  []RecipeCheck{{"a", CapabilityYes, "w"}, {"b", CapabilityNo, "w"}, {"c", CapabilityUnknown, "w"}},
+	}
+	if err != nil || !reflect.DeepEqual(report, want) {
+		t.Errorf("report %+v, %v", report, err)
+	}
+	if _, err := readCheck[*KMSReport](`{"kmip": "new", "recipes": []}`); err == nil {
+		t.Error("a version that is not one")
 	}
 }

@@ -218,14 +218,14 @@ public final class Policies {
 
     private static Encrypted encrypt(Session s, String key) throws Fail {
         var answer = s.go("Encrypt", new EncryptRequest().uniqueIdentifier(key).data(PLAINTEXT)
-            .cryptographicParameters(Operations.gcm()));
+            .cryptographicParameters(Operations.gcmRandomIv()));
         Session.ensure(answer.data() != null, "Encrypt returned no data");
-        return Encrypted.of(answer, null, Operations.gcm());
+        return Encrypted.of(answer, null, Operations.gcmRandomIv());
     }
 
     private static void expectDecrypts(Session s, Encrypted encrypted) throws Fail {
         var answer = s.go("Decrypt", new DecryptRequest().uniqueIdentifier(encrypted.uniqueIdentifier())
-            .data(encrypted.data()).cryptographicParameters(Operations.gcm())
+            .data(encrypted.data()).cryptographicParameters(Operations.gcmRandomIv())
             .ivCounterNonce(encrypted.ivCounterNonce())
             .authenticatedEncryptionTag(encrypted.authenticatedEncryptionTag()));
         Session.ensure(Arrays.equals(answer.data(), PLAINTEXT),
@@ -543,7 +543,7 @@ public final class Policies {
         Created key = step(s, "Re-key by policy", c -> guard.rotate(c, "dek", name)).created();
         track(s, key);
         ReencryptOptions options = new ReencryptOptions().throughTheClient(throughTheClient)
-            .cryptographicParameters(Operations.gcm());
+            .cryptographicParameters(Operations.gcmRandomIv());
         Encrypted moved = step(s, "encrypting again", c -> guard.reencrypt(c, "dek", name, before, options));
         Session.ensure(moved != null, "the data was taken for encrypted already");
         Session.ensure(moved.uniqueIdentifier().equals(key.uniqueIdentifier()),

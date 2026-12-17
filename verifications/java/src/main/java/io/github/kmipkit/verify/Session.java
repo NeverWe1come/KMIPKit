@@ -11,9 +11,11 @@ import io.github.kmipkit.Item;
 import io.github.kmipkit.KmipException;
 import io.github.kmipkit.KmipVersion;
 import io.github.kmipkit.ObliterateRequest;
+import io.github.kmipkit.RecoverRequest;
 import io.github.kmipkit.Request;
 import io.github.kmipkit.Response;
 import io.github.kmipkit.RevokeRequest;
+import io.github.kmipkit.spec.ResultReason;
 import io.github.kmipkit.spec.RevocationReasonCode;
 import io.github.kmipkit.spec.State;
 import io.github.kmipkit.spec.Tag;
@@ -294,12 +296,13 @@ public final class Session {
                 // Not active, or gone already.
             }
             try {
-                client.destroy(new DestroyRequest().uniqueIdentifier(id));
+                destroy(id);
             } catch (KmipException e) {
                 if (e.kind() == ErrorKind.SERVER) {
                     // Destroyed already, with its key pair or by the check, or
-                    // refused and still there.
-                    if (exists(id)) {
+                    // refused and still there. Some servers still answer for
+                    // the record of what they destroyed.
+                    if (e.resultReason() != ResultReason.ITEM_NOT_FOUND && exists(id)) {
                         leftBehind.add(id);
                     }
                 } else {
@@ -317,6 +320,23 @@ public final class Session {
             if (!removeAccount(accounts.get(i))) {
                 leftBehind.add(accounts.get(i));
             }
+        }
+    }
+
+    /** Destroy; an archived object is not destroyed until it is recovered. */
+    private void destroy(String id) {
+        try {
+            client.destroy(new DestroyRequest().uniqueIdentifier(id));
+        } catch (KmipException refused) {
+            if (refused.kind() != ErrorKind.SERVER) {
+                throw refused;
+            }
+            try {
+                client.recover(new RecoverRequest().uniqueIdentifier(id));
+            } catch (KmipException e) {
+                throw refused;
+            }
+            client.destroy(new DestroyRequest().uniqueIdentifier(id));
         }
     }
 

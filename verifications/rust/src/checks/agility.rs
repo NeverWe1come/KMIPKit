@@ -66,7 +66,7 @@ impl Sealed {
         client: &'c mut kmipkit::Client,
         id: &Identifier,
     ) -> kmipkit::client::Call<'c, kmipkit::protocol::operations::DecryptRequest> {
-        let mut call = client.decrypt(id, self.data.clone());
+        let mut call = client.decrypt(id, self.data.clone()).parameters(kit::gcm());
         if let Some(iv) = &self.iv {
             call = call.iv(iv.clone());
         }
@@ -80,7 +80,9 @@ impl Sealed {
 /// An Active AES key and what it encrypted.
 fn key_with_ciphertext(s: &mut Session, bits: i32) -> Checked<(Identifier, Sealed)> {
     let id = kit::active_aes(s, bits, cipher_usage())?;
-    let encrypted = s.go("Encrypt", |c| c.encrypt(&id, PLAINTEXT))?;
+    let encrypted = s.go("Encrypt", |c| {
+        c.encrypt(&id, PLAINTEXT).parameters(kit::gcm())
+    })?;
     let sealed = Sealed::of(
         encrypted.data,
         encrypted.iv_counter_nonce,
@@ -248,6 +250,7 @@ fn re_encrypting(s: &mut Session) {
             let decrypt = ciphertext.decrypt(client, &old).into_request();
             let encrypt = client
                 .encrypt(&new, Data::OutputOf(spec::Data::Decrypt.into()))
+                .parameters(kit::gcm())
                 .into_request();
             let mut batch = client.batch();
             let decrypted = batch.add(&decrypt).map_err(|e| Session::fail("Batch", e))?;
@@ -481,13 +484,19 @@ fn enforcing(s: &mut Session) {
                 .unique_identifier;
             s.track(&id);
             kit::activate(s, &id)?;
-            s.go("Encrypt before the date", |c| c.encrypt(&id, PLAINTEXT))?;
+            s.go("Encrypt before the date", |c| {
+                c.encrypt(&id, PLAINTEXT).parameters(kit::gcm())
+            })?;
             // The margins allow the clocks of the two sides to differ by a
             // second or two.
             std::thread::sleep(Duration::from_secs(7));
             // 2.1 §4.41: after it the key "SHALL NOT be used for applying
             // cryptographic protection (e.g., encryption or wrapping)".
-            let sent = s.client()?.encrypt(&id, PLAINTEXT).send();
+            let sent = s
+                .client()?
+                .encrypt(&id, PLAINTEXT)
+                .parameters(kit::gcm())
+                .send();
             match s.keep(sent) {
                 Err(Error::Server {
                     reason, message, ..

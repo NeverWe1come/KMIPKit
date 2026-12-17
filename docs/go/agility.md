@@ -15,6 +15,24 @@ It has what the C library has: policies, signatures, the guard, keys by
 recipe, keys by name with their rotation and the inventory, the store, and
 the central server with its commands.
 
+## Installing
+
+```sh
+go get github.com/garaguv/KMIPKit/bindings/go-agility@latest
+```
+
+The module has releases from 1.0.0 on, and brings the core's; its version is
+`ModuleVersion`. `go get` fetches Go code only. The two C libraries come as
+archives, one per platform: `kmipkit_c` from the release `c-vX.Y.Z`
+([installation](install.md)) and `kmipkit_agility_c` from the release
+`c-agility-vX.Y.Z`. cgo finds both with pkg-config, wherever they are
+unpacked:
+
+```sh
+export PKG_CONFIG_PATH=<the agility archive>/lib/pkgconfig:<the core's>/lib/pkgconfig
+export CGO_LDFLAGS="-Wl,-rpath,<the agility archive>/lib -Wl,-rpath,<the core's>/lib"
+```
+
 ## Building and running
 
 From `bindings/go-agility` (Rust, Go 1.24 or later, a C compiler,
@@ -31,7 +49,9 @@ make test
 agility library, and remembers where it is. A program's build finds it
 through `PKG_CONFIG_PATH`; on Windows, the tag `kmipkit_manual` and
 `CGO_CFLAGS` and `CGO_LDFLAGS` say where the headers and the DLL are, as
-for the core. A module of the program takes both modules from a clone:
+for the core. For a commit that is not released, a module of the program takes
+both modules from a clone (`go mod tidy` then raises the first version to the
+one the second asks for):
 
 ```text
 require (
