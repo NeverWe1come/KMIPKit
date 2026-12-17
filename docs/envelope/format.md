@@ -40,7 +40,7 @@ additional data of the KMS's encryption of the data key.
 | Method | 1 | 1: the data key encrypted by the KMS with *Encrypt*, AES-GCM. Another is refused. |
 | Identifier length, identifier | 2, then that many | The *Unique Identifier* of the KMS key, 1 to 1024 bytes, UTF-8. |
 | IV length, IV | 1, then that many | 1 to 64 bytes: the *IV/Counter/Nonce* of the KMS's *Encrypt* (12 bytes, chosen by the client). |
-| Tag length, tag | 1, then that many | 1 to 64 bytes: its *Authenticated Encryption Tag*. |
+| Tag length, tag | 1, then 16 | Always 16 bytes: its *Authenticated Encryption Tag*, whole. A shorter one is refused: a KMS may accept it, and it is easier to guess. |
 | Wrapped key length, wrapped key | 2, then that many | 1 to 1024 bytes: the data key as the KMS encrypted it (32 bytes with GCM). |
 
 A length of zero or beyond its bound, and data that ends inside the

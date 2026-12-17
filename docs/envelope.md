@@ -234,6 +234,9 @@ against a server.
 - The format is version 1, suite 1 (AES-256-GCM, HKDF-SHA-256). Another
   suite would be a new number; data sealed today keeps opening.
 - A message has at most 2^32 segments: 256 TiB with 64 KiB segments.
+- One KMS key should protect at most 2^32 data keys (one for each message,
+  without reuse): its IVs are random, and that is the limit NIST SP 800-38D
+  gives for them. Change to a new KMS key before.
 - Segments of 16 bytes to 16 MiB. The KMS key's identifier up to 1024
   bytes.
 - Synchronous only.

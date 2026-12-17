@@ -70,7 +70,6 @@ const KEY: usize = 32;
 const NONCE_PREFIX: usize = 7;
 const MAX_IDENTIFIER: usize = 1024;
 const MAX_IV: usize = 64;
-const MAX_WRAPPED_TAG: usize = 64;
 const MAX_WRAPPED: usize = 1024;
 
 /// The message of every failure to authenticate: it does not say which of
@@ -609,8 +608,7 @@ fn wrap(
         || wrapped.len() > MAX_WRAPPED
         || iv.is_empty()
         || iv.len() > MAX_IV
-        || tag.is_empty()
-        || tag.len() > MAX_WRAPPED_TAG
+        || tag.len() != TAG
     {
         return Err(unusable("a length out of bounds"));
     }
@@ -782,8 +780,12 @@ impl Header {
             .map_err(|_| not_sealed("the identifier of its key is not UTF-8"))?;
         let iv_length = length(field(reader, 1)?, MAX_IV)?;
         let iv = field(reader, iv_length)?;
-        let tag_length = length(field(reader, 1)?, MAX_WRAPPED_TAG)?;
-        let tag = field(reader, tag_length)?;
+        // All of it and not less: a KMS may accept a tag cut short, which is
+        // easier to guess.
+        if field(reader, 1)?[0] as usize != TAG {
+            return Err(not_sealed("the tag of its key part is not of 16 bytes"));
+        }
+        let tag = field(reader, TAG)?;
         let wrapped_length = length(field(reader, 2)?, MAX_WRAPPED)?;
         let wrapped = field(reader, wrapped_length)?;
         Ok(Header {
@@ -1190,6 +1192,13 @@ mod tests {
         broken("unknown-method", "method", &|sealed| sealed[FIXED] = 2);
         broken("empty-identifier", "identifier-length", &|sealed| {
             sealed[FIXED + 1..FIXED + 3].copy_from_slice(&[0, 0]);
+        });
+        // The same tag without its last byte, and its length saying so.
+        broken("short-tag", "tag-length", &|sealed| {
+            let part = Header::read(&mut &sealed[..]).unwrap();
+            let length = FIXED + 1 + 2 + part.key.len() + 1 + part.iv.len();
+            sealed[length] = 15;
+            sealed.remove(length + TAG);
         });
         broken("truncated-header", "truncated", &|sealed| {
             sealed.truncate(FIXED + 10)

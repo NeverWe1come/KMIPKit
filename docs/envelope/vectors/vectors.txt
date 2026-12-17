@@ -18,5 +18,6 @@ invalid unknown-flags.sealed flags
 invalid segment-too-small.sealed segment-size
 invalid unknown-method.sealed method
 invalid empty-identifier.sealed identifier-length
+invalid short-tag.sealed tag-length
 invalid truncated-header.sealed truncated
 invalid no-payload.sealed no-payload
