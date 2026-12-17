@@ -1,0 +1,194 @@
+package io.github.kmipkit;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.kmipkit.spec.CryptographicUsageMask;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Envelope encryption through the C library, against the server of the test
+ * server that authenticates its Encrypt and Decrypt (it says it is Acme KMS).
+ */
+class EnvelopeTest {
+    private static final byte[] CONTEXT = "table=users;column=iban".getBytes(StandardCharsets.UTF_8);
+
+    private static ClientOptions options() {
+        TestServer test = TestServer.get();
+        return test.options().port(test.identityPorts.get(TestServer.IDENTITIES.indexOf("acme|Acme KMS|1.0.0")));
+    }
+
+    private static String kmsKey(Client client) {
+        String key = client.createAesKey(256)
+            .usage(CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT).send().uniqueIdentifier().text();
+        client.activate(key).send();
+        return key;
+    }
+
+    private static byte[] bytes(int size) {
+        byte[] data = new byte[size];
+        for (int i = 0; i < size; i++) {
+            data[i] = (byte) i;
+        }
+        return data;
+    }
+
+    @Test
+    void everySizeOpensAndEveryChangeIsRefused() {
+        try (Client client = Client.connect(options());
+             Envelope envelope = new Envelope(kmsKey(client)).segmentSize(16)) {
+            for (int size : new int[] {0, 1, 15, 16, 17, 33, 100}) {
+                byte[] sealed = envelope.seal(client, bytes(size), CONTEXT);
+                assertArrayEquals(bytes(size), envelope.open(client, sealed, CONTEXT));
+                SealedInfo info = Envelope.info(sealed);
+                assertEquals(size, info.plaintextSize());
+                assertEquals(16, info.segmentSize());
+                assertEquals(sealed.length, info.sealedSize());
+            }
+            byte[] sealed = envelope.seal(client, bytes(17), CONTEXT);
+            for (int bit = 0; bit < sealed.length * 8; bit++) {
+                sealed[bit / 8] ^= (byte) (1 << (bit % 8));
+                KmipException refused = assertThrows(KmipException.class, () -> envelope.open(client, sealed, CONTEXT));
+                assertTrue(refused.kind() == ErrorKind.INTEGRITY || refused.kind() == ErrorKind.CONFIGURATION,
+                    refused::toString);
+                sealed[bit / 8] ^= (byte) (1 << (bit % 8));
+            }
+            KmipException other = assertThrows(KmipException.class,
+                () -> envelope.open(client, sealed, "elsewhere".getBytes(StandardCharsets.UTF_8)));
+            assertEquals(ErrorKind.INTEGRITY, other.kind());
+            assertTrue(other.getMessage().contains("it was changed, or the context or the key"), other::getMessage);
+        }
+    }
+
+    @Test
+    void anotherKeyIsAcceptedOnlyWhenSaidAndRewrapMovesTheData() {
+        try (Client client = Client.connect(options())) {
+            String old = kmsKey(client);
+            String rotated = kmsKey(client);
+            byte[] sealed;
+            try (Envelope first = new Envelope(old)) {
+                sealed = first.seal(client, bytes(40), CONTEXT);
+            }
+            try (Envelope strict = new Envelope(rotated);
+                 Envelope accepting = new Envelope(rotated).accept(old);
+                 Envelope any = new Envelope(rotated).acceptAnyKey()) {
+                assertEquals(ErrorKind.CONFIGURATION,
+                    assertThrows(KmipException.class, () -> strict.open(client, sealed, CONTEXT)).kind());
+                assertArrayEquals(bytes(40), accepting.open(client, sealed, CONTEXT));
+                assertArrayEquals(bytes(40), any.open(client, sealed, CONTEXT));
+                byte[] rewrapped = accepting.rewrap(client, sealed, rotated);
+                assertEquals(rotated, Envelope.info(rewrapped).key());
+                assertArrayEquals(bytes(40), strict.open(client, rewrapped, CONTEXT));
+            }
+        }
+    }
+
+    @Test
+    void streamsAndFiles(@TempDir Path directory) throws IOException {
+        try (Client client = Client.connect(options());
+             Envelope envelope = new Envelope(kmsKey(client)).segmentSize(64)) {
+            byte[] data = bytes(1000);
+            ByteArrayOutputStream sealed = new ByteArrayOutputStream();
+            envelope.sealStream(client, new ByteArrayInputStream(data), sealed, CONTEXT);
+            ByteArrayOutputStream opened = new ByteArrayOutputStream();
+            envelope.openStream(client, new ByteArrayInputStream(sealed.toByteArray()), opened, CONTEXT);
+            assertArrayEquals(data, opened.toByteArray());
+            // What the stream throws is what the call throws.
+            OutputStream broken = new OutputStream() {
+                @Override
+                public void write(int b) throws IOException {
+                    throw new IOException("disk full");
+                }
+            };
+            IOException failed = assertThrows(IOException.class, () -> envelope.openStream(client,
+                new ByteArrayInputStream(sealed.toByteArray()), broken, CONTEXT));
+            assertEquals("disk full", failed.getMessage());
+
+            Path plain = directory.resolve("plain");
+            Path file = directory.resolve("sealed");
+            Path target = directory.resolve("opened");
+            Files.write(plain, data);
+            envelope.sealFile(client, plain, file, CONTEXT);
+            envelope.openFile(client, file, target, CONTEXT);
+            assertArrayEquals(data, Files.readAllBytes(target));
+            assertEquals(1000, Envelope.info(file).plaintextSize());
+            Files.writeString(target, "before");
+            assertEquals(ErrorKind.INTEGRITY, assertThrows(KmipException.class,
+                () -> envelope.openFile(client, file, target, "x".getBytes(StandardCharsets.UTF_8))).kind());
+            assertEquals("before", Files.readString(target));
+            try (var left = Files.list(directory)) {
+                assertEquals(3, left.count(), "no file is left behind");
+            }
+        }
+    }
+
+    @Test
+    void theVectorsSayWhatTheyAre() throws IOException {
+        Path vectors = TestServer.repository().resolve("docs/envelope/vectors");
+        int checked = 0;
+        for (String line : Files.readAllLines(vectors.resolve("vectors.txt"))) {
+            if (line.startsWith("#") || line.isBlank()) {
+                continue;
+            }
+            String[] fields = line.split(" ");
+            Path file = vectors.resolve(fields[1]);
+            if (fields[0].equals("invalid")) {
+                assertEquals(ErrorKind.INTEGRITY,
+                    assertThrows(KmipException.class, () -> Envelope.info(Files.readAllBytes(file))).kind(), line);
+            } else {
+                SealedInfo info = Envelope.info(file);
+                assertEquals("vector-kms-key", info.key());
+                assertEquals(Long.parseLong(fields[2]), info.segmentSize());
+                assertEquals(fields[6].equals("-") ? 0 : fields[6].length() / 2, info.plaintextSize(), line);
+            }
+            checked++;
+        }
+        assertTrue(checked >= 17);
+    }
+
+    @Test
+    void threadsShareAnEnvelopeAndAPool() throws Exception {
+        String key;
+        try (Client client = Client.connect(options())) {
+            key = kmsKey(client);
+        }
+        ExecutorService threads = Executors.newFixedThreadPool(6);
+        try (Pool pool = Pool.open(options(), 3);
+             Envelope envelope = new Envelope(key).reuseDataKey(5, Duration.ofMinutes(1))
+                 .cacheDataKeys(5, Duration.ofMinutes(1))) {
+            List<Future<?>> done = new ArrayList<>();
+            for (int t = 0; t < 6; t++) {
+                done.add(threads.submit(() -> {
+                    for (int i = 0; i < 10; i++) {
+                        try (Client client = pool.get()) {
+                            byte[] sealed = envelope.seal(client, bytes(i), CONTEXT);
+                            assertArrayEquals(bytes(i), envelope.open(client, sealed, CONTEXT));
+                        }
+                    }
+                    return null;
+                }));
+            }
+            for (Future<?> each : done) {
+                each.get();
+            }
+        } finally {
+            threads.shutdown();
+        }
+    }
+}

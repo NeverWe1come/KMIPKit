@@ -376,6 +376,16 @@ internal unsafe struct KmipListenerOptions
 }
 
 [StructLayout(LayoutKind.Sequential)]
+internal unsafe struct KmipSealedInfo
+{
+    public nint Key;
+    public uint SegmentSize;
+    public ulong HeaderSize;
+    public ulong SealedSize;
+    public ulong PlaintextSize;
+}
+
+[StructLayout(LayoutKind.Sequential)]
 internal unsafe struct KmipProbeOptions
 {
     public nuint Size;

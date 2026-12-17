@@ -185,6 +185,11 @@ class Status(IntEnum):
     #: refused the request, or gave back one that changes what the program
     #: wrote. Nothing was sent.
     REFUSED = 0xe
+    #: Sealed data of an envelope (`crate::envelope`) does not open: it
+    #: was changed, or the context or the key is not the one it was sealed
+    #: with, or it is not sealed data of a format this library reads. From
+    #: 1.1.0 on.
+    INTEGRITY = 0xf
     #: The caller gave something the ABI cannot use: a null pointer where one
     #: is required, text that is not UTF-8, a number that names nothing.
     INVALID_ARGUMENT = 0x64

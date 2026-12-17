@@ -88,10 +88,9 @@ pub enum ErrorKind {
     /// refused the request, or gave back one that changes what the program
     /// wrote ([`Error::Refused`]). Nothing was sent.
     Refused = 14,
-    /// Sealed data of an envelope ([`crate::envelope`]) does not open: it
-    /// was changed, or the context or the key is not the one it was sealed
-    /// with, or it is not sealed data of a format this library reads. From
-    /// 1.1.0 on.
+    /// Sealed data of envelope encryption does not open: it was changed, or
+    /// the context or the key is not the one it was sealed with, or it is
+    /// not sealed data of a format this library reads. From 1.1.0 on.
     Integrity = 15,
 }
 

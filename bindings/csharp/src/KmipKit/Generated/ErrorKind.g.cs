@@ -107,6 +107,14 @@ public enum ErrorKind : uint
     Refused = 14u,
 
     /// <summary>
+    /// Sealed data of an envelope (<c>crate::envelope</c>) does not open: it
+    /// was changed, or the context or the key is not the one it was sealed
+    /// with, or it is not sealed data of a format this library reads. From
+    /// 1.1.0 on.
+    /// </summary>
+    Integrity = 15u,
+
+    /// <summary>
     /// The caller gave something the ABI cannot use: a null pointer where one
     /// is required, text that is not UTF-8, a number that names nothing.
     /// </summary>
@@ -146,6 +154,7 @@ public static class ErrorKindExtensions
         12u => ErrorKind.Http,
         13u => ErrorKind.ListenerClosed,
         14u => ErrorKind.Refused,
+        15u => ErrorKind.Integrity,
         100u => ErrorKind.InvalidArgument,
         101u => ErrorKind.Internal,
         _ => ErrorKind.Internal,

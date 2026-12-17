@@ -1,0 +1,123 @@
+# Envelope encryption
+
+Part of the [Java guide](../java.md). From 1.1.0 on. Data is sealed in the
+program with a key of its own, used once, and the KMS encrypts only that
+key with one of its keys. What it is, when to use it and when not, and
+what each setting costs, are in [envelope.md](../envelope.md); the bytes,
+in [the format](../envelope/format.md). This page is the Java of it.
+
+It is synchronous only. The example is
+[`EnvelopeExample.java`](../../bindings/java/examples/EnvelopeExample.java).
+
+## Sealing and opening bytes
+
+`new Envelope(key)` makes an envelope for the KMS key (its *Unique
+Identifier*: an AES key, *Active*, that may *Encrypt* and *Decrypt*).
+`seal` seals bytes with one *Encrypt* of the client, bound to a
+*context*: bytes of yours, not stored, that must be the same to open.
+`open` opens them with one *Decrypt*; the array it returns is yours to
+erase. `close` frees the envelope and the data keys it kept.
+
+```java
+byte[] context = "table=users;column=iban".getBytes(StandardCharsets.UTF_8);
+try (Envelope envelope = new Envelope(key)) {
+    byte[] sealed = envelope.seal(client, data, context);
+    byte[] opened = envelope.open(client, sealed, context);
+    Arrays.fill(opened, (byte) 0);
+}
+```
+
+Data that was changed, or a context or a KMS key that is not the one it
+was sealed with, fail with a `KmipException` of kind
+`ErrorKind.INTEGRITY`, with one message that does not say which. Data
+sealed with a KMS key the envelope does not accept fails with
+`ErrorKind.CONFIGURATION` before anything is sent.
+
+An envelope is used by many threads at once, each with its own client:
+`pool.get()` gives them ([threads and pools](concurrency.md)).
+
+## Settings
+
+Each returns the envelope, and waits for the calls running.
+
+| Method | What it does | Default |
+|---|---|---|
+| `accept(key)` | Also opens data sealed with another KMS key: an older one, after a rotation. | Only the envelope's key. |
+| `acceptAnyKey()` | Opens data sealed with any key the client may use. | Off. |
+| `segmentSize(bytes)` | The size of the segments it seals, 16 bytes to 16 MiB. | 64 KiB. |
+| `reuseDataKey(messages, time)` | One data key for up to `messages` messages and a `Duration`. | Off. |
+| `cacheDataKeys(entries, time)` | Keeps up to `entries` opened data keys, each for a `Duration`. | Off. |
+
+What reusing and caching cost in safety is in
+[envelope.md](../envelope.md#reusing-a-data-key-and-caching-opened-ones).
+
+```java
+try (Envelope envelope = new Envelope(key)
+        .reuseDataKey(1000, Duration.ofMinutes(5))
+        .cacheDataKeys(100, Duration.ofMinutes(5))) {
+    envelope.seal(client, data, new byte[0]);
+}
+```
+
+## Streams
+
+`sealStream` and `openStream` read an `InputStream` to its end and write
+an `OutputStream`, a segment at a time; neither is closed. What a stream
+throws, the call throws.
+
+**Opening a stream writes data before its end is verified.** Each segment
+is authenticated before it is written, but data cut short is found only
+at the end: when `openStream` throws, discard everything it wrote.
+
+```java
+static void sealReport(Client client, Envelope envelope, Path report) throws java.io.IOException {
+    try (var in = Files.newInputStream(report);
+         var out = Files.newOutputStream(report.resolveSibling("report.sealed"))) {
+        envelope.sealStream(client, in, out, "report".getBytes(StandardCharsets.UTF_8));
+    }
+}
+```
+
+## Files
+
+`sealFile` and `openFile` take two paths. The target is written to a new
+file beside it and renamed only at the end; when opening, that file can
+be read only by its owner (on Unix), and a failure removes it and leaves
+the target as it was.
+
+```java
+try (Envelope envelope = new Envelope(key)) {
+    envelope.openFile(client, Path.of("report.sealed"), Path.of("report.pdf"),
+        "report".getBytes(StandardCharsets.UTF_8));
+}
+```
+
+## Rotating the KMS key: rewrap
+
+`rewrap` gives the same sealed data for another KMS key: the KMS decrypts
+the data key with the old key and encrypts it with the new one. Only the
+key part changes; the data is copied, not decrypted, and the context is
+not needed. `rewrapFile` does it for a file (the target may be the
+source). The old key must be one the envelope accepts.
+
+```java
+static byte[] rotate(Client client, byte[] sealed, String oldKey, String newKey) {
+    try (Envelope rotated = new Envelope(newKey).accept(oldKey)) {
+        return rotated.rewrap(client, sealed, newKey);
+    }
+}
+```
+
+## What sealed data says of itself
+
+`Envelope.info` reads the header of bytes or of a file without the KMS: a
+`SealedInfo` with the KMS key it names, `segmentSize`, `headerSize`,
+`sealedSize` and `plaintextSize`. Nothing of it is authenticated until
+the data is opened.
+
+```java
+static String describe(byte[] sealed) {
+    SealedInfo info = Envelope.info(sealed);
+    return info.key() + ", " + info.plaintextSize() + " bytes";
+}
+```

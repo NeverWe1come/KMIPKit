@@ -21,6 +21,12 @@ library inside (of OpenSSL in it, say) is also a release of the jar.
 
 ### Added
 
+- Envelope encryption: `Envelope` seals bytes, streams and files here
+  with a data key of their own that a KMS key protects, opens them,
+  rewraps them for another KMS key, and `Envelope.info` reads what sealed
+  data says of itself ([docs/java/envelope.md](../../docs/java/envelope.md)).
+  `ErrorKind.INTEGRITY` (15): sealed data that does not open. Needs a
+  library of 1.1.0 or later.
 - The jar carries the C library for linux-x86_64, linux-aarch64,
   macos-arm64, macos-x86_64 and windows-x86_64, with OpenSSL's licence: a
   program runs with the jar alone. It is looked for last, after a library

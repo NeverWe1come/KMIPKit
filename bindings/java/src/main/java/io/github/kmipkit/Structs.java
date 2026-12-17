@@ -423,6 +423,17 @@ final class Structs {
         JAVA_LONG.withName("handshake_timeout_ms"));
 
     /**
+     * What sealed data says of itself, read without the KMS
+     * ({@code kmip_envelope_info}). Freed with {@code kmip_sealed_info_free}.
+     */
+    static final StructLayout KMIP_SEALED_INFO = Layouts.struct("kmip_sealed_info",
+        ADDRESS.withName("key"),
+        JAVA_INT.withName("segment_size"),
+        JAVA_LONG.withName("header_size"),
+        JAVA_LONG.withName("sealed_size"),
+        JAVA_LONG.withName("plaintext_size"));
+
+    /**
      * What a run of the probe is told. Only {@code connection} is required: what is
      * zero or null is the default.
      */
