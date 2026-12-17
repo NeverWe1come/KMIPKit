@@ -2,8 +2,8 @@
 <!--
   The example application of the Spring Boot starter (docs/java/spring-boot.md).
   After `mvn install` of bindings/java and bindings/java-spring-boot:
-    mvn -f bindings/java-spring-boot/examples/pom.xml spring-boot:run \
-      -Dspring-boot.run.arguments="--kmipkit.host=... --kmipkit.ca=..."
+    KMIPKIT_HOST=... KMIPKIT_CA=... KMIPKIT_CERT=... KMIPKIT_KEY=... \
+      mvn -f bindings/java-spring-boot/examples/pom.xml spring-boot:run
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"

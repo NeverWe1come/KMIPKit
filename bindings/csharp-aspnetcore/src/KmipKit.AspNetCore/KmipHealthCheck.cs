@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,7 +40,8 @@ public sealed class KmipHealthCheck(Pool pool) : IHealthCheck
             string versions = await Task.Run(() =>
             {
                 using Client client = pool.Get();
-                return string.Join(", ", client.DiscoverVersions(new DiscoverVersionsRequest()).ProtocolVersions ?? []);
+                return string.Join(", ", (client.DiscoverVersions(new DiscoverVersionsRequest()).ProtocolVersions ?? [])
+                    .Select(version => version.ProtocolVersionValue()));
             }, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
             return HealthCheckResult.Healthy(data: new Dictionary<string, object> { ["versions"] = versions });
         }

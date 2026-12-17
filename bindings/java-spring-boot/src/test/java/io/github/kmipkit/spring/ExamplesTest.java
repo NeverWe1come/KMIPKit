@@ -24,6 +24,9 @@ class ExamplesTest {
     @Test
     void theExampleApplication() throws Exception {
         Path examples = TestServer.repository().resolve("bindings/java-spring-boot/examples/src/main");
+        // The example's own pom, which this test does not run, can be read.
+        javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(examples.resolve("../../pom.xml").normalize().toFile());
         Path classes = Files.createTempDirectory("kmipkit-spring-example");
         int compiled = ToolProvider.getSystemJavaCompiler().run(null, null, null, "-Xlint:all,-processing", "-Werror",
             "-cp", System.getProperty("java.class.path"), "-d", classes.toString(),

@@ -106,7 +106,7 @@ public sealed class AspNetCoreTest
         {
             HealthReportEntry entry = await Check(host);
             Assert.Equal(HealthStatus.Healthy, entry.Status);
-            Assert.NotEmpty((string)entry.Data["versions"]);
+            Assert.Matches(@"^\d\.\d(, \d\.\d)*$", (string)entry.Data["versions"]);
         }
         secret["KmipKit:Port"] = "1";
         using (IHost host = Host(secret))
