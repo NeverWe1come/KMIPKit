@@ -12,11 +12,11 @@ library handles the versions *of KMIP* is another page:
 
 | | Today |
 |---|---|
-| Versions | Each published package has its own, all `0.4.0` but the [profile probe](probe.md), `0.2.0`, and C# and C++, `0.1.0`, not released yet. [Crypto-agility](agility.md) has a package of its own in each language, released from 1.0.0 on. |
-| Releases | Built by CI ([`release.yml`](../.github/workflows/release.yml)). Four so far. The first, 0.1.0 of each package (tags `rust-v0.1.0`, `c-v0.1.0`, `java-v0.1.0`, `python-v0.1.0`, `bindings/go/v0.1.0`), was made by hand; the second, 0.2.0 of each (tags `rust-v0.2.0`, `c-v0.2.0`, `java-v0.2.0`, `python-v0.2.0`, `bindings/go/v0.2.0`), the third, 0.3.0 of each (the same tags with `v0.3.0`) and the fourth, 0.4.0 of each (with `v0.4.0`), started by themselves from their release commits, as later ones do. The probe has two: 0.1.0 (`probe-v0.1.0`), started by hand as every first one is, and 0.2.0 (`probe-v0.2.0`), with the fourth. C# and C++ have none yet. |
-| Registries | Published with each release: the crate [`kmipkit`](https://crates.io/crates/kmipkit) on crates.io, `io.github.kmipkit:kmipkit` on Maven Central, [`kmipkit`](https://pypi.org/project/kmipkit/) on PyPI; the Go module is fetched by its tag; the C library is the archives of its GitHub releases (the latest, [`c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0)). |
+| Versions | Each published package has its own. Today all are `1.0.0`, the first stable version. |
+| Releases | Built by CI ([`release.yml`](../.github/workflows/release.yml)). Rust, C, Java, Python and Go have 0.1.0, 0.2.0, 0.3.0, 0.4.0 and 1.0.0; the [profile probe](probe.md) has 0.1.0, 0.2.0 and 1.0.0; C#, C++ and [crypto-agility](agility.md) in each language start at 1.0.0. The first release of a package is started by hand; the later ones start by themselves from their release commit. |
+| Registries | Published with each release: the crates [`kmipkit`](https://crates.io/crates/kmipkit), [`kmipkit-probe`](https://crates.io/crates/kmipkit-probe) and `kmipkit-agility` on crates.io; `io.github.kmipkit:kmipkit` and `kmipkit-agility` on Maven Central; `KmipKit` and `KmipKit.Agility` on NuGet; [`kmipkit`](https://pypi.org/project/kmipkit/) and `kmipkit-agility` on PyPI. The Go modules are fetched by their tags; the C libraries and the C++ sources are the archives of their GitHub releases (of the C library, [`c-v1.0.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v1.0.0)). |
 | Changelogs | One per package: a section per release, and what is not released yet under *Unreleased*. |
-| ABI of the C library | `1` (`KMIP_ABI_VERSION`). |
+| ABI of the C libraries | `1` (`KMIP_ABI_VERSION`), the same since 0.1.0; that of crypto-agility, `1` (`KMIP_AGILITY_ABI_VERSION`). |
 
 ## Each package has its own version
 
@@ -40,16 +40,15 @@ library handles the versions *of KMIP* is another page:
 
 The Go tag has the module's directory in front because Go requires it of a
 module that is not at the root of its repository:
-`go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.4.0` looks
-for the tag `bindings/go/v0.4.0`. The other crates of the workspace
+`go get github.com/garaguv/KMIPKit/bindings/go@v1.0.0` looks
+for the tag `bindings/go/v1.0.0`. The other crates of the workspace
 (xtask, the test server, the verification) are not published, keep the
 workspace's version and are never tagged.
 
 The versions of the module up to 0.4.0 have the path
 `github.com/NeverWe1come/KMIPKit/bindings/go`, from the name the account had
-then. The first release after it has the path in `go.mod`: that release
-changes the path in every `go get` and `go install` of the documentation,
-with its version.
+then. From 1.0.0 on it is `github.com/garaguv/KMIPKit/bindings/go`
+([moving](go/stability.md#from-04-to-10)).
 
 `cargo xtask release versions` prints them, with `ready` when the changelog
 has the dated section of the version and `unreleased` when it has not: the
@@ -91,14 +90,19 @@ that does not use the field stays as it is, and that is a MINOR. In Rust, a
 program that writes a request with all its fields must add the new one to
 compile, so there it is a **MAJOR** of the crate, and only of the crate.
 
-While a package is **0.x**, a MINOR may break (as SemVer allows) and a
-PATCH never does. 1.0 is when the interface is settled.
+**1.0.0 is when the interface is settled**: from it on, only a MAJOR breaks a
+program, and what is deprecated is said one MINOR before it is removed. Before
+it, while the packages were 0.x, a MINOR could break. What the interface of
+each language is, and what a MINOR may add to it, is in its stability page:
+[Rust](rust/stability.md), [C](c/stability.md), [Java](java/stability.md),
+[C#](csharp/stability.md), [C++](cpp/stability.md),
+[Python](python/stability.md), [Go](go/stability.md).
 
 Which KMIP versions a release speaks is not in its number. It is here:
 
 | Release | KMIP |
 |---|---|
-| Every package, 0.1.x to 0.4.x | 2.0, 2.1, 3.0 (as in the OASIS draft) |
+| Every package, 0.1.x to 0.4.x and 1.0.x | 2.0, 2.1, 3.0 (as in the OASIS draft) |
 
 ## The ABI of the C library
 
@@ -346,7 +350,7 @@ GitHub releases (whose files have GitHub's attestations), not commits.
 ```sh
 gpg --import docs/release-signing-key.asc           # from a clone, or the file's raw URL
 gpg --fingerprint 29C3530694DB050589F354BCB1B080DFFD2C1A70
-gpg --verify kmipkit-0.4.0.jar.asc kmipkit-0.4.0.jar
+gpg --verify kmipkit-1.0.0.jar.asc kmipkit-1.0.0.jar
 ```
 
 `gpg --verify` says `Good signature from "KMIPKit releases"`, with the
@@ -478,16 +482,10 @@ From then on `kmipkit-probe` is released as the others are.
 ### The first release of crypto-agility
 
 The seven packages of crypto-agility use what no release of the core up to
-0.4.0 has: they come after its 1.0.0. First, once:
-
-1. **PyPI**: the publisher of `kmipkit`, with the owner `garaguv`, and the
-   pending one of `kmipkit-agility` ([PyPI](#pypi)).
-2. **NuGet**: the account, its trusted publishing policy and the variable
-   `NUGET_USER` ([NuGet](#nuget)).
-3. **Maven Central**: nothing. The namespace `io.github.kmipkit`, the token and
-   the key are the same.
-
-Then, in this order:
+0.4.0 has: they come after its 1.0.0. What each registry needs
+was set up on 2026-12-17 ([what is set up](#what-is-set-up)); check that the
+environment `nuget` has its variable `NUGET_USER`, without which its job
+stops. Then, in this order:
 
 1. The release commit on `main`: every package at 1.0.0 with its dated section,
    and what depends on a package asking for 1.0.0.
@@ -616,19 +614,15 @@ any protection.
 
 ### What is set up
 
-As last checked, on 2026-12-17 (the publications on 2026-12-12, after the fourth release (0.4.0 of the
-first five packages and 0.2.0 of the probe, run
-[48992733955](https://github.com/garaguv/KMIPKit/actions/runs/48992733955),
-and its crates to crates.io, run
-[48996692511](https://github.com/garaguv/KMIPKit/actions/runs/48996692511))):
+As last checked, on 2026-12-17, before the release of 1.0.0:
 
 | Registry | Done | Still to do |
 |---|---|---|
-| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) with no secret; the trusted publisher of `kmipkit` and of `kmipkit-probe` (`garaguv/KMIPKit`, `release.yml`, environment `crates-io`); `kmipkit` 0.1.0 to 0.4.0 published (0.1.0 to 0.3.0 with a token, deleted and revoked on 2026-12-11; 0.4.0 by trusted publishing); `kmipkit-probe` 0.1.0 (by hand) and 0.2.0 (trusted publishing). | `kmipkit-agility`: its first publish and then its trusted publisher ([how](#the-first-release-of-crypto-agility)). |
-| PyPI | The trusted publisher (project `kmipkit`, `garaguv/KMIPKit`, `release.yml`, environment `pypi`); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`); `kmipkit` 0.1.0 to 0.4.0 published (each a sdist and five wheels). | The trusted publisher was set with the owner `NeverWe1come`: set it again with `garaguv` before the next release. The pending publisher of `kmipkit-agility`. |
+| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) with no secret; the trusted publisher of `kmipkit` and of `kmipkit-probe` (`garaguv/KMIPKit`, `release.yml`, environment `crates-io`); `kmipkit` 0.1.0 to 0.4.0 published (0.1.0 to 0.3.0 with a token, deleted and revoked on 2026-12-11; 0.4.0 by trusted publishing); `kmipkit-probe` 0.1.0 (by hand) and 0.2.0 (trusted publishing). The two trusted publishers were made again with the owner `garaguv` on 2026-12-17. | `kmipkit-agility`: its first publish and then its trusted publisher ([how](#the-first-release-of-crypto-agility)). |
+| PyPI | The trusted publisher of `kmipkit` and the pending one of `kmipkit-agility`, which its first upload turns into its publisher (`garaguv/KMIPKit`, `release.yml`, environment `pypi`; both of 2026-12-17); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`); `kmipkit` 0.1.0 to 0.4.0 published (each a sdist and five wheels). | Nothing. |
 | Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central), found on keyserver.ubuntu.com on 2026-12-10; the namespace `io.github.kmipkit`, *Verified* through the GitHub organisation `KMIPKit`; `io.github.kmipkit:kmipkit` 0.1.0 to 0.4.0 uploaded and validated, published by Central. | Nothing. |
-| NuGet | The environment `nuget` (approval; `main`, `release/*`, `hotfix/*`), with no secret. | Before the first release of C#: the account on nuget.org, its trusted publishing policy, and the variable `NUGET_USER` of the environment ([NuGet](#nuget)). |
-| Go | Nothing is needed; proxy.golang.org serves `v0.1.0` to `v0.4.0`. | |
+| NuGet | The environment `nuget` (approval; `main`, `release/*`, `hotfix/*`), with no secret; the account on nuget.org and its trusted publishing policy (`garaguv/KMIPKit`, `release.yml`, environment `nuget`; of 2026-12-17). | Check that the environment has the variable `NUGET_USER` ([NuGet](#nuget)). |
+| Go | Nothing is needed; proxy.golang.org serves `v0.1.0` to `v0.4.0`, at the old path. | |
 
 The release tags of the fifteen packages are protected: none can be moved or
 deleted ([what GitHub enforces](branching.md#what-github-enforces)).
@@ -708,7 +702,7 @@ by PyPI's trusted publishing, and with an attestation of each file
 (PEP 740). The summary lists the files PyPI has for the version, with their
 SHA-256.
 
-Before the first release (both done for `kmipkit`: [what is set up](#what-is-set-up)):
+Before the first release (done for both packages: [what is set up](#what-is-set-up)):
 
 1. On [pypi.org](https://pypi.org), the maintainer's account (PyPI asks for
    two-factor authentication), *Your account > Publishing*: add a pending
@@ -855,7 +849,7 @@ dotnet nuget push "released/csharp/KmipKit.$version.nupkg" \
 ```
 
 `--skip-duplicate` makes re-running the job idempotent. Before the first
-release:
+release ([what is set up](#what-is-set-up)):
 
 1. On [nuget.org](https://www.nuget.org), sign in (the first time, that makes
    the account), and in *Trusted Publishing*, from the menu of the user name,
@@ -886,19 +880,16 @@ C package manager (Conan, vcpkg) has it.
 
 ## What is supported
 
-While the packages are 0.x:
-
-- **The latest release of each package** gets fixes. A fix is a new PATCH
-  of the latest MINOR; there are no backports to older MINORs as a rule,
-  and no long-term branch ([governance](evaluating/governance.md#support)).
-  The means exists, a `hotfix/` branch cut from the older release's tag
-  ([branching](branching.md#a-fix-of-an-older-minor)), for the
-  maintainer to use when a fix warrants it.
+- **The latest release of each package** gets fixes, as a PATCH of its latest
+  MINOR. Earlier releases, every 0.x among them, get none as a rule, and there
+  is no long-term branch ([governance](evaluating/governance.md#support)). The
+  means exists, a `hotfix/` branch cut from the older release's tag
+  ([branching](branching.md#a-fix-of-an-older-minor)), for the maintainer to
+  use when a fix warrants it.
 - **A security fix** (of KMIPKit, or of the OpenSSL built into the macOS,
   Windows and Python files) is released as soon as it is ready, as a PATCH
   of every package that carries it.
-- **Compatibility**: a PATCH never breaks; a MINOR may, and its changelog
-  says how under *Changed* or *Removed*. The ABI number says whether
-  binaries still fit, whatever the version.
-- From 1.0 on, the rules of SemVer hold in full, and what is deprecated is
-  said one MINOR before it is removed.
+- **Compatibility**: a PATCH and a MINOR never break; a MAJOR may, and its
+  changelog says how. What is deprecated is said one MINOR before it is
+  removed. The ABI number says whether binaries still fit, whatever the
+  version.

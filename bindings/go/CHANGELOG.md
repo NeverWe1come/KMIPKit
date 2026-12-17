@@ -5,7 +5,7 @@ All notable changes to the Go module `github.com/garaguv/KMIPKit/bindings/go` ar
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) by
 compatibility: MAJOR when a program that uses it has to change, MINOR when
 something is added (an operation, a setting, a KMIP version), PATCH for a
-fix. While the version is 0.x, a MINOR version may break.
+fix.
 
 A change to the module adds a line under **Unreleased** in the same commit. A
 release moves those lines under a heading with its version and date, and
@@ -18,96 +18,98 @@ its shared library: the notes of each release say which release of
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-17
+
+The first stable release: from here on a change that breaks a program is a
+MAJOR version. The breaking changes since 0.4.0 come first under *Changed*; how
+to adapt a program, with code, is in
+[stability](https://github.com/garaguv/KMIPKit/blob/bindings/go/v1.0.0/docs/go/stability.md#from-04-to-10). It needs the headers and
+the library of `kmipkit_c` 1.0.0 (`c-v1.0.0`, ABI 1) or a newer one of that
+ABI.
+
 ### Added
 
-- An `AsyncPool` can be changed while it is used, from any goroutine:
-  `AddCredential`, `RemoveCredential`, `AddVendor`,
-  `SetUnreadableAttributes`, `SetSettings`, `Settings`, `SetTrace` and
-  `SetRequestHook` ([changing the pool](../../docs/go/concurrency.md#changing-the-asynchronous-pool)).
-- `FillAndWipe`: `Fill` with a message made for one request, which may carry a
-  key, that is wiped once it is written.
-- `AsyncPoolOver`: an `AsyncPool` over a `Transport` of the program.
-- `Options.Groups` sets the key exchange groups to offer, such as the
-  hybrid post-quantum `X25519MLKEM768`, and `Client.TLSDetails` says what
-  TLS agreed on (`TLSDetails`: version, cipher suite, group).
-- `Batch.Ephemeral(receipt)` marks a request of a batch *Ephemeral*: the
-  server keeps its *Data* output instead of returning it, for a later
-  request of the batch to name (`DataOutputOf`). The example `reencrypt`
-  changes the key under encrypted data with it.
 - The request hook: `Options.RequestHook` and `Client.SetRequestHook` take a
-  `RequestHook`, which answers each request message with a `Verdict`
-  (`Send`, `Refuse`, `Fill`). A refused request fails with `StatusRefused`
-  (docs/go/request-hook.md).
-- `ListenerOptions.HandshakeTimeout`: how long a server's whole TLS
-  handshake may take. At 0, the listener's `Timeout` now bounds it, not
-  only each read and write of it.
-
-### Fixed
-
-- A trace, a request hook, a transport or a handler that uses or closes the
-  client or the connection that is calling it gets an error of kind
-  `StatusInvalidArgument`, as in the other languages: it waited for ever.
-- `AsyncPool.Close` in the `Exchange` of the pool's own transport is an error:
-  it waited until the exchange ran out of time.
-- With this version of the native library, a request that is not repeated (*Create*, *Encrypt*, *Sign*...) no longer
-  fails because the server closed the connection while it was idle: that is
-  seen before it is written, and it goes on a new connection
-  ([connections](../../docs/connections.md#a-lost-connection-is-opened-again)).
-- The documentation said that connecting agrees on the newest version both ends
-  speak: it is the one the server prefers.
-- A response could be given as a request, and a request as the response to
-  fill: the library read one structure of C as another, and the program
-  could crash. It no longer compiles (below), and a type of the program that
-  embeds a request and has an `Op` of its own is refused.
-- Changing `Pending.Response` while a request of an `AsyncPool` was in
-  flight made the answer be read as another structure, and the program could
-  crash. The answer is written in the response given to `Go`.
-- A copy of a `Client`, an `AsyncPool`, a `Listener` or a `Connection`
-  (which `go vet` reports) used, or freed again, what the original had freed.
-  It is now the same object as the original.
-- `Send` without a response, and a request of a batch without one, copied
-  the answer, a key perhaps, into Go memory that nobody could wipe.
-- The `Close` of a `Transport` that used its client, or closed it, waited for
-  ever.
-- Printing a `Pending` while its answer arrived was a race.
-- A handler of the logs that set them while another goroutine did could leave
-  the level of one with the logger of the other.
-- A trace put names of Go in what the server said (`Event.Text`,
-  `Event.Error`): only the hint is translated.
-- `Pool.Acquire` could fail as if the pool were closed when the garbage
-  collector ran at the last use of the pool.
-- `AsyncPool.Close` called by a handler of the library's logs waited for itself
-  for ever if the line was on the pool's thread: it is an error in a handler,
-  as in the pool's own functions.
-- A `Handler` changed while it serves goes on with the functions it had.
-- A `Pool.Acquire` that waits while the pool is closed fails once it gets its
-  turn, instead of giving a client of a closed pool.
-- The documentation of `CryptographicParameters.IVLength` says bits, as KMIP
-  does, not bytes.
-- `LinkAttribute` refuses an identifier with a zero byte: it made a link to
-  nothing.
-- **Breaking:** `CryptographicParameters.Random` is a `Secret`, as
-  `InputKeyMaterial`: it was printed. A `[]byte` is still assigned as it is.
-- Using an `AsyncPool` from its trace while another goroutine was in `Close`
-  blocked both for ever. Now the use fails, as the pool is closed. `Close`
-  called from the trace returns an error instead of waiting for itself.
-- `Decode` and `DecodeNaming` read TTLV of any size: they refused more than
-  16 MiB. What a server sends keeps the limit of its connection.
+  `RequestHook`, which answers each request message with a `Verdict` (`Send`,
+  `Refuse`, `Fill`, or `FillAndWipe` for a message made for one request, which
+  may carry a key). A refused request fails with `StatusRefused`, and nothing
+  is sent ([the request hook](https://github.com/garaguv/KMIPKit/blob/bindings/go/v1.0.0/docs/go/request-hook.md)). The module
+  `go-agility` applies its policies with it.
+- `Options.Groups` sets the key exchange groups to offer, such as the hybrid
+  post-quantum `X25519MLKEM768`, and `Client.TLSDetails` says what TLS agreed
+  on (`TLSDetails`: version, cipher suite, group).
+- `Batch.Ephemeral(receipt)` marks a request of a batch *Ephemeral*: the server
+  keeps its *Data* output instead of returning it, for a later request of the
+  batch to name (`DataOutputOf`). The example `reencrypt` changes the key under
+  encrypted data with it.
+- An `AsyncPool` can be changed while it is used, from any goroutine:
+  `AddCredential`, `RemoveCredential`, `AddVendor`, `SetUnreadableAttributes`,
+  `SetSettings`, `Settings`, `SetTrace` and `SetRequestHook` ([changing the
+  pool](https://github.com/garaguv/KMIPKit/blob/bindings/go/v1.0.0/docs/go/concurrency.md#changing-the-asynchronous-pool)).
+- `AsyncPoolOver`: an `AsyncPool` over a `Transport` of the program.
+- `ListenerOptions.HandshakeTimeout`: how long a server's whole TLS handshake
+  may take.
 
 ### Changed
 
-- A type of a request is no longer a `Response`, nor one of a response a
-  `Request`: a program that gave one for the other (which never worked) stops
-  compiling.
 - **Breaking:** the module is `github.com/garaguv/KMIPKit/bindings/go`: the
   GitHub account `NeverWe1come` is now `garaguv`. Change the path in the
-  imports and in `go.mod`. The versions up to 0.4.0 keep the old path.
-- A batch of requests of a server stops at the first that fails, as KMIP
-  says, unless it says *Continue*; *Undo* is refused (*Feature Not
-  Supported*). Before, the rest was always performed.
-- A client's whole TLS handshake is bounded by its `Timeout`, not only each
-  read and write of it. `Client.Serve` is refused at once on a client that
-  opens a connection per request or uses HTTPS.
+  imports and in `go.mod`. The versions up to 0.4.0 keep the old path, where
+  `go get -u` finds no newer one.
+- **Breaking:** `CryptographicParameters.Random` is a `Secret`, as
+  `InputKeyMaterial`: it was printed. A `[]byte` and a `Secret` are assigned to
+  each other as they are; where the exact type counts (a `*[]byte`), convert
+  it.
+- **Breaking:** a type of a request is no longer a `Response`, nor one of a
+  response a `Request`. A program that gave one for the other stops compiling:
+  the library read one structure of C as another, and the program could crash.
+  A type of the program that embeds a request and has an `Op` of its own is
+  refused.
+- What used or closed, from a trace, a transport or a handler, the client or
+  the connection that is calling it waited for ever. It gets an error of kind
+  `StatusInvalidArgument`, and so does `AsyncPool.Close` in a trace, in the
+  `Exchange` of its own transport or in a handler of the library's logs.
+- `LinkAttribute` refuses an identifier with a zero byte: it made a link to
+  nothing.
+- The whole TLS handshake is bounded by the `Timeout`, in a client and in a
+  listener, not only each read and write of it.
+- What a server sends: a batch stops at the first request that fails, as KMIP
+  says, unless it says *Continue*, and *Undo* is refused (*Feature Not
+  Supported*). Before, the rest was always performed. `Client.Serve` is refused
+  at once on a client that opens a connection per request or uses HTTPS.
+- Answers that KMIP does not allow and were taken are refused: those of [the C
+  library](https://github.com/garaguv/KMIPKit/blob/bindings/go/v1.0.0/crates/kmipkit-ffi/CHANGELOG.md), under *Changed*.
+
+### Fixed
+
+- Changing `Pending.Response` while a request of an `AsyncPool` was in flight
+  made the answer be read as another structure, and the program could crash.
+  The answer is written in the response given to `Go`. Printing a `Pending`
+  while its answer arrived was a race.
+- A copy of a `Client`, an `AsyncPool`, a `Listener` or a `Connection` (which
+  `go vet` reports) used, or freed again, what the original had freed. It is
+  now the same object as the original.
+- `Send` without a response, and a request of a batch without one, copied the
+  answer, a key perhaps, into Go memory that nobody could wipe.
+- A request that is not repeated (*Create*, *Encrypt*, *Sign*...) no longer
+  fails because the server closed the connection while it was idle: that is
+  seen before it is written, and it goes on a new connection
+  ([connections](https://github.com/garaguv/KMIPKit/blob/bindings/go/v1.0.0/docs/connections.md#a-lost-connection-is-opened-again)).
+- `Pool.Acquire` could fail as if the pool were closed when the garbage
+  collector ran at the last use of the pool, and one that waited while the pool
+  was closed could give a client of a closed pool.
+- Using an `AsyncPool` from its trace while another goroutine was in `Close`
+  blocked both for ever. Now the use fails, as the pool is closed.
+- A `Handler` changed while it serves goes on with the functions it had.
+- `Decode` and `DecodeNaming` read TTLV of any size: they refused more than 16
+  MiB. What a server sends keeps the limit of its connection.
+- A trace put names of Go in what the server said (`Event.Text`,
+  `Event.Error`): only the hint is translated. A handler of the logs that set
+  them while another goroutine did could leave the level of one with the logger
+  of the other.
+- The documentation said that connecting agrees on the newest version both ends
+  speak: it is the one the server prefers. That of
+  `CryptographicParameters.IVLength` says bits, as KMIP does, not bytes.
 
 ## [0.4.0] - 2026-12-12
 
@@ -559,7 +561,8 @@ OASIS publishes with KMIP and against one real server, Cosmian KMS 5.30.0.
   Cosmian's subject structure when it names Cosmian KMS. `common.Retire`
   and `key_lifecycle` use `client.Retire`.
 
-[Unreleased]: https://github.com/garaguv/KMIPKit/compare/bindings/go/v0.4.0...HEAD
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/bindings/go/v1.0.0...HEAD
+[1.0.0]: https://github.com/garaguv/KMIPKit/releases/tag/bindings/go/v1.0.0
 [0.4.0]: https://github.com/garaguv/KMIPKit/releases/tag/bindings/go/v0.4.0
 [0.3.0]: https://github.com/garaguv/KMIPKit/releases/tag/bindings/go/v0.3.0
 [0.2.0]: https://github.com/garaguv/KMIPKit/releases/tag/bindings/go/v0.2.0

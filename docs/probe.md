@@ -39,14 +39,14 @@ codes are the same everywhere, so take it from the language you have:
 |---|---|---|---|
 | Python | `python -m pip install kmipkit` | `kmipkit-probe` | Nothing else: the wheel has the library inside. |
 | Java | [the jar and the native library](java/install.md#from-a-releases-files) | `java -jar kmipkit-VERSION.jar` | `KMIPKIT_LIBRARY`, the path of the library. |
-| C# | [the package](csharp/install.md#building-from-source), not released yet | A program of yours that calls [`Probe.Command(args)`](csharp/probe.md#the-command) | `KMIPKIT_LIBRARY`, the path of the library. |
-| C++ | [the binding](cpp/install.md#from-a-repository-clone), not released yet | A program of yours that calls [`kmipkit::Probe::command(args)`](cpp/probe.md#running-the-cli-entry-point) | The C library. |
-| Go | `go install github.com/NeverWe1come/KMIPKit/bindings/go/cmd/kmipkit-probe@latest` | `kmipkit-probe` | The C library, [where Go finds it](go/probe.md#the-command). |
+| C# | [the package](csharp/install.md#in-a-net-project) and the native library | A program of yours that calls [`Probe.Command(args)`](csharp/probe.md#the-command) | `KMIPKIT_LIBRARY`, the path of the library. |
+| C++ | [the binding](cpp/install.md#from-a-release-archive) | A program of yours that calls [`kmipkit::Probe::command(args)`](cpp/probe.md#running-the-cli-entry-point) | The C library. |
+| Go | `go install github.com/garaguv/KMIPKit/bindings/go/cmd/kmipkit-probe@latest` | `kmipkit-probe` | The C library, [where Go finds it](go/probe.md#the-command). |
 | C | [the C library](c/building.md), and the example [`kmipkit_probe.c`](c/probe.md#the-command), compiled | `./kmipkit_probe` | The C library. |
 | Rust | `cargo install --locked kmipkit-probe` ([crates.io](https://crates.io/crates/kmipkit-probe)) | `kmipkit-probe` | Rust, and OpenSSL with its headers ([platforms](platforms.md)). |
 
-It is in every release from 0.3.0 on of Python, Java, Go and C; C# and C++
-have no release yet. From a clone,
+It is in every release from 0.3.0 on of Python, Java, Go and C, and in every
+one of C# and C++. From a clone,
 `cargo run -p kmipkit-probe --` takes the place of `kmipkit-probe`.
 
 `kmipkit-probe` is also a [package of its own](releases.md#each-package-has-its-own-version),
@@ -584,9 +584,9 @@ to `kmipkit`:
 
 ```toml
 [dependencies]
-kmipkit = "0.4"
+kmipkit = "1"
 # Without the feature `command`: the library alone, which catches no signal.
-kmipkit-probe = { version = "0.2", default-features = false }
+kmipkit-probe = { version = "1", default-features = false }
 ```
 
 ```rust,ignore

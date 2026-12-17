@@ -57,7 +57,7 @@ libraries:
 java --enable-native-access=ALL-UNNAMED \
      -Dkmipkit.library.path=target/debug/libkmipkit_c.so \
      -Dkmipkit.agility.library.path=target/debug/libkmipkit_agility_c.so \
-     -cp bindings/java/target/kmipkit-0.4.0.jar:bindings/java-agility/target/kmipkit-agility-0.1.0.jar:. \
+     -cp bindings/java/target/kmipkit-1.0.0.jar:bindings/java-agility/target/kmipkit-agility-1.0.0.jar:. \
      Program
 ```
 
@@ -1104,7 +1104,7 @@ cd bindings/java-agility
 java --enable-native-access=ALL-UNNAMED \
      -Dkmipkit.library.path=../../target/debug/libkmipkit_c.so \
      -Dkmipkit.agility.library.path=../../target/debug/libkmipkit_agility_c.so \
-     -cp ../java/target/kmipkit-0.4.0.jar:target/kmipkit-agility-0.1.0.jar \
+     -cp ../java/target/kmipkit-1.0.0.jar:target/kmipkit-agility-1.0.0.jar \
      examples/PolicyExample.java ../../docs/agility/samples/payments.yaml
 ```
 

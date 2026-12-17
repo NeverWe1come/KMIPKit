@@ -10,15 +10,15 @@ is what they mean for a Java program.
 
 | | Today |
 |---|---|
-| Version | `0.4.0` in `bindings/java/pom.xml`, the jar's own: the C library has its own version ([releases](../releases.md#each-package-has-its-own-version)). |
-| Releases | 0.1.0, 0.2.0, 0.3.0 and 0.4.0, tagged `java-v0.4.0`. The release workflow builds each one, with the jar, its sources, its Javadoc and the pom, and publishes those files to Maven Central, signed, as `io.github.kmipkit:kmipkit:X.Y.Z` ([releases](../releases.md#maven-central)). The Javadoc is the `-javadoc.jar` published with it; the project hosts no Javadoc web site. |
+| Version | `1.0.0` in `bindings/java/pom.xml`, the jar's own: the C library has its own version ([releases](../releases.md#each-package-has-its-own-version)). |
+| Releases | 0.1.0, 0.2.0, 0.3.0, 0.4.0 and 1.0.0, tagged `java-v1.0.0`. The release workflow builds each one, with the jar, its sources, its Javadoc and the pom, and publishes those files to Maven Central, signed, as `io.github.kmipkit:kmipkit:X.Y.Z` ([releases](../releases.md#maven-central)). The Javadoc is the `-javadoc.jar` published with it; the project hosts no Javadoc web site. |
 | Changelog | [`bindings/java/CHANGELOG.md`](../../bindings/java/CHANGELOG.md): a section per release, and what is not released yet under *Unreleased*. |
-| Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). Between two releases, the interface of `main` can change from one commit to the next. |
+| Compatibility promise | Semantic Versioning by compatibility. From 1.0.0 on, only a MAJOR version breaks a program: a MINOR adds, a PATCH fixes, and what is deprecated is said one MINOR before it is removed ([what a version number says](../releases.md#what-a-version-number-says)). Between two releases, the interface of `main` can change from one commit to the next. |
 | The jar and the native library | Two files, released apart. The jar is generated for one ABI of the C library (`Abi.ABI_VERSION`, `1`) and refuses a library of another when it loads it (`-Dkmipkit.library.checkAbi=false` turns that off). They work together when they have the same ABI and the library is the release the jar was generated against or newer ([the library and the jar](install.md#the-library-and-the-jar)). |
 
 A jar built from a clone says the version of its `pom.xml`, which stays
 the last release's until the next release is prepared: a build of `main`
-after 0.4.0 also says `0.4.0`. For such a build, the commit it was built
+after 1.0.0 also says `1.0.0`. For such a build, the commit it was built
 from is what tells it apart from the release:
 
 ```bash
@@ -63,13 +63,9 @@ coordinates and the package do not change.
 
 ## What can change
 
-Everything else, in a MINOR release while the version is 0.x: the names of classes and methods,
-what a setter takes, the components of a response record, the kinds of
-error. The shape (a request class with fluent setters per operation, a
-method per operation, a response record, one `KmipException` (of the server or of the library) with a kind;
-the shortcuts, named as the Rust client's calls, that build those requests)
-is what the examples and the other six languages are built on; that is a
-reason to expect it to stay, not a promise.
+Everything public of the jar stays as it is until a MAJOR release: the names
+of classes and methods, what a setter takes, what a response gives. A MINOR
+release adds to it, in the ways below.
 
 The generated classes follow the C header. A field added to an operation
 there is one more setter of its request, which breaks nothing, and one more
@@ -77,7 +73,8 @@ component of its response record, which breaks code that calls the
 record's constructor or takes it apart with a record pattern
 (`if (response instanceof GetResponse(var a, var b, ...))`). Read responses
 with their accessors, `response.uniqueIdentifier()`, and such a change
-passes unseen.
+passes unseen. A new KMIP version that adds a field is a MINOR release of the
+jar, so this is the one change of a MINOR that such code has to follow.
 
 KMIP 3.0 is still a draft at OASIS. What the library has of it follows the
 draft, and will follow the standard if it changes.
@@ -124,20 +121,40 @@ static String advice(KmipException error) {
 
 ## Upgrading from one release to another
 
-From 0.3.0 to 0.4.0 nothing was removed or renamed: a program that
-compiled against the jar of 0.3.0 compiles against that of 0.4.0 as it
-is. Run it with the native library 0.4.0 (`c-v0.4.0`) or newer: with an
-older one the new methods, such as `Client.removeCredential`, throw
-`UnsupportedOperationException`. What changed in behaviour is under
-*Changed* and *Fixed* in the
-[changelog](../../bindings/java/CHANGELOG.md), and two changes may need
-work: `uniqueIdentifier()` of a `CheckResponse` is null when the server
-denies the use; and retiring an Active object over KMIP 3.0 deactivates
-it, where it marked it Compromised, and revokes it only if the reason is a
-compromise. The probe now stops at once when the server does not say its
-product, its version or its vendor, until they are given. From one release
-to the next, its section of the changelog says what a MINOR changed or
-removed, and how to move.
+### From 0.4 to 1.0
+
+Change the version in the `pom.xml` (or the Gradle file), and take the native
+library 1.0.0 (`c-v1.0.0`) or newer with it: with an older one the new
+features, such as the request hook, fail. Nothing was removed or renamed. One
+thing may stop compiling: a `switch` expression over `ErrorKind` without a
+`default`, because there is a new kind, `REFUSED`:
+
+```diff
+ String advice = switch (error.kind()) {
+     case SERVER -> "the server refused";
+     // ... a case per kind ...
++    default -> error.getMessage();
+ };
+```
+
+What compiles and behaves in another way:
+
+- **A server that does not follow KMIP.** Some answers that were taken are
+  refused now, such as one of a KMIP 2.x batch without its *Unique Batch Item
+  ID*: they are under *Changed* in the changelog of
+  [the C library](../../crates/kmipkit-ffi/CHANGELOG.md). For the batch,
+  `IdentifierCheck.OFF` takes the answers by their position, as 0.4.0 did.
+- **Values that were changed without a word** throw now: a negative size, a
+  text with half of a surrogate pair, an identifier with a NUL character.
+- **A program that a server sends requests to** (`Client.serve`, `Listener`).
+  A batch stops at the first request that fails, unless it says *Continue*,
+  and a message with a critical *Message Extension* is refused.
+- **The `timeout`** bounds the whole TLS handshake, not each read and write of
+  it.
+
+### Any other
+
+The changelog says what each release changed or removed, and how to move.
 
 1. Read the changelog of the Java binding between the two versions, and
    that of the C library if its release changes too.
@@ -174,9 +191,7 @@ place to change
 - A check, when loading, that the native library is the very build the jar
   was made with: the jar checks the ABI, not the release
   ([the library and the jar](install.md#the-library-and-the-jar)).
-- A deprecation policy before 1.0 (from 1.0 on, what is deprecated is said
-  one MINOR before it is removed); no tool in CI compares the Java
-  interface between commits.
+- No tool in CI compares the Java interface between commits.
 - A long-term-support branch or backports.
 - A policy for raising the minimum Java.
 - A recipe for publishing the jar to an organisation's repository manager,

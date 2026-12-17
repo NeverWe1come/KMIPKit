@@ -25,10 +25,11 @@ There is no bug bounty and no fixed disclosure timetable.
 
 | Package | Supported |
 |---|---|
-| Each of the five (Rust, C, Java, Python, Go) | Its latest release: 0.4.0 |
-| C# and C++ | No release yet: a fix goes to `main` |
-| Crypto-agility (`kmipkit-agility`, in every language) | Its latest release, from 1.0.0 on; before that, a fix goes to `main` |
-| The profile probe (`kmipkit-probe`) | Its latest release: 0.2.0 |
+| Each of the seven (Rust, C, Java, C#, C++, Python, Go) | Its latest release: 1.0.0 |
+| Crypto-agility (`kmipkit-agility`, in every language) | Its latest release: 1.0.0 |
+| The profile probe (`kmipkit-probe`) | Its latest release: 1.0.0 |
+
+Earlier releases, every 0.x among them, get no fixes: upgrade to the latest.
 
 The latest release of each package gets security fixes, as a PATCH
 released as soon as it is ready, from `main` or from a `hotfix/` branch

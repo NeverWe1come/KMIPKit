@@ -27,10 +27,10 @@ reading; nothing is a plan.
   C#, C++, Python and Go. Not a server, not KMIP 1.x, no cryptography on the client
   ([scope](adoption.md#what-it-is-and-what-it-is-not)).
 - **Maturity.** Complete against the specification and its 609 OASIS test
-  cases; young in every other way. Version 0.4.0, the fourth release
-  (0.1.0 to 0.3.0 were of the two days before), history since 2026-12-07,
-  three real servers tested ([interop](../interop/README.md)).
-  While the version is 0.x, a MINOR release may change the interface
+  cases; young in every other way. Version 1.0.0, the first stable
+  release; history since 2026-12-07, three real servers tested
+  ([interop](../interop/README.md)). The interface is settled: from 1.0.0 on,
+  only a MAJOR release breaks a program
   ([stability](governance.md#stability)).
 - **Cost to learn.** One call shape for every operation, a guide per
   language that starts from a program that runs, a program per task
@@ -132,11 +132,10 @@ reading; nothing is a plan.
   regenerate the library is in the repository.
 - **Support.** The issue tracker, best effort. No contract, no response
   times ([support](governance.md#support)).
-- **Releases.** Eight packages, and seven of crypto-agility not released
-  yet, each with its own version, changelog and
-  tag, built and published by CI; four releases of five of them so far
-  (Rust, C, Java, Python and Go), 0.1.0, 0.2.0, 0.3.0 and 0.4.0, two, 0.1.0
-  and 0.2.0, of the profile probe, and none yet of C# and C++
+- **Releases.** Eight packages, and seven of crypto-agility, each with its
+  own version, changelog and tag, built and published by CI. Five releases of
+  five of them (Rust, C, Java, Python and Go), from 0.1.0 to 1.0.0; three of
+  the profile probe; one, 1.0.0, of C#, C++ and crypto-agility
   ([releases](governance.md#releases-and-versions)).
 - **Telemetry.** None. It connects only to the server it is given, reads
   only the certificate and profile files it is given, writes nothing
@@ -154,13 +153,13 @@ the current state is described.
 
 | A reviewer will look for | State today |
 |---|---|
-| A release, a tag | Four of each of the first five packages: 0.1.0, 0.2.0, 0.3.0 and 0.4.0, tags `rust-v0.4.0`, `c-v0.4.0`, `java-v0.4.0`, `python-v0.4.0`, `bindings/go/v0.4.0` for the latest; two of the profile probe, 0.1.0 and 0.2.0, `probe-v0.2.0` the latest. None yet of C# and C++. No release history beyond those, all of 2026-12-10 to 2026-12-12. [Governance](governance.md#releases-and-versions) |
-| Packages on crates.io, Maven Central, PyPI; a Go module tag | Published with each release: the crate `kmipkit`, `io.github.kmipkit:kmipkit`, the Python `kmipkit`, the Go module by its tag; the C library as archives on its GitHub releases. C# is not on NuGet yet, and C++ has no release. No system package (deb, rpm, Homebrew). [Releases](../releases.md#registries) |
+| A release, a tag | 1.0.0 of every package. Before it, 0.1.0, 0.2.0, 0.3.0 and 0.4.0 of five (Rust, C, Java, Python and Go), and 0.1.0 and 0.2.0 of the profile probe; C#, C++ and crypto-agility start at 1.0.0. A short history: all of December 2026. [Governance](governance.md#releases-and-versions) |
+| Packages on crates.io, Maven Central, PyPI, NuGet; a Go module tag | Published with each release: the crate `kmipkit`, `io.github.kmipkit:kmipkit`, the Python `kmipkit`, the NuGet `KmipKit`, the Go module by its tag; the C library, and the sources of the C++ binding, as archives on their GitHub releases. No system package (deb, rpm, Homebrew). [Releases](../releases.md#registries) |
 | Signed artifacts, checksums, an SBOM, SLSA provenance | Every release has `SHA256SUMS`, an SBOM and a build provenance attestation signed by GitHub; PyPI's files an attestation each; the jars on Maven Central a GPG signature by the project's release key. No SLSA level is claimed. [Supply chain](supply-chain.md#known-gaps) |
 | A second maintainer; an organisation; adopters | None named. [Governance](governance.md#who-maintains-it) |
 | Review of every change by a second person | No. Contributions come as pull requests that the maintainer reviews; the maintainer's own commits go to `main` directly, which is not protected yet beyond a check of branch names on pull requests. [Governance](governance.md#how-changes-are-made) |
 | Stable or long-term-support branches, backports | None. A release can be stabilised on a `release/` branch (a freeze: fixes, documentation and release preparation only) and a published version fixed from its tag on a `hotfix/` branch, both protected; no long-lived line exists. [Branching](../branching.md) |
-| A compatibility promise | SemVer by compatibility: while 0.x, a PATCH never breaks and a MINOR may; the C library's ABI number says whether binaries fit. [Stability](governance.md#stability) |
+| A compatibility promise | SemVer by compatibility: only a MAJOR release breaks a program; the C library's ABI number says whether binaries fit. [Stability](governance.md#stability) |
 | A support contract, response times | None. [Governance](governance.md#support) |
 | An external security audit, a bug bounty | None. [Security](security.md#known-gaps) |
 | A record of vulnerabilities handled | None yet to show. |

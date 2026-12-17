@@ -5,7 +5,7 @@ All notable changes to the Python package `kmipkit` (`bindings/python`) are writ
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) by
 compatibility: MAJOR when a program that uses it has to change, MINOR when
 something is added (an operation, a setting, a KMIP version), PATCH for a
-fix. While the version is 0.x, a MINOR version may break.
+fix.
 
 A change to the package adds a line under **Unreleased** in the same commit. A
 release moves those lines under a heading with its version and date, and
@@ -18,101 +18,108 @@ of the package (docs/releases.md).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-17
+
+The first stable release: from here on a change that breaks a program is a
+MAJOR version. The breaking changes since 0.4.0 come first under *Changed*; how
+to adapt a program, with code, is in
+[stability](https://github.com/garaguv/KMIPKit/blob/python-v1.0.0/docs/python/stability.md#from-04-to-10). The wheels carry
+`kmipkit_c` 1.0.0.
+
 ### Added
 
+- The request hook: `Options.request_hook` and `Client.set_request_hook` take a
+  function that answers each request message with `Send()`, `Refuse(reason)` or
+  `Fill(message)`; anything else, `None` included, refuses it. A refused
+  request raises `kmipkit.Refused` (`Status.REFUSED`), and nothing is sent
+  ([the request hook](https://github.com/garaguv/KMIPKit/blob/python-v1.0.0/docs/python/request-hook.md)). The package
+  `kmipkit-agility` applies its policies with it.
+- `Options.groups` sets the key exchange groups to offer, such as the hybrid
+  post-quantum `X25519MLKEM768`, and `Client.tls_details` says what TLS agreed
+  on (`TlsDetails`: version, cipher suite, group).
+- `Batch.ephemeral(receipt)` marks a request of a batch *Ephemeral*: the server
+  keeps its *Data* output instead of returning it, for a later request of the
+  batch to name (`DataSource.output_of`); `Batch.ephemeral_requests` is the set
+  of those marked. The example `reencrypt.py` changes the key under encrypted
+  data with it.
 - An `AsyncPool` can be changed while it is used, from any thread:
   `add_credential`, `remove_credential`, `add_vendor`,
   `set_unreadable_attributes`, `set_settings`, `settings`, `set_trace` and
-  `set_request_hook` ([changing the pool](../../docs/python/concurrency.md#changing-the-asynchronous-pool)).
+  `set_request_hook` ([changing the
+  pool](https://github.com/garaguv/KMIPKit/blob/python-v1.0.0/docs/python/concurrency.md#changing-the-asynchronous-pool)).
 - `AsyncPool.over`: an `AsyncPool` over a transport of the program, an
   `AsyncTransport`, whose `exchange` is a coroutine.
-- `Options.groups` sets the key exchange groups to offer, such as the
-  hybrid post-quantum `X25519MLKEM768`, and `Client.tls_details` says what
-  TLS agreed on (`TlsDetails`: version, cipher suite, group).
-- `Batch.ephemeral(receipt)` marks a request of a batch *Ephemeral*: the
-  server keeps its *Data* output instead of returning it, for a later
-  request of the batch to name (`DataSource.output_of`);
-  `Batch.ephemeral_requests` is the set of those marked. The example
-  `reencrypt.py` changes the key under encrypted data with it.
-- The request hook: `Options.request_hook` and `Client.set_request_hook`
-  take a function that answers each request message with `Send()`,
-  `Refuse(reason)` or `Fill(message)`; anything else, `None` included,
-  refuses it. A refused request raises
-  `kmipkit.Refused` (`Status.REFUSED`) (docs/python/request-hook.md). A
-  `KeyboardInterrupt` or `SystemExit` raised in it is raised by the call.
+- `handshake_timeout_ms` of a listener: how long a server's whole TLS handshake
+  may take.
 
 ### Changed
 
-- `timeout_ms` of a listener bounds a server's whole TLS handshake too,
-  not only each read and write of it, unless `handshake_timeout_ms`
-  (new) says otherwise.
-- A batch of requests of a server stops at the first that fails, as KMIP
-  says, unless it says *Continue*; *Undo* is refused (*Feature Not
-  Supported*). Before, the rest was always performed.
-- A client's whole TLS handshake is bounded by its `timeout_ms`, not only
-  each read and write of it. `Client.serve` is refused at once on a client
-  that opens a connection per request or uses HTTPS.
+- **Breaking:** `batch.requests` is read-only, a tuple: reordering the list
+  changed which answer each receipt gave. Add with `batch.add`, in the order
+  they go.
+- **Breaking:** a `Client`, `Pool`, `AsyncPool`, `Listener`, `Connection` or
+  `ProbeStop` cannot be copied nor pickled (`TypeError`): the copy used what
+  the original had freed. Make one per process, from the same `Options`.
+- **Breaking:** a `Connection` is made only by `Listener.accept`, and the
+  `OPERATION` of a request cannot be assigned.
+- **Breaking:** a `Handler` whose methods are coroutines is refused
+  (`TypeError`), and a method that returns an awaitable refuses the request: a
+  *Put* was accepted and never read. Write them as plain functions.
+- **Breaking:** a receipt of another batch is a `ValueError` in
+  `BatchResults.get` and `error`: it gave the answer of another request.
+- Calls that waited for ever raise `RuntimeError`: `close` and `aclose` of an
+  `AsyncPool` on the pool's own thread, also in a handler of the library's
+  logs; and `Pool.get` and `Pool.close` in a function that a client of that
+  pool calls.
+- `Id.placeholder`, `DataSource.output_of` and the settings of a `Batch` refuse
+  what is not a number of their range, as every other number, and
+  `probe.command` a `stop` that is not a `ProbeStop`.
+- `str()` of an `Id` is its text (`INDEX:2` of a form without one), not the
+  repr of the dataclass.
+- The whole TLS handshake is bounded by `timeout_ms`, in a client and in a
+  listener, not only each read and write of it.
+- What a server sends: a batch stops at the first request that fails, as KMIP
+  says, unless it says *Continue*, and *Undo* is refused (*Feature Not
+  Supported*). Before, the rest was always performed. `Client.serve` is refused
+  at once on a client that opens a connection per request or uses HTTPS.
+- Answers that KMIP does not allow and were taken are refused: those of [the C
+  library](https://github.com/garaguv/KMIPKit/blob/python-v1.0.0/crates/kmipkit-ffi/CHANGELOG.md), under *Changed*.
 
 ### Fixed
 
-- The documentation of `Options.versions` said that the newest version both have is used: it is the first of the server's list that the client has.
-- With this version of the native library, a request that is not repeated (*Create*, *Encrypt*, *Sign*...) no longer
+- **Security**: the `repr` of an `Item` hides what the library hides:
+  everything inside a *Credential Value* but who it is for, and the texts and
+  numbers that stand where a secret goes.
+- **Security**: an `Item` or an `Attributes` read by a thread while another
+  adds to it no longer reads freed memory, and neither is freed at the exit of
+  the interpreter under a thread that uses it.
+- **Security**: closing a client, a pool or a listener from two threads, or
+  from the `close` of its own transport, no longer waits for ever; `Pool.close`
+  waits for a client that another thread is closing.
+- **Security**: a Ctrl+C that arrives as the library returns no longer loses a
+  connection or a response, nor the new trace the library had already been
+  given.
+- A batch with a request that cannot be written wipes the copies made of its
+  secrets, and the comparison of two items leaves none in memory that cannot be
+  erased.
+- A request that is not repeated (*Create*, *Encrypt*, *Sign*...) no longer
   fails because the server closed the connection while it was idle: that is
   seen before it is written, and it goes on a new connection
-  ([connections](../../docs/connections.md#a-lost-connection-is-opened-again)).
-- `AsyncPool.close` called by a handler of the library's logs waited for itself
-  for ever if the line was on the pool's thread: it raises `RuntimeError` in a
-  handler, as in the pool's own functions.
+  ([connections](https://github.com/garaguv/KMIPKit/blob/python-v1.0.0/docs/connections.md#a-lost-connection-is-opened-again)).
 - A `Pool.get` that got its connection just as the pool was closed could return
   a client, for which `Pool.close` then waited.
-- The documentation of `CryptographicParameters.iv_length` says bits, as KMIP
-  does, not bytes.
 - An `on_query` of a `Handler` that leaves out or empties a field the library
-  proposed no longer sends what the library had there.
-- A batch with a request that cannot be written wipes the copies made of its
-  secrets.
+  proposed no longer sends what the library had there, and the `extensions` of
+  its answer are sent: they were left out.
 - `Item.decode` reads TTLV of any size: it refused more than 16 MiB. What a
   server sends keeps the limit of its connection.
-- `str()` of an `Id` is its text (`INDEX:2` of a form without one), not
-  the repr of the dataclass.
-- `Client.set_trace` and `Client.set_request_hook` let the function they
-  replace go, instead of keeping every one until the client is freed.
-- **Security**: the `repr` of an `Item` hides what the library hides: everything inside a
-  *Credential Value* but who it is for, and the texts and numbers that stand
-  where a secret goes.
-- **Security**: closing a client, a pool or a listener from two threads, or from the
-  `close` of its own transport, no longer waits for ever; `Pool.close` waits
-  for a client that another thread is closing, and one called by a function of
-  a client it lent is a `RuntimeError`.
-- **Security**: an `Item` or an `Attributes` read by a thread while another adds to
-  it no longer reads freed memory, and neither is freed at the exit of the
-  interpreter under a thread that uses it.
-- **Security**: a `Client`, `Pool`, `AsyncPool`, `Listener`, `Connection` or
-  `ProbeStop` cannot be copied nor pickled (`TypeError`): the copy used what the
-  original had freed. A `Connection` is made only by `Listener.accept`, the
-  `OPERATION` of a request cannot be assigned, and `probe.command` refuses a
-  `stop` that is not a `ProbeStop`.
-- **Security**: a Ctrl+C that arrives as the library returns no longer loses a connection
-  or a response, nor the new trace or hook the library had already been given.
-- A `Handler` whose methods are coroutines is refused (`TypeError`), and a method that
-  returns an awaitable refuses the request: a *Put* was accepted and never read.
-- `AsyncPool.aclose` raises `RuntimeError`, as `close` does, on the pool's thread
-  and in an exchange of its transport, and so does `close` called by what reports
-  an exception of the trace: they waited for themselves.
-- The transport of an `AsyncPool` is closed also if its event loop is stopped.
-- A closed or changed client or pool lets go the trace, the hook and the transport it had.
-- A receipt of another batch is a `ValueError` in `BatchResults.get` and `error`, and
-  `batch.requests` and `batch.ephemeral_requests` are read-only: reordering the
-  list moved the *Ephemeral* mark to another request.
-- The responses of a batch share one copy of its raw message, instead of one each.
-- The request hook and the comparison of two items leave no copy of the message in
-  memory that cannot be erased.
-- `Id.placeholder`, `DataSource.output_of` and the settings of a `Batch` refuse
-  what is not a number of their range, as every other number.
-- The `extensions` of the answer a `Handler` gives to a *Query* are sent: they were
-  left out.
-- `Pool.get` in a function that a client of that pool calls raises
-  `RuntimeError`: it could wait for ever for the connection of that call.
+- A closed or changed client or pool lets go the trace and the transport it
+  had, instead of keeping every one until it is freed.
+- The responses of a batch share one copy of its raw message, instead of one
+  each.
+- The documentation of `Options.versions` said that the newest version both
+  have is used: it is the first of the server's list that the client has. That
+  of `CryptographicParameters.iv_length` says bits, as KMIP does, not bytes.
 
 ## [0.4.0] - 2026-12-12
 
@@ -588,7 +595,8 @@ Cosmian KMS 5.30.0.
 - `examples/profiles.py`: two servers, one with its profile, and one call
   with a setting of its own.
 
-[Unreleased]: https://github.com/garaguv/KMIPKit/compare/python-v0.4.0...HEAD
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/python-v1.0.0...HEAD
+[1.0.0]: https://github.com/garaguv/KMIPKit/releases/tag/python-v1.0.0
 [0.4.0]: https://github.com/garaguv/KMIPKit/releases/tag/python-v0.4.0
 [0.3.0]: https://github.com/garaguv/KMIPKit/releases/tag/python-v0.3.0
 [0.2.0]: https://github.com/garaguv/KMIPKit/releases/tag/python-v0.2.0

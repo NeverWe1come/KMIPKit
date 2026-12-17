@@ -32,9 +32,9 @@ evidence, not a certificate.
 
 ## When not to use it
 
-- **You need something mature and supported today.** There are four
-  releases, 0.1.0 to 0.4.0, of 2026-12-10 to 2026-12-12: next to no release
-  history (none at all for C# and C++, not released yet), an interface that may still change while the version is 0.x, and one maintainer
+- **You need something mature and supported today.** 1.0.0 is
+  the first stable release. Its history is short, all of December 2026 (C# and
+  C++ start at 1.0.0), and it has one maintainer
   ([governance](governance.md), [releases](../releases.md)). If your policy needs a supplier, a
   contract or a stable branch, this is not it yet.
 - **Your server speaks only KMIP 1.x.**

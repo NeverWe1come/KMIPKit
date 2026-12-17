@@ -8,14 +8,14 @@ can create, find, use and retire keys that never leave the server
 One library written in Rust, and the same library from **C**, **Java**, **C#**,
 **C++**, **Python** and **Go**.
 
-> **Status: version 0.4.0, the fourth release.**
+> **Status: version 1.0.0, the first stable release.**
 > Each package (Rust, C, Java, C#, C++, Python, Go) has its own version, changelog and tag, and CI builds and
 > publishes its releases ([versions and releases](docs/releases.md)). Every
 > operation of KMIP 2.0, 2.1 and 3.0 is implemented and tested, and the OASIS
 > test cases are read and written: they cover 56 of the 64 a client sends
 > ([testing](docs/testing.md)); three real servers have been tested so far (Cosmian KMS
-> 5.30.0, Utimaco ESKM 8.54.9, and the PQCToday KMIP server 0.17.0, of KMIP 3.0). While the version is 0.x the interface may
-> still change.
+> 5.30.0, Utimaco ESKM 8.54.9, and the PQCToday KMIP server 0.17.0, of KMIP 3.0). The interface
+> is settled: only a MAJOR version breaks a program.
 > [What exists and what does not](docs/evaluating/README.md) is written
 > down for those who have to approve it.
 
@@ -40,12 +40,12 @@ and TLS is OpenSSL's. [Scope, and when not to use it](docs/evaluating/adoption.m
 | Language | It needs | Install | Guide |
 |---|---|---|---|
 | Rust | Rust 1.94 or later, OpenSSL 3 with its headers | `cargo add kmipkit` ([crates.io](https://crates.io/crates/kmipkit)) | [docs/rust.md](docs/rust.md) |
-| C | A C11 compiler | A prebuilt archive of the [release `c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0) | [docs/c-abi.md](docs/c-abi.md) |
-| Java | Java 22 or later (no JNI) | `io.github.kmipkit:kmipkit:0.4.0` (Maven Central), and the C library | [docs/java.md](docs/java.md) |
-| C# (.NET) | .NET 8 (LTS) or later (NativeAOT compatible) | Not released yet: [built from this repository](docs/csharp/install.md#building-from-source), and the C library | [docs/csharp.md](docs/csharp.md) |
-| C++ | A C++20 compiler, CMake 3.21+ | Not released yet: [built from this repository](docs/cpp/install.md#from-a-repository-clone), and the C library | [docs/cpp.md](docs/cpp.md) |
+| C | A C11 compiler | A prebuilt archive of the [release `c-v1.0.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v1.0.0) | [docs/c-abi.md](docs/c-abi.md) |
+| Java | Java 22 or later (no JNI) | `io.github.kmipkit:kmipkit:1.0.0` (Maven Central), and the C library | [docs/java.md](docs/java.md) |
+| C# (.NET) | .NET 8 (LTS) or later (NativeAOT compatible) | `dotnet add package KmipKit` ([NuGet](https://www.nuget.org/packages/KmipKit)), and the C library | [docs/csharp.md](docs/csharp.md) |
+| C++ | A C++20 compiler, CMake 3.21+ | The sources of the [release `cpp-v1.0.0`](https://github.com/garaguv/KMIPKit/releases/tag/cpp-v1.0.0), built with CMake, and the C library | [docs/cpp.md](docs/cpp.md) |
 | Python | Python 3.10 or later | `pip install kmipkit` ([PyPI](https://pypi.org/project/kmipkit/)) | [docs/python.md](docs/python.md) |
-| Go | Go 1.24 or later, with cgo | `go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.4.0`, and the C library | [docs/go.md](docs/go.md) |
+| Go | Go 1.24 or later, with cgo | `go get github.com/garaguv/KMIPKit/bindings/go@v1.0.0`, and the C library | [docs/go.md](docs/go.md) |
 
 Every language has every operation, setting and feature of the Rust library,
 its own guide and examples, and the same verification of a server. C, Java, C#, C++, Python and
@@ -61,6 +61,10 @@ Rust toolchain and OpenSSL with its headers.
 [Platforms and requirements](docs/platforms.md) has the systems and
 versions that are tested; [versions and releases](docs/releases.md#what-a-release-contains)
 what each release contains and how to check a download.
+
+[Crypto-agility](docs/agility.md), policies about keys and algorithms that are
+kept outside the program, is a package of its own in each of the seven
+languages, `kmipkit-agility`. It is optional.
 
 ## A first request
 

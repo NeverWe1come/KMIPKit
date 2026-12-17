@@ -3,7 +3,7 @@
 //! It needs the feature `tokio`:
 //!
 //! ```toml
-//! kmipkit = { version = "0.4", features = ["tokio"] }
+//! kmipkit = { version = "1", features = ["tokio"] }
 //! ```
 //!
 //! (`cargo add kmipkit --features tokio` writes it.)

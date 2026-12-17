@@ -8,10 +8,20 @@ Part of the [C++ guide](../cpp.md). See also [versions and releases](../releases
 crate and other bindings. The version is declared in `bindings/cpp/CMakeLists.txt`
 and exposed at compile time as `kmipkit::kBindingVersion`.
 
-While the version is `0.x`:
+The first release is 1.0.0. From it on, Semantic Versioning says what a
+program can rely on ([what a version number says](../releases.md#what-a-version-number-says)):
 
-- **PATCH (`0.x.Z`)** releases contain bug fixes and internal improvements only.
-- **MINOR (`0.Y.0`)** releases may add operations, fields, or adjust C++ APIs.
+- **PATCH (`1.0.Z`)**: fixes only.
+- **MINOR (`1.Y.0`)**: additions, such as an operation, a setting or a field. A
+  program builds again without a change. Name the fields when you make a
+  request (`.unique_identifier = id`), so that one added later does not matter.
+- **MAJOR (`2.0.0`)**: the only one that may remove, rename or change what a
+  program uses. What is deprecated is said one MINOR before.
+
+The promise is about the source: the binding is compiled into the program, so
+build the program again with each release. The text of an error, a hint, a line
+of the logs or a report may change in any release: decide by the kind and the
+result reason.
 
 ## C ABI compatibility
 
@@ -19,8 +29,8 @@ While the version is `0.x`:
 `kmipkit::kExpectedAbiVersion` (`1`) and `kmipkit::check_abi()`. It runs with
 the `kmipkit_c` whose headers it was built with, or a newer one of the same ABI.
 An older one may lack functions it calls, or ignore an option it does not know
-([the rules](../releases.md#the-abi-of-the-c-library)). This version needs more
-than `c-v0.4.0` has: build both from the same commit.
+([the rules](../releases.md#the-abi-of-the-c-library)). The version
+1.0.0 needs `c-v1.0.0` or newer.
 
 ## Supported compilers and platforms
 

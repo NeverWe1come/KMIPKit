@@ -5,7 +5,7 @@ All notable changes to the jar `io.github.kmipkit:kmipkit` (`bindings/java`) are
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) by
 compatibility: MAJOR when a program that uses it has to change, MINOR when
 something is added (an operation, a setting, a KMIP version), PATCH for a
-fix. While the version is 0.x, a MINOR version may break.
+fix.
 
 A change to the binding adds a line under **Unreleased** in the same commit. A
 release moves those lines under a heading with its version and date, and
@@ -18,101 +18,107 @@ native library alone is a release of the C library, not of the jar.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-17
+
+The first stable release: from here on a change that breaks a program is a
+MAJOR version. What to change in a program of 0.4.0, with code, is in
+[stability](https://github.com/garaguv/KMIPKit/blob/java-v1.0.0/docs/java/stability.md#from-04-to-10). It needs a `kmipkit_c`
+of ABI 1, and the one of 1.0.0 (`c-v1.0.0`) for the request hook, the TLS
+groups and everything else that is new here.
+
 ### Added
 
+- The request hook: `ClientOptions.requestHook` and `Client.setRequestHook`
+  take a `RequestHook`, which answers each request message with a `Verdict`
+  (`send`, `refuse`, `fill`). A refused request throws, with
+  `ErrorKind.REFUSED`, and nothing is sent ([the request
+  hook](https://github.com/garaguv/KMIPKit/blob/java-v1.0.0/docs/java/request-hook.md)). The package `kmipkit-agility`
+  applies its policies with it.
+- `ClientOptions.groups` sets the key exchange groups to offer, such as the
+  hybrid post-quantum `X25519MLKEM768`, and `Client.tlsDetails()` says what TLS
+  agreed on (`TlsDetails`: version, cipher suite, group).
+- `Batch.ephemeral(receipt)` marks a request of a batch *Ephemeral*: the server
+  keeps its *Data* output instead of returning it, for a later request of the
+  batch to name (`OperationData.outputOf`). The example `ReencryptExample`
+  changes the key under encrypted data with it.
 - An `AsyncPool` can be changed while it is used, from any thread:
-  `addCredential`, `removeCredential`, `addVendor`,
-  `setUnreadableAttributes`, `setSettings`, `settings`, `setTrace` and
-  `setRequestHook` ([changing the pool](../../docs/java/concurrency.md#changing-the-asynchronous-pool)).
+  `addCredential`, `removeCredential`, `addVendor`, `setUnreadableAttributes`,
+  `setSettings`, `settings`, `setTrace` and `setRequestHook` ([changing the
+  pool](https://github.com/garaguv/KMIPKit/blob/java-v1.0.0/docs/java/concurrency.md#changing-the-asynchronous-pool)).
 - `AsyncPool.over`: an `AsyncPool` over a transport of the program, an
   `AsyncTransport`, whose `exchange` returns a `CompletionStage<byte[]>`.
-- `ClientOptions.groups` sets the key exchange groups to offer, such as the
-  hybrid post-quantum `X25519MLKEM768`, and `Client.tlsDetails()` says
-  what TLS agreed on (`TlsDetails`: version, cipher suite, group).
-- `Batch.ephemeral(receipt)` marks a request of a batch *Ephemeral*: the
-  server keeps its *Data* output instead of returning it, for a later
-  request of the batch to name (`OperationData.outputOf`). The example
-  `ReencryptExample` changes the key under encrypted data with it.
-- The request hook: `ClientOptions.requestHook` and
-  `Client.setRequestHook` take a `RequestHook`, which answers each request
-  message with a `Verdict` (`send`, `refuse`, `fill`). A refused request
-  throws `ErrorKind.REFUSED` (docs/java/request-hook.md).
-- `ListenerOptions.handshakeTimeout`: how long a server's whole TLS
-  handshake may take. Unset, the listener's `timeout` now bounds it, not
-  only each read and write of it.
+- `ListenerOptions.handshakeTimeout`: how long a server's whole TLS handshake
+  may take.
 
 ### Changed
 
-- A batch of requests of a server stops at the first that fails, as KMIP
-  says, unless it says *Continue*; *Undo* is refused (*Feature Not
-  Supported*). Before, the rest was always performed.
-- A client's whole TLS handshake is bounded by its `timeout`, not only each
-  read and write of it. `Client.serve` is refused at once on a client that
-  opens a connection per request or uses HTTPS.
+- **Breaking:** `ErrorKind` has a new constant, `REFUSED`. A `switch`
+  expression over it with no `default` stops compiling: add the case, or a
+  `default`.
+- The whole TLS handshake is bounded by the `timeout`, in a client and in a
+  listener, not only each read and write of it.
+- What a server sends: a batch stops at the first request that fails, as KMIP
+  says, unless it says *Continue*, and *Undo* is refused (*Feature Not
+  Supported*). Before, the rest was always performed. `Client.serve` is refused
+  at once on a client that opens a connection per request or uses HTTPS.
+- Refused now, with an exception, where it was changed or waited for ever:
+  - a negative `maxMessageSize` or `maxDepth` (`ClientOptions`,
+    `ListenerOptions`) or size of a `Pool` or an `AsyncPool`, and a version of
+    a `Vendor` over 65535 (`IllegalArgumentException`): they were taken as
+    other numbers;
+  - a text with half of a surrogate pair (`INVALID_ARGUMENT`), and an
+    identifier with a NUL character in `Item.link`: they were sent changed, and
+    could name another object;
+  - `Pool.get()` in a trace or a request hook of a client of the pool, and one
+    that waits while the pool is closed (`IllegalStateException`).
+- With the library of 1.0.0, answers that KMIP does not allow and were taken
+  are refused: those of [the C library](https://github.com/garaguv/KMIPKit/blob/java-v1.0.0/crates/kmipkit-ffi/CHANGELOG.md),
+  under *Changed*. An identifier with a zero byte is one: it arrived with
+  another character in its place.
 
 ### Fixed
 
-- With this version of the native library, a request that is not repeated (*Create*, *Encrypt*, *Sign*...) no longer
-  fails because the server closed the connection while it was idle: that is
-  seen before it is written, and it goes on a new connection
-  ([connections](../../docs/connections.md#a-lost-connection-is-opened-again)).
-- `requestHook` and `groups` fail with a native library from before them
-  (`c-v0.4.0`), which ignored them: a request the program forbids was sent.
-- With this version of the native library, an identifier with a zero byte in
-  an answer of the server is an invalid response. It arrived with another
-  character in its place, and could name another object.
-- The documentation said that connecting agrees on the newest version both ends
-  speak: it is the one the server prefers.
-- `Pool.close()` waited for ever if a thread waited in `get()` for a client
-  the pool had lent. Now that `get()` throws `IllegalStateException`.
-- A negative `maxMessageSize` or `maxDepth` (`ClientOptions`,
-  `ListenerOptions`) or size of a `Pool` or an `AsyncPool` was taken as a huge
-  number, and a version of a `Vendor` over 65535 as another one: each is an
-  `IllegalArgumentException`.
-- `Item.link` refuses an identifier with a NUL character: it changed it.
-- A `Handler` changed while it serves goes on with the functions it had: one
-  taken out failed the request.
-- An `Error` while a request of an `AsyncPool`, an `Item` or an `Attributes` is
-  written leaves nothing behind: what had been made was never freed. The
-  asynchronous call throws it.
-- The garbage collector cannot free a client, a pool, a listener or a
-  connection while its last call runs.
-- The logs turned on or off in a trace, a request hook or a handler wait for
-  another thread that does the same.
-- A request hook that fails with an exception whose `getMessage` or
-  `toString` throws too refuses the request: it was sent.
-- `Item.decode` reads TTLV of any size: it refused more than 16 MiB. What a
-  server sends keeps the limit of its connection.
-- **Security**: `Item.toString()` hides what the library hides: everything inside a
-  *Credential Value* but who it is for, and the texts and numbers that stand
-  where a secret goes.
-- `AsyncPool.close()` was refused in any function the library calls, such as a
-  trace of a `Client`. Now it is only where it would wait for itself: on the
-  thread of an `AsyncPool`, and in the request hook that its own
-  `validateRequest` or `previewRequest` asks.
-- `toString()` of a `Client`, a `Pool`, a `Listener` or a `Connection` that
-  another thread closes meanwhile says it is closed: it could throw.
-- `Kmip.objectKeyBytes` returns an empty array, never null, for a key of no bytes.
+- **Security**: `Item.toString()` hides what the library hides: everything
+  inside a *Credential Value* but who it is for, and the texts and numbers that
+  stand where a secret goes. The bytes a text of an `Item` is read from, a
+  password perhaps, are erased.
 - **Security**: a list of a request that closed the batch the request was being
   added to freed memory the library then read, and one that another thread adds
   to while it is sent could be read past its end. Its length is read once.
-- `Pool.get()` in a trace or a request hook of a client of the pool could wait
-  for ever for the connection that its own call had: it throws
-  `IllegalStateException`.
+- The garbage collector cannot free a client, a pool, a listener or a
+  connection while its last call runs, and frees a `Client`, a `Pool` or an
+  `AsyncPool` nobody closed also if its trace refers to it.
+- With the library of 1.0.0, a request that is not repeated (*Create*,
+  *Encrypt*, *Sign*...) no longer fails because the server closed the
+  connection while it was idle: that is seen before it is written, and it goes
+  on a new connection
+  ([connections](https://github.com/garaguv/KMIPKit/blob/java-v1.0.0/docs/connections.md#a-lost-connection-is-opened-again)).
+- `Pool.close()` waited for ever if a thread waited in `get()` for a client the
+  pool had lent.
+- `AsyncPool.close()` was refused in any function the library calls, such as a
+  trace of a `Client`. Now it is only where it would wait for itself. A second
+  one at the same time waits for the first, as it said.
 - An executor of an `AsyncPool` that did not take a completion left its future
   without an end, or completed it on the library's thread, where what was
   chained could stop the pool. The common pool completes it.
-- A second `AsyncPool.close()` at the same time waits for the first, as it said.
-- A `Client`, a `Pool` or an `AsyncPool` nobody closed was never freed if its
-  trace or its request hook referred to it.
-- A text with half of a surrogate pair is refused (`INVALID_ARGUMENT`): it was
-  sent with another character in its place, which could name another object.
-- The bytes a text of an `Item` is read from, a password perhaps, are erased.
-- `KmipException.from` never ended for two exceptions that are the cause of each
-  other.
-- The `extensions` of the answer a `Handler` gives to a *Query* are sent: they
-  were left out.
-- The Javadoc says *absent* only of the fields that may be.
+- An `Error` while a request of an `AsyncPool`, an `Item` or an `Attributes` is
+  written leaves nothing behind: what had been made was never freed. The
+  asynchronous call throws it.
+- A `Handler` changed while it serves goes on with the functions it had: one
+  taken out failed the request. The `extensions` of the answer it gives to a
+  *Query* are sent: they were left out.
+- `Item.decode` reads TTLV of any size: it refused more than 16 MiB. What a
+  server sends keeps the limit of its connection.
+- `toString()` of a `Client`, a `Pool`, a `Listener` or a `Connection` that
+  another thread closes meanwhile says it is closed: it could throw.
+- `Kmip.objectKeyBytes` returns an empty array, never null, for a key of no
+  bytes, and `KmipException.from` ends for two exceptions that are the cause of
+  each other.
+- The logs turned on or off in a trace or a handler wait for another thread
+  that does the same.
+- The documentation said that connecting agrees on the newest version both ends
+  speak: it is the one the server prefers. The Javadoc says *absent* only of
+  the fields that may be.
 
 ## [0.4.0] - 2026-12-12
 
@@ -578,7 +584,8 @@ OASIS publishes with KMIP and against one real server, Cosmian KMS 5.30.0.
   one, and otherwise build it with cargo; they delete the directories they
   make in the system's temporary directory.
 
-[Unreleased]: https://github.com/garaguv/KMIPKit/compare/java-v0.4.0...HEAD
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/java-v1.0.0...HEAD
+[1.0.0]: https://github.com/garaguv/KMIPKit/releases/tag/java-v1.0.0
 [0.4.0]: https://github.com/garaguv/KMIPKit/releases/tag/java-v0.4.0
 [0.3.0]: https://github.com/garaguv/KMIPKit/releases/tag/java-v0.3.0
 [0.2.0]: https://github.com/garaguv/KMIPKit/releases/tag/java-v0.2.0

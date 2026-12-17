@@ -39,15 +39,15 @@ exception, concurrency, troubleshooting. The examples, one per task, are in
 ## Installing
 
 Add the NuGet package `KmipKit` (released as `csharp-vX.Y.Z`:
-[releases](../../docs/releases.md#nuget)). It has no release yet: until the first,
-[build it from source](../../docs/csharp/install.md#building-from-source).
+[releases](../../docs/releases.md#nuget)). The latest is 1.0.0.
 
 ```bash
 dotnet add package KmipKit
 ```
 
-It carries no native code. Obtain `kmipkit_c` from the C release archive
-`kmipkit_c-<version>-<platform>.tar.gz` (`.zip` on Windows), or build it from
+It carries no native code. Obtain `kmipkit_c` from the C release
+[`c-v1.0.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v1.0.0), the archive
+`kmipkit_c-1.0.0-<platform>.tar.gz` (`.zip` on Windows), or build it from
 source ([installing](../../docs/csharp/install.md)).
 
 A failure is a `KmipServerException` (the server answered, and refused) or a
