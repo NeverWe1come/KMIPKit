@@ -1,5 +1,6 @@
 # Build products.
 connect
+envelope
 key_lifecycle
 encrypt
 sign
