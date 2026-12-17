@@ -10,6 +10,12 @@ A change to the library adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
+### Fixed
+
+- A push of the central server that comes late, after a refresh already read
+  a newer version of the policy, no longer brings the older version back
+  until the next push: the store asks the server again.
+
 ## [1.0.0] - 2026-12-17
 
 The first release of the C library of crypto-agility, `kmipkit_agility_c`:
