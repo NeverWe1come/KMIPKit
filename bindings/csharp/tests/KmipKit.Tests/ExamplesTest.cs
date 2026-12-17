@@ -37,6 +37,18 @@ public sealed class ExamplesTest
         Assert.Equal(Lines(shown.Groups[1].Value), Lines(Run(exampleName)));
     }
 
+    /// <summary>Against the server of the test server that authenticates its Encrypt (it says it is Acme KMS).</summary>
+    [Fact]
+    public void RunsTheEnvelopeExample()
+    {
+        var server = TestServer.Get();
+        int port = server.IdentityPorts[System.Linq.Enumerable.ToList(TestServer.Identities).IndexOf("acme|Acme KMS|1.0.0")];
+        string output = Run("EnvelopeExample", ("KMIP_PORT", port.ToString(CultureInfo.InvariantCulture)));
+        Assert.Contains("under the KMS key created here", output, StringComparison.Ordinal);
+        Assert.Contains("opened: ES91 2100 0418 4502 0005 1332", output, StringComparison.Ordinal);
+        Assert.Contains("with another context: Integrity", output, StringComparison.Ordinal);
+    }
+
     /// <summary>The probe example takes KMIP_PORT and KMIP_TRACE, which the connection of a probe cannot.</summary>
     [Fact]
     public void RunsTheProbeExample()

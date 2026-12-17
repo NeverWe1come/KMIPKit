@@ -69,12 +69,12 @@ try (Envelope envelope = new Envelope(key)) {
 }
 ```
 
-C# ([`EnvelopeExample.cs`](../bindings/csharp/examples/EnvelopeExample/Program.cs)):
+C# ([`EnvelopeExample.cs`](../bindings/csharp/examples/EnvelopeExample.cs)):
 
 ```csharp
 using var envelope = new Envelope(key);
-byte[] sealed = envelope.Seal(client, data, "users.iban"u8);
-byte[] opened = envelope.Open(client, sealed, "users.iban"u8);
+byte[] sealedData = envelope.Seal(client, data, "users.iban"u8);
+byte[] opened = envelope.Open(client, sealedData, "users.iban"u8);
 ```
 
 C++ ([`envelope.cpp`](../bindings/cpp/examples/envelope.cpp)):

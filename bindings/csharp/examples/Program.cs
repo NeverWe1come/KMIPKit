@@ -21,6 +21,7 @@ internal static class Program
         ["AsyncPoolExample"] = AsyncPoolExample.RunAsync,
         ["BatchExample"] = () => Task.FromResult(BatchExample.Run()),
         ["ReencryptExample"] = () => Task.FromResult(ReencryptExample.Run()),
+        ["EnvelopeExample"] = () => Task.FromResult(EnvelopeExample.Run()),
         ["RequestHookExample"] = () => Task.FromResult(RequestHookExample.Run()),
         ["Profiles"] = () => Task.FromResult(Profiles.Run()),
         ["Diagnostics"] = () => Task.FromResult(Diagnostics.Run()),

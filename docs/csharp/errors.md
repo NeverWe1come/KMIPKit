@@ -197,6 +197,7 @@ to its specification name.
 | `Http` | 12 | HTTPS returned non-200 status or invalid HTTP. | Perhaps. |
 | `ListenerClosed` | 13 | `Listener.Accept()` ended because `Listener.Dispose()` was called. Not a failure. | No. |
 | `Refused` | 14 | The request hook (`ClientOptions.RequestHook`) refused the request, or gave back one that changes what the program wrote; its reason is in the message ([checking requests](request-hook.md)). | No. |
+| `Integrity` | 15 | Sealed data of [envelope encryption](envelope.md) does not open: it was changed, or the context or the KMS key is not the one it was sealed with, or it is not sealed data. One message for all, which does not say which. From 1.1.0 on. | *Decrypt* of the data key, perhaps, which changes nothing. |
 | `InvalidArgument` | 100 | Missing required field, NUL byte in C string, unknown profile/version, invalid profile YAML. | No. |
 | `Internal` | 101 | Library panic caught at C boundary (a bug to report) or OS thread spawn failure. | Unknown (`NothingWasSent` clarifies). |
 
@@ -204,7 +205,7 @@ to its specification name.
 
 | Exception | When |
 |---|---|
-| `ObjectDisposedException` | Using a disposed `Client`, `Pool`, `AsyncPool`, `Batch`, `Listener`, or `Connection` (except `Listener.Accept()`, which throws `KmipLibraryException` with `ErrorKind.ListenerClosed`). |
+| `ObjectDisposedException` | Using a disposed `Client`, `Pool`, `AsyncPool`, `Batch`, `Listener`, `Connection` or `Envelope` (except `Listener.Accept()`, which throws `KmipLibraryException` with `ErrorKind.ListenerClosed`). |
 | `InvalidOperationException` | Re-entering or disposing an object from inside its own callback; calling `AsyncPool.Dispose()` in a function an `AsyncPool` calls or in a `LogSink`; calling `Batch.Send()` on an `AsyncPool` batch or `SendAsync()` on a `Client` batch; ABI mismatch when loading `kmipkit_c`; calling `Kmip.LoadLibrary(path)` after already loaded. |
 | `ArgumentNullException` | Passing `null` for a required argument. |
 | `ArgumentOutOfRangeException` | `TimeSpan.Zero` for timeouts, negative `KeepUnreadAnswer`, port outside `0..65535`, negative pool size, or zero `KmipRefusal` reason. |
