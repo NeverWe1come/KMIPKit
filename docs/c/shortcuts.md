@@ -125,8 +125,9 @@ The header documents each.
 Rust's `client.retire(id, reason)` is `kmip_retire`: not a shortcut of
 one request but a convenience over three standard operations. It reads
 the object's *State* (*Get Attributes*), revokes it only if it is Active
-(*Revoke*, with the reason), and destroys it (*Destroy*), whose response
-it fills; a `state` other than 0 (`KMIP_STATE_*`) saves the *Get
+(*Revoke*, with the reason; in KMIP 3.0, where *Revoke* always makes the
+object Compromised, *Deactivate* unless the reason is a compromise), and
+destroys it (*Destroy*), whose response it fills; a `state` other than 0 (`KMIP_STATE_*`) saves the *Get
 Attributes*. [The life of a key](keys.md#the-life-of-a-key) shows it, and
 [shortcuts.md](../shortcuts.md#retiring-an-object) says why it exists.
 
