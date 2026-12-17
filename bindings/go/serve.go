@@ -382,15 +382,17 @@ func errListenerClosed() *Error {
 // Connection is a server that connected. Its methods take turns.
 type Connection struct {
 	self       *Connection
-	mu         sync.Mutex
+	turn       turn
 	connection *C.kmip_connection
 	cleanup    runtime.Cleanup
 }
 
 func (c *Connection) with(f func(connection *C.kmip_connection) error) error {
 	c = original(c.self, c)
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	if err := c.turn.take("connection"); err != nil {
+		return err
+	}
+	defer c.turn.leave()
 	if c.connection == nil {
 		return errClosed("connection")
 	}
@@ -444,11 +446,14 @@ func (c *Connection) Serve(h *Handler) (ServeEnd, error) {
 }
 
 // Close closes the connection. Closing twice does nothing. It waits for a
-// Serve in progress to return (see Serve).
+// Serve in progress to return (see Serve); in a function of its handler it
+// fails, and closes nothing.
 func (c *Connection) Close() error {
 	c = original(c.self, c)
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	if err := c.turn.take("connection"); err != nil {
+		return err
+	}
+	defer c.turn.leave()
 	if c.connection != nil {
 		c.cleanup.Stop()
 		C.kmip_connection_free(c.connection)

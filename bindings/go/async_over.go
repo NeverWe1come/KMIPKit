@@ -10,7 +10,9 @@ import "C"
 
 import (
 	"fmt"
+	"runtime"
 	"runtime/cgo"
+	"sync/atomic"
 	"unsafe"
 )
 
@@ -19,7 +21,8 @@ import (
 // version is the version of KMIP to speak, or 0 to ask the server which.
 //
 // The pool has one connection: Exchange is called for one request at a time,
-// in a goroutine of its own, so it may block. An exchange that is not
+// in a goroutine of its own, so it may block; it must not wait for a request of
+// the pool, and the pool's Close fails in it. An exchange that is not
 // answered in 120 seconds, or in the ExchangeTimeout of its call, fails with
 // an error of kind StatusTimeout, and the transport is closed. Exchange may
 // still be running then: Close should make it return. Close is called on the
@@ -33,7 +36,8 @@ func AsyncPoolOver(transport Transport, version Version) (*AsyncPool, error) {
 	if transport == nil {
 		return nil, argumentError("no transport")
 	}
-	handle := cgo.NewHandle(transport)
+	marked := &asyncTransport{Transport: transport}
+	handle := cgo.NewHandle(marked)
 	var pool *C.kmip_async_pool
 	var failure *C.kmip_error
 	if status := C.kmipkit_go_async_pool_over(C.uintptr_t(handle), C.uint32_t(version), &pool, &failure); status != C.KMIP_STATUS_OK {
@@ -41,7 +45,35 @@ func AsyncPoolOver(transport Transport, version Version) (*AsyncPool, error) {
 		// ClientOver.
 		return nil, newError(status, failure)
 	}
-	return newAsyncPool(pool, optionHandles{}), nil
+	p := newAsyncPool(pool, optionHandles{})
+	p.transport = marked
+	return p, nil
+}
+
+// asyncTransport is the transport of an AsyncPoolOver, and the thread its
+// exchange runs on: Close waits for that exchange, which cannot call it.
+type asyncTransport struct {
+	Transport
+	thread atomic.Uintptr
+}
+
+func (t *asyncTransport) Exchange(request []byte) ([]byte, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	t.thread.Store(uintptr(C.kmipkit_go_thread()))
+	defer t.thread.Store(0)
+	return t.Transport.Exchange(request)
+}
+
+// Close is called by the library.
+func (t *asyncTransport) Close() error {
+	closeTransport(t.Transport)
+	return nil
+}
+
+// exchangesHere is whether the caller is in the exchange of the transport.
+func (t *asyncTransport) exchangesHere() bool {
+	return t != nil && t.thread.Load() == uintptr(C.kmipkit_go_thread())
 }
 
 //export goAsyncExchange

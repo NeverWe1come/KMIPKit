@@ -46,8 +46,10 @@ type AsyncPool struct {
 	held *asyncHeld
 	// closing makes a second Close wait for the first.
 	closing sync.Mutex
-	version Version
-	cleanup runtime.Cleanup
+	// transport is that of an AsyncPoolOver.
+	transport *asyncTransport
+	version   Version
+	cleanup   runtime.Cleanup
 }
 
 // asyncHeld is what an asynchronous pool holds outside Go.
@@ -99,12 +101,12 @@ func NewAsyncPool(options *Options, size int) (*AsyncPool, error) {
 // that wait), closes the connections and stops the thread of the pool.
 // A call that starts meanwhile fails. Closing twice does nothing. It fails,
 // and closes nothing, if a function the pool calls (its trace, its request
-// hook, the Close of its transport) calls it, or a handler of the logs in the
+// hook, its transport) calls it, or a handler of the logs in the
 // middle of a line: it could wait for itself.
 func (p *AsyncPool) Close() error {
 	p = original(p.self, p)
 	// A line of the logs does not say whose thread it is on.
-	if C.kmipkit_go_on_a_pool_thread() != 0 || C.kmipkit_go_in_a_line() != 0 {
+	if C.kmipkit_go_on_a_pool_thread() != 0 || C.kmipkit_go_in_a_line() != 0 || p.transport.exchangesHere() {
 		return argumentError("the asynchronous pool cannot be closed by a function it calls (a trace, a request hook, a transport), nor by a handler of the logs")
 	}
 	p.closing.Lock()

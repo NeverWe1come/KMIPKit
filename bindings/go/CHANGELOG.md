@@ -44,6 +44,11 @@ its shared library: the notes of each release say which release of
 
 ### Fixed
 
+- A trace, a request hook, a transport or a handler that uses or closes the
+  client or the connection that is calling it gets an error of kind
+  `StatusInvalidArgument`, as in the other languages: it waited for ever.
+- `AsyncPool.Close` in the `Exchange` of the pool's own transport is an error:
+  it waited until the exchange ran out of time.
 - With this version of the native library, a request that is not repeated (*Create*, *Encrypt*, *Sign*...) no longer
   fails because the server closed the connection while it was idle: that is
   seen before it is written, and it goes on a new connection

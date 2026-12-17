@@ -93,14 +93,14 @@ The library calls Go back in four places, on the goroutine (or, for an
 
 | Function | A panic in it | It must not |
 |---|---|---|
-| `Options.Trace`, `client.SetTrace` | is recovered and dropped: the request goes on. | use the client or pool it is the trace of: that call waits for the one in progress, which waits for the trace. Nor wait in `Acquire` for a connection of the pool of its client: it may be the one in use. |
+| `Options.Trace`, `client.SetTrace` | is recovered and dropped: the request goes on. | use the client it is the trace of: each of its methods, `Close` too, is an error of kind `StatusInvalidArgument` there (in another goroutine that the trace waits for, it would wait for ever). Nor wait in `Acquire` for a connection of the pool of its client: it may be the one in use. |
 | The trace of an `AsyncPool` | is recovered and dropped: the request goes on. | wait for a request of the pool, whose answer needs its thread, or close the pool (`Close` returns an error). It may [change the pool](concurrency.md#changing-the-asynchronous-pool). |
-| `Options.RequestHook`, `client.SetRequestHook` | refuses the request, with `the request hook panicked: ` and the value ([checking requests](request-hook.md)). | use the client or pool it is the hook of, for the same reason. |
+| `Options.RequestHook`, `client.SetRequestHook` | refuses the request, with `the request hook panicked: ` and the value ([checking requests](request-hook.md)). | use the client or pool it is the hook of, in the same way. |
 | The request hook of an `AsyncPool` | refuses the request, in the same way. | use the pool: `ValidateRequest` and `PreviewRequest` ask the hook too, and a change of the pool from there would wait for itself. `Close` returns an error. |
-| `Transport.Exchange` | fails the request, with `the transport panicked: ` and the value. | use the client it is the transport of, or wait for a request of the `AsyncPool` it is the transport of. |
+| `Transport.Exchange` | fails the request, with `the transport panicked: ` and the value. | use the client it is the transport of (an error, as in a trace), or wait for a request of the `AsyncPool` it is the transport of, or close that pool (`Close` returns an error). |
 | `Close` of the transport of a `Client` | is recovered and dropped. | (It may use the client and close it: it is called once the call that ended the transport no longer holds it.) |
 | `Close` of the transport of an `AsyncPool` | is recovered and dropped. | wait for long, or close the pool (`Close` returns an error). |
-| A `Handler`'s `OnMessage` | goes to the `slog` log, with its stack: the requests of the message are then handled as always. | use the `Connection` or `Client` that is serving. |
+| A `Handler`'s `OnMessage` | goes to the `slog` log, with its stack: the requests of the message are then handled as always. | use the `Connection` or `Client` that is serving: an error, as in a trace. |
 | A `Handler`'s `OnPut`, `OnNotify`, `OnQuery` | refuses the request with *General Failure* and the fixed message `the client failed to handle the request`; the value and the stack go to the `slog` log ([what a handler's function does](server-requests.md#what-a-handlers-function-does)). | use the `Connection` or `Client` that is serving. |
 
 While one of them runs, the call that called it waits, and with it the

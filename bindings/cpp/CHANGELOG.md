@@ -21,6 +21,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `AsyncPool::close()` in a trace or a request hook of a `Client` could be
+  refused as if it were on the pool's thread, in a program linked by MSVC in
+  Release.
 - With this version of the native library, a request that is not repeated (*Create*, *Encrypt*, *Sign*...) no longer
   fails because the server closed the connection while it was idle: that is
   seen before it is written, and it goes on a new connection

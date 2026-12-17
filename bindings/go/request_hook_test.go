@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
 )
@@ -204,4 +205,68 @@ func TestAMessageToWipeIsWipedOnceWritten(t *testing.T) {
 		expect(t, err == nil, "the item is still one")
 		expect(t, strings.Contains(string(bytes), "go-hook-wiped") != wipes, fmt.Sprint("wipes: ", wipes))
 	}
+}
+
+// inTime runs f, which must not wait for ever.
+func inTime(t *testing.T, f func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { defer close(done); f() }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("it waits for itself")
+	}
+}
+
+// A function a client calls cannot use that client: an error, not a wait
+// for ever. It can use another.
+func TestAFunctionOfAClientThatUsesItIsAnError(t *testing.T) {
+	over := func() *kmipkit.Client {
+		client, err := kmipkit.ClientOver(&loopBack{handler: &kmipkit.Handler{}}, kmipkit.Version21)
+		expect(t, err == nil, "over")
+		return client
+	}
+	client, other := over(), over()
+	defer client.Close()
+	defer other.Close()
+	var used, closed, another error
+	uses := func() {
+		_, used = client.Query(ctx, serverQuery)
+		closed = client.Close()
+		_, another = other.Query(ctx, serverQuery)
+	}
+	inTime(t, func() {
+		expect(t, client.SetRequestHook(func(*kmipkit.Item) kmipkit.Verdict {
+			uses()
+			return kmipkit.Send()
+		}) == nil, "set the hook")
+		_, err := client.Query(ctx, serverQuery)
+		expect(t, err == nil && another == nil, fmt.Sprint("the hook: ", err, another))
+	})
+	expect(t, errors.Is(used, kmipkit.StatusInvalidArgument) && errors.Is(closed, kmipkit.StatusInvalidArgument),
+		fmt.Sprint("the hook: ", used, closed))
+	used, closed = nil, nil
+	inTime(t, func() {
+		expect(t, client.SetRequestHook(nil) == nil, "no hook")
+		expect(t, client.SetTrace(func(kmipkit.Event) { uses() }) == nil, "set the trace")
+		_, err := client.Query(ctx, serverQuery)
+		expect(t, err == nil && another == nil, fmt.Sprint("the trace: ", err, another))
+	})
+	expect(t, errors.Is(used, kmipkit.StatusInvalidArgument) && errors.Is(closed, kmipkit.StatusInvalidArgument),
+		fmt.Sprint("the trace: ", used, closed))
+	// Another goroutine only waits its turn.
+	inTime(t, func() {
+		expect(t, client.SetTrace(nil) == nil, "no trace")
+		var group sync.WaitGroup
+		for range 8 {
+			group.Add(1)
+			go func() {
+				defer group.Done()
+				_, err := client.Query(ctx, serverQuery)
+				expect(t, err == nil, "its turn")
+			}()
+		}
+		group.Wait()
+	})
 }

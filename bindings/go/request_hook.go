@@ -14,8 +14,9 @@ package kmipkit
 // decoded for it: the item is its own, and changing it changes nothing
 // unless it is returned in Fill. It is called on the goroutine that makes
 // the call (every goroutine using a Pool, perhaps several at once) and on
-// the thread of an AsyncPool, so it must be quick, must not block, and must
-// not use the client or the pool it was given to. A panic refuses the request, with
+// the thread of an AsyncPool, so it must be quick, must not block, and cannot
+// use the client it was given to (an error of kind StatusInvalidArgument), nor
+// must it use the pool. A panic refuses the request, with
 // the value of the panic as its reason.
 type RequestHook func(message *Item) Verdict
 

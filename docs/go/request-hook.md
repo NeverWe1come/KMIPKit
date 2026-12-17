@@ -128,7 +128,8 @@ Those of [every hook](../request-hook.md#the-rules-of-a-hook), and:
 
 - **It runs on the goroutine that makes the call**, inside it: every
   goroutine using a `Pool`, perhaps several at once, so what it shares must
-  be safe for them.
+  be safe for them. The client that asks it cannot be used in it: an error of
+  kind `StatusInvalidArgument`. Another client can.
 - **With an `AsyncPool` it runs on the pool's thread**: it must not block,
   nor wait for a `Pending` of the pool. `ValidateRequest` and
   `PreviewRequest` ask it on the goroutine that calls them, so it does not
