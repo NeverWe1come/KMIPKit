@@ -41,7 +41,7 @@ func encryptWithNewKey(ctx context.Context, options *kmipkit.Options, data []byt
 | **Systems** | 64-bit. The tests run on Linux x86-64 (also with `-race`), macOS arm64 and Windows x86-64, with Go 1.24 and the newest Go, on every change ([where it is tested](go/install.md#where-it-is-tested)). |
 | **Brings in** | No Go module: the package imports the standard library and nothing else. One native library, which, built from source, links to the system's OpenSSL; the C release's archives for macOS and Windows have OpenSSL built in ([which OpenSSL](releases.md#openssl-in-the-prebuilt-libraries)). |
 | **Is not** | Pure Go: `CGO_ENABLED=0` does not build it ([cgo, what it costs](go/install.md#what-cgo-costs)). A `crypto.Signer` or a `crypto/tls` key store: it computes nothing itself, the server does. A KMIP server. |
-| **State** | Version 0.4.0 (`kmipkit.ModuleVersion`), the fourth release: the tag `bindings/go/v0.4.0`, fetched by `go get` ([installing](go/install.md#installing)). Each release is a tag `bindings/go/vX.Y.Z`, with a [changelog](../bindings/go/CHANGELOG.md); a program needs a `kmipkit_c` of the ABI it was built for ([releases](releases.md)). Tested against three real servers so far ([what was tested](interop.md)). See [stability](go/stability.md). |
+| **State** | Version 1.0.0 (`kmipkit.ModuleVersion`), the first stable release: the tag `bindings/go/v1.0.0`, fetched by `go get` ([installing](go/install.md#installing)). Each release is a tag `bindings/go/vX.Y.Z`, with a [changelog](../bindings/go/CHANGELOG.md); a program needs a `kmipkit_c` of the ABI it was built for ([releases](releases.md)). Tested against three real servers so far ([what was tested](interop.md)). See [stability](go/stability.md). |
 | **License** | Apache-2.0. |
 
 Using it from another language: [Rust](rust.md), [C](c-abi.md), [Java](java.md), [C#](csharp.md), [C++](cpp.md), [Python](python.md).
@@ -50,21 +50,21 @@ Using it from another language: [Rust](rust.md), [C](c-abi.md), [Java](java.md),
 
 The Go package and the native library come separately: `go get` fetches the
 package, and the library comes from the archive of a release of the C
-library (`c-v0.4.0`). On Linux x86-64, with Go, a C compiler, pkg-config
+library (`c-v1.0.0`). On Linux x86-64, with Go, a C compiler, pkg-config
 and OpenSSL 3 installed:
 
 ```bash
-curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v0.4.0/kmipkit_c-0.4.0-linux-x86_64.tar.gz
-tar -xzf kmipkit_c-0.4.0-linux-x86_64.tar.gz
-export PKG_CONFIG_PATH=$PWD/kmipkit_c-0.4.0-linux-x86_64/lib/pkgconfig
-export CGO_LDFLAGS="-Wl,-rpath,$PWD/kmipkit_c-0.4.0-linux-x86_64/lib"   # the program finds the library there
+curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v1.0.0/kmipkit_c-1.0.0-linux-x86_64.tar.gz
+tar -xzf kmipkit_c-1.0.0-linux-x86_64.tar.gz
+export PKG_CONFIG_PATH=$PWD/kmipkit_c-1.0.0-linux-x86_64/lib/pkgconfig
+export CGO_LDFLAGS="-Wl,-rpath,$PWD/kmipkit_c-1.0.0-linux-x86_64/lib"   # the program finds the library there
 cd your-module
-go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.4.0
+go get github.com/garaguv/KMIPKit/bindings/go@v1.0.0
 ```
 
-That is the path of the versions up to 0.4.0, in the imports too. The programs
-of this guide import `github.com/garaguv/KMIPKit/bindings/go`, the path from
-the next release on ([why](go/install.md#the-package-with-go-get)).
+That is the path from 1.0.0 on, in the imports too. Version 0.4.0 and the
+older ones have `github.com/NeverWe1come/KMIPKit/bindings/go`
+([why](go/install.md#the-package-with-go-get)).
 
 The archives are for Linux (x86-64, arm64), macOS (arm64, x86-64) and
 Windows (x86-64); the library can also be built from source with cargo
@@ -446,7 +446,7 @@ of it is needed to start.
 `Client`, `Pool` and `AsyncPool`, every request and response a struct of the
 package, every tag, enumeration and mask of the specification a typed
 constant. pkg.go.dev renders it for each tagged version, at
-`https://pkg.go.dev/github.com/NeverWe1come/KMIPKit/bindings/go` (the
+`https://pkg.go.dev/github.com/garaguv/KMIPKit/bindings/go` (the
 release workflow asks the module proxy for a new version, and pkg.go.dev
 learns of it from there). `go doc` shows the same from the module, for
 any version, a commit not released included:

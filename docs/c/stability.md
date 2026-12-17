@@ -9,11 +9,11 @@ and the promises that hold for every language are in
 
 | | Today |
 |---|---|
-| Version | `0.4.0`: `kmip_library_version()`, and `Version` in `kmipkit.pc`. Its own line, released as `c-vX.Y.Z` ([releases](../releases.md)). |
+| Version | `1.0.0`: `kmip_library_version()`, and `Version` in `kmipkit.pc`. Its own line, released as `c-vX.Y.Z` ([releases](../releases.md)). |
 | ABI | `1`: `KMIP_ABI_VERSION` in `kmipkit.h`, `kmip_abi_version()` in the library. |
-| Releases | 0.1.0, 0.2.0, 0.3.0 and 0.4.0, [`c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0), all of ABI 1. Built by CI: an archive per platform with the headers, the shared and the static library and `kmipkit.pc`, with checksums, SBOM and provenance ([what a release contains](../releases.md#what-a-release-contains)). The library can also be built from a clone ([building](building.md)). No package for a system. |
+| Releases | 0.1.0, 0.2.0, 0.3.0, 0.4.0 and 1.0.0, [`c-v1.0.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v1.0.0), all of ABI 1. Built by CI: an archive per platform with the headers, the shared and the static library and `kmipkit.pc`, with checksums, SBOM and provenance ([what a release contains](../releases.md#what-a-release-contains)). The library can also be built from a clone ([building](building.md)). No package for a system. |
 | Changelog | [`crates/kmipkit-ffi/CHANGELOG.md`](../../crates/kmipkit-ffi/CHANGELOG.md): a section per release; what is on `main` and not released yet is under *Unreleased*. |
-| Compatibility promise | The ABI number, below. The API (names, what a function does) may still change in a 0.x MINOR release, and its changelog says how. |
+| Compatibility promise | The ABI number, below, and Semantic Versioning: from 1.0.0 on, only a MAJOR version breaks a program, in its API (names, what a function does) or in its ABI ([what a version number says](../releases.md#what-a-version-number-says)). What is deprecated is said one MINOR before it is removed. |
 
 ## The ABI number
 
@@ -60,7 +60,7 @@ refuse a library of another ABI ([configuration](../configuration.md#loading-the
 
 ## What does not change
 
-These are fixed already, and a test or a generator holds each:
+These are fixed, and a test or a generator holds each:
 
 | What | Why it can be relied on |
 |---|---|
@@ -161,17 +161,37 @@ the library it runs with.
 
 ## Upgrading from one version to another
 
-There is no migration guide. From 0.3.0 to 0.4.0 nothing was removed or
-renamed and the ABI stayed 1, so a program built against the headers of
-0.3.0 (or an older one) runs with the library of 0.4.0 as it is. What
-changed in behaviour is under *Changed* and *Fixed* in the changelog, and
-two changes may need work: the `unique_identifier.text` of a
-`kmip_check_response` is null when the server denies the use, so a program
-that reads it checks it first; and retiring an Active object over KMIP 3.0
-deactivates it, where it marked it Compromised, and revokes it only if the
-reason is a compromise. The probe now stops at once when the server does
-not say its product, its version or its vendor, until they are given. From
-one release to the next:
+### From 0.4 to 1.0
+
+Nothing was removed or renamed, and the ABI stayed 1: a program built against
+the headers of 0.4.0 (or an older one) runs with the library of 1.0.0 as it
+is, and builds with its headers without a change. What behaves in another way:
+
+- **A server that does not follow KMIP.** Some answers the library took are
+  refused now, such as one of a KMIP 2.x batch without its *Unique Batch Item
+  ID*. The [changelog](../../crates/kmipkit-ffi/CHANGELOG.md) lists them under
+  *Changed*. For the batch, the old behaviour is a setting:
+
+```diff
+ kmip_options options = KMIP_OPTIONS_INIT;
++options.identifier_check = KMIP_IDENTIFIER_CHECK_OFF;
+```
+
+- **A program that looks at a status.** `kmip_async_pool_new` gives
+  `KMIP_STATUS_INTERNAL` when the system gives no thread, an answer that
+  cannot be given to C in an asynchronous call is
+  `KMIP_STATUS_INVALID_RESPONSE`, and `kmip_error_result_status` of a
+  `KMIP_STATUS_PENDING` is `KMIP_RESULT_STATUS_OPERATION_PENDING`, not 0.
+- **A program that a server sends requests to** (`kmip_client_serve`,
+  `kmip_listener`). A batch stops at the first request that fails, unless it
+  says *Continue*, and a message with a critical *Message Extension* is
+  refused.
+- **`timeout_ms`** bounds the whole TLS handshake, not each read and write of
+  it.
+
+### Any other
+
+From one release to the next:
 
 1. Write down the version you have (`kmip_library_version()`), or, for a
    build from a clone, the commit (`git rev-parse HEAD`).
@@ -221,4 +241,3 @@ Said here so that nobody looks for it:
   is).
 - A symbol version script, or a way to have two versions of the library
   in one process.
-- A deprecation policy before 1.0 ([support](../releases.md#what-is-supported)).

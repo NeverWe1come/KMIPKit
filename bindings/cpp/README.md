@@ -8,6 +8,15 @@ C++20 client library for **KMIP 2.0, 2.1, and 3.0** over the KMIPKit C ABI (`kmi
 - **A C++20 API**: RAII handles (`Client`, `Pool`, `AsyncPool`, `Listener`, `Batch`, `Secret`), typed exception hierarchy (`kmipkit::Error` and subclasses with `ErrorOrigin` and `UnreadAnswer`), `std::future<T>` + `std::stop_token` asynchronous pool, C++20 designated initializers, and public headers that never include the C header.
 - **No other dependencies**: builds with CMake 3.21+ and any C++20 compiler (GCC, Clang, MSVC) against `kmipkit_c`.
 
+## Installing
+
+The release [`cpp-v1.0.0`](https://github.com/garaguv/KMIPKit/releases/tag/cpp-v1.0.0)
+has the sources, `kmipkit-cpp-1.0.0.tar.gz`, and
+[`c-v1.0.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v1.0.0)
+the library `kmipkit_c` for your platform. Build the first against the second
+with CMake
+([how](../../docs/cpp/install.md#from-a-release-archive)).
+
 ## Building from source
 
 From the repository root:

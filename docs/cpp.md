@@ -36,7 +36,7 @@ kmipkit::Secret encrypt_with_new_key(
 | **Systems** | Linux, macOS and Windows (x86-64 and arm64). Tested on Linux, macOS and Windows in CI on every change ([where it is tested](cpp/install.md#where-it-is-tested)). |
 | **Brings in** | Only the C++20 standard library and `kmipkit_c`, which needs OpenSSL 3 where it runs unless it was built with it inside ([building](c/building.md#openssl-built-into-the-library)). |
 | **Is not** | A cryptographic provider or HSM implementation: cryptographic operations run on the KMIP server. Not a KMIP server. |
-| **State** | Version 0.1.0, not released yet: it is built from this repository, and its first release will be tagged `cpp-v0.1.0`. Packaged as `kmipkit-cpp` (`find_package(kmipkit-cpp)` and `pkg-config`), with a [changelog](../bindings/cpp/CHANGELOG.md). Alpha: while it is 0.x, a MINOR release may change the interface. See [stability](cpp/stability.md). |
+| **State** | Version 1.0.0, the first release, tagged [`cpp-v1.0.0`](https://github.com/garaguv/KMIPKit/releases/tag/cpp-v1.0.0). Packaged as `kmipkit-cpp` (`find_package(kmipkit-cpp)` and `pkg-config`), with a [changelog](../bindings/cpp/CHANGELOG.md). Only a MAJOR version breaks a program. See [stability](cpp/stability.md). |
 | **License** | Apache-2.0. |
 
 Using it from another language: [Rust](rust.md), [C](c-abi.md),
@@ -44,17 +44,25 @@ Using it from another language: [Rust](rust.md), [C](c-abi.md),
 
 ## Installation
 
-Build `kmipkit_c` and `bindings/cpp`, from the same commit, with CMake 3.21+ (the
-binding needs more than the library of `c-v0.4.0` has):
+The binding is released as sources. Take the library `kmipkit_c` for your
+platform from the release [`c-v1.0.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v1.0.0)
+and the binding from [`cpp-v1.0.0`](https://github.com/garaguv/KMIPKit/releases/tag/cpp-v1.0.0),
+and build it with CMake 3.21 or later. On Linux x86-64:
 
 ```bash
-git clone https://github.com/garaguv/KMIPKit
-cd KMIPKit
-cargo build -p kmipkit-ffi --release
-cmake -S bindings/cpp -B bindings/cpp/build -DCMAKE_BUILD_TYPE=Release
-cmake --build bindings/cpp/build --parallel
-cmake --install bindings/cpp/build --prefix /usr/local
+curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v1.0.0/kmipkit_c-1.0.0-linux-x86_64.tar.gz
+curl -LO https://github.com/garaguv/KMIPKit/releases/download/cpp-v1.0.0/kmipkit-cpp-1.0.0.tar.gz
+tar -xzf kmipkit_c-1.0.0-linux-x86_64.tar.gz
+tar -xzf kmipkit-cpp-1.0.0.tar.gz
+cmake -S kmipkit-cpp-1.0.0 -B build -DCMAKE_BUILD_TYPE=Release \
+    -DKMIPKIT_C_INCLUDE_DIR="$PWD/kmipkit_c-1.0.0-linux-x86_64/include" \
+    -DKMIPKIT_C_LIBRARY="$PWD/kmipkit_c-1.0.0-linux-x86_64/lib/libkmipkit_c.so"
+cmake --build build --parallel
+cmake --install build --prefix "$HOME/.local"
 ```
+
+Other platforms, and building from a clone, are in
+[installing and building](cpp/install.md).
 
 Then consume it in your own `CMakeLists.txt`:
 

@@ -5,7 +5,7 @@ All notable changes to the C library `kmipkit_c`: the crate `kmipkit-ffi`, its h
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) by
 compatibility: MAJOR when a program that uses it has to change, MINOR when
 something is added (an operation, a setting, a KMIP version), PATCH for a
-fix. While the version is 0.x, a MINOR version may break.
+fix.
 
 A change to the library or its headers adds a line under **Unreleased** in the same commit. A
 release moves those lines under a heading with its version and date, and
@@ -19,128 +19,130 @@ says so, and the heading of the release gives the new number.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-17
+
+The first stable release: from here on a change that breaks a program is a
+MAJOR version. The ABI is still **1**: a program built against 0.4.0 runs with
+this library without building it again. What behaves in another way is under
+*Changed*, with what to do in
+[stability](https://github.com/garaguv/KMIPKit/blob/c-v1.0.0/docs/c/stability.md#from-04-to-10).
+
 ### Added
 
-- An asynchronous pool can be changed while it is used, from any thread:
-  `kmip_async_pool_add_credential`, `_remove_credential`, `_add_vendor`,
-  `_set_unreadable_attributes`, `_set_settings`, `_settings`, `_set_trace`
-  and `_set_request_hook`
-  ([decision 0041](../../docs/decisions/0041-the-asynchronous-pool-changes-and-takes-a-transport.md)).
-- An asynchronous pool over a transport of the program that does not block:
-  `kmip_async_pool_over` with a `kmip_async_transport`, which gives each
-  answer with `kmip_async_reply_set` or `kmip_async_reply_fail`.
+- The request hook: `kmip_options.request_hook` and `request_hook_user` (at the
+  end of the structure), `kmip_client_set_request_hook`, and
+  `kmip_verdict_refuse` and `kmip_verdict_fill` for the hook to answer with. A
+  refused request fails with `KMIP_STATUS_REFUSED` (14), and nothing is sent
+  ([the request hook](https://github.com/garaguv/KMIPKit/blob/c-v1.0.0/docs/c/request-hook.md)). The library
+  `kmipkit_agility_c` applies its policies with it.
 - `kmip_options.groups` sets the key exchange groups to offer, such as the
   hybrid post-quantum `X25519MLKEM768`, and
-  `kmip_client_copy_tls_detail(client, KMIP_TLS_DETAIL_*)` says what TLS
-  agreed on: the version, the cipher suite or the group.
-- `kmip_batch_set_ephemeral(batch, receipt, &error)` marks a request of a
-  batch *Ephemeral*: the server keeps its *Data* output instead of
-  returning it, for a later request of the batch to name
-  (`KMIP_DATA_OUTPUT_OF`); also for a batch of an asynchronous pool. The
-  example `reencrypt.c` changes the key under encrypted data with it.
-- The request hook: `kmip_options.request_hook` and `request_hook_user` (at
-  the end of the structure), `kmip_client_set_request_hook`, and
-  `kmip_verdict_refuse` and `kmip_verdict_fill` for the hook to answer with.
-  A refused request fails with `KMIP_STATUS_REFUSED` (14)
-  (docs/c/request-hook.md).
-- `kmip_item_at_mut` and `kmip_item_find_mut`: an item of a tree the
-  program owns, to change in place.
+  `kmip_client_copy_tls_detail(client, KMIP_TLS_DETAIL_*)` says what TLS agreed
+  on: the version, the cipher suite or the group.
+- `kmip_batch_set_ephemeral(batch, receipt, &error)` marks a request of a batch
+  *Ephemeral*: the server keeps its *Data* output instead of returning it, for
+  a later request of the batch to name (`KMIP_DATA_OUTPUT_OF`); also for a
+  batch of an asynchronous pool. The example `reencrypt.c` changes the key
+  under encrypted data with it.
+- An asynchronous pool can be changed while it is used, from any thread:
+  `kmip_async_pool_add_credential`, `_remove_credential`, `_add_vendor`,
+  `_set_unreadable_attributes`, `_set_settings`, `_settings`, `_set_trace` and
+  `_set_request_hook` ([decision
+  0041](https://github.com/garaguv/KMIPKit/blob/c-v1.0.0/docs/decisions/0041-the-asynchronous-pool-changes-and-takes-a-transport.md)).
+- An asynchronous pool over a transport of the program that does not block:
+  `kmip_async_pool_over` with a `kmip_async_transport`, which gives each answer
+  with `kmip_async_reply_set` or `kmip_async_reply_fail`.
+- `kmip_listener_options.handshake_timeout_ms` (at the end of the structure):
+  how long a server's whole TLS handshake may take.
+- `kmip_item_at_mut` and `kmip_item_find_mut`: an item of a tree the program
+  owns, to change in place.
 
 ### Changed
 
-- A message of a server with a critical *Message Extension* is refused
-  (*Unknown Message Extension*), as KMIP says, and no function of the
-  `kmip_handler` that performs it is called: before, the extension was
-  ignored.
-- `kmip_listener_options.timeout_ms` bounds a server's whole TLS
-  handshake too, not only each read and write of it, unless
-  `handshake_timeout_ms` (new, at the end of the struct) says otherwise.
-- A batch of requests of a server stops at the first that fails, as KMIP
-  says, unless it says *Continue*; *Undo* is refused (*Feature Not
-  Supported*). Before, the rest was always performed.
-- A client's TLS handshake is bounded as a whole by `timeout_ms`.
-- In KMIP 2.x, a batch fails with `KMIP_STATUS_INVALID_RESPONSE` if an answer
-  to one of several requests, other than a failure, has no *Unique Batch Item
-  ID*. `KMIP_IDENTIFIER_CHECK_OFF` takes the answers by their position, as
-  before.
-- The other refusals of the core under *Unreleased* in its
-  [changelog](../kmipkit/CHANGELOG.md): an answer with a critical *Message
-  Extension* or that names its object by something other than its identifier,
-  an *Object Type* that is not that of the object, and a *Create Credential*
-  of what is not a credential.
-
-### Fixed
-
-- A request that is not repeated (*Create*, *Encrypt*, *Sign*...) no longer
-  fails because the server closed the connection while it was idle: that is
-  seen before it is written, and it goes on a new connection
-  ([connections](../../docs/connections.md#a-lost-connection-is-opened-again)).
-- A request of the server that cannot be read is answered in the KMIP version
-  its header says (`kmip_respond`, `kmip_client_serve`, `kmip_connection_serve`):
-  always in 3.0, a server of 2.x could not read why.
+- Answers the library took before and refuses now, as KMIP says
+  (`KMIP_STATUS_INVALID_RESPONSE`): in KMIP 2.x, one to one of several
+  requests, other than a failure, without *Unique Batch Item ID*
+  (`KMIP_IDENTIFIER_CHECK_OFF` takes the answers by their position, as before);
+  one with a critical *Message Extension*; and an object that is not of the
+  *Object Type* it says. An answer that names its object by something other
+  than its identifier fails as one of another object does. A *Create
+  Credential* of what is not a credential is not sent.
+- What a server sends: a batch stops at the first request that fails unless it
+  says *Continue*, and *Undo* is refused (*Feature Not Supported*); before, the
+  rest was always performed. A message with a critical *Message Extension* is
+  refused, and no function of the `kmip_handler` that performs it is called;
+  before, the extension was ignored.
+- The whole TLS handshake is bounded by `timeout_ms`, in a client and in a
+  listener, not only each read and write of it.
 - In KMIP 3.0 a link to another object (*Public Key Link*, *Replacement Object
-  Link*, *Group Link*...) is sent as a Reference, as the specification says, and
-  no longer as an Identifier, which a server may refuse (`kmip_item_link` and the links of
-  3.0).
-- The header compiles after `<windows.h>`, whose macro `interface` broke the
-  two structures of *PKCS#11*.
-- `kmip_item_decode` and `kmip_item_decode_naming` read TTLV of any size, as
-  `kmip_verdict_fill` did: it is in memory already. They refused more than
-  16 MiB, such as the request of a large *Sign*. What a server sends keeps
-  the limit of its connection (`max_message_size`), and the depth its own.
-- `kmip_client_serve` is refused before the server is asked to change roles
-  on a client that opens a connection per request or uses HTTPS, and a
-  connection that closes or fails while it serves is not used again.
-- The other fixes of the core under *Unreleased* in its
-  [changelog](../kmipkit/CHANGELOG.md): the limits, HTTP, and the identifiers
-  a request hook adds.
-- The library no longer leaves copies of secrets in freed memory: the bytes
-  given to `kmip_item_decode` are read where they are, and those of
-  `kmip_buffer`, `kmip_item_encode`, `kmip_item_key_block`, the data of a
-  request and the password of `kmip_options` are not copied before a mistake
-  is refused, nor moved without erasing.
-- Pointers of a response, and an asynchronous pool used while it is freed,
-  were undefined behaviour for Rust, which could have optimised by it.
+  Link*, *Group Link*...) is sent as a Reference, as the specification says,
+  and no longer as an Identifier, which a server may refuse (`kmip_item_link`
+  and the links of 3.0).
+- `kmip_client_serve` is refused, before the server is asked to change roles,
+  on a client that opens a connection per request or uses HTTPS.
 - `kmip_async_batch_send` refuses a batch made for a client, or for a pool of
   another version of KMIP. It sent it.
-- `kmip_reply_fail` fails the exchange also with a null message or one that
-  is not UTF-8, which is kept as far as it can be read (in
-  `kmip_async_reply_fail` too), and `kmip_reply_set` without bytes takes back
-  the answer. An answer given before was used.
-- `kmip_async_pool_new` and `kmip_async_pool_over` fail with
-  `KMIP_STATUS_INTERNAL`, not `_INVALID_ARGUMENT`, if the system gives no
-  thread or the library panics.
-- `kmip_log_set` with a level that is none does not start the logs of the
-  environment.
-- `kmip_connection_peer_certificate` leaves a buffer too small as it was.
-- **Security**: `kmip_item_describe`, traces, previews and logs hide what is
-  inside a *Credential Value* and the texts and numbers that stand where a
-  secret goes.
-- An answer that cannot be given to C fails with
-  `KMIP_STATUS_INVALID_RESPONSE` in an asynchronous call too. It was
-  `_INVALID_REQUEST`, as if nothing had been sent.
-- What the server sends in a version other than the connection's is given
-  as it was received, if any version of KMIP defines it.
+- Errors with another status, for a program that looks at it:
+  `kmip_async_pool_new` gives `KMIP_STATUS_INTERNAL`, not `_INVALID_ARGUMENT`,
+  if the system gives no thread or the library panics; an answer that cannot be
+  given to C in an asynchronous call is `KMIP_STATUS_INVALID_RESPONSE`, not
+  `_INVALID_REQUEST`; and `kmip_error_result_status` of a `KMIP_STATUS_PENDING`
+  is `KMIP_RESULT_STATUS_OPERATION_PENDING`, not 0 (*Success*).
+- `kmip_object_key_bytes`, `kmip_client_add_credential`,
+  `kmip_client_remove_credential` and `kmip_profile_identify` return
+  `KMIP_STATUS_INVALID_ARGUMENT` for an item that is not what they ask for.
 - A zero byte inside a text of a server is given as U+FFFD; the text was cut
   there. An identifier with one, which cut or changed could be that of another
   object, is `KMIP_STATUS_INVALID_RESPONSE`; `kmip_item_copy_text`,
   `kmip_attributes_copy_name` and `kmip_item_copy_linked_object` give null, and
   a `kmip_probe_object` an empty `unique_identifier`.
+
+### Fixed
+
+- **Security**: `kmip_item_describe`, traces, previews and logs hide what is
+  inside a *Credential Value* and the texts and numbers that stand where a
+  secret goes.
+- **Security**: the library no longer leaves copies of secrets in freed memory:
+  the bytes given to `kmip_item_decode` are read where they are, and those of
+  `kmip_buffer`, `kmip_item_encode`, `kmip_item_key_block`, the data of a
+  request and the password of `kmip_options` are not copied before a mistake is
+  refused, nor moved without erasing.
+- Pointers of a response, and an asynchronous pool used while it is freed, were
+  undefined behaviour for Rust, which could have optimised by it.
+- A request that is not repeated (*Create*, *Encrypt*, *Sign*...) no longer
+  fails because the server closed the connection while it was idle: that is
+  seen before it is written, and it goes on a new connection
+  ([connections](https://github.com/garaguv/KMIPKit/blob/c-v1.0.0/docs/connections.md#a-lost-connection-is-opened-again)).
+- `kmip_item_decode` and `kmip_item_decode_naming` read TTLV of any size: it is
+  in memory already. They refused more than 16 MiB, such as the request of a
+  large *Sign*. What a server sends keeps the limit of its connection
+  (`max_message_size`).
+- A request of the server that cannot be read is answered in the KMIP version
+  its header says (`kmip_respond`, `kmip_client_serve`,
+  `kmip_connection_serve`): always in 3.0, a server of 2.x could not read why.
+  A connection that closes or fails while `kmip_client_serve` serves is not
+  used again.
+- What the server sends in a version other than the connection's is given as it
+  was received, if any version of KMIP defines it.
+- `kmip_reply_fail` fails the exchange also with a null message or one that is
+  not UTF-8, which is kept as far as it can be read, and `kmip_reply_set`
+  without bytes takes back the answer. An answer given before was used.
+- `kmip_log_set` with a level that is none does not start the logs of the
+  environment.
+- `kmip_connection_peer_certificate` leaves a buffer too small as it was, an
+  empty `kmip_buffer` has a null `data`, as the header says, and the functions
+  of `kmip_buffer` take the `size` of an older header.
 - The responses of a batch share one copy of the raw message. Each had its own.
-- The functions of `kmip_buffer` take the `size` of an older header.
-- `kmip_error_result_status` is `KMIP_RESULT_STATUS_OPERATION_PENDING` for a
-  `KMIP_STATUS_PENDING`. It was 0, *Success*.
-- The header with `KMIP_NO_ASYNC` or `KMIP_NO_PROBE` does not declare the types
-  of those modules either. It says that the logs and the profiles loaded are
-  the whole program's, which thread checks a request of an asynchronous pool,
-  and that a handshake under way has `handshake_timeout_ms`.
-- An empty `kmip_buffer` has a null `data`, as the header says.
-- `kmip_object_key_bytes`, `kmip_client_add_credential`,
-  `kmip_client_remove_credential` and `kmip_profile_identify` return
-  `KMIP_STATUS_INVALID_ARGUMENT` for an item that is not what they ask for.
-- The error of a batch with `extensions` or `values_as_given` says how to
-  send such a request.
-- *IV Length* is said to be in bits, as KMIP says (96 for GCM), not in bytes: the header.
+- The error of a batch with `extensions` or `values_as_given` says how to send
+  such a request.
+- The header compiles after `<windows.h>`, whose macro `interface` broke the
+  two structures of *PKCS#11*; with `KMIP_NO_ASYNC` or `KMIP_NO_PROBE` it does
+  not declare the types of those modules either. It says *IV Length* in bits,
+  as KMIP does (96 for GCM), not in bytes; that the logs and the profiles
+  loaded are the whole program's; and which thread checks a request of an
+  asynchronous pool.
+- The other fixes of the core are in its [changelog](https://github.com/garaguv/KMIPKit/blob/c-v1.0.0/crates/kmipkit/CHANGELOG.md):
+  the limits, HTTP, XML and the pools.
 
 ## [0.4.0] - 2026-12-12
 
@@ -650,7 +652,8 @@ server, Cosmian KMS 5.30.0.
   rpath, so the program is linked with `-Wl,-rpath,<archive>/lib`
   (docs/c/building.md).
 
-[Unreleased]: https://github.com/garaguv/KMIPKit/compare/c-v0.4.0...HEAD
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/c-v1.0.0...HEAD
+[1.0.0]: https://github.com/garaguv/KMIPKit/releases/tag/c-v1.0.0
 [0.4.0]: https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0
 [0.3.0]: https://github.com/garaguv/KMIPKit/releases/tag/c-v0.3.0
 [0.2.0]: https://github.com/garaguv/KMIPKit/releases/tag/c-v0.2.0

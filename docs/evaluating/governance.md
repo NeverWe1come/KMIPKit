@@ -11,8 +11,8 @@ your data. Stated as it is.
 | Who maintains it? | One person, the owner of the repository. |
 | Is there an organisation behind it? | None is named. |
 | How long has it existed? | The history of the repository starts on 2026-12-07. |
-| Is there a release? | Four, 0.1.0, 0.2.0, 0.3.0 and 0.4.0, of each of five packages (Rust, C, Java, Python and Go), and two, 0.1.0 and 0.2.0, of the profile probe (each with its own version, changelog and tag, released by CI), published to crates.io, Maven Central and PyPI, the Go module by its tags, the C library on its GitHub releases. None yet of C# and C++. |
-| What compatibility is promised? | Semantic Versioning: while a package is 0.x, a PATCH never breaks and a MINOR may. The C library has an ABI number that says whether binaries fit. A few things are already fixed for good: see [Stability](#stability). |
+| Is there a release? | Yes, 1.0.0 of every package, each with its own version, changelog and tag, released by CI. Before it there were four of Rust, C, Java, Python and Go (0.1.0 to 0.4.0) and two of the profile probe (0.1.0 and 0.2.0); C#, C++ and crypto-agility start at 1.0.0. They are published to crates.io, Maven Central, PyPI and NuGet, the Go modules by their tags, the C libraries and the C++ sources on their GitHub releases. |
+| What compatibility is promised? | Semantic Versioning: from 1.0.0 on, only a MAJOR release breaks a program. The C library has an ABI number that says whether binaries fit. A few things are already fixed for good: see [Stability](#stability). |
 | What support is there? | The issue tracker of the repository, answered by the maintainer when he can. No contract, no response times. |
 | How do I report a vulnerability? | Privately, as [`SECURITY.md`](../../SECURITY.md) says. |
 | Telemetry, data collection? | None. |
@@ -121,11 +121,11 @@ the reasons are in [decision 0021](../decisions/0021-versions-and-releases.md)):
 
 | | State |
 |---|---|
-| Versions | One per package, each with its own tag: the Rust crate (`rust-vX.Y.Z`), the C library `kmipkit_c` (`c-vX.Y.Z`), Java (`java-vX.Y.Z`), Python (`python-vX.Y.Z`), the Go module (`bindings/go/vX.Y.Z`), all `0.4.0`; the profile probe (`probe-vX.Y.Z`), `0.2.0`; and C# (`csharp-vX.Y.Z`) and C++ (`cpp-vX.Y.Z`), `0.1.0`, not released yet. Semantic Versioning, by compatibility. |
+| Versions | One per package, each with its own tag: the Rust crate (`rust-vX.Y.Z`), the C library `kmipkit_c` (`c-vX.Y.Z`), Java (`java-vX.Y.Z`), C# (`csharp-vX.Y.Z`), C++ (`cpp-vX.Y.Z`), Python (`python-vX.Y.Z`), the Go module (`bindings/go/vX.Y.Z`), the profile probe (`probe-vX.Y.Z`) and crypto-agility in each language (`rust-agility-vX.Y.Z` and so on), all `1.0.0`. Semantic Versioning, by compatibility. |
 | The C library's binary interface | An ABI number of its own, `1` (`KMIP_ABI_VERSION`, `kmip_abi_version()`). It changes only when a program built against an older header could no longer use the library; CI checks it, and every binding refuses a library of another ABI. |
-| Tags and releases | 0.1.0, 0.2.0, 0.3.0 and 0.4.0 of the first five packages, 0.1.0 and 0.2.0 of the profile probe; the latest are `rust-v0.4.0`, `c-v0.4.0`, `java-v0.4.0`, `python-v0.4.0`, `bindings/go/v0.4.0`, `probe-v0.2.0`. C# and C++ have none yet. Releases are built by the workflow [`release.yml`](../../.github/workflows/release.yml), from a commit whose checks all passed, on `main` or on a `release/` or `hotfix/` branch; the first release of each package was started by hand, the later ones start by themselves. The release tags are protected: never moved or deleted. |
+| Tags and releases | 1.0.0 of every package; before it, 0.1.0 to 0.4.0 of Rust, C, Java, Python and Go, and 0.1.0 and 0.2.0 of the profile probe. Releases are built by the workflow [`release.yml`](../../.github/workflows/release.yml), from a commit whose checks all passed, on `main` or on a `release/` or `hotfix/` branch; the first release of each package was started by hand, the later ones start by themselves. The release tags are protected: never moved or deleted. |
 | What a release has | The files of the package, `SHA256SUMS`, an SBOM and a build provenance attestation of each file ([what a release contains](../releases.md#what-a-release-contains)). |
-| Published packages | The crate `kmipkit` on crates.io, `io.github.kmipkit:kmipkit` on Maven Central, `kmipkit` on PyPI, published with each release by the release workflow after the maintainer approved each job; the Go module is fetched by its tag; the C library is the archives of its GitHub releases ([registries](../releases.md#registries)). |
+| Published packages | The crate `kmipkit` on crates.io, `io.github.kmipkit:kmipkit` on Maven Central, `kmipkit` on PyPI, `KmipKit` on NuGet, and crypto-agility next to each, published with each release by the release workflow after the maintainer approved each job; the Go module is fetched by its tag; the C library, and the sources of the C++ binding, are the archives of their GitHub releases ([registries](../releases.md#registries)). |
 | Changelog | One per package, `CHANGELOG.md` next to its version: a section per release, and what is not released yet under *Unreleased*. |
 | Branches | `main`. A release can be stabilised on a branch `release/<package>-X.Y.Z` (one package) or `release/<name>` (several), and a published version fixed on `hotfix/<package>-X.Y.Z`, cut from its tag; all are kept and protected ([branching](../branching.md)). Changes come on `feature/`, `fix/`, `doc/` and `chore/` branches. No long-term-support branch: an older line is fixed, when it is, from its tag. |
 | Release process | Written: [making a release](../releases.md#making-a-release). |
@@ -136,10 +136,11 @@ commit between releases, record the commit you built
 
 ## Stability
 
-While a package is 0.x, a MINOR release may change its interface, in
-every language, and a PATCH does not ([releases](../releases.md#what-a-version-number-says));
-between two releases, the interface may change from one commit to the
-next. What is already fixed, and checked:
+From 1.0.0 on, only a MAJOR release breaks a program, in any language
+([releases](../releases.md#what-a-version-number-says)); what is deprecated is
+said one MINOR before it is removed. Between two releases, the interface of
+`main` may change from one commit to the next. What never changes, or is
+checked by a machine:
 
 | What | The promise | Where it is written |
 |---|---|---|
@@ -150,8 +151,8 @@ next. What is already fixed, and checked:
 | The ABI number of the C library | Changes only when a program built against an older header could no longer use the library. `cargo xtask ffi --since <old abi.txt>` fails a break under the same number, and the release workflow runs it against the last C release; every binding refuses a library of another ABI. | [Releases](../releases.md#the-abi-of-the-c-library); [decision 0021](../decisions/0021-versions-and-releases.md) |
 | The oldest Rust that builds it | 1.94, built on every change. | `rust-version` in `Cargo.toml`; `msrv` in `ci.yml` |
 
-What is not promised: source compatibility of the Rust API or of any
-binding before 1.0; when the minimum Rust, Java, .NET, C++, Python or Go version may
+What is not promised: that a program written for 0.x builds with 1.0.0 (each
+guide says what changed); when the minimum Rust, Java, .NET, C++, Python or Go version may
 be raised; anything about KMIP 3.0 beyond following the standard, which is
 itself still a draft. What each language's guide says about its own
 interface is under "Stability" there: [Rust](../rust/stability.md),
@@ -163,8 +164,8 @@ interface is under "Stability" there: [Rust](../rust/stability.md),
 - **Questions and bugs:** the issue tracker of the repository on GitHub.
   The maintainer answers when he can.
 - **Vulnerabilities:** privately, see [`SECURITY.md`](../../SECURITY.md).
-- **Which versions:** while the packages are 0.x, the latest release of
-  each gets fixes, as a PATCH of its latest MINOR; no backports to older
+- **Which versions:** the latest release of
+  each package gets fixes, as a PATCH of its latest MINOR; no backports to older
   MINORs ([what is supported](../releases.md#what-is-supported)).
 - **What there is not:** paid support, a support contract, guaranteed
   response or fix times, a mailing list, a chat, security patches for old

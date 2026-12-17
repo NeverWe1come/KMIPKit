@@ -10,13 +10,13 @@ is what they mean for a Rust program.
 
 | | Today |
 |---|---|
-| Version | `0.4.0` in `crates/kmipkit/Cargo.toml`, the crate's own: the C library and the bindings have theirs ([releases](../releases.md#each-package-has-its-own-version)). |
-| Releases | 0.1.0, 0.2.0, 0.3.0 and 0.4.0. The release workflow builds each, tagged `rust-vX.Y.Z`, with the `.crate` file and an SBOM, and publishes the crate to [crates.io](https://crates.io/crates/kmipkit) ([releases](../releases.md#cratesio)), from where docs.rs builds its documentation ([docs.rs/kmipkit](https://docs.rs/kmipkit)). |
+| Version | `1.0.0` in `crates/kmipkit/Cargo.toml`, the crate's own: the C library and the bindings have theirs ([releases](../releases.md#each-package-has-its-own-version)). |
+| Releases | 0.1.0, 0.2.0, 0.3.0, 0.4.0 and 1.0.0. The release workflow builds each, tagged `rust-vX.Y.Z`, with the `.crate` file and an SBOM, and publishes the crate to [crates.io](https://crates.io/crates/kmipkit) ([releases](../releases.md#cratesio)), from where docs.rs builds its documentation ([docs.rs/kmipkit](https://docs.rs/kmipkit)). |
 | Changelog | [`crates/kmipkit/CHANGELOG.md`](../../crates/kmipkit/CHANGELOG.md): a section per release; what is on `main` and not released yet is under *Unreleased*. |
-| Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). On `main`, between two releases, the interface can change from one commit to the next. |
+| Compatibility promise | Semantic Versioning by compatibility. From 1.0.0 on, only a MAJOR version breaks a program: a MINOR adds, a PATCH fixes, and what is deprecated is said one MINOR before it is removed ([what a version number says](../releases.md#what-a-version-number-says)). On `main`, between two releases, the interface can change from one commit to the next. |
 
 A program that takes the crate from crates.io has a version:
-`kmipkit = "0.4"` takes the PATCH releases of 0.4 and no MINOR, and
+`kmipkit = "1"` takes every later 1.x and never a 2.0, and
 `Cargo.lock` records the one it has. A program that takes what is on
 `main` and not released yet, as a `git` dependency or from a clone by path
 ([installation](install.md#from-git)), has a commit instead.
@@ -44,7 +44,7 @@ down where a reviewer reads it, for example in the project's own README.
 
 ## What does not change
 
-These are fixed already, and a test or a generator holds each:
+These are fixed, and a test or a generator holds each:
 
 | What | Why it can be relied on |
 |---|---|
@@ -56,12 +56,11 @@ These are fixed already, and a test or a generator holds each:
 
 ## What can change
 
-Everything else, in a MINOR release while the version is 0.x: the names of methods and types,
-what a builder takes, the fields of a response, the variants of an error.
-The shape (a builder, a method per operation, `send`, a response type per
-operation, one `Error` with a kind) is what the examples and the other six
-languages are built on; that is a reason to expect it to stay, not a
-promise.
+Everything public of the crate stays as it is until a MAJOR release: the
+names of methods and types, what a builder takes, the fields of a response.
+A MINOR release adds to it, in the ways below. What may change in any
+release, because no program should decide by it, is the text of a message, a
+hint, a line of the logs or a report, and what `{:?}` prints.
 
 KMIP 3.0 is still a draft at OASIS. What the library has of it follows the
 draft, and will follow the standard if it changes.
@@ -109,13 +108,16 @@ destructures them and what they hold is fixed:
 
 | Type | Why |
 |---|---|
-| The request and response payload structs of `kmipkit::protocol` | Their fields are those of the specification's payload; a program reads them by field and destructures them, and the builders make them. They change only when KMIP changes a payload, which only a new KMIP version does. Supporting another version is a MINOR release when the payloads stay as they are ([releases](../releases.md#what-a-version-number-says)); a version that adds a field to an existing payload changes what a program sends and reads, and is released as a breaking change (MAJOR; a MINOR that says so while the version is 0.x). `#[non_exhaustive]` would cost every program its struct literals and patterns to spare a break that such a version brings anyway. |
+| The request and response payload structs of `kmipkit::protocol` | Their fields are those of the specification's payload; a program reads them by field and destructures them, and the builders make them. They change only when KMIP changes a payload, which only a new KMIP version does. Supporting another version is a MINOR release when the payloads stay as they are ([releases](../releases.md#what-a-version-number-says)); a version that adds a field to an existing payload changes what a program sends and reads, and is released as a breaking change (MAJOR). `#[non_exhaustive]` would cost every program its struct literals and patterns to spare a break that such a version brings anyway. |
 | `protocol::{KeyValue, AttributeReference}`, `spec::Enumerated<T>` | A value with a fixed shape (a known value or a raw number; bytes or a structure) that a program matches on both ways. |
 | `transport::Received`, `ttlv::Ttlv` | A tag, a type and a value: the TTLV item itself, which has no more parts. |
 | The vendor tables (`vendors::{Vendor, TagEntry, ValueEntry, Life, Since}`) and the products they belong to (`vendors::{Product, ProductVersion}`) | Rows of generated tables, written as literals by the generator. |
 
-Adding to one of these is a breaking change, and while the version is 0.x
-a MINOR release can make it.
+Adding to one of these is a breaking change, for a MAJOR release.
+
+`ErrorKind::ALL` is an array of every kind, so its length grows when a MINOR
+release adds one. Go through it with `for kind in ErrorKind::ALL`, and do not
+write its length in a type.
 
 ## Features
 
@@ -146,23 +148,48 @@ failing in the middle of a build.
 
 ## Upgrading from one version to another
 
-There is no migration guide. From 0.3.0 to 0.4.0 nothing was removed or
-renamed, and one type changed: `CheckResponse::unique_identifier` is an
-`Option`, `None` when the server denies the use, so a program that reads
-it has to change. Otherwise what was added to a type is to one that is
-`#[non_exhaustive]`, so a program that built with 0.3.0 builds with 0.4.0
-as it is. What changed in behaviour is under *Changed* and *Fixed* in the
-changelog, and one change may need work: retiring an Active object over
-KMIP 3.0 deactivates it, where it marked it Compromised, and revokes it
-only if the reason is a compromise. From one release to the next, the
-changelog says what a MINOR changed or removed, under *Changed* and
+### From 0.4 to 1.0
+
+Change `kmipkit = "0.4"` to `kmipkit = "1"` in `Cargo.toml` and build. What
+may stop compiling:
+
+| What changed | What to write |
+|---|---|
+| `CryptographicParameters::input_key_material` and `random`, and `ResponseHeader::server_hashed_password`, hold a `Secret<Vec<u8>>` | `.into()` where the field is assigned. The methods with those names take what they took |
+| `KeyValue::Wrapped` holds a `Secret<Vec<u8>>` | `.into()` where it is made. Where it is read, the `Secret` gives its bytes as a `&[u8]` does |
+| `ErrorKind::ALL` has 14 kinds, with `Refused` | Nothing, unless the length 13 is written somewhere |
+
+```diff
+-parameters.input_key_material = Some(material);
++parameters.input_key_material = Some(material.into());
+
+-let value = KeyValue::Wrapped(wrapped);
++let value = KeyValue::Wrapped(wrapped.into());
+```
+
+What compiles and behaves in another way:
+
+- **A server that does not follow KMIP.** Some answers the library took are
+  refused now, such as one of a KMIP 2.x batch without its *Unique Batch Item
+  ID*. The changelog lists them under *Changed*. For the batch,
+  `IdentifierCheck::Off` takes the answers by their position, as 0.4.0 did.
+- **A program that a server sends requests to** (`Client::serve`,
+  `Listener`). A batch stops at the first request that fails, unless it says
+  *Continue*, and a message with a critical *Message Extension* is refused
+  unless the handler has `on_message_extensions`.
+- **The `timeout`** bounds the whole TLS handshake, not each read and write of
+  it. If a slow network needs more, raise it.
+
+### Any other
+
+The changelog says what each release changed or removed, under *Changed* and
 *Removed*. To move:
 
 1. Read the changelog's sections between the version you have and the one
    you move to. From one commit of `main` to another, read
    `git log <old>..<new> -- crates/kmipkit` instead: the commit messages
    say what changed.
-2. Change the version in `Cargo.toml` (`kmipkit = "0.4"`), or the commit,
+2. Change the version in `Cargo.toml` (`kmipkit = "1"`), or the commit,
    and write down which.
 3. Build. The compiler finds what was renamed. What it cannot find is a
    change of behaviour, and those are the commits to read: a default, what
@@ -177,8 +204,6 @@ to change ([how](../evaluating/adoption.md#keeping-it-behind-an-interface-of-you
 
 ## Known gaps
 
-- A deprecation policy before 1.0. From 1.0 on, what is deprecated is said
-  one MINOR before it is removed ([what is supported](../releases.md#what-is-supported)).
 - A check of semantic versioning by a machine: no `cargo-semver-checks` or
   similar in CI. The rule is written ([releases](../releases.md#what-a-version-number-says));
   it is kept by review.

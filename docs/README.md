@@ -8,8 +8,9 @@ pages, with a sidebar and search, are on the website:
 These pages describe the branch `main`, which can be ahead of the last
 release: the changelog of each package says, under *Unreleased*, what is not
 in a release yet. For the pages of a release, open its tag on GitHub
-(`rust-v0.4.0`, `c-v0.4.0`, `java-v0.4.0`, `python-v0.4.0`,
-`bindings/go/v0.4.0`). C# and C++ have no release yet.
+(`rust-v1.0.0`, `c-v1.0.0`, `java-v1.0.0`, `csharp-v1.0.0`, `cpp-v1.0.0`,
+`python-v1.0.0`, `bindings/go/v1.0.0`, `probe-v1.0.0`; for crypto-agility,
+`rust-agility-v1.0.0` and so on).
 
 The website has the same order: **Introduction**, a guide for each language
 (with its own introduction, the **basic** tasks, a page for each
@@ -98,10 +99,10 @@ keeps it. The guides above say how to use them; these list everything.
 | Rust | [docs.rs/kmipkit](https://docs.rs/kmipkit), built for every version published on crates.io, with every feature |
 | C | The header, [`kmipkit.h`](../crates/kmipkit-ffi/include/kmipkit.h), and its guide: [every operation and its function](c/operations.md), [every option](c/options.md) |
 | Java | The Javadoc, published with each version of the jar as `kmipkit-<version>-javadoc.jar` [on Maven Central](https://repo1.maven.org/maven2/io/github/kmipkit/kmipkit/), which an IDE attaches by itself ([reading it in a browser](java.md#reference)) |
-| C# | XML documentation (`KmipKit.xml`) bundled inside the `KmipKit` NuGet package (not released yet; a build from source writes it too) for Visual Studio, Rider, and VS Code ([reference](csharp.md#reference)) |
+| C# | XML documentation (`KmipKit.xml`) bundled inside the `KmipKit` NuGet package for Visual Studio, Rider, and VS Code ([reference](csharp.md#reference)) |
 | C++ | The headers under [`bindings/cpp/include/kmipkit/`](../bindings/cpp/include/kmipkit/kmipkit.hpp) and the guide: [every operation and its method](cpp/operations.md), [every setting](cpp/settings.md) |
 | Python | The guide: [every operation and its method](python/operations.md); the package is typed, so an editor shows the rest |
-| Go | [pkg.go.dev](https://pkg.go.dev/github.com/NeverWe1come/KMIPKit/bindings/go), for every tagged version, and `go doc` |
+| Go | [pkg.go.dev](https://pkg.go.dev/github.com/garaguv/KMIPKit/bindings/go), for every tagged version, and `go doc` |
 
 ## I want to know what a server does
 

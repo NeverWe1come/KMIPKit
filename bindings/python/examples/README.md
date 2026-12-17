@@ -51,9 +51,8 @@ its own and then asks the system loader
 ([how the library is found](../../../docs/python/install.md#how-the-library-is-found)).
 With the package from PyPI instead (`pip install kmipkit`, a wheel with the
 library inside), no cargo and no `KMIPKIT_LIBRARY` are needed, but take the
-examples from the tag of that release (`python-v0.4.0`): those of this
-directory may use what is not released yet, as `request_hook.py` and
-`reencrypt.py` do.
+examples from the tag of that release (`python-v1.0.0`): those of this
+directory on `main` may use what is not released yet.
 
 The server is named with environment variables, the same ones as for the
 Rust and C examples:

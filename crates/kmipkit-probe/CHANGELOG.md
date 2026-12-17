@@ -4,71 +4,75 @@ All notable changes to the crate `kmipkit-probe` (`crates/kmipkit-probe`)
 are written here. The format is
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) by
-compatibility. While the version is 0.x, a MINOR version may break.
+compatibility.
 
 A change to the crate adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-17
+
+The first stable release: from here on a change that breaks a program, or a
+script that runs the command, is a MAJOR version. The breaking changes since
+0.2.0 come first under *Changed*, with what to do.
+
 ### Changed
 
-- A second object with the name of one of the run's is not destroyed: it may
-  be of another run with the same `--run`. It is reported, and the run fails.
-- The command refuses an option that is missing its value (`--product
-  --read-only` took the second for the value of the first), an empty variable
-  of a switch, a variable `KMIPKIT_PROBE_...` of no option and one that is not
-  UTF-8. A value that begins with `--` is given as `--option=VALUE`.
+- **Breaking:** the command refuses what it took in silence, and measures
+  nothing: an option that is missing its value (`--product --read-only` took
+  the second for the value of the first; a value that begins with `--` is given
+  as `--option=VALUE`), an empty variable of a switch, a variable
+  `KMIPKIT_PROBE_...` of no option or that is not UTF-8, `--timeout 0`, a date
+  or a product's version that a profile cannot have, and `--replay` with
+  `--transcript`, which wrote no transcript. A script that has one of them
+  takes it out.
+- **Breaking:** a ledger says where each object was made, and the identifiers
+  that are of others; version 0.2.0 does not read it. Run the cleanup of a run
+  with the version that made it, or a later one. On Unix it is locked while its
+  run, or a cleanup, works with it.
 - `cleanup` and `cleanup_run` refuse options with `read_only` or `replay`, and
   a run played back writes no ledger.
-- A stop asked during the cleanup ends the run as stopped, without a profile.
-- A run that differs from the transcript it plays back fails
-  (`Probe::exit`), without a profile.
-- A ledger says where each object was made, and the identifiers that are of
-  others; an earlier version does not read it. On Unix it is locked while its
-  run, or a cleanup, works with it.
+- A second object with the name of one of the run's is not destroyed: it may be
+  of another run with the same `--run`. It is reported, and the run fails.
+- A stop asked during the cleanup ends the run as stopped, and a run that
+  differs from the transcript it plays back fails (`Probe::exit`): neither has
+  a profile.
 
 ### Fixed
 
-- The cleanup destroys only what one check proves to be the probe's: an
-  object of a ledger, or found by its name, needs exactly its name and its
-  type, both readable; an identifier once refused is not taken for its name;
-  and an object is destroyed at the port (TLS or HTTPS) it was made at.
-- *Revoke* and a second *Destroy* follow only a refusal for the state of the
-  object, or a new proof that it is the probe's.
+- The cleanup destroys only what one check proves to be the probe's: an object
+  of a ledger, or found by its name, needs exactly its name and its type, both
+  readable; an identifier once refused is not taken for its name; and an object
+  is destroyed at the port (TLS or HTTPS) it was made at. *Revoke* and a second
+  *Destroy* follow only a refusal for the state of the object, or a new proof
+  that it is the probe's.
 - What is not known counts as left: a *Locate* that is not answered or counts
   more objects than it gives, a creating answer that is neither success nor
-  failure or has no identifier, a ledger that changed during its cleanup.
-- Nothing is measured if an object has the identifier the probe asks for as
-  one that nobody has.
-- A ledger cut in the middle of a character is read.
-- **Security**: a transcript has no secret that came as a *Reference* or a
-  *Name Reference*, in a repeated member of JSON or in a comment of XML; and
-  the report and the ledger do not have the query of `--https-path`.
-- Long messages of a server are cut when they arrive.
+  failure or has no identifier, a ledger that changed during its cleanup. An
+  object that *Locate* gives twice is one.
+- **Security**: a transcript has no secret that came as a text (*Ticket Value*,
+  *OTP Seed*, hashed password, *Derivation Data*, *Random*, *Seed*), as a
+  *Reference* or a *Name Reference*, in a repeated member of JSON, in a comment
+  of XML or in the error of a malformed answer; the report and the ledger do
+  not have the query of `--https-path`; and the library erases its copies of
+  the passwords of the command line.
 - The settings needed on different channels are tried together, and are a
-  conflict where they do not work so; a channel in JSON or XML is looked for
-  in every version; and without TTLV the profile has the forms without which
-  the server answers nothing.
-- Of two requests in one message, the first that fails is said.
+  conflict where they do not work so; a channel in JSON or XML is looked for in
+  every version; and without TTLV the profile has the forms without which the
+  server answers nothing.
 - The name, the version and the vendor of different products are not put
   together, and `identifies` is written only if one answer has them all.
-- The report compares with the profile of the version measured when the
-  product has several; and `2026-02-31` is not a date.
-- **Security**: the error of a malformed answer, which the transcript keeps, no
-  longer quotes a value that may be secret.
-- A date or a product's version that a profile cannot have (`2026-13-45`,
-  `1.0.100000`), and `--timeout 0`, are refused before measuring.
-- Two runs that end at once in one directory do not mix their files.
-- The library erases its copies of the passwords of the command line.
-- **Security**: a transcript has no *Ticket Value*, *OTP Seed*, hashed
-  password, *Derivation Data*, *Random* or *Seed* that came as a text.
+- The report compares with the profile of the version measured when the product
+  has several, found by `--product` and `--product-version` too.
+- Nothing is measured if an object has the identifier the probe asks for as one
+  that nobody has.
+- Of two requests in one message, the first that fails is said.
 - `--cleanup` uses the tables of `--vendor`.
 - A run told to stop asks for nothing more while it identifies the server or
   measures the items of the vendor, and does not say that they failed.
-- `--replay` with `--transcript` is refused. The transcript was not written.
-- An object that *Locate* gives twice is one.
-- The profile of the library to compare with is found by `--product` and
-  `--product-version` too.
+- A ledger cut in the middle of a character is read, long messages of a server
+  are cut when they arrive, and two runs that end at once in one directory do
+  not mix their files.
 
 ## [0.2.0] - 2026-12-12
 
@@ -145,6 +149,7 @@ A change to the crate adds a line under **Unreleased** in the same commit.
   program over the C library: off by default, to the standard error or to a
   file ([guide](../../docs/probe.md#running-it)).
 
-[Unreleased]: https://github.com/garaguv/KMIPKit/compare/probe-v0.2.0...HEAD
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/probe-v1.0.0...HEAD
+[1.0.0]: https://github.com/garaguv/KMIPKit/releases/tag/probe-v1.0.0
 [0.2.0]: https://github.com/garaguv/KMIPKit/releases/tag/probe-v0.2.0
 [0.1.0]: https://github.com/garaguv/KMIPKit/releases/tag/probe-v0.1.0

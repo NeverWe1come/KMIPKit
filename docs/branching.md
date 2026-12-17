@@ -213,7 +213,7 @@ below the package's last release, if it is above the last release of its
 own MAJOR.MINOR (0.1.3 above 0.1.2), and does not mark that release as the
 repository's latest. The next fix of 0.1 starts from `rust-v0.1.3`.
 
-While the packages are 0.x, only the latest release of each gets fixes
+Only the latest release of each gets fixes
 ([what is supported](releases.md#what-is-supported)): fixing an older
 MINOR is the maintainer's choice, for a security fix for example.
 

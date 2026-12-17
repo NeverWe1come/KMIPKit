@@ -5,7 +5,7 @@ All notable changes to the crate `kmipkit` (`crates/kmipkit`) are written here. 
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) by
 compatibility: MAJOR when a program that uses it has to change, MINOR when
 something is added (an operation, a setting, a KMIP version), PATCH for a
-fix. While the version is 0.x, a MINOR version may break.
+fix.
 
 A change to the crate adds a line under **Unreleased** in the same commit. A
 release moves those lines under a heading with its version and date, and
@@ -14,163 +14,157 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-17
+
+The first stable release: from here on a change that breaks a program is a
+MAJOR version. The breaking changes since 0.4.0 come first under *Changed*; how
+to adapt a program, with code, is in
+[stability](https://github.com/garaguv/KMIPKit/blob/rust-v1.0.0/docs/rust/stability.md#from-04-to-10).
+
 ### Added
 
+- A request hook: `ClientBuilder::request_hook` takes a function asked about
+  every request message before it leaves, which says to send it
+  (`Verdict::Send`), refuse it (`Verdict::Refuse`: the call fails with
+  `Error::Refused` and nothing is sent) or send it with fields added
+  (`Verdict::Fill`). It sees the message without the credentials of its header,
+  once per message (a batch is one), and also in `preview` and `validate`.
+  `Client::set_request_hook` and `clear_request_hook` change it on a client,
+  the asynchronous one too ([the request hook](https://github.com/garaguv/KMIPKit/blob/rust-v1.0.0/docs/request-hook.md)).
+  The crate `kmipkit-agility` applies its policies with it.
+- `TlsConfig::groups` sets the key exchange groups to offer, such as the hybrid
+  post-quantum `X25519MLKEM768`. `Client::tls_details`,
+  `aio::Client::tls_details` and `Transport::tls_details` say what TLS agreed
+  on: the version, the cipher suite and the group, by its IANA name.
+- `Batch::ephemeral(&receipt)` marks a request of a batch *Ephemeral*: the
+  server keeps its *Data* output instead of returning it, for a later request
+  of the batch to name (`Data::OutputOf`). So data moves to a new key without
+  the plaintext reaching the program; the example `reencrypt.rs` does it.
 - An asynchronous pool can be changed while it is used: `aio::Pool` has
   `add_credential`, `remove_credential`, `add_vendor`,
   `set_unreadable_attributes`, `set_settings`, `settings`, `set_trace`,
   `set_request_hook` and `clear_request_hook`, for the clients taken from then
-  on
-  ([decision 0041](../../docs/decisions/0041-the-asynchronous-pool-changes-and-takes-a-transport.md)).
+  on ([decision
+  0041](https://github.com/garaguv/KMIPKit/blob/rust-v1.0.0/docs/decisions/0041-the-asynchronous-pool-changes-and-takes-a-transport.md)).
 - `aio::Pool::over` and `aio::Pool::negotiate`: an asynchronous pool of one
   connection over a transport of the program.
-- `s2c::Handler::on_message_extensions`: what a server adds to a request
-  in a *Message Extension*, asked before anything of the message is
-  performed; it returns the extensions of the response, or a `Refusal` of
-  the whole message. The default, also in
-  `s2c::default_message_extensions`, understands none.
-- `TlsConfig::groups` sets the key exchange groups to offer, such as the
-  hybrid post-quantum `X25519MLKEM768`. `Client::tls_details` and
-  `aio::Client::tls_details` (and `Transport::tls_details`) say what TLS
-  agreed on: the version, the cipher suite and the group, by its IANA name.
-  The group is read from the session OpenSSL writes, so the crate still has
-  no `unsafe` code.
-- `Batch::ephemeral(&receipt)` marks a request of a batch *Ephemeral*: the
-  server keeps its *Data* output instead of returning it, for a later
-  request of the batch to name (`Data::OutputOf`). KMIP 2.x writes it as
-  the Boolean true, 3.0 as the enumeration *Data*. So data can move to a new
-  key without the plaintext reaching the program; the example
-  `reencrypt.rs` does it.
-- A request hook: `ClientBuilder::request_hook` takes a function asked about
-  every request message before it leaves, which says to send it
-  (`Verdict::Send`), refuse it (`Verdict::Refuse`: the call fails with
-  `Error::Refused`, kind `Refused` (14), and nothing is sent) or send it with
-  fields added (`Verdict::Fill`). It sees the message without the
-  credentials of its header, once per message (a batch is one), and also
-  in `preview` and `validate`. `Client::set_request_hook` and
-  `clear_request_hook` change it on a client, the asynchronous one too
-  (docs/request-hook.md, decision 0036).
-- `Listener::incoming` takes a server that connected before the TLS
-  handshake (`Incoming`: `peer_addr`, then `handshake`), so a program can
-  make each handshake on a thread of its own.
-  `ListenerConfig::handshake_timeout` bounds the whole handshake.
-- `ListenerConfig::verifies_clients` says whether the listener asks for
-  the clients' certificates (false after `insecure_accept_anyone`).
+- `s2c::Handler::on_message_extensions`: what a server adds to a request in a
+  *Message Extension*, asked before anything of the message is performed; it
+  returns the extensions of the response, or a `Refusal` of the whole message.
+  The default, also in `s2c::default_message_extensions`, understands none.
+- `Listener::incoming` takes a server that connected before the TLS handshake
+  (`Incoming`: `peer_addr`, then `handshake`), so a program can make each
+  handshake on a thread of its own. `ListenerConfig::handshake_timeout` bounds
+  the whole handshake, and `ListenerConfig::verifies_clients` says whether the
+  listener asks for the clients' certificates.
 
 ### Changed
 
-- A message of a server with a critical *Message Extension* the handler
-  does not understand is refused (*Unknown Message Extension*), as KMIP
-  says, and nothing of it is performed: before, the extension was ignored.
-- A listener's TLS handshake is bounded as a whole, by the `timeout` unless
-  `handshake_timeout` says otherwise: before, only each read and write
-  was, and a peer that sent a byte now and then held the connection.
-- **Breaking:** `CryptographicParameters::input_key_material` and `random`,
-  and `ResponseHeader::server_hashed_password`, are `Secret<Vec<u8>>`: erased
-  when dropped and not shown by `{:?}`. The methods that set the first two
-  still take a `Vec<u8>` or an array.
-- A batch of requests of a server stops at the first that fails, as KMIP
-  says, unless it says *Continue*; *Undo* is refused (*Feature Not
-  Supported*). Before, the rest was always performed.
-- The `{:?}` of a response shows the bytes of its `extensions` and
-  `unread_attributes`, and of the `fields` of a `PollResponse`, as their
-  sizes: before, a polled key was printed whole.
-- The client's TLS handshake is bounded as a whole by the `timeout`, as the
-  asynchronous client's was.
+- **Breaking:** `CryptographicParameters::input_key_material` and `random`, and
+  `ResponseHeader::server_hashed_password`, hold a `Secret<Vec<u8>>`, not a
+  `Vec<u8>`: erased when dropped and not shown by `{:?}`. The methods that set
+  the first two still take a `Vec<u8>` or an array; a program that assigns the
+  fields adds `.into()`.
 - **Breaking:** `KeyValue::Wrapped` holds a `Secret<Vec<u8>>`: with the
-  *Wrapping Method* *MAC/sign* the key in it is not encrypted.
-- In KMIP 2.x, a batch fails if an answer to one of several requests, other
-  than a failure, has no *Unique Batch Item ID*, which the server must
-  return. Before, it was taken by its position, as
-  `IdentifierCheck::Off` still does.
-- An answer that names its object by something other than one identifier as
-  text (a *Name*, an index, two identifiers) is an `IdentifierMismatch`
-  when the request named the object by its identifier.
-- A response with a critical *Message Extension* is refused whole, as KMIP
-  says: the library understands none.
+  *Wrapping Method* *MAC/sign* the key in it is not encrypted. Write
+  `KeyValue::Wrapped(bytes.into())`.
+- **Breaking:** `ErrorKind` has a new kind, `Refused` (14), so `ErrorKind::ALL`
+  is an array of 14, not 13. A program that writes its length changes it.
+- Answers the library took before and refuses now, as KMIP says. With a server
+  that gives one of them, the call fails:
+  - a KMIP 2.x answer to one of several requests, other than a failure, without
+    *Unique Batch Item ID*. `IdentifierCheck::Off` takes the answers by their
+    position, as before;
+  - an answer that names its object by something other than one identifier as
+    text, when the request named it by its identifier (`IdentifierMismatch`);
+  - a response with a critical *Message Extension*: the library understands
+    none;
+  - a *Get* or an *Export* whose *Object Type* is not that of the object it
+    carries. A *Register* or *Import* like that is not sent either, nor a
+    *Create Credential* of what is not a credential;
+  - *Key Material* that is bytes where its format is a structure, or the other
+    way round, read or written.
+- What a server sends (`Client::serve`, `Listener`): a batch stops at the first
+  request that fails unless it says *Continue*, and *Undo* is refused (*Feature
+  Not Supported*); before, the rest was always performed. A message with a
+  critical *Message Extension* the handler does not understand is refused
+  whole; before, the extension was ignored.
 - A message of KMIP 2.x with several requests, two of them with the same
-  *Unique Batch Item ID* or one without it, is neither written nor
-  performed.
-- *Get*, *Export*, *Register* and *Import* fail if the *Object Type* is not
-  that of the object they carry, and *Create Credential* if the object is
-  not a credential.
-- An HTTP answer other than 200 is an error as soon as its headers are read.
+  *Unique Batch Item ID* or one without it, is neither written nor performed.
+- The whole TLS handshake is bounded by the `timeout`, in a client and in a
+  listener (`handshake_timeout` gives the listener another bound). Before, each
+  read and write was, and a peer that sent a byte now and then held the
+  connection.
+- In KMIP 3.0 a link to another object (*Public Key Link*, *Replacement Object
+  Link*, *Group Link*...) is sent as a Reference, as the specification says,
+  and no longer as an Identifier, which a server may refuse.
+  `Attribute::as_link` gives its identifier as an `Id` in every version.
+- `Client::serve` is refused, before asking the server to change roles, on a
+  client that opens a connection per request or uses HTTPS.
+- A `Receipt` given to another batch, or to its results, is an error.
+- A *Unique Identifier* enumeration of KMIP 3.0 is refused in 2.x.
 - `{:?}` of a `Batch` and of `BatchResults` shows the operations and their
-  results, not the payloads.
+  results, not the payloads; that of a response shows the bytes of its
+  `extensions` and `unread_attributes`, and of the `fields` of a
+  `PollResponse`, as their sizes.
 
 ### Fixed
 
+- **Security**: a trace, a preview, the logs and the `{:?}` of a message and of
+  its parts hide the keys and the passwords, everything inside a *Credential
+  Value* but who it is for, and the texts and numbers that stand where a secret
+  goes (*Ticket Value*, *OTP Seed*, *Random*, *Data*...). The text of a
+  credential of a vendor was shown, and a polled key was printed whole.
+- **Security**: the error of a JSON or XML value that cannot be read does not
+  repeat it where a secret goes; the logs and `{:?}` show an HTTP path without
+  its query; a text that is not UTF-8, and an answer whose future is dropped
+  while the connection closes, are erased.
 - A request that is not repeated (*Create*, *Encrypt*, *Sign*...) failed when
-  the server had closed the connection while it was idle. The client now
-  looks at the connection before it writes, over TLS and HTTPS, also the
-  asynchronous one and those of a pool, and opens another if it was closed or
-  holds bytes nobody asked for. A connection that closes after that look is
-  still an error for such a request.
-- **Security**: `{:?}` of a `RequestMessage`, a `ResponseMessage`, their batch
-  items, a `MessageExtension` and a `Verdict` hides the keys and the passwords
-  of the payloads: a request hook that logged what it was given wrote them.
+  the server had closed the connection while it was idle. The client now looks
+  at the connection before it writes, over TLS and HTTPS, also the asynchronous
+  one and those of a pool, and opens another if it was closed or holds bytes
+  nobody asked for. A connection that closes after that look is still an error
+  for such a request.
+- `retire` of an object named by its *Name* (KMIP 3.0) revokes and destroys the
+  one whose state it read, also if the name passes to another meanwhile.
+- A connection that closes or fails while `Client::serve` serves is not used
+  for the next request, and the settings and vendors given since connecting
+  apply to what it receives (`Responder::set_naming`).
+- Two messages a server sends together in JSON or XML are both read by
+  `Client::serve` and by a `Listener`, which lost the second.
 - `s2c::respond` answers a request it cannot read in the KMIP version its
   header says: always in 3.0, a server of 2.x could not read why.
-- In KMIP 3.0 a link to another object (*Public Key Link*, *Replacement Object
-  Link*, *Group Link*...) is sent as a Reference, as the specification says, and
-  no longer as an Identifier, which a server may refuse. `Attribute::as_link` gives the
-  identifier as an `Id` in every version.
-- `Client::serve` is refused before asking the server to change roles on a
-  client that opens a connection per request or uses HTTPS; a connection that
-  closes or fails while it serves is not used for the next request; and the
-  settings and vendors given since connecting apply to what it receives
-  (`Responder::set_naming`).
-- A request over JSON or XML larger than `limits` is sent: they are about the
-  responses.
-- HTTP: a `Transfer-Encoding` other than `chunked`, a length with a sign and a
-  request that is not HTTP/1.0 or 1.1 are refused; `Connection: close` is seen
-  in a list; a `204` or `304` fails at once instead of at the timeout.
-- A JSON or XML message over the `limits` is refused also when its end comes
-  in the same read, or what exceeds is white space before it.
-- The `limits` of the builder hold for the answer that agrees on the version.
-- A *Unique Identifier* enumeration of KMIP 3.0 is refused in 2.x.
-- `IdentifierCheck` compares with the request the hook filled.
-- `keep_unread_answer` of 0 keeps nothing of an empty answer either.
-- A pool does not lose a connection if the logger panics while lending it.
-- A batch whose answer does not match its requests is logged and traced as a
-  failure.
-- XML: the name of a vendor's tag of seven letters that starts with `x` is
-  read. A mask written as an empty text is an error, not 0.
-- **Security**: a trace, a preview, the logs and the `{:?}` of a response
-  hide everything inside a *Credential Value* but who it is for, and the
-  texts and numbers that stand where a secret goes (*Ticket Value*, *OTP
-  Seed*, *Random*, *Data*...). The text of a credential of a vendor was shown.
-- The answer of a server that closes an HTTPS connection without saying so
-  (`close_notify`) is read if it is whole, and is an error if it is not.
-- A connection that fails before the request leaves, as in the TLS
-  handshake, says that nothing was sent.
-- White space after the last JSON or XML document of a connection is its
-  end, not a message cut short.
-- *Key Material* that is bytes where its format is a structure, or the other
-  way round, is refused when it is written, and when it is read.
+- An answer a `Handler` gives that cannot be written leaves the roles as they
+  were.
+- The `limits` are about the responses: a larger request over JSON or XML is
+  sent. They hold for the answer that agrees on the version too, and a message
+  over them is refused also when its end comes in the same read.
 - What the server answers while the version is agreed on is read with the
   profile and the settings of the builder, and its error says how the request
   was written.
+- HTTP: a `Transfer-Encoding` other than `chunked`, a length with a sign, and a
+  status line or a request that is not HTTP/1.x are refused; `Connection:
+  close` is seen in a list; an answer other than 200 is an error as soon as its
+  headers are read, and a `204` or `304` at once instead of at the timeout.
+- The answer of a server that closes an HTTPS connection without saying so
+  (`close_notify`) is read if it is whole, and is an error if it is not.
+- White space after the last JSON or XML document of a connection is its end,
+  not a message cut short.
+- XML: the name of a vendor's tag of seven letters that starts with `x` is
+  read. A mask written as an empty text is an error, not 0.
+- A connection that fails before the request leaves, as in the TLS handshake,
+  says that nothing was sent.
 - A request without its managed object is said to miss it in the *Request
   Payload*, not in the response.
-- `retire` of an object named by its *Name* (KMIP 3.0) revokes and destroys
-  the one whose state it read, also if the name passes to another meanwhile.
-- A client put in the place of one lent by a pool does not enter the pool,
-  and connections a pool opens at once all speak the version of the first.
-- A `Receipt` given to another batch, or to its results, is an error.
-- Two messages a server sends together in JSON or XML are both read by
-  `Client::serve` and by a `Listener`, which lost the second.
-- An answer a `Handler` gives that cannot be written leaves the roles as
-  they were.
-- A request hook cannot add an enumeration value the version does not have.
-- An HTTP status line must be one of HTTP/1.x with three digits.
-- An asynchronous call after one whose future was dropped has a number of
-  its own in the logs.
-- **Security**: the error of a JSON or XML value that cannot be read does not
-  repeat it where a secret goes; the logs and `{:?}` show an HTTP path
-  without its query; a text that is not UTF-8, and an answer whose future is
-  dropped while the connection closes, are erased.
-- *IV Length* is said to be in bits, as KMIP says (96 for GCM), not in bytes.
+- A pool does not lose a connection if the logger panics while lending it, a
+  client put in the place of one it lent does not enter it, and the connections
+  it opens at once all speak the version of the first.
+- `keep_unread_answer` of 0 keeps nothing of an empty answer either.
+- A batch whose answer does not match its requests is logged and traced as a
+  failure, and an asynchronous call after one whose future was dropped has a
+  number of its own in the logs.
+- The documentation says *IV Length* in bits, as KMIP does (96 for GCM), not in
+  bytes.
 
 ## [0.4.0] - 2026-12-12
 
@@ -739,7 +733,8 @@ a MINOR release may change the interface
   *Vendor Attribute* by the vendor and name of an
   `AttributeReference::Vendor`.
 
-[Unreleased]: https://github.com/garaguv/KMIPKit/compare/rust-v0.4.0...HEAD
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/rust-v1.0.0...HEAD
+[1.0.0]: https://github.com/garaguv/KMIPKit/releases/tag/rust-v1.0.0
 [0.4.0]: https://github.com/garaguv/KMIPKit/releases/tag/rust-v0.4.0
 [0.3.0]: https://github.com/garaguv/KMIPKit/releases/tag/rust-v0.3.0
 [0.2.0]: https://github.com/garaguv/KMIPKit/releases/tag/rust-v0.2.0

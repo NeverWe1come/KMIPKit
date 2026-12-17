@@ -9,10 +9,10 @@ policies are in [releases](../releases.md) and
 
 | | Today |
 |---|---|
-| Version | `0.1.0`, not released yet, in `bindings/csharp/src/KmipKit/KmipKit.csproj`, independent of the C library's version ([releases](../releases.md#each-package-has-its-own-version)). |
-| Release line | Tagged `csharp-vX.Y.Z` (`csharp-v0.1.0` for the initial release). The release workflow builds `KmipKit.X.Y.Z.nupkg` (`dotnet pack -c Release -p:ContinuousIntegrationBuild=true`), attaches it to the GitHub release, and publishes it to NuGet ([releases](../releases.md#nuget)). |
+| Version | `1.0.0`, the first release, in `bindings/csharp/src/KmipKit/KmipKit.csproj`, independent of the C library's version ([releases](../releases.md#each-package-has-its-own-version)). |
+| Release line | Tagged `csharp-vX.Y.Z` ([`csharp-v1.0.0`](https://github.com/garaguv/KMIPKit/releases/tag/csharp-v1.0.0) is the first). The release workflow builds `KmipKit.X.Y.Z.nupkg` (`dotnet pack -c Release -p:ContinuousIntegrationBuild=true`), attaches it to the GitHub release, and publishes it to NuGet ([releases](../releases.md#nuget)). |
 | Changelog | [`bindings/csharp/CHANGELOG.md`](../../bindings/csharp/CHANGELOG.md): Keep a Changelog format, with unreleased work under *Unreleased*. |
-| Compatibility promise | Semantic Versioning by compatibility. While `0.x`, a PATCH release never breaks compatibility; a MINOR release may break and documents migration in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). |
+| Compatibility promise | Semantic Versioning by compatibility. From 1.0.0 on, only a MAJOR version breaks a program: a MINOR adds, a PATCH fixes, and what is deprecated is said one MINOR before it is removed ([what a version number says](../releases.md#what-a-version-number-says)). |
 | The package and `kmipkit_c` | Released apart. `KmipKit` is generated for `Abi.AbiVersion` (`1`) and verifies `kmip_abi_version()` on load, refusing mismatched ABIs with `InvalidOperationException` ([the library and the package](install.md#the-library-and-the-package)). |
 
 ## What does not change
@@ -27,11 +27,12 @@ policies are in [releases](../releases.md) and
 
 ## What can change
 
-While `0.x`, MINOR releases may rename or adjust types, properties, or fluent
-methods, or add new constructor parameters on generated response classes when
-the KMIP specification or C ABI gains fields. Prefer reading response
-properties (`response.UniqueIdentifier`, `response.Data`) rather than invoking
-response constructors directly so additive fields never break your code.
+Everything public of the package stays as it is until a MAJOR release. A MINOR
+release adds to it, in the ways below. One addition needs care: when the KMIP
+specification gains a field, the generated response class gains a property and
+its constructor a parameter. Read response properties
+(`response.UniqueIdentifier`, `response.Data`) and do not call the
+constructors, and such a change never breaks your code.
 
 KMIP 3.0 is still a draft at OASIS and may evolve with the specification.
 Server profile YAML `format: 1` is settled ([format](../profiles/format.md)).
@@ -67,6 +68,9 @@ on Linux x86-64, macOS arm64, and Windows x86-64
 
 ## Upgrading from one release to another
 
+1.0.0 is the first release, so there is nothing to upgrade from yet. From one
+to the next:
+
 1. Read [`bindings/csharp/CHANGELOG.md`](../../bindings/csharp/CHANGELOG.md)
    (and `crates/kmipkit-ffi/CHANGELOG.md` if updating `kmipkit_c`).
 2. Bump the `KmipKit` `<PackageReference>` version and rebuild.
@@ -84,4 +88,4 @@ on Linux x86-64, macOS arm64, and Windows x86-64
   ARM64 ([building from source](install.md#building-from-source)).
 - No hosted HTML API docs website (XML docs `KmipKit.xml` are bundled in the
   NuGet package for IDE tooling).
-- No backport branches while `0.x`.
+- No long-term-support branch and no backports: fixes go in the latest release.

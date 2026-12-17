@@ -264,8 +264,7 @@ GitHub release, then publishes to the registries
 
 1. For each package to release, bump its version by SemVer: MAJOR when a
    user must change, MINOR when something is added (an operation, a
-   setting, a KMIP version), PATCH for a fix; while it is 0.x, a MINOR may
-   break. The version is in `crates/kmipkit/Cargo.toml`,
+   setting, a KMIP version), PATCH for a fix. The version is in `crates/kmipkit/Cargo.toml`,
    `crates/kmipkit-ffi/Cargo.toml`, `bindings/java/pom.xml`,
    `bindings/csharp/src/KmipKit/KmipKit.csproj`, `bindings/cpp/CMakeLists.txt`
    with `kBindingVersion` in `include/kmipkit/version.hpp`,
@@ -306,12 +305,11 @@ the jar to Maven Central and the C# package to NuGet, each after the maintainer 
 ([registries](docs/releases.md#registries)); the Go module needs only its
 tag. A dry run by hand,
 `gh workflow run release.yml -f package=all -f publish=false`, builds the
-files of a release and publishes nothing. The first release of a package,
-0.1.0 for each of the first five, was started by hand
+files of a release and publishes nothing. The first release of a package is started by hand
 (`gh workflow run release.yml --ref <branch> -f package=<package> -f publish=true`);
-a package released before is released by the workflow itself, and the
-profile probe and crypto-agility have
-[steps of their own](docs/releases.md#the-first-release-of-crypto-agility).
+a package released before is released by the workflow itself. A crate that is
+new on crates.io has
+[steps of its own](docs/releases.md#the-first-release-of-crypto-agility).
 
 ## Documentation
 

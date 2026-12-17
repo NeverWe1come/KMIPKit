@@ -27,7 +27,7 @@ cargo tree -p kmipkit -e normal --locked
 ```
 
 ```text
-kmipkit v0.4.0
+kmipkit v1.0.0
 ├── log v0.4.35
 ├── openssl v0.10.82
 │   ├── bitflags v2.13.2
@@ -326,7 +326,7 @@ git rev-parse HEAD
 ```
 
 Record that commit (or check out the tag of a release, such as
-`c-v0.4.0`): it is the version you reviewed. Then, with the
+`c-v1.0.0`): it is the version you reviewed. Then, with the
 dependencies exactly as locked:
 
 ```bash
@@ -336,7 +336,7 @@ cargo build --release --locked -p kmipkit-ffi
 leaves `libkmipkit_c.so` (or `.dylib`, or `kmipkit_c.dll`) and
 `libkmipkit_c.a` in `target/release/`. A Rust program needs no such step:
 it depends on the crate (from crates.io, whose `.crate` file is the one
-of the release `rust-v0.4.0`; or as a `git` dependency, the commit in its
+of the release `rust-v1.0.0`; or as a `git` dependency, the commit in its
 `Cargo.lock`; or on a clone by path), and cargo builds it with the
 program.
 
@@ -357,8 +357,7 @@ copies the source of every crate of `Cargo.lock` into `vendor/`.
 
 ## Known gaps
 
-- **A release history.** Four releases so far, 0.1.0 to 0.4.0,
-  made in three days. The
+- **A long release history.** Every release so far is of December 2026. The
   release workflow ([`release.yml`](../../.github/workflows/release.yml))
   attaches to every release `SHA256SUMS`, a CycloneDX SBOM and a build
   provenance attestation of each file, signed by GitHub

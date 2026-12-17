@@ -11,11 +11,11 @@ interface the package is built on has its own page,
 
 | | Today |
 |---|---|
-| Version | `0.4.0`: `kmipkit.__version__`, and `version` in `pyproject.toml` (`cargo xtask check` fails if they differ). The package's own: the native library has its own version (`kmipkit.library_version()`, `0.4.0` today) and its ABI (`kmipkit.abi_version()`, `1`). |
-| Releases | 0.1.0, 0.2.0, 0.3.0 and 0.4.0, tagged `python-v0.4.0`. The release workflow builds each one: the sdist, and a wheel per platform with the library inside ([releases](../releases.md#what-a-release-contains)), and publishes them to PyPI, from where `pip install kmipkit` takes them ([install](install.md#from-pypi)). |
-| Classifier | `Development Status :: 3 - Alpha`. |
+| Version | `1.0.0`: `kmipkit.__version__`, and `version` in `pyproject.toml` (`cargo xtask check` fails if they differ). The package's own: the native library has its own version (`kmipkit.library_version()`, `1.0.0` today) and its ABI (`kmipkit.abi_version()`, `1`). |
+| Releases | 0.1.0, 0.2.0, 0.3.0, 0.4.0 and 1.0.0, tagged `python-v1.0.0`. The release workflow builds each one: the sdist, and a wheel per platform with the library inside ([releases](../releases.md#what-a-release-contains)), and publishes them to PyPI, from where `pip install kmipkit` takes them ([install](install.md#from-pypi)). |
+| Classifier | `Development Status :: 5 - Production/Stable`. |
 | Changelog | [`bindings/python/CHANGELOG.md`](../../bindings/python/CHANGELOG.md): a section per release, and what is not released yet under *Unreleased*. |
-| Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)). Between two releases, the names, signatures and behaviour of `main` can change from one commit to the next. |
+| Compatibility promise | Semantic Versioning by compatibility. From 1.0.0 on, only a MAJOR version breaks a program: a MINOR adds, a PATCH fixes, and what is deprecated is said one MINOR before it is removed ([what a version number says](../releases.md#what-a-version-number-says)). Between two releases, the names, signatures and behaviour of `main` can change from one commit to the next. |
 | Maintainers | One. |
 
 ## The package and the library
@@ -35,7 +35,7 @@ library is the release the package was generated against, or a newer one
 ([releases](../releases.md#the-abi-of-the-c-library)). A wheel of a
 release carries such a library inside it. With the sdist, or from a
 clone, **install the package and build the library from the same
-checkout** (for the sdist of 0.4.0, the tag `c-v0.4.0`), and rebuild both
+checkout** (for the sdist of 1.0.0, the tag `c-v1.0.0`), and rebuild both
 together. A library that claims
 the package's ABI and lays out a structure otherwise (built apart from a
 modified source, or loaded with the check turned off) loads and then
@@ -63,13 +63,10 @@ name starts with `_` (`_ffi`, `_library`, `_convert`, `_values`, `_life`,
 
 ## What can change
 
-Everything else, in a MINOR release while the version is 0.x: the names of
-classes, methods and keyword arguments, what an argument takes, the fields
-of a response, the exception classes. The shape (a request and a response
-dataclass per operation, a method per operation with the fields as keyword
-arguments, the shortcuts named as the Rust client's calls, one `KmipError`
-with a kind) is what the examples and the other six languages are built
-on; that is a reason to expect it to stay, not a promise.
+[The public interface](#the-public-interface) stays as it is until a MAJOR
+release: the names of classes, methods and keyword arguments, what an argument
+takes, the fields of a response, the exception classes. A MINOR release adds to
+it, in the ways below.
 
 The generated classes follow the C header. A field added to an operation
 there is one more keyword argument of its method and its request class,
@@ -117,19 +114,49 @@ def advice(error: KmipError) -> str:
 
 ## Upgrading from one release to another
 
-From 0.3.0 to 0.4.0 nothing was removed or renamed: a program written
-for 0.3.0 runs with 0.4.0 as it is. A wheel carries the library it needs;
-with the sdist, build the library 0.4.0 (`c-v0.4.0`) or newer, as the
-package refuses a library that lacks one of its functions, and the older
-ones lack the new ones. What changed in behaviour is under *Changed* and
-*Fixed* in the [changelog](../../bindings/python/CHANGELOG.md), and two
-changes may need work: `unique_identifier` of a `CheckResponse` is `None`
-when the server denies the use; and retiring an Active object over KMIP
-3.0 deactivates it, where it marked it Compromised, and revokes it only if
-the reason is a compromise. The probe now stops at once when the server
-does not say its product, its version or its vendor, until they are
-given. From one release to the next, its section of the changelog says
-what a MINOR changed or removed, and how to move.
+### From 0.4 to 1.0
+
+`pip install --upgrade kmipkit`. A wheel carries the library it needs; with
+the sdist, build the library 1.0.0 (`c-v1.0.0`) or newer, as the package
+refuses a library that lacks one of its functions. No class, method or
+argument was removed or renamed. What some programs have to change:
+
+| What changed | What to do |
+|---|---|
+| `batch.requests` is a tuple, read-only | Add with `batch.add`, in the order the requests go |
+| A client, a pool, a listener or a connection cannot be copied nor pickled | Give each process the `Options`, and let it make its own |
+| A `Handler` whose methods are coroutines is a `TypeError` | Write them as plain functions: a *Put* given to a coroutine was never read |
+| A receipt of another batch is a `ValueError` | Ask each `BatchResults` with the receipts of its own batch |
+
+```diff
+ batch = Batch()
+-batch.requests.append(GetRequest(unique_identifier=key))
++receipt = batch.add(GetRequest(unique_identifier=key))
+```
+
+```diff
+ class Keys(Handler):
+-    async def on_put(self, request: PutRequest) -> None:
++    def on_put(self, request: PutRequest) -> None:
+         self.received.append(request)
+```
+
+What behaves in another way:
+
+- **A server that does not follow KMIP.** Some answers that were taken are
+  refused now, such as one of a KMIP 2.x batch without its *Unique Batch Item
+  ID*: they are under *Changed* in the changelog of
+  [the C library](../../crates/kmipkit-ffi/CHANGELOG.md). For the batch,
+  `IdentifierCheck.OFF` takes the answers by their position, as 0.4.0 did.
+- **A program that a server sends requests to** (`Client.serve`, `Listener`).
+  A batch stops at the first request that fails, unless it says *Continue*,
+  and a message with a critical *Message Extension* is refused.
+- **`timeout_ms`** bounds the whole TLS handshake, not each read and write of
+  it.
+
+### Any other
+
+The changelog says what each release changed or removed, and how to move.
 
 1. Read the changelog of the package between the two versions.
 2. Install the new version (`pip install kmipkit==X.Y.Z`, or the new pin in
@@ -173,9 +200,7 @@ Said here so that nobody looks for it:
   musl, a glibc older than 2.34, Windows on arm64): there pip takes the
   sdist, and the library is built from source
   ([from PyPI](install.md#from-pypi)).
-- A deprecation policy before 1.0 (from 1.0 on, what is deprecated is said
-  one MINOR before it is removed), or a list of what changed between two
-  commits other than the commit log; the changelog lists what changes
-  between releases.
+- A list of what changed between two commits other than the commit log; the
+  changelog lists what changes between releases.
 - A pure-Python implementation, or one that does not need the native
   library.

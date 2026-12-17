@@ -23,7 +23,7 @@ With the native library where the package finds it
 ```bash
 export PKG_CONFIG_PATH=<archive>/lib/pkgconfig
 export CGO_LDFLAGS="-Wl,-rpath,<archive>/lib"
-go install github.com/NeverWe1come/KMIPKit/bindings/go/cmd/kmipkit-probe@latest
+go install github.com/garaguv/KMIPKit/bindings/go/cmd/kmipkit-probe@latest
 kmipkit-probe --host kms.example.com \
     --ca ca.pem --cert client-cert.pem --key client-key.pem --out probe/
 ```

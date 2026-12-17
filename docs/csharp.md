@@ -31,7 +31,7 @@ static byte[] EncryptWithNewKey(ClientOptions options, byte[] data)
 | **Systems** | 64-bit only. The tests run on Linux x86-64, macOS arm64 and Windows x86-64, with .NET 8, on every change ([where it is tested](csharp/install.md#where-it-is-tested)). |
 | **Brings in** | Zero external NuGet runtime dependencies: only the .NET 8 BCL. One native library, which, built from source, links to the system's OpenSSL; the C release's archives for macOS and Windows have OpenSSL built in ([which OpenSSL](releases.md#openssl-in-the-prebuilt-libraries)). |
 | **Is not** | Pure managed C#. A `System.Security.Cryptography` provider or key store: it computes nothing itself, the server does. A KMIP server. |
-| **State** | Version 0.1.0, not released yet: it is built from this repository, and its first release will be on NuGet as `KmipKit`, tagged `csharp-v0.1.0`. It has a [changelog](../bindings/csharp/CHANGELOG.md). The package needs a `kmipkit_c` of the same ABI (`Abi.AbiVersion`, 1), released apart as `c-vX.Y.Z` ([releases](releases.md)). Alpha: while it is 0.x, a MINOR release may change the interface. Tested against real servers ([what was tested](interop.md)). See [stability](csharp/stability.md). |
+| **State** | Version 1.0.0, the first release: on NuGet as `KmipKit`, tagged `csharp-v1.0.0`, with a [changelog](../bindings/csharp/CHANGELOG.md). The package needs a `kmipkit_c` of the same ABI (`Abi.AbiVersion`, 1), released apart as `c-v1.0.0` ([releases](releases.md)). Only a MAJOR version breaks a program. Tested against real servers ([what was tested](interop.md)). See [stability](csharp/stability.md). |
 | **License** | Apache-2.0. |
 
 Using it from another language: [Rust](rust.md), [C](c-abi.md),
@@ -39,8 +39,7 @@ Using it from another language: [Rust](rust.md), [C](c-abi.md),
 
 ## Installation
 
-`KmipKit` is not on NuGet yet: until its first release, [build it from source](csharp/install.md#building-from-source). Once
-it is there, add the package to your `.NET 8` project:
+`KmipKit` is on [NuGet](https://www.nuget.org/packages/KmipKit). Add it to your project, of .NET 8 or later:
 
 ```bash
 dotnet add package KmipKit
@@ -50,7 +49,7 @@ Or in your `.csproj`:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="KmipKit" Version="0.1.0" />
+  <PackageReference Include="KmipKit" Version="1.0.0" />
 </ItemGroup>
 ```
 
@@ -61,13 +60,13 @@ release (`c-vX.Y.Z`), for `linux-x86_64`, `linux-aarch64`, `macos-arm64`,
 `KMIPKIT_LIBRARY`, `Kmip.LoadLibrary(path)`, or place it in
 `runtimes/<rid>/native/` next to the application. The archive is of the release
 the package's notes name, or a newer one of its ABI: with an older
-library, a request hook or TLS groups fail, and other new options are ignored. (The package has no
-release yet, and `c-v0.4.0` is older than it: build both from source, below.)
+library, a request hook or TLS groups fail, and other new options are ignored. For `KmipKit`
+1.0.0 that is `c-v1.0.0`:
 
 ```bash
-curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-vA.B.C/kmipkit_c-A.B.C-linux-x86_64.tar.gz
-tar -xzf kmipkit_c-A.B.C-linux-x86_64.tar.gz
-export KMIPKIT_LIBRARY=$PWD/kmipkit_c-A.B.C-linux-x86_64/lib/libkmipkit_c.so
+curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v1.0.0/kmipkit_c-1.0.0-linux-x86_64.tar.gz
+tar -xzf kmipkit_c-1.0.0-linux-x86_64.tar.gz
+export KMIPKIT_LIBRARY=$PWD/kmipkit_c-1.0.0-linux-x86_64/lib/libkmipkit_c.so
 dotnet run
 ```
 

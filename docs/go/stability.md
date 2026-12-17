@@ -10,17 +10,17 @@ is what they mean for a Go program.
 
 | | Today |
 |---|---|
-| Version | `0.4.0`, the module's own: `ModuleVersion` in `bindings/go/version.go`, released as the tag `bindings/go/v0.4.0` (`go get github.com/NeverWe1come/KMIPKit/bindings/go@v0.4.0`, the path up to 0.4.0: [install](install.md#the-package-with-go-get)). The native library has its own version (`kmipkit.LibraryVersion()`, `0.4.0` today) and its ABI (`kmipkit.ABIVersion()`, `1`). |
-| Releases | 0.1.0, 0.2.0, 0.3.0 and 0.4.0. The release workflow tags the module `bindings/go/vX.Y.Z` (the form Go requires of a module in a subdirectory) and makes a GitHub release whose notes say which `kmipkit_c` and which ABI it needs. `go get ...@vX.Y.Z` fetches it; no registry is involved. After the tag, the workflow asks proxy.golang.org for the new version, so that the proxy keeps it and pkg.go.dev learns of it ([releases](../releases.md#go)). |
+| Version | `1.0.0`, the module's own: `ModuleVersion` in `bindings/go/version.go`, released as the tag `bindings/go/v1.0.0` (`go get github.com/garaguv/KMIPKit/bindings/go@v1.0.0`: [install](install.md#the-package-with-go-get)). The native library has its own version (`kmipkit.LibraryVersion()`, `1.0.0` today) and its ABI (`kmipkit.ABIVersion()`, `1`). |
+| Releases | 0.1.0, 0.2.0, 0.3.0, 0.4.0 and 1.0.0. The release workflow tags the module `bindings/go/vX.Y.Z` (the form Go requires of a module in a subdirectory) and makes a GitHub release whose notes say which `kmipkit_c` and which ABI it needs. `go get ...@vX.Y.Z` fetches it; no registry is involved. After the tag, the workflow asks proxy.golang.org for the new version, so that the proxy keeps it and pkg.go.dev learns of it ([releases](../releases.md#go)). |
 | Changelog | [`bindings/go/CHANGELOG.md`](../../bindings/go/CHANGELOG.md): a section per release, and what is not released yet under *Unreleased*. |
-| Compatibility promise | Semantic Versioning by compatibility. While the version is 0.x, a PATCH never breaks and a MINOR may, saying how in the changelog ([what a version number says](../releases.md#what-a-version-number-says)); a `v0` module promises nothing more in Go's own terms. Between two releases, the interface can change from one commit to the next: a commit that is not tagged promises nothing. |
+| Compatibility promise | Semantic Versioning by compatibility. From 1.0.0 on, only a MAJOR version breaks a program: a MINOR adds, a PATCH fixes, and what is deprecated is said one MINOR before it is removed ([what a version number says](../releases.md#what-a-version-number-says)). It is Go's own rule too: a MAJOR after this one has `/v2` at the end of its path, so `go get -u` never brings it. Between two releases, the interface can change from one commit to the next: a commit that is not tagged promises nothing. |
 | The package and the native library | Compiled against the C headers, for their ABI (`kmipkit.ABI`, `1`). When the program starts, a library of another ABI stops it ([troubleshooting](troubleshooting.md#the-library-has-another-abi)). They work together when they have the same ABI and the library is the release of the headers or newer; an older library of the same ABI shows as a link error (a function that is not there). |
 
 A program that uses a release has its version in `go.mod`
-(`github.com/NeverWe1come/KMIPKit/bindings/go v0.4.0`; after 0.4.0 the path
-starts with `github.com/garaguv`), and runs with a
-`kmipkit_c` of its ABI: the C release its notes name (`c-v0.4.0` for
-0.4.0), or a newer one of that ABI. A program that uses a commit that is
+(`github.com/garaguv/KMIPKit/bindings/go v1.0.0`; up to 0.4.0 the path
+started with `github.com/NeverWe1come`), and runs with a
+`kmipkit_c` of its ABI: the C release its notes name (`c-v1.0.0` for
+1.0.0), or a newer one of that ABI. A program that uses a commit that is
 not released has a pseudo-version in `go.mod` instead, and needs the
 native library built from that same commit:
 
@@ -45,12 +45,9 @@ Keep the two the same, and write the commit down where a reviewer reads it
 
 ## What can change
 
-Everything else, in a MINOR release while the version is 0.x: the names of types and functions,
-the fields of a request or a response, what a function returns, the kinds
-of error. The shape (a request struct per operation, a method per
-operation, a response struct, one `*Error` with a kind) is what the
-examples and the other six languages are built on; that is a reason to
-expect it to stay, not a promise.
+Everything exported by the module stays as it is until a MAJOR release: the
+names of types and functions, the fields of a request or a response, what a
+function returns. A MINOR release adds to it, in the ways below.
 
 The generated structs follow the C header. A field added to an operation
 there is one more field of its request and response structs. That breaks
@@ -108,17 +105,45 @@ func advice(err error) string {
 
 ## Upgrading from one version to another
 
-There is no migration guide. From 0.3.0 to 0.4.0 nothing was removed or
-renamed, so a program that built with 0.3.0 builds with 0.4.0 as it is. It
-needs the native library 0.4.0 (`c-v0.4.0`) or newer, as the module 0.4.0
-calls functions the older ones do not have. What changed in behaviour is
-under *Changed* and *Fixed* in the changelog, and two changes may need
-work: the `UniqueIdentifier` of a `CheckResponse` is the zero `ID` when
-the server denies the use; and retiring an Active object over KMIP 3.0
-deactivates it, where it marked it Compromised, and revokes it only if the
-reason is a compromise. The probe now stops at once when the server does
-not say its product, its version or its vendor, until they are given. The
-changelog of each release says what it changed or removed, under
+### From 0.4 to 1.0
+
+The path of the module changed, because the GitHub account `NeverWe1come` is
+now `garaguv`. `go get -u` on the old path finds nothing newer than 0.4.0, so
+take the new one, and change the path in the imports:
+
+```sh
+go get github.com/garaguv/KMIPKit/bindings/go@v1.0.0
+grep -rl --include='*.go' NeverWe1come/KMIPKit . |
+  xargs sed -i 's|github.com/NeverWe1come/KMIPKit|github.com/garaguv/KMIPKit|'
+go mod tidy      # removes the old path from go.mod
+```
+
+(On macOS, `sed -i ''`.) Take the native library 1.0.0 (`c-v1.0.0`) or newer
+with it: the module calls functions the older ones do not have. What else may
+stop compiling:
+
+| What changed | What to write |
+|---|---|
+| `CryptographicParameters.Random` is a `Secret`, not a `[]byte` | Nothing in most programs: each is assigned to the other as it is. Where the exact type counts (a `*[]byte`, a `[][]byte`), convert it: `[]byte(parameters.Random)` |
+| A request is no longer a `Response`, nor a response a `Request` | The response of the operation: the other never worked |
+
+What compiles and behaves in another way:
+
+- **A server that does not follow KMIP.** Some answers that were taken are
+  refused now, such as one of a KMIP 2.x batch without its *Unique Batch Item
+  ID*: they are under *Changed* in the changelog of
+  [the C library](../../crates/kmipkit-ffi/CHANGELOG.md). For the batch,
+  `IdentifierCheckOff` takes the answers by their position, as 0.4.0 did.
+- **A trace, a transport or a handler that uses the client that is calling
+  it** gets an error (`StatusInvalidArgument`). It waited for ever.
+- **A program that a server sends requests to** (`Client.Serve`, `Listener`).
+  A batch stops at the first request that fails, unless it says *Continue*,
+  and a message with a critical *Message Extension* is refused.
+- **`Timeout`** bounds the whole TLS handshake, not each read and write of it.
+
+### Any other
+
+The changelog of each release says what it changed or removed, under
 *Changed* and *Removed*. To move:
 
 1. Read the changelog's sections between the two versions; to follow
@@ -151,9 +176,8 @@ place to change
 - A check, when the program starts, that the native library is the very
   build the package was compiled against: the package checks the ABI, not
   the release.
-- A deprecation policy before 1.0 (from 1.0 on, what is deprecated is said
-  one MINOR before it is removed); no tool in CI (`apidiff`, `gorelease`)
-  compares the Go interface between commits.
+- No tool in CI (`apidiff`, `gorelease`) compares the Go interface between
+  commits.
 - A long-term-support branch or backports.
 - A policy for raising the minimum Go.
 - Tested cross-compiling, fully static binaries, musl, or Linux on arm64
