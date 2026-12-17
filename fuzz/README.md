@@ -25,6 +25,7 @@ library's attack surface, and what they do not, is in
 | `http` | HTTP responses and requests, as the HTTPS transport and the listener read them. |
 | `stream` | Where a TTLV, JSON or XML message ends on a connection without HTTP. |
 | `profiles` | Any text as a server profile file, as a program loads one (feature `profile-files`). |
+| `envelope` | Any bytes as sealed data of envelope encryption: its header read, and opened and rewrapped with a KMS that cannot be reached. Starts from the test vectors. |
 
 ## Running them
 

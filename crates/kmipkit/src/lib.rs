@@ -169,6 +169,7 @@
 pub mod aio;
 pub mod client;
 pub mod codec;
+pub mod envelope;
 pub mod logging;
 pub mod profiles;
 pub mod protocol;

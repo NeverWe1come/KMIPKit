@@ -136,5 +136,15 @@ fn write_the_seeds_of_the_fuzzers() {
             corpus.add("profiles", fs::read(file).unwrap());
         }
     }
+    // The test vectors of envelope encryption (docs/envelope/format.md).
+    let mut vectors: Vec<_> = fs::read_dir(repository.join("docs/envelope/vectors"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|e| e == "sealed"))
+        .collect();
+    vectors.sort();
+    for vector in vectors {
+        corpus.add("envelope", fs::read(vector).unwrap());
+    }
     println!("{} seeds", corpus.written.len());
 }

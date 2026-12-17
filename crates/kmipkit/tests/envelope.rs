@@ -1,0 +1,389 @@
+//! Envelope encryption (`kmipkit::envelope`) against the fake server, whose
+//! Encrypt and Decrypt authenticate their additional data.
+
+mod certificates;
+mod fake;
+mod servers;
+
+use std::fs;
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+use certificates::Certificates;
+use fake::Shared;
+use kmipkit::envelope::{self, Envelope};
+use kmipkit::spec::{CryptographicUsageMask, Operation};
+use kmipkit::{Client, Error, ErrorKind, Version};
+
+const CONTEXT: &[u8] = b"table=users;column=iban";
+
+/// A client of an authenticating fake server, and the server.
+fn connected() -> (Client, Shared) {
+    let shared = Shared::new(&[Version::V2_1]);
+    shared.0.lock().unwrap().authenticates = true;
+    (Client::over(shared.clone(), Version::V2_1), shared)
+}
+
+/// An Active AES-256 key that may Encrypt and Decrypt.
+fn kms_key(client: &mut Client) -> String {
+    let created = client
+        .create_aes_key(256)
+        .usage(CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT)
+        .send()
+        .unwrap();
+    client.activate(&created.unique_identifier).send().unwrap();
+    created.unique_identifier.to_string()
+}
+
+fn count(shared: &Shared, operation: Operation) -> usize {
+    let server = shared.0.lock().unwrap();
+    server
+        .received
+        .iter()
+        .flat_map(|message| &message.batch_items)
+        .filter(|item| item.operation == operation)
+        .count()
+}
+
+fn is_changed(error: &Error) -> bool {
+    error.kind() == ErrorKind::Integrity
+}
+
+#[test]
+fn every_size_opens_to_what_was_sealed() {
+    let (mut client, _) = connected();
+    let key = kms_key(&mut client);
+    let envelope = Envelope::new(&key).segment_size(16);
+    for size in [0, 1, 15, 16, 17, 32, 33, 100, 1000] {
+        let data: Vec<u8> = (0..size).map(|byte| byte as u8).collect();
+        let sealed = envelope.seal(&mut client, &data, CONTEXT).unwrap();
+        let opened = envelope.open(&mut client, &sealed, CONTEXT).unwrap();
+        assert_eq!(&opened[..], &data[..], "size {size}");
+        let info = envelope::info(&sealed).unwrap();
+        assert_eq!(info.plaintext_size, size as u64);
+        assert_eq!(info.key, key);
+        assert_eq!(info.sealed_size, sealed.len() as u64);
+    }
+    // The default segment, 64 KiB, around its edges.
+    let envelope = Envelope::new(&key);
+    for size in [65535, 65536, 65537, 3 * 65536 + 5] {
+        let data = vec![7; size];
+        let sealed = envelope.seal(&mut client, &data, b"").unwrap();
+        assert_eq!(
+            &envelope.open(&mut client, &sealed, b"").unwrap()[..],
+            &data[..]
+        );
+    }
+}
+
+#[test]
+fn every_changed_bit_is_refused() {
+    let (mut client, _) = connected();
+    let key = kms_key(&mut client);
+    let envelope = Envelope::new(&key).segment_size(16);
+    let sealed = envelope
+        .seal(&mut client, b"twenty bytes of it!!", CONTEXT)
+        .unwrap();
+    for bit in 0..sealed.len() * 8 {
+        let mut changed = sealed.clone();
+        changed[bit / 8] ^= 1 << (bit % 8);
+        let error = envelope.open(&mut client, &changed, CONTEXT).unwrap_err();
+        // A bit of the key's identifier names a key the envelope does not
+        // accept; every other change is one of integrity.
+        assert!(
+            is_changed(&error) || error.kind() == ErrorKind::Configuration,
+            "bit {bit}: {error}"
+        );
+    }
+}
+
+#[test]
+fn another_context_another_key_or_cut_data_does_not_open() {
+    let (mut client, _) = connected();
+    let key = kms_key(&mut client);
+    let other = kms_key(&mut client);
+    let envelope = Envelope::new(&key).segment_size(16);
+    let data = b"forty-eight bytes, three segments of sixteen...!";
+    let sealed = envelope.seal(&mut client, data, CONTEXT).unwrap();
+    let header = sealed.len() - 3 * (16 + 16);
+    let segments: Vec<&[u8]> = sealed[header..].chunks(32).collect();
+    let with = |parts: &[&[u8]]| [&sealed[..header], &parts.concat()].concat();
+
+    let mut refused = |sealed: &[u8], context: &[u8]| {
+        let error = envelope.open(&mut client, sealed, context).unwrap_err();
+        assert!(is_changed(&error), "{error}");
+        assert_eq!(
+            error.to_string(),
+            "KMIPKit: the sealed data does not open: it was changed, or the context or the key \
+             is not the one it was sealed with"
+        );
+    };
+    refused(&sealed, b"table=users;column=name");
+    refused(&sealed, b"");
+    refused(&with(&[segments[0], segments[1]]), CONTEXT); // cut at a segment
+    refused(&with(&[segments[0], segments[2]]), CONTEXT); // one lost
+    refused(&with(&[segments[1], segments[0], segments[2]]), CONTEXT); // reordered
+    refused(
+        &with(&[segments[0], segments[1], segments[1], segments[2]]),
+        CONTEXT,
+    ); // one added
+    refused(&[&sealed[..], b"x"].concat(), CONTEXT); // a byte after the end
+    refused(&sealed[..sealed.len() - 1], CONTEXT); // a byte less
+    refused(&sealed[..header], CONTEXT); // no segment at all
+
+    // Data sealed with another key does not open unless that key is
+    // accepted, whatever the data says.
+    let elsewhere = Envelope::new(&other)
+        .seal(&mut client, data, CONTEXT)
+        .unwrap();
+    let error = envelope.open(&mut client, &elsewhere, CONTEXT).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Configuration);
+    assert!(error.to_string().contains("does not accept"), "{error}");
+    let accepting = Envelope::new(&key).accept(&other);
+    assert_eq!(
+        &accepting.open(&mut client, &elsewhere, CONTEXT).unwrap()[..],
+        data
+    );
+    let any = Envelope::new(&key).accept_any_key();
+    assert_eq!(
+        &any.open(&mut client, &elsewhere, CONTEXT).unwrap()[..],
+        data
+    );
+}
+
+#[test]
+fn a_key_part_of_other_data_does_not_open() {
+    let (mut client, _) = connected();
+    let key = kms_key(&mut client);
+    let envelope = Envelope::new(&key).segment_size(16);
+    let first = envelope.seal(&mut client, b"first", CONTEXT).unwrap();
+    let second = envelope.seal(&mut client, b"second", CONTEXT).unwrap();
+    // The fixed part of the first with the key part and the data of the
+    // second: the commitment does not match.
+    let mixed = [&first[..76], &second[76..]].concat();
+    assert!(is_changed(
+        &envelope.open(&mut client, &mixed, CONTEXT).unwrap_err()
+    ));
+}
+
+#[test]
+fn rewrapping_changes_only_the_key_part() {
+    let (mut client, shared) = connected();
+    let old = kms_key(&mut client);
+    let new = kms_key(&mut client);
+    let sealed = Envelope::new(&old)
+        .seal(&mut client, b"kept", CONTEXT)
+        .unwrap();
+    let envelope = Envelope::new(&new).accept(&old);
+    let decrypts = count(&shared, Operation::Decrypt);
+    let rewrapped = envelope.rewrap(&mut client, &sealed, &new).unwrap();
+    assert_eq!(count(&shared, Operation::Decrypt), decrypts + 1);
+    assert_eq!(envelope::info(&rewrapped).unwrap().key, new);
+    assert_eq!(rewrapped[..76], sealed[..76]);
+    assert_eq!(
+        rewrapped[rewrapped.len() - 20..],
+        sealed[sealed.len() - 20..]
+    );
+    assert_eq!(
+        &Envelope::new(&new)
+            .open(&mut client, &rewrapped, CONTEXT)
+            .unwrap()[..],
+        b"kept"
+    );
+    // Not with an envelope that does not accept the old key.
+    let strict = Envelope::new(&new);
+    assert_eq!(
+        strict
+            .rewrap(&mut client, &sealed, &new)
+            .unwrap_err()
+            .kind(),
+        ErrorKind::Configuration
+    );
+}
+
+#[test]
+fn files_are_written_whole_or_not_at_all() {
+    let (mut client, _) = connected();
+    let key = kms_key(&mut client);
+    let other = kms_key(&mut client);
+    let envelope = Envelope::new(&key).accept(&other).segment_size(16);
+    let directory = std::env::temp_dir().join(format!("kmipkit-envelope-{}", std::process::id()));
+    fs::create_dir_all(&directory).unwrap();
+    let (plain, sealed, opened) = (
+        directory.join("plain"),
+        directory.join("sealed"),
+        directory.join("opened"),
+    );
+    let data: Vec<u8> = (0..1000).map(|byte| byte as u8).collect();
+    fs::write(&plain, &data).unwrap();
+    envelope
+        .seal_file(&mut client, &plain, &sealed, CONTEXT)
+        .unwrap();
+    envelope
+        .open_file(&mut client, &sealed, &opened, CONTEXT)
+        .unwrap();
+    assert_eq!(fs::read(&opened).unwrap(), data);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&opened).unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0, "only its owner may read it");
+    }
+    assert_eq!(envelope::info_file(&sealed).unwrap().plaintext_size, 1000);
+
+    // A file changed near its end: the target keeps what it had, and
+    // nothing else is left in the directory.
+    let mut changed = fs::read(&sealed).unwrap();
+    let last = changed.len() - 1;
+    changed[last] ^= 1;
+    let broken = directory.join("broken");
+    fs::write(&broken, &changed).unwrap();
+    fs::write(&opened, b"before").unwrap();
+    let error = envelope
+        .open_file(&mut client, &broken, &opened, CONTEXT)
+        .unwrap_err();
+    assert!(is_changed(&error));
+    assert_eq!(fs::read(&opened).unwrap(), b"before");
+    let error = envelope
+        .open_file(&mut client, &sealed, &opened, b"other")
+        .unwrap_err();
+    assert!(is_changed(&error));
+    let error = envelope
+        .open_file(&mut client, directory.join("missing"), &opened, CONTEXT)
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Configuration);
+    let mut names: Vec<String> = fs::read_dir(&directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["broken", "opened", "plain", "sealed"]);
+
+    // Rewrapped in place: the same data, under the other key.
+    envelope
+        .rewrap_file(&mut client, &sealed, &sealed, &other)
+        .unwrap();
+    assert_eq!(envelope::info_file(&sealed).unwrap().key, other);
+    envelope
+        .open_file(&mut client, &sealed, &opened, CONTEXT)
+        .unwrap();
+    assert_eq!(fs::read(&opened).unwrap(), data);
+    fs::remove_dir_all(&directory).unwrap();
+}
+
+#[test]
+fn a_data_key_is_reused_within_its_limits_only() {
+    let (mut client, shared) = connected();
+    let key = kms_key(&mut client);
+    let envelope = Envelope::new(&key).reuse_data_key(3, Duration::from_secs(60));
+    let sealed: Vec<Vec<u8>> = (0..7)
+        .map(|_| envelope.seal(&mut client, b"row", CONTEXT).unwrap())
+        .collect();
+    assert_eq!(count(&shared, Operation::Encrypt), 3); // 3 + 3 + 1
+    // Each message has its own salt, so its own payload key.
+    assert_ne!(sealed[0][12..44], sealed[1][12..44]);
+    for one in &sealed {
+        assert_eq!(
+            &envelope.open(&mut client, one, CONTEXT).unwrap()[..],
+            b"row"
+        );
+    }
+    let brief = Envelope::new(&key).reuse_data_key(100, Duration::from_millis(1));
+    let before = count(&shared, Operation::Encrypt);
+    brief.seal(&mut client, b"a", b"").unwrap();
+    thread::sleep(Duration::from_millis(5));
+    brief.seal(&mut client, b"b", b"").unwrap();
+    assert_eq!(count(&shared, Operation::Encrypt), before + 2);
+    // Off by default: one Encrypt per message.
+    let plain = Envelope::new(&key);
+    let before = count(&shared, Operation::Encrypt);
+    plain.seal(&mut client, b"a", b"").unwrap();
+    plain.seal(&mut client, b"b", b"").unwrap();
+    assert_eq!(count(&shared, Operation::Encrypt), before + 2);
+}
+
+#[test]
+fn opened_data_keys_are_kept_within_their_limits_only() {
+    let (mut client, shared) = connected();
+    let key = kms_key(&mut client);
+    let sealer = Envelope::new(&key);
+    let first = sealer.seal(&mut client, b"1", CONTEXT).unwrap();
+    let second = sealer.seal(&mut client, b"2", CONTEXT).unwrap();
+    let third = sealer.seal(&mut client, b"3", CONTEXT).unwrap();
+    let envelope = Envelope::new(&key).cache_data_keys(2, Duration::from_secs(60));
+    let decrypts = || count(&shared, Operation::Decrypt);
+    let before = decrypts();
+    for _ in 0..3 {
+        envelope.open(&mut client, &first, CONTEXT).unwrap();
+        envelope.open(&mut client, &second, CONTEXT).unwrap();
+    }
+    assert_eq!(decrypts(), before + 2);
+    // A third evicts the oldest.
+    envelope.open(&mut client, &third, CONTEXT).unwrap();
+    envelope.open(&mut client, &first, CONTEXT).unwrap();
+    assert_eq!(decrypts(), before + 4);
+    // A cached key still checks the context.
+    assert!(is_changed(
+        &envelope.open(&mut client, &third, b"other").unwrap_err()
+    ));
+    // Kept for a time only.
+    let brief = Envelope::new(&key).cache_data_keys(10, Duration::from_millis(1));
+    let before = decrypts();
+    brief.open(&mut client, &first, CONTEXT).unwrap();
+    thread::sleep(Duration::from_millis(5));
+    brief.open(&mut client, &first, CONTEXT).unwrap();
+    assert_eq!(decrypts(), before + 2);
+}
+
+#[test]
+fn a_segment_size_out_of_bounds_is_refused() {
+    let (mut client, shared) = connected();
+    let key = kms_key(&mut client);
+    for size in [0, 15, 16 * 1024 * 1024 + 1] {
+        let error = Envelope::new(&key)
+            .segment_size(size)
+            .seal(&mut client, b"", b"")
+            .unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Configuration);
+    }
+    assert_eq!(count(&shared, Operation::Encrypt), 0);
+}
+
+#[test]
+fn threads_share_an_envelope_and_a_pool() {
+    let certificates = Certificates::new();
+    let server = servers::serve(&certificates, 0);
+    server.state.lock().unwrap().authenticates = true;
+    let pool = Client::builder("localhost")
+        .port(server.port)
+        .tls(certificates.config())
+        .version(Version::V2_1)
+        .pool(4);
+    let key = kms_key(&mut pool.get().unwrap());
+    let envelope = Arc::new(
+        Envelope::new(&key)
+            .reuse_data_key(5, Duration::from_secs(60))
+            .cache_data_keys(5, Duration::from_secs(60)),
+    );
+    let pool = Arc::new(pool);
+    let threads: Vec<_> = (0..8)
+        .map(|thread| {
+            let (pool, envelope) = (pool.clone(), envelope.clone());
+            thread::spawn(move || {
+                for message in 0..10 {
+                    let data = format!("thread {thread} message {message}");
+                    let mut client = pool.get().unwrap();
+                    let sealed = envelope
+                        .seal(&mut client, data.as_bytes(), CONTEXT)
+                        .unwrap();
+                    let opened = envelope.open(&mut client, &sealed, CONTEXT).unwrap();
+                    assert_eq!(&opened[..], data.as_bytes());
+                }
+            })
+        })
+        .collect();
+    for thread in threads {
+        thread.join().unwrap();
+    }
+}

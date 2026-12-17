@@ -88,11 +88,16 @@ pub enum ErrorKind {
     /// refused the request, or gave back one that changes what the program
     /// wrote ([`Error::Refused`]). Nothing was sent.
     Refused = 14,
+    /// Sealed data of an envelope ([`crate::envelope`]) does not open: it
+    /// was changed, or the context or the key is not the one it was sealed
+    /// with, or it is not sealed data of a format this library reads. From
+    /// 1.1.0 on.
+    Integrity = 15,
 }
 
 impl ErrorKind {
     /// Every kind, in the order of its number.
-    pub const ALL: [ErrorKind; 14] = [
+    pub const ALL: [ErrorKind; 15] = [
         ErrorKind::Configuration,
         ErrorKind::Connection,
         ErrorKind::Timeout,
@@ -107,6 +112,7 @@ impl ErrorKind {
         ErrorKind::Http,
         ErrorKind::ListenerClosed,
         ErrorKind::Refused,
+        ErrorKind::Integrity,
     ];
 
     /// The number of this kind: the same in every version of the library
@@ -138,6 +144,7 @@ impl ErrorKind {
             ErrorKind::Http => "HTTP",
             ErrorKind::ListenerClosed => "LISTENER_CLOSED",
             ErrorKind::Refused => "REFUSED",
+            ErrorKind::Integrity => "INTEGRITY",
         }
     }
 
@@ -167,7 +174,8 @@ impl ErrorKind {
             | ErrorKind::NoCommonVersion
             | ErrorKind::Http
             | ErrorKind::ListenerClosed
-            | ErrorKind::Refused => Origin::Library,
+            | ErrorKind::Refused
+            | ErrorKind::Integrity => Origin::Library,
         }
     }
 
@@ -298,6 +306,8 @@ impl Error {
             Error::PoolTimeout { .. } => ErrorKind::PoolTimeout,
             Error::NoCommonVersion { .. } => ErrorKind::NoCommonVersion,
             Error::Refused(_) => ErrorKind::Refused,
+            Error::Integrity(_) => ErrorKind::Integrity,
+            Error::Envelope(_) => ErrorKind::Configuration,
         }
     }
 

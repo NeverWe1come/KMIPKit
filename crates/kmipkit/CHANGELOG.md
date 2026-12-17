@@ -18,6 +18,15 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 - `openssl_version()`: the OpenSSL the program runs with, as OpenSSL names
   itself, read at run time.
+- Envelope encryption, `kmipkit::envelope`: `Envelope` seals bytes, streams
+  and files here with a data key of their own (AES-256-GCM in segments of
+  64 KiB), which the KMS encrypts with one of its keys (*Encrypt*, AES-GCM),
+  bound to a context the caller gives; `open`, `rewrap` (another KMS key,
+  the data copied as it is) and `info`. Settings: the keys accepted, the
+  segment size, reusing a data key and caching opened ones, both off by
+  default. A documented format with test vectors (docs/envelope/format.md).
+- `ErrorKind::Integrity` (15): sealed data that does not open. `Error::Integrity`
+  and `Error::Envelope` (kind `Configuration`).
 
 ## [1.0.1] - 2026-12-17
 
