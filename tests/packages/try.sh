@@ -14,6 +14,8 @@ language="$1" packages="$(cd "$2" && pwd)" work="$3"
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$work"
 work="$(cd "$work" && pwd)"
+# A path as the programs of the system read it (Windows: C:\...).
+native() { if command -v cygpath > /dev/null; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
 # Nothing of the machine's: neither a library named nor a path to one.
 unset KMIPKIT_LIBRARY KMIPKIT_AGILITY_LIBRARY KMIPKIT_OPENSSL LD_LIBRARY_PATH DYLD_LIBRARY_PATH
 
@@ -21,20 +23,24 @@ case "$language" in
   java)
     separator=':'
     case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) separator=';' ;; esac
-    jars="$(find "$packages" -maxdepth 1 -name 'kmipkit*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' | sort | paste -sd "$separator" -)"
-    javac -cp "$jars" -d "$work/classes" "$here/Main.java"
-    run() { java --enable-native-access=ALL-UNNAMED -cp "$work/classes$separator$jars" Main; }
+    jars=""
+    while read -r jar; do jars+="$(native "$jar")$separator"; done < <(find "$packages" -maxdepth 1 -name 'kmipkit*.jar' \
+      ! -name '*-sources.jar' ! -name '*-javadoc.jar' | sort)
+    classes="$(native "$work/classes")"
+    javac -cp "$jars" -d "$classes" "$(native "$here/Main.java")"
+    run() { java --enable-native-access=ALL-UNNAMED -cp "$jars$classes" Main; }
     ;;
   csharp)
     # Only the packages here: nothing else is fetched, and the machine's
     # cache of packages is neither read nor written.
-    export NUGET_PACKAGES="$work/packages"
+    NUGET_PACKAGES="$(native "$work/packages")"
+    export NUGET_PACKAGES
     cat > "$work/nuget.config" <<XML
 <?xml version="1.0" encoding="utf-8"?>
 <configuration>
   <packageSources>
     <clear />
-    <add key="here" value="$packages" />
+    <add key="here" value="$(native "$packages")" />
   </packageSources>
 </configuration>
 XML
@@ -53,8 +59,8 @@ XML
 </Project>
 XML
     cp "$here/Program.cs" "$work/"
-    dotnet build "$work/Try.csproj" -c Release -o "$work/bin" --nologo -v quiet
-    run() { dotnet "$work/bin/Try.dll"; }
+    dotnet build "$(native "$work/Try.csproj")" -c Release -o "$(native "$work/bin")" --nologo -v quiet
+    run() { dotnet "$(native "$work/bin/Try.dll")"; }
     ;;
   *) echo "try.sh: java or csharp, not $language" >&2; exit 2 ;;
 esac
