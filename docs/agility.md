@@ -348,6 +348,21 @@ pages may hide another: on a server that does not say how many keys it has,
 that is not seen. Archived keys are not listed. A large server takes one
 request for each key.
 
+#### From the terminal
+
+The command line [`kmipkit`](cli.md) (from 1.1.0 on) runs the same checks
+with no program to write: `policy validate` offline, `policy check` against
+the KMS, `policy inventory` (exit status 3 when a key breaks the policies)
+and `policy rotate` of the keys that are due; `--policy` makes what any of
+its commands creates follow the policies.
+
+```bash
+kmipkit policy validate policies/
+kmipkit policy inventory policies/ --json
+kmipkit policy rotate policies/ --dry-run
+kmipkit key create --policy policies/ --recipe payments-dek --name payments --activate
+```
+
 ## Another algorithm: migration
 
 In [Rust](rust/agility.md#migration-re-encryption-and-two-signatures),

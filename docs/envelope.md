@@ -164,6 +164,18 @@ The KMS key can be rotated without encrypting the data again:
 `info(sealed)` says which KMS key a piece of sealed data names, and its
 sizes, without the KMS: to find what is left to rewrap.
 
+### From the terminal
+
+The command line [`kmipkit`](cli.md) (from 1.1.0 on) seals, opens, rewraps
+and inspects files in the same format:
+
+```bash
+kmipkit encrypt q4.pdf --key-id OLD --out q4.pdf.sealed --context q4
+kmipkit inspect q4.pdf.sealed                    # which KMS key, without the KMS
+kmipkit rewrap q4.pdf.sealed --to NEW            # after rotating the KMS key
+kmipkit decrypt q4.pdf.sealed --out q4.pdf --context q4
+```
+
 ## Which keys it opens with
 
 The identifier of the KMS key is written in the sealed data, and anyone

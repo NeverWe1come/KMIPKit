@@ -169,6 +169,7 @@ From there:
 | Have never used KMIP | [What KMIP is](docs/kmip.md) and the [glossary](docs/glossary.md) |
 | Have to approve it as a dependency (security, legal, architecture, risk) | [docs/evaluating/](docs/evaluating/README.md): each question answered in a few lines, with the evidence |
 | Want to know what a server really does | [`verifications/`](verifications/README.md): some 620 checks against any KMIP server, written as a report. [The one of Cosmian KMS 5.30.0](docs/interop/README.md) |
+| Manage keys, encrypt files or check policies from a terminal or a script | [`kmipkit`](docs/cli.md), the command line: `kmipkit key create --name k --activate`, `--json` for scripts |
 | Have a server KMIPKit has no profile for | [`kmipkit-probe`](docs/probe.md): measures what it needs and writes its profile. A command and a function, in every language |
 | Want to change KMIPKit | [CONTRIBUTING.md](CONTRIBUTING.md), [docs/architecture.md](docs/architecture.md) and [docs/branching.md](docs/branching.md); everyone follows the [code of conduct](CODE_OF_CONDUCT.md) |
 | Found a vulnerability | [SECURITY.md](SECURITY.md) |
@@ -184,6 +185,7 @@ whole documentation, with a sidebar and search, is also a website:
 | `crates/kmipkit` | The Rust library. |
 | `crates/kmipkit-ffi` | The C ABI: the library `kmipkit_c`, its headers (generated from the Rust source) and the C examples. |
 | `crates/kmipkit-probe` | The [probe](docs/probe.md), which measures what a server needs and writes its profile: a crate and a program, and part of the C library. |
+| `crates/kmipkit-cli` | The [command line](docs/cli.md) `kmipkit`, for administrators and scripts. |
 | `crates/kmipkit-agility`, `crates/kmipkit-agility-ffi` | [Crypto-agility](docs/agility.md): policies kept outside the program, a package of its own, and its C ABI. |
 | `bindings/` | The Java, C#, C++, Python and Go bindings, on the C ABI, and those of crypto-agility. |
 | `verifications/` | Programs that verify what a KMIP server does and write it as a report: one per language, the same checks. |
