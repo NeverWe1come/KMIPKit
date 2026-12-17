@@ -277,6 +277,12 @@ def write(folder: Path, text: str) -> None:
     # As written: on Windows, text mode would turn each newline into \r\n,
     # and a signed policy changed after it was signed is refused.
     temporary.write_text(text, newline="")
+    # Windows refuses to replace a file while the store reads it.
+    for _ in range(100):
+        with contextlib.suppress(PermissionError):
+            temporary.replace(folder / "payments.yaml")
+            return
+        time.sleep(0.01)
     temporary.replace(folder / "payments.yaml")
 
 

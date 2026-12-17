@@ -275,20 +275,6 @@ func TestAsyncPoolOver(t *testing.T) {
 	expect(t, err != nil, "no transport")
 }
 
-type slowTransport struct {
-	loopBack
-	delay     time.Duration
-	exchanges int
-	last      []byte
-}
-
-func (s *slowTransport) Exchange(request []byte) ([]byte, error) {
-	s.exchanges++
-	s.last = append([]byte(nil), request...)
-	time.Sleep(s.delay)
-	return s.loopBack.Exchange(request)
-}
-
 // endingTransport ends each exchange as told, and keeps what it was handed.
 type endingTransport struct {
 	ends      string

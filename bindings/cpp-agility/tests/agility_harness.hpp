@@ -11,6 +11,8 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -96,7 +98,16 @@ inline void write(const std::filesystem::path& path, std::string_view text) {
 /// Puts the policy `text` in `folder`, as a whole.
 inline void put(const std::filesystem::path& folder, std::string_view text) {
     write(folder / ".payments.yaml.new", text);
-    std::filesystem::rename(folder / ".payments.yaml.new", folder / "payments.yaml");
+    // Windows refuses to replace a file while the store reads it.
+    std::error_code failed;
+    for (int tries = 0; tries < 100; ++tries) {
+        std::filesystem::rename(folder / ".payments.yaml.new", folder / "payments.yaml", failed);
+        if (!failed) {
+            return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    throw std::filesystem::filesystem_error("cannot replace the policy", failed);
 }
 
 /// A version of the policy payments that denies `denied`.
