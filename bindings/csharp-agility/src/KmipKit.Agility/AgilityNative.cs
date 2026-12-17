@@ -35,21 +35,43 @@ internal static unsafe partial class AgilityNative
 
     private static nint Load()
     {
+        string? forced = Library.ForcedOpenSsl();
+        bool named = Library.IsNamed(null, EnvironmentVariable);
         var tried = new List<string>();
         foreach (string candidate in Library.Candidates(null, EnvironmentVariable, LibraryName))
         {
             if (NativeLibrary.TryLoad(candidate, out nint found))
             {
-                CheckAbi(found, candidate);
-                return found;
+                // One the environment names must be right; one found may give way to the package's own.
+                if (Accepted(found, candidate, strict: named, tried))
+                {
+                    return found;
+                }
+                continue;
             }
             tried.Add(candidate);
         }
-        if (!Library.IsNamed(null, EnvironmentVariable)
-            && NativeLibrary.TryLoad(LibraryName, typeof(AgilityNative).Assembly, null, out nint system))
+        if (!named)
         {
-            CheckAbi(system, LibraryName);
-            return system;
+            if (NativeLibrary.TryLoad(LibraryName, typeof(AgilityNative).Assembly, null, out nint system)
+                && Accepted(system, LibraryName, strict: false, tried))
+            {
+                return system;
+            }
+            try
+            {
+                // The core's first: the libraries the packages carry take the same OpenSSL.
+                Library.EnsureLoaded();
+            }
+            catch (Exception)
+            {
+                // Its failure is told when it is used.
+            }
+            nint inside = Library.LoadInside(LibraryName, forced, tried);
+            if (inside != 0 && Accepted(inside, LibraryName + " of the package", strict: true, tried))
+            {
+                return inside;
+            }
         }
         throw new DllNotFoundException(
             "the C library of kmipkit-agility (kmipkit_agility_c) cannot be loaded; build it with "
@@ -57,17 +79,26 @@ internal static unsafe partial class AgilityNative
             + " (docs/csharp/agility.md). Tried: " + string.Join("; ", tried));
     }
 
-    /// <summary>Refuses a library of another binary interface than the package's.</summary>
-    private static void CheckAbi(nint loaded, string source)
+    /// <summary>
+    /// Whether <paramref name="loaded"/> is of the binary interface of the package; if not, frees it and,
+    /// when <paramref name="strict"/>, throws, or else notes why in <paramref name="tried"/>.
+    /// </summary>
+    private static bool Accepted(nint loaded, string source, bool strict, List<string> tried)
     {
         string? problem = NativeLibrary.TryGetExport(loaded, "kmip_agility_abi_version", out nint function)
             ? AbiProblem(((delegate* unmanaged[Cdecl]<uint>)function)())
             : "is not a kmipkit-agility library this package can use: it has no kmip_agility_abi_version";
-        if (problem is not null)
+        if (problem is null)
         {
-            NativeLibrary.Free(loaded);
+            return true;
+        }
+        NativeLibrary.Free(loaded);
+        if (strict)
+        {
             throw new InvalidOperationException($"{source} {problem}");
         }
+        tried.Add($"{source} {problem}");
+        return false;
     }
 
     /// <summary>Why a library of ABI <paramref name="found"/> cannot be used, or null if it can.</summary>

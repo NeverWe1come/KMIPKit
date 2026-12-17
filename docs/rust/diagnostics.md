@@ -204,3 +204,12 @@ arrived; `text()` is it for a person, TTLV in hexadecimal, as a
 give its sizes only, and it is erased from memory with the error. Why it
 is off by default, and what it does not cover, is in
 [diagnostics.md](../diagnostics.md#an-answer-that-cannot-be-read).
+
+## Which OpenSSL
+
+`kmipkit::openssl_version()` (from 1.1.0 on) is the OpenSSL the program
+runs with, as OpenSSL names itself (`"OpenSSL 3.5.5 27 Jan 2026"`): the
+system's, or the one built in when the program turns on OpenSSL's feature
+`vendored` ([platforms](../platforms.md#openssl-installed-apart-or-inside)).
+Whether an advisory of OpenSSL concerns the program is a question of this
+version.

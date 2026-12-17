@@ -94,6 +94,7 @@ int main() {
             KMIP_CHECK(!vendor_product("cosmian").empty());
 
             KMIP_CHECK(!library_version().empty());
+            KMIP_CHECK(openssl_version().rfind("OpenSSL ", 0) == 0);
             KMIP_CHECK_EQ(
                 mask_describe(Tag::CryptographicUsageMask, spec::to_raw(mask)),
                 std::string("Encrypt | Decrypt"));

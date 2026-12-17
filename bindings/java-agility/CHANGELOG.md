@@ -11,6 +11,12 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
+### Added
+
+- The jar carries the C library of crypto-agility for the five platforms of
+  a release, as the core's jar carries its own, and takes the OpenSSL the
+  core's took.
+
 ## [1.0.0] - 2026-12-17
 
 The first release of crypto-agility for Java: policies kept outside the

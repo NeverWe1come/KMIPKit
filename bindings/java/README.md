@@ -44,14 +44,14 @@ The jar is on Maven Central as `io.github.kmipkit:kmipkit:1.0.0`
 <dependency>
   <groupId>io.github.kmipkit</groupId>
   <artifactId>kmipkit</artifactId>
-  <version>1.0.0</version>
+  <version>1.1.0</version>
 </dependency>
 ```
 
-It carries no native code. The native library comes from the archive of
-the C release `c-v1.0.0` for the platform,
-`kmipkit_c-1.0.0-<platform>.tar.gz` (`.zip` on Windows), or is built from
-source
+From 1.1.0 on it carries the native library for Linux (x86-64, arm64),
+macOS (arm64, x86-64) and Windows (x86-64); on Linux it uses the system's
+OpenSSL 3 when there is one, its own otherwise. Up to 1.0.0 the library came
+from the archive of a C release, or was built from source
 ([installing](../../docs/java/install.md#in-a-maven-or-gradle-project)).
 
 A failure is a `KmipServerException` (the server answered, and refused)
@@ -84,15 +84,15 @@ local repository (`mavenLocal()`), under the version of the `pom.xml`.
 
 ## Running
 
-The program finds the native library through the system property
-`kmipkit.library.path` or the environment variable `KMIPKIT_LIBRARY` (each
-names the file), or where the system's loader looks, and is started with
-`--enable-native-access`:
+The program is started with `--enable-native-access`:
 
 ```bash
-java --enable-native-access=ALL-UNNAMED -Dkmipkit.library.path=/opt/kmipkit/libkmipkit_c.so \
-    -cp kmipkit-1.0.0.jar:app.jar app.Main
+java --enable-native-access=ALL-UNNAMED -cp kmipkit-1.1.0.jar:app.jar app.Main
 ```
+
+A library of your own, named with the system property
+`kmipkit.library.path` or the environment variable `KMIPKIT_LIBRARY`, or
+where the system's loader looks, comes before the jar's.
 
 [Installing and running](../../docs/java/install.md) has the details: the
 files of a release (the jar, and the native library from the archive of the

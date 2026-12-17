@@ -37,6 +37,7 @@ public sealed class ProcessTest
         Assert.Contains("it has no kmip_abi_version", lines[0]);
         TestServer.EnsureLibraryLoaded();
         Assert.Equal(Kmip.LibraryVersion, lines[1]);
+        Assert.StartsWith("OpenSSL ", Kmip.OpenSslVersion);
     }
 
     /// <summary>The library of before the request hook: a copy of this one that has the function by another name.</summary>

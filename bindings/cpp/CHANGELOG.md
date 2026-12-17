@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The CMake option `KMIPKIT_CPP_FETCH_C` (off by default): when `kmipkit_c`
+  is not found, the archive of its release for this platform is downloaded,
+  checked against the release's `SHA256SUMS`, and used.
+- `kmipkit::openssl_version()`: the OpenSSL the library runs with. It is
+  looked up at run time, so the binding still builds and runs with a
+  library older than 1.1.0, where it throws `LibraryError`.
+
 ## [1.0.0] - 2026-12-17
 
 The first release of KMIPKit for C++20, with everything the other languages

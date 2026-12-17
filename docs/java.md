@@ -27,9 +27,9 @@ static byte[] encryptWithNewKey(ClientOptions options, byte[] data) {
 | **On the wire** | TTLV, JSON or XML; straight over TLS (port 5696) or as HTTPS requests. TLS 1.2 and 1.3, by OpenSSL inside the native library, not by the JDK. |
 | **Shape** | A blocking `Client`, closed with try-with-resources. A `Pool` for threads. An `AsyncPool` whose methods return `CompletableFuture`s. |
 | **How it is made** | The Rust library of this project behind its [C ABI](c-abi.md), called through the Foreign Function & Memory API (`java.lang.foreign`). No JNI, and no C code of the binding's own. |
-| **Needs** | Java 22 or later. The native library `kmipkit_c`: the archive of a C release for the platform, or built from this repository (Rust 1.94, OpenSSL 3 with its headers, a C compiler: [platforms.md](platforms.md)). The JVM started with `--enable-native-access` ([why](java/install.md#native-access)). |
+| **Needs** | Java 22 or later. The native library `kmipkit_c`: inside the jar from 1.1.0 on, for the five platforms of a release; otherwise the archive of a C release, or built from this repository (Rust 1.94, OpenSSL 3 with its headers, a C compiler: [platforms.md](platforms.md)). The JVM started with `--enable-native-access` ([why](java/install.md#native-access)). |
 | **Systems** | 64-bit only. The tests run on Linux x86-64, macOS arm64 and Windows x86-64, with Java 22 and Java 25, on every change ([where it is tested](java/install.md#where-it-is-tested)). |
-| **Brings in** | No Java dependency: the jar uses the module `java.base` and nothing else. One native library, which, built from source, links to the system's OpenSSL; the C release's archives for macOS and Windows have OpenSSL built in ([which OpenSSL](releases.md#openssl-in-the-prebuilt-libraries)). |
+| **Brings in** | No Java dependency: the jar uses the module `java.base` and nothing else. One native library: the jar's (from 1.1.0 on) uses the system's OpenSSL 3 on Linux if there is one, and its own otherwise and on macOS and Windows; built from source, it links to the system's ([which OpenSSL](releases.md#openssl-in-the-prebuilt-libraries)). |
 | **Is not** | Pure Java. A JCA provider or a `KeyStore`: it computes nothing itself, the server does. A KMIP server. |
 | **State** | Version 1.0.0, the first stable release: on Maven Central as `io.github.kmipkit:kmipkit:1.0.0`, tagged `java-v1.0.0`, with a [changelog](../bindings/java/CHANGELOG.md). The jar needs a `kmipkit_c` of the same ABI, released apart as `c-v1.0.0` ([releases](releases.md)). Only a MAJOR version breaks a program. Tested against three real servers so far ([what was tested](interop.md)). See [stability](java/stability.md). |
 | **License** | Apache-2.0. |
@@ -39,37 +39,34 @@ Using it from another language: [Rust](rust.md), [C](c-abi.md), [C#](csharp.md),
 
 ## Installation
 
-The jar from Maven Central, the native library from the archive of the C
-release for your platform. Maven:
+The jar from Maven Central, which from 1.1.0 on carries the native
+library for Linux (x86-64, arm64), macOS (arm64, x86-64) and Windows
+(x86-64). Maven:
 
 ```xml
 <dependency>
   <groupId>io.github.kmipkit</groupId>
   <artifactId>kmipkit</artifactId>
-  <version>1.0.0</version>
+  <version>1.1.0</version>
 </dependency>
 ```
 
-Gradle: `implementation("io.github.kmipkit:kmipkit:1.0.0")`, with
+Gradle: `implementation("io.github.kmipkit:kmipkit:1.1.0")`, with
 `repositories { mavenCentral() }`
 ([both, with the JVM flags](java/install.md#in-a-maven-or-gradle-project)).
 
-The jar has no native code. The library is one file of the archive
-`kmipkit_c-1.0.0-<platform>.tar.gz` (`.zip` on Windows) of the GitHub
-release [`c-v1.0.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v1.0.0),
-for `linux-x86_64`, `linux-aarch64`, `macos-arm64`, `macos-x86_64` or
-`windows-x86_64`; the JVM is given that file and allowed native access:
+The JVM is allowed native access, and nothing else is needed:
 
 ```bash
-curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v1.0.0/kmipkit_c-1.0.0-linux-x86_64.tar.gz
-tar -xzf kmipkit_c-1.0.0-linux-x86_64.tar.gz
-java --enable-native-access=ALL-UNNAMED \
-     -Dkmipkit.library.path=$PWD/kmipkit_c-1.0.0-linux-x86_64/lib/libkmipkit_c.so \
-     -cp kmipkit-1.0.0.jar:app.jar app.Main
+java --enable-native-access=ALL-UNNAMED -cp kmipkit-1.1.0.jar:app.jar app.Main
 ```
 
-The Linux library links to the system's OpenSSL 3; the macOS and Windows
-ones carry OpenSSL inside.
+On Linux the jar's library uses the system's OpenSSL 3 if it is installed,
+and one with OpenSSL inside if not; on macOS and Windows, its own.
+`Kmip.openSslVersion()` says which. A library of your own, named with
+`-Dkmipkit.library.path` or installed on the system, comes first (up to
+1.0.0 it was needed: the jar had none); all of it is in
+[installing](java/install.md#finding-the-native-library).
 
 **From source**, for another platform or a commit that is not released:
 with Rust, a JDK (22 or later) and Maven (3.9 or later) installed,

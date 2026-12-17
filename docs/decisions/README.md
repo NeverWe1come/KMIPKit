@@ -49,6 +49,7 @@ under the table says so.
 | [0039](0039-keys-by-name-rotation-inventory.md) | Keys by name, rotation with *Re-key* and an inventory, as the policy says | Accepted |
 | [0040](0040-migration-and-dual-signatures.md) | Another algorithm for a key, its data encrypted again, and two signatures | Accepted |
 | [0041](0041-the-asynchronous-pool-changes-and-takes-a-transport.md) | The asynchronous pool can be changed, and takes a transport | Accepted |
+| [0042](0042-the-c-library-inside-the-packages.md) | The C library inside the Java and C# packages, with both kinds of OpenSSL on Linux, and a command for Go and C++ | Accepted |
 
 [0026](0026-branches-and-contributions.md) supersedes
 [0009](0009-commit-directly-to-master.md) as a whole: the default branch is
@@ -116,6 +117,8 @@ deleted.
 [0040](0040-migration-and-dual-signatures.md) its phase 3.
 [0041](0041-the-asynchronous-pool-changes-and-takes-a-transport.md) adds to
 [0015](0015-async-is-a-second-client.md) and [0019](0019-the-c-abi.md).
+[0042](0042-the-c-library-inside-the-packages.md) adds to
+[0008](0008-tls-with-openssl.md) and [0025](0025-publishing-to-registries.md).
 
 ## By question
 

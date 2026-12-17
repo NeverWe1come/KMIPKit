@@ -29,6 +29,7 @@ does; the hint is often the answer
 | What is seen | Go to |
 |---|---|
 | `Package kmipkit was not found in the pkg-config search path`, `exec: "pkg-config": executable file not found` | [pkg-config does not find the library](#pkg-config-does-not-find-the-library) |
+| `kmipkit-library: ...` | [The command kmipkit-library fails](#the-command-kmipkit-library-fails) |
 | `fatal error: kmipkit.h: No such file or directory`, `cannot find -lkmipkit_c` | [The build tag kmipkit_manual without its flags](#the-build-tag-kmipkit_manual-without-its-flags) |
 | `kmipkit needs cgo: set CGO_ENABLED=1 and install a C compiler` | [kmipkit needs cgo: cgo is off](#kmipkit-needs-cgo-cgo-is-off) |
 | `undefined reference to kmip_async_pool_new` | [The library has no asynchronous pool](#the-library-has-no-asynchronous-pool) |
@@ -78,6 +79,20 @@ github.com/garaguv/KMIPKit/bindings/go: exec: "pkg-config": executable file not 
 pkg-config itself is not installed (`apt install pkg-config`, `brew
 install pkg-config`), or this is Windows, which has none: build with the
 tag `kmipkit_manual` ([on Windows](install.md#on-windows)).
+
+## The command kmipkit-library fails
+
+| It says | What it means |
+|---|---|
+| `...: 404 Not Found (is there such a release? -version names another)` | No release of that version: `-version` takes one that exists, of the module's ABI. |
+| `its SHA-256 is ..., and SHA256SUMS says ...: not unpacked` | The archive is not the one the release lists (a proxy that rewrites downloads, a damaged file). Nothing was unpacked. |
+| `the entry ... is outside the archive's directory: refused`, `the link ... points to ..., outside its directory: refused` | Not an archive of a release. Nothing was unpacked. |
+| `no release of the C library for ...` | A platform without archives: build the library from source ([install](install.md#from-source)). |
+| `no cache directory`: | `$HOME` (or `%LocalAppData%`) is not set: give `-dir`. |
+
+Behind a proxy it reads `https_proxy` as Go does. Once fetched, a run
+says `... is already in ...` and downloads nothing; to fetch again, remove
+that directory.
 
 ## The build tag kmipkit_manual without its flags
 

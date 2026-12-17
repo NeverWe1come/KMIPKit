@@ -37,7 +37,7 @@ func encryptWithNewKey(ctx context.Context, options *kmipkit.Options, data []byt
 | **On the wire** | TTLV, JSON or XML; straight over TLS (port 5696) or as HTTPS requests. TLS 1.2 and 1.3, by OpenSSL inside the native library, not by `crypto/tls`. |
 | **Shape** | A `Client` that waits for each answer, closed with `defer client.Close()`. A `Pool` for goroutines. An `AsyncPool` that keeps hundreds of requests in flight on one thread, with `context.Context` honoured while waiting ([what a context cancels](go/concurrency.md#what-a-context-does)). |
 | **How it is made** | The Rust library of this project behind its [C ABI](c-abi.md), called through cgo. The Go types are generated from the same source as the C header. |
-| **Needs** | Go 1.24 or later with cgo, so a C compiler (on Windows, MinGW-w64's GCC). The native library `kmipkit_c`: the archive of a C release, or built from this repository (Rust 1.94, OpenSSL 3 with its headers: [platforms.md](platforms.md)); found with pkg-config or the build tag `kmipkit_manual` ([how](go/install.md#how-the-native-library-is-found)). |
+| **Needs** | Go 1.24 or later with cgo, so a C compiler (on Windows, MinGW-w64's GCC). The native library `kmipkit_c`: the archive of a C release (fetched by the command `kmipkit-library` from 1.1.0 on), or built from this repository (Rust 1.94, OpenSSL 3 with its headers: [platforms.md](platforms.md)); found with pkg-config or the build tag `kmipkit_manual` ([how](go/install.md#how-the-native-library-is-found)). |
 | **Systems** | 64-bit. The tests run on Linux x86-64 (also with `-race`), macOS arm64 and Windows x86-64, with Go 1.24 and the newest Go, on every change ([where it is tested](go/install.md#where-it-is-tested)). |
 | **Brings in** | No Go module: the package imports the standard library and nothing else. One native library, which, built from source, links to the system's OpenSSL; the C release's archives for macOS and Windows have OpenSSL built in ([which OpenSSL](releases.md#openssl-in-the-prebuilt-libraries)). |
 | **Is not** | Pure Go: `CGO_ENABLED=0` does not build it ([cgo, what it costs](go/install.md#what-cgo-costs)). A `crypto.Signer` or a `crypto/tls` key store: it computes nothing itself, the server does. A KMIP server. |
@@ -49,17 +49,16 @@ Using it from another language: [Rust](rust.md), [C](c-abi.md), [Java](java.md),
 ## Installation
 
 The Go package and the native library come separately: `go get` fetches the
-package, and the library comes from the archive of a release of the C
-library (`c-v1.0.0`). On Linux x86-64, with Go, a C compiler, pkg-config
-and OpenSSL 3 installed:
+package, and from 1.1.0 on the command `kmipkit-library` fetches the
+library, the archive of its C release for your platform, checked against
+the release's checksums, into your cache, and prints what to set. With Go
+and a C compiler installed (on Linux, OpenSSL 3 too):
 
 ```bash
-curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v1.0.0/kmipkit_c-1.0.0-linux-x86_64.tar.gz
-tar -xzf kmipkit_c-1.0.0-linux-x86_64.tar.gz
-export PKG_CONFIG_PATH=$PWD/kmipkit_c-1.0.0-linux-x86_64/lib/pkgconfig
-export CGO_LDFLAGS="-Wl,-rpath,$PWD/kmipkit_c-1.0.0-linux-x86_64/lib"   # the program finds the library there
 cd your-module
-go get github.com/garaguv/KMIPKit/bindings/go@v1.0.0
+go get github.com/garaguv/KMIPKit/bindings/go@v1.1.0
+eval "$(go run github.com/garaguv/KMIPKit/bindings/go/cmd/kmipkit-library@v1.1.0)"
+go run .
 ```
 
 That is the path from 1.0.0 on, in the imports too. Version 0.4.0 and the

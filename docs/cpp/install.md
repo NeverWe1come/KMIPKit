@@ -12,6 +12,34 @@ the one whose headers it is built with, or a newer one.
 
 No other C++ libraries are required at compile time or runtime.
 
+## Fetching the C library with CMake
+
+From 1.1.0 on, the option `KMIPKIT_CPP_FETCH_C` (off by default) lets CMake
+get `kmipkit_c` when it does not find it: it downloads the archive of the C
+release this binding was released with, for this platform, from GitHub over
+HTTPS, checks it against the SHA-256 the release's `SHA256SUMS` gives
+(`file(DOWNLOAD ... EXPECTED_HASH)`), checks that no entry or link leaves
+the archive's directory, and unpacks it under the build directory
+(`_kmipkit/`); its header and library are then used, and the programs get an
+rpath to it. With the C++ source archive of `cpp-vX.Y.Z`:
+
+```bash
+tar -xzf kmipkit-cpp-1.1.0.tar.gz
+cmake -S kmipkit-cpp-1.1.0 -B build -DCMAKE_BUILD_TYPE=Release -DKMIPKIT_CPP_FETCH_C=ON
+cmake --build build --parallel
+```
+
+or in a project that adds the binding with `add_subdirectory` or
+`FetchContent`, `set(KMIPKIT_CPP_FETCH_C ON)` before it. A library already
+found (`KMIPKIT_C_LIBRARY`, the repository's `target/`, the system's) is
+used instead. On Linux the archive's library uses the system's OpenSSL 3
+(`libssl.so.3`), which must be installed; on Windows its `bin/` must be in
+`PATH` when the program runs. `cmake --install` does not install the C
+library: for an installed binding, install the C library too (below).
+`kmipkit::openssl_version()` says which OpenSSL the program runs with.
+`KMIPKIT_AGILITY_CPP_FETCH_C` does the same for
+[crypto-agility](agility.md), and for the core's library.
+
 ## From a release archive
 
 Download the C library archive for your platform from the GitHub release
@@ -52,6 +80,7 @@ cmake --install bindings/cpp/build --prefix /usr/local
 |---|---|---|
 | `KMIPKIT_C_INCLUDE_DIR` | auto-detected | Directory containing `kmipkit.h`. |
 | `KMIPKIT_C_LIBRARY` | auto-detected | Path to `libkmipkit_c.so` / `.dylib` / `kmipkit_c.dll.lib`. |
+| `KMIPKIT_CPP_FETCH_C` | `OFF` | From 1.1.0 on: download the release archive of `kmipkit_c` when it is not found ([above](#fetching-the-c-library-with-cmake)). |
 | `KMIPKIT_CPP_BUILD_TESTS` | `ON` when top-level | Build CTest integration suites under `tests/`. |
 | `KMIPKIT_CPP_BUILD_EXAMPLES` | `ON` when top-level | Build the 16 examples under `examples/`. |
 | `KMIPKIT_CPP_WARNINGS_AS_ERRORS` | `ON` | Compile with `-Werror` / `/WX`. |

@@ -1,0 +1,72 @@
+package io.github.kmipkit;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Which library the jar's own is, and where it is copied: without a jar that has them. */
+class NativeLibrariesTest {
+    @Test
+    void thePlatformIsNamedAsTheRelease() {
+        assertEquals("linux-x86_64", NativeLibraries.platform("Linux", "amd64"));
+        assertEquals("linux-aarch64", NativeLibraries.platform("Linux", "aarch64"));
+        assertEquals("macos-arm64", NativeLibraries.platform("Mac OS X", "aarch64"));
+        assertEquals("macos-x86_64", NativeLibraries.platform("Mac OS X", "x86_64"));
+        assertEquals("windows-x86_64", NativeLibraries.platform("Windows 11", "amd64"));
+        assertNull(NativeLibraries.platform("Windows 11", "aarch64"));
+        assertNull(NativeLibraries.platform("FreeBSD", "amd64"));
+    }
+
+    @Test
+    void linuxTriesTheSystemsOpenSslFirst() {
+        assertEquals(List.of("system", "bundled"), NativeLibraries.flavours("linux-x86_64", null));
+        assertEquals(List.of("bundled"), NativeLibraries.flavours("linux-x86_64", "bundled"));
+        assertEquals(List.of("system"), NativeLibraries.flavours("linux-aarch64", "system"));
+        assertEquals(List.of("bundled"), NativeLibraries.flavours("macos-arm64", null));
+        UnsatisfiedLinkError error = assertThrows(UnsatisfiedLinkError.class,
+            () -> NativeLibraries.flavours("windows-x86_64", "system"));
+        assertTrue(error.getMessage().contains("KMIPKIT_LIBRARY"), error.getMessage());
+    }
+
+    @Test
+    void theFlavourIsSystemOrBundled() {
+        assertNull(NativeLibraries.forced(null, ""));
+        assertEquals("bundled", NativeLibraries.forced(null, "bundled"));
+        assertEquals("system", NativeLibraries.forced("system", "bundled"));
+        UnsatisfiedLinkError error = assertThrows(UnsatisfiedLinkError.class,
+            () -> NativeLibraries.forced(null, "vendored"));
+        assertEquals("the environment variable KMIPKIT_OPENSSL is \"vendored\": it must be system "
+            + "or bundled (docs/configuration.md)", error.getMessage());
+    }
+
+    @Test
+    void onlyOldCopiesOfOurOwnAreRemoved(@TempDir Path parent) throws Exception {
+        Path old = Files.createDirectory(parent.resolve(NativeLibraries.PREFIX + "1"));
+        Files.writeString(old.resolve("kmipkit_c-bundled.dll"), "x");
+        Path kept = Files.createDirectory(parent.resolve(NativeLibraries.PREFIX + "2"));
+        Files.writeString(kept.resolve("kmipkit_c-bundled.dll"), "x");
+        Files.writeString(kept.resolve("notes.txt"), "the user's");
+        Path recent = Files.createDirectory(parent.resolve(NativeLibraries.PREFIX + "3"));
+        Path other = Files.createDirectory(parent.resolve("kmipkit-build"));
+        FileTime hoursAgo = FileTime.from(Instant.now().minusSeconds(7200));
+        for (Path each : List.of(old, kept, other)) {
+            Files.setLastModifiedTime(each, hoursAgo);
+        }
+        NativeLibraries.removeLeftovers(parent);
+        assertFalse(Files.exists(old));
+        assertTrue(Files.exists(kept.resolve("notes.txt")));
+        assertFalse(Files.exists(kept.resolve("kmipkit_c-bundled.dll")));
+        assertTrue(Files.exists(recent));
+        assertTrue(Files.exists(other));
+    }
+}

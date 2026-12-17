@@ -142,7 +142,8 @@ has no key in bytes (a wrapped key, a certificate).
 `tag_name`, `value_name`, `mask_describe`, `version_name` and `link_tag`
 (`kmipkit/version.hpp`) say how the specification calls a number,
 `tag_in_version(tag, version)` whether a version of KMIP has a tag, and
-`library_version()` and `abi_version()` which `kmipkit_c` is running.
+`library_version()` and `abi_version()` which `kmipkit_c` is running, and
+`openssl_version()` (from 1.1.0 on) which OpenSSL it runs with.
 
 ## More than the fields: a call
 

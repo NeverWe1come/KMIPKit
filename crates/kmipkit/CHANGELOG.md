@@ -14,6 +14,11 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ## [Unreleased]
 
+### Added
+
+- `openssl_version()`: the OpenSSL the program runs with, as OpenSSL names
+  itself, read at run time.
+
 ## [1.0.1] - 2026-12-17
 
 ### Fixed

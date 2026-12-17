@@ -30,14 +30,20 @@ The package is on Maven Central from 1.0.0 on, and brings the core's jar:
 <dependency>
   <groupId>io.github.kmipkit</groupId>
   <artifactId>kmipkit-agility</artifactId>
-  <version>1.0.0</version>
+  <version>1.1.0</version>
 </dependency>
 ```
 
-Neither jar holds a native library. Both come as archives, one per platform:
-`kmipkit_c` from the release `c-vX.Y.Z` ([installation](install.md)) and
-`kmipkit_agility_c` from the release `c-agility-vX.Y.Z`, whose notes name the
-versions that go together. The program names the two files as below.
+From 1.1.0 on, each jar carries its C library, `kmipkit_c` and
+`kmipkit_agility_c`, for every platform of a release: nothing else to
+install, and the program is started with `--enable-native-access=ALL-UNNAMED`.
+The library of crypto-agility is taken with the OpenSSL the core's took
+([the library inside the jar](install.md#the-library-inside-the-jar)). Up to
+1.0.0 neither jar held one: they came as archives, one per platform,
+`kmipkit_c` from the release `c-vX.Y.Z` and `kmipkit_agility_c` from the
+release `c-agility-vX.Y.Z`, whose notes name the versions that go together,
+and the program names the two files as below (as it still can, to use
+libraries of its own).
 
 ## Building and running
 
@@ -65,7 +71,8 @@ java --enable-native-access=ALL-UNNAMED \
 `KMIPKIT_AGILITY_LIBRARY`) names the file of `kmipkit_agility_c`, as
 `-Dkmipkit.library.path` names the core's
 ([installation](install.md)). Without it, the library is looked for by its
-name where the system's loader looks, then in `java.library.path`.
+name where the system's loader looks, then in `java.library.path`, then
+(from 1.1.0 on) inside the jar.
 
 ## The pieces
 

@@ -32,7 +32,7 @@ kmipkit::Secret encrypt_with_new_key(
 | **On the wire** | TTLV, JSON or XML; straight over TLS (port 5696) or as HTTPS requests. TLS 1.2 and 1.3 via OpenSSL inside `kmipkit_c`. |
 | **Shape** | Blocking RAII `Client`, thread-safe `Pool`, and non-blocking `AsyncPool` returning `std::future<T>`. Move-only handles; `Secret` erases its buffer on destruction. |
 | **How it is made** | A C++20 wrapper over the Rust library behind its [C ABI](c-abi.md). Public headers under `include/kmipkit/` never include `<kmipkit.h>`, preventing C macro pollution. |
-| **Needs** | A C++20 compiler (GCC 11+, Clang 15+, MSVC 19.30+), CMake 3.21+, and `kmipkit_c` built from the same commit (with Rust 1.94 and OpenSSL 3: [platforms.md](platforms.md)). |
+| **Needs** | A C++20 compiler (GCC 11+, Clang 15+, MSVC 19.30+), CMake 3.21+, and `kmipkit_c`: the archive of its C release (fetched by CMake with `KMIPKIT_CPP_FETCH_C` from 1.1.0 on), or built from the same commit (with Rust 1.94 and OpenSSL 3: [platforms.md](platforms.md)). |
 | **Systems** | Linux, macOS and Windows (x86-64 and arm64). Tested on Linux, macOS and Windows in CI on every change ([where it is tested](cpp/install.md#where-it-is-tested)). |
 | **Brings in** | Only the C++20 standard library and `kmipkit_c`, which needs OpenSSL 3 where it runs unless it was built with it inside ([building](c/building.md#openssl-built-into-the-library)). |
 | **Is not** | A cryptographic provider or HSM implementation: cryptographic operations run on the KMIP server. Not a KMIP server. |
@@ -44,22 +44,22 @@ Using it from another language: [Rust](rust.md), [C](c-abi.md),
 
 ## Installation
 
-The binding is released as sources. Take the library `kmipkit_c` for your
-platform from the release [`c-v1.0.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v1.0.0)
-and the binding from [`cpp-v1.0.0`](https://github.com/garaguv/KMIPKit/releases/tag/cpp-v1.0.0),
-and build it with CMake 3.21 or later. On Linux x86-64:
+The binding is released as sources, built with CMake 3.21 or later. From
+1.1.0 on the option `KMIPKIT_CPP_FETCH_C` downloads the library
+`kmipkit_c` for your platform, from the release the binding was made with,
+and checks it against the release's checksums, when it is not installed.
+On Linux x86-64:
 
 ```bash
-curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v1.0.0/kmipkit_c-1.0.0-linux-x86_64.tar.gz
-curl -LO https://github.com/garaguv/KMIPKit/releases/download/cpp-v1.0.0/kmipkit-cpp-1.0.0.tar.gz
-tar -xzf kmipkit_c-1.0.0-linux-x86_64.tar.gz
-tar -xzf kmipkit-cpp-1.0.0.tar.gz
-cmake -S kmipkit-cpp-1.0.0 -B build -DCMAKE_BUILD_TYPE=Release \
-    -DKMIPKIT_C_INCLUDE_DIR="$PWD/kmipkit_c-1.0.0-linux-x86_64/include" \
-    -DKMIPKIT_C_LIBRARY="$PWD/kmipkit_c-1.0.0-linux-x86_64/lib/libkmipkit_c.so"
+curl -LO https://github.com/garaguv/KMIPKit/releases/download/cpp-v1.1.0/kmipkit-cpp-1.1.0.tar.gz
+tar -xzf kmipkit-cpp-1.1.0.tar.gz
+cmake -S kmipkit-cpp-1.1.0 -B build -DCMAKE_BUILD_TYPE=Release -DKMIPKIT_CPP_FETCH_C=ON
 cmake --build build --parallel
 cmake --install build --prefix "$HOME/.local"
 ```
+
+Without the option, the library is found installed, or named with
+`-DKMIPKIT_C_INCLUDE_DIR` and `-DKMIPKIT_C_LIBRARY`, as up to 1.0.0.
 
 Other platforms, and building from a clone, are in
 [installing and building](cpp/install.md).

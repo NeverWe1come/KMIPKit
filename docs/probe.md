@@ -38,8 +38,8 @@ codes are the same everywhere, so take it from the language you have:
 | With | Install it | Run it | What it needs |
 |---|---|---|---|
 | Python | `python -m pip install kmipkit` | `kmipkit-probe` | Nothing else: the wheel has the library inside. |
-| Java | [the jar and the native library](java/install.md#from-a-releases-files) | `java -jar kmipkit-VERSION.jar` | `KMIPKIT_LIBRARY`, the path of the library. |
-| C# | [the package](csharp/install.md#in-a-net-project) and the native library | A program of yours that calls [`Probe.Command(args)`](csharp/probe.md#the-command) | `KMIPKIT_LIBRARY`, the path of the library. |
+| Java | [the jar and the native library](java/install.md#from-a-releases-files) | `java -jar kmipkit-VERSION.jar` | `KMIPKIT_LIBRARY`, the path of the library (from 1.1.0 on, only to use another than the jar's). |
+| C# | [the package](csharp/install.md#in-a-net-project) and the native library | A program of yours that calls [`Probe.Command(args)`](csharp/probe.md#the-command) | `KMIPKIT_LIBRARY`, the path of the library (from 1.1.0 on, only to use another than the package's). |
 | C++ | [the binding](cpp/install.md#from-a-release-archive) | A program of yours that calls [`kmipkit::Probe::command(args)`](cpp/probe.md#running-the-cli-entry-point) | The C library. |
 | Go | `go install github.com/garaguv/KMIPKit/bindings/go/cmd/kmipkit-probe@latest` | `kmipkit-probe` | The C library, [where Go finds it](go/probe.md#the-command). |
 | C | [the C library](c/building.md), and the example [`kmipkit_probe.c`](c/probe.md#the-command), compiled | `./kmipkit_probe` | The C library. |

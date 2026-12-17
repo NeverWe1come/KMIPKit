@@ -758,6 +758,20 @@ def library_version() -> str:
     return bytes(_lib().kmip_library_version()).decode("utf-8")
 
 
+def openssl_version() -> str:
+    """The OpenSSL the C library runs with, as OpenSSL names itself
+    (`"OpenSSL 3.5.4 30 Sep 2025"`): whether a vulnerability of OpenSSL
+    reaches the program is a question of this version. Raises
+    `NotImplementedError` with a library older than kmipkit_c 1.1.0, which
+    does not say."""
+    if not _library.has_openssl_version():
+        raise NotImplementedError(
+            "the KMIPKit library is older than kmipkit_c 1.1.0 and does not say which "
+            "OpenSSL it runs with"
+        )
+    return bytes(_lib().kmip_openssl_version()).decode("utf-8")
+
+
 def abi_version() -> int:
     """The binary interface of the C library that was loaded: the one the
     package was generated for, or the library would have been refused

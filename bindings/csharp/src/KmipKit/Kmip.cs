@@ -59,6 +59,22 @@ public static class Kmip
         }
     }
 
+    /// <summary>
+    /// The OpenSSL the native library runs with, as OpenSSL names itself (<c>"OpenSSL 3.5.4 30 Sep 2025"</c>):
+    /// the system's or the one built into the library, read at run time. Whether a vulnerability of OpenSSL
+    /// reaches the program is a question of this version.
+    /// </summary>
+    /// <exception cref="NotSupportedException">The library is older than kmipkit_c 1.1.0 and does not say.</exception>
+    public static string OpenSslVersion
+    {
+        get
+        {
+            Library.EnsureLoaded();
+            Library.Require("kmip_openssl_version", "kmipkit_c 1.1.0");
+            return NativeRead.Text(Native.kmip_openssl_version()) ?? string.Empty;
+        }
+    }
+
     /// <summary>Binary interface version of the loaded native library (must match <see cref="Abi.AbiVersion"/>).</summary>
     public static uint AbiVersion
     {

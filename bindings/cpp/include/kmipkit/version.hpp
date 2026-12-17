@@ -21,6 +21,12 @@ inline constexpr std::uint32_t kExpectedAbiVersion = 1u;
 /// this binding can use it is `check_abi()`.
 std::string library_version();
 
+/// Returns the OpenSSL the loaded `kmipkit_c` runs with, as OpenSSL names itself
+/// (`"OpenSSL 3.5.4 30 Sep 2025"`): the system's or the one built into the library, read at
+/// run time. Throws `LibraryError` with a library older than kmipkit_c 1.1.0, or one linked
+/// statically, where the function cannot be looked up.
+std::string openssl_version();
+
 /// Returns the ABI version reported by the loaded `kmipkit_c` library.
 std::uint32_t abi_version() noexcept;
 

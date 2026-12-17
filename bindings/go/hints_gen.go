@@ -2439,6 +2439,7 @@ var goNamesTable = [...][2]string{
 	{"kmip_obtain_lease_response.raw_xml", "ObtainLeaseResponse.RawXML"},
 	{"kmip_obtain_lease_response.unique_identifier", "ObtainLeaseResponse.UniqueIdentifier"},
 	{"kmip_obtain_lease_response.unread_attributes", "ObtainLeaseResponse.UnreadAttributes"},
+	{"kmip_openssl_version", "OpenSSLVersion"},
 	{"kmip_options", "Options"},
 	{"kmip_options.ca_file", "Options.CAFile"},
 	{"kmip_options.ca_pem", "Options.CAPEM"},

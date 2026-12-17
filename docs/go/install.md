@@ -11,7 +11,7 @@ race detector.
 |---|---|---|
 | Go | 1.24 or later (`go.mod` says `go 1.24`) | `runtime.AddCleanup`, which frees what a forgotten client holds, appeared in 1.24. CI tests 1.24 and the newest Go. |
 | cgo and a C compiler | `gcc` or `clang`; on Windows, MinGW-w64's GCC | The package calls the native library through cgo. Without a C compiler Go turns cgo off by itself, and the package does not build ([what is seen](troubleshooting.md#kmipkit-needs-cgo-cgo-is-off)). |
-| The native library | `kmipkit_c` and its headers, of the ABI the package is built for (`kmipkit.ABI`): the archive of a release of the C library ([how](#from-a-release-archive)), or built from this repository ([how](#from-source)) | It is the client: the Go package is its interface. Building it from source needs Rust 1.94 or later and OpenSSL 3 with its headers ([platforms.md](../platforms.md#what-every-language-needs)). |
+| The native library | `kmipkit_c` and its headers, of the ABI the package is built for (`kmipkit.ABI`): the archive of a release of the C library, which the command `kmipkit-library` fetches from 1.1.0 on ([how](#with-the-command-kmipkit-library)), or built from this repository ([how](#from-source)) | It is the client: the Go package is its interface. Building it from source needs Rust 1.94 or later and OpenSSL 3 with its headers ([platforms.md](../platforms.md#what-every-language-needs)). |
 | pkg-config | on Linux and macOS, unless the tag `kmipkit_manual` is used | How the package finds the library and its headers ([below](#how-the-native-library-is-found)). |
 | At run time | `libkmipkit_c` (unless linked statically), of the same ABI, and OpenSSL 3's `libssl` and `libcrypto` (unless the library carries OpenSSL, as the macOS and Windows archives of a release do: nothing to install there, [why](../platforms.md#openssl-installed-apart-or-inside)) | What the program loads when it starts. |
 
@@ -26,10 +26,55 @@ The module is released by tags `bindings/go/vX.Y.Z` (the form Go requires
 of a module in a subdirectory of its repository); the first was
 `bindings/go/v0.1.0`, the latest is `bindings/go/v1.0.0`. Two things are
 needed: the Go package, which `go get` fetches, and the native library
-`kmipkit_c`, which `go get` does not fetch: the archive of a release of the C library, or a build from the
-source.
+`kmipkit_c`, which `go get` does not fetch (a Go module cannot carry it
+without making every download of the repository heavy). From 1.1.0 on one
+command fetches it:
+
+```bash
+go get github.com/garaguv/KMIPKit/bindings/go@v1.1.0
+eval "$(go run github.com/garaguv/KMIPKit/bindings/go/cmd/kmipkit-library@v1.1.0)"
+go run .
+```
+
+On Linux the library uses the system's OpenSSL 3 (`libssl.so.3`), which
+must be installed; on macOS and Windows it carries its own.
+`kmipkit.OpenSSLVersion()` says which OpenSSL the program runs with.
 
 ### The native library
+
+#### With the command kmipkit-library
+
+From 1.1.0 on, `kmipkit-library`, a command of the module, downloads the
+archive of the C library's release for this platform from GitHub over
+HTTPS, checks it against the release's `SHA256SUMS`, unpacks it (an entry
+out of the archive's directory, or a link out of it, stops it) under the
+user's cache directory (`~/.cache/kmipkit` on Linux,
+`~/Library/Caches/kmipkit` on macOS, `%LocalAppData%\kmipkit` on Windows),
+and prints, for a POSIX shell, what to set:
+
+```text
+export PKG_CONFIG_PATH='/home/me/.cache/kmipkit/kmipkit_c-1.1.0-linux-x86_64/lib/pkgconfig'"${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+export CGO_LDFLAGS='-Wl,-rpath,/home/me/.cache/kmipkit/kmipkit_c-1.1.0-linux-x86_64/lib'"${CGO_LDFLAGS:+ $CGO_LDFLAGS}"
+```
+
+`PKG_CONFIG_PATH` is for `go build`; the rpath lets the program find the
+library when it runs, without `LD_LIBRARY_PATH`. On Windows (Git Bash) it
+prints the tag `kmipkit_manual` in `GOFLAGS`, `CGO_CFLAGS`, `CGO_LDFLAGS`
+and `PATH` instead ([on Windows](#on-windows)). What it says goes to the
+standard error, the commands to the standard output, so `eval "$(...)"`
+takes only these. A second run finds the directory and downloads nothing.
+After changing where the library comes from, build once with `go build -a`
+([the build cache](#the-build-cache-and-kmipkitpc)).
+
+| Flag | What |
+|---|---|
+| `-agility` | Also `kmipkit_agility_c`, for [the module of crypto-agility](agility.md). |
+| `-dir <directory>` | Unpack there instead of the cache. |
+| `-version X.Y.Z` | Another release of `kmipkit_c` (by default the one the module was released with), of the same ABI. |
+| `-agility-version X.Y.Z` | The same for `kmipkit_agility_c`. |
+
+It is written with the standard library only, and builds without cgo and
+without the C library. What it does by hand is the next section.
 
 #### From a release archive
 
@@ -265,6 +310,7 @@ program when it starts
 | under another prefix, on Linux | `LD_LIBRARY_PATH` names the directory |
 | installed with `make install`, on macOS | the library's install name is its full path under the prefix (`make install` sets it), and the linker copies that into the program |
 | in `target/` of the clone | the rpath the repository's `.pc` adds |
+| fetched by `kmipkit-library` | the rpath it prints in `CGO_LDFLAGS` ([how](#with-the-command-kmipkit-library)) |
 | unpacked from the archive of a release, on Linux or macOS | the program was linked with an rpath to its `lib/`, `CGO_LDFLAGS="-Wl,-rpath,<archive>/lib"`, or, on Linux, `LD_LIBRARY_PATH` names that `lib/` (its `lib/pkgconfig/kmipkit.pc`, which works wherever the archive is unpacked, adds no rpath): [from a release archive](#from-a-release-archive) |
 | next to the program | an rpath of `$ORIGIN` (Linux), given when building: below |
 | on Windows | its directory, and OpenSSL's, are in `PATH` |

@@ -914,7 +914,8 @@ fn ffi(declarations: &[Declaration]) -> Result<String, String> {
                     types.ctypes(&function.returns, Role::Return)?,
                     parameters.join(", ")
                 );
-                if let Some(feature) = function.feature {
+                if let Some(feature) = function.feature.or_else(|| added_after_1_0(&function.name))
+                {
                     let _ = writeln!(optional, "    \"{}\": \"{feature}\",", function.name);
                 }
             }
@@ -933,6 +934,16 @@ fn ffi(declarations: &[Declaration]) -> Result<String, String> {
          # The numbers of kmipkit.h.\n{numbers}"
     );
     Ok(out)
+}
+
+/// The functions added to the library after 1.0.0, and the release that has
+/// them: optional, so that the package still loads an older library of the
+/// same ABI, and says the function is missing only when it is called.
+fn added_after_1_0(name: &str) -> Option<&'static str> {
+    match name {
+        "kmip_openssl_version" => Some("1.1.0"),
+        _ => None,
+    }
 }
 
 // ---------------------------------------------------------------------------

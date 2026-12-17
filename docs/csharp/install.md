@@ -3,17 +3,28 @@
 Part of the [C# guide](../csharp.md). What the binding needs, how to add it to
 a .NET project, how it locates `kmipkit_c`, and how to build or ship it.
 
-Two things make up the binding, and a program needs both:
+From 1.1.0 on, the NuGet package carries the C library it runs on, for
+every platform of a release: add the package and run.
 
-| | What | Where it comes from |
-|---|---|---|
-| `KmipKit` (`KmipKit.dll`) | The .NET 8 managed assembly. Zero external NuGet dependencies. | NuGet, as `KmipKit` ([in a .NET project](#in-a-net-project)); or built with `dotnet pack` in `bindings/csharp` ([building from source](#building-from-source)) |
-| `libkmipkit_c.so` (Linux), `libkmipkit_c.dylib` (macOS), `kmipkit_c.dll` (Windows) | The library itself, in Rust, behind its C ABI. Built for one system and processor. | The archive of the C release for the platform, `kmipkit_c-<version>-<platform>.tar.gz` (`.zip` on Windows) ([from a release's files](#from-a-releases-files)); or built with `cargo build -p kmipkit-ffi` |
+```bash
+dotnet add package KmipKit
+dotnet run
+```
 
-The NuGet package does not carry the native library. They are released apart,
-each with its own version: the managed assembly needs a `kmipkit_c` of the
-binary interface it was generated for (`Abi.AbiVersion`, checked against
-`Kmip.AbiVersion`), see [the library and the package](#the-library-and-the-package).
+`Kmip.LibraryVersion` and `Kmip.OpenSslVersion` say which library and which
+OpenSSL the program runs with. What is inside the package, and how to use a
+library of your own instead, is [below](#the-library-inside-the-package).
+
+The binding is two parts: the managed assembly (`KmipKit.dll`, .NET 8, no
+other NuGet dependency) and the library itself, in Rust, behind its C ABI
+(`libkmipkit_c.so` on Linux, `libkmipkit_c.dylib` on macOS, `kmipkit_c.dll`
+on Windows), one build per system and processor. The assembly needs a
+`kmipkit_c` of the binary interface it was generated for (`Abi.AbiVersion`,
+checked against `Kmip.AbiVersion`; [the library and the
+package](#the-library-and-the-package)). Up to 1.0.0 the package had no
+library: it came from the archive of a C release or a build
+([a library of your own](#a-library-of-your-own)). They are released apart,
+each with its own version.
 
 ## Requirements
 
@@ -22,7 +33,7 @@ Where the program runs:
 | | Version | For |
 |---|---|---|
 | .NET runtime | .NET 8 (LTS) or later | Targets `net8.0` and uses source-generated `[LibraryImport]` P/Invoke and `NativeLibrary.SetDllImportResolver`. |
-| OpenSSL | 3.0 or later | The shared libraries (`libssl.so.3`, `libcrypto.so.3`), for a library built from source or from a Linux archive of a C release. The macOS and Windows archives carry OpenSSL built in ([OpenSSL in the prebuilt libraries](../releases.md#openssl-in-the-prebuilt-libraries)). |
+| OpenSSL | 3.0 or later, or none | From 1.1.0 on, nothing to install: on Linux the package's library uses the system's OpenSSL 3 (`libssl.so.3`) if it has one, and else carries its own; on macOS and Windows it carries its own ([which, and why](#the-library-inside-the-package)). A library of your own built from source, or from a Linux archive of a C release, needs the system's ([OpenSSL in the prebuilt libraries](../releases.md#openssl-in-the-prebuilt-libraries)). |
 
 To build the NuGet package and the native library from source, also:
 
@@ -55,30 +66,20 @@ Or in your `.csproj`:
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="KmipKit" Version="1.0.0" />
+    <PackageReference Include="KmipKit" Version="1.1.0" />
   </ItemGroup>
 </Project>
 ```
 
-Because the NuGet package has no native code inside it, provide `kmipkit_c` from
-a C release archive or a build ([finding the native library](#finding-the-native-library)).
-A common deployment layout is to place the native library under
-`runtimes/<rid>/native/` in your build output (for example,
-`runtimes/linux-x64/native/libkmipkit_c.so`,
-`runtimes/osx-arm64/native/libkmipkit_c.dylib`,
-`runtimes/win-x64/native/kmipkit_c.dll`), where `KmipKit` picks it up
-automatically:
-
-```xml
-<ItemGroup>
-  <None Include="native/linux-x64/libkmipkit_c.so"
-        CopyToOutputDirectory="PreserveNewest"
-        Link="runtimes/linux-x64/native/libkmipkit_c.so" />
-</ItemGroup>
-```
+From 1.1.0 on the package's library goes to the build output by itself
+(`runtimes/<rid>/native/`, or next to the program for a build for one
+runtime identifier). With 1.0.0, or [a library of your own](#a-library-of-your-own),
+the program is given `kmipkit_c` from a C release archive or a build.
 
 To use an unreleased commit from a local clone, pack it into a local directory
-and reference that folder as a NuGet source:
+and reference that folder as a NuGet source (that package has no C library
+inside: the release puts it in with `-p:KmipKitNative=<directory>`, and the
+program is given the one cargo builds):
 
 ```bash
 dotnet pack bindings/csharp/src/KmipKit/KmipKit.csproj -c Release -o ./local-packages
@@ -93,7 +94,9 @@ version ([what a release contains](../releases.md#what-a-release-contains)).
 Check what you download against the release's `SHA256SUMS` and its attestations
 first ([checking a download](../releases.md#checking-a-download)).
 
-**The native library.** It is the release the package's notes name, or a newer
+**The native library.** From 1.1.0 on the package has it, and this is
+needed only for [a library of your own](#a-library-of-your-own) (and for
+1.0.0). It is the release the package's notes name, or a newer
 one of its ABI: with an older library, a request hook or the TLS groups fail
 with `NotSupportedException`, and any other option it does not know is ignored. For
 `KmipKit` 1.0.0 it is `c-v1.0.0`. Unpack `kmipkit_c-A.B.C-<platform>.tar.gz` (`.zip` on
@@ -165,23 +168,60 @@ searches in this order:
 | 3 | `<AppContext.BaseDirectory>/<file>` | A native library placed right next to the executable or `KmipKit.dll`. |
 | 4 | `<AppContext.BaseDirectory>/runtimes/<rid>/native/<file>` | Standard .NET RID layout (`linux-x64`, `linux-arm64`, `osx-arm64`, `osx-x64`, `win-x64`). |
 | 5 | The system dynamic loader (`NativeLibrary.TryLoad("kmipkit_c", ...)`) | System-wide installations (`LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, `PATH`, `/usr/lib`). |
+| 6 | From 1.1.0 on, the package's own (`kmipkit_c-system`, `kmipkit_c-bundled`), where the build put it | Everything else: [the library inside the package](#the-library-inside-the-package). |
 
 Rows 1 and 2 name the **file**, not its directory. When `Kmip.LoadLibrary(path)`
 or `KMIPKIT_LIBRARY` is set, only that file is tried: if it cannot be loaded,
 loading fails at once with `DllNotFoundException` rather than silently falling
-back to another copy. Calling `Kmip.LoadLibrary(path)` after the library is
+back to another copy. A library found in rows 3 to 5 wins over the
+package's, so that one an administrator installed is the one used; if it is
+of another ABI than the package's, the package's is used instead. Calling
+`Kmip.LoadLibrary(path)` after the library is
 already loaded throws `InvalidOperationException` (calling `Kmip.LoadLibrary()`
 with `null` is a no-op once loaded).
 
 The file's own dependencies are resolved by the operating system's loader:
 OpenSSL 3 must be on the loader's search path unless the library carries OpenSSL
-inside (the macOS and Windows release archives do). For a build from source on
+inside (the package's on macOS and Windows, its second one on Linux, and the
+macOS and Windows release archives do). For a build from source on
 Windows, put OpenSSL's `bin` directory in `PATH`
 (`C:\Program Files\OpenSSL\bin` in CI).
 
 When the library cannot be found or loaded, every call that touches native code
 throws `DllNotFoundException`, listing every candidate path tried
 ([troubleshooting](troubleshooting.md#dllnotfoundexception-the-library-is-not-found)).
+
+### The library inside the package
+
+From 1.1.0 on, the package has the C library of the same release of the
+repository for `linux-x64`, `linux-arm64`, `osx-arm64`, `osx-x64` and
+`win-x64`, in `runtimes/<rid>/native/`, with OpenSSL's licence
+(`LICENSE-OpenSSL.txt`). Two on Linux, one elsewhere:
+
+| Platform | `kmipkit_c-system`: linked to the system's OpenSSL 3 | `kmipkit_c-bundled`: OpenSSL built in |
+|---|---|---|
+| Linux | Tried first: the distribution's updates of OpenSSL, and its FIPS settings, apply. | Used when the first does not load (no `libssl.so.3`). |
+| macOS, Windows | None: the system has no OpenSSL to link to. | Used. |
+
+`KMIPKIT_OPENSSL=system` or `bundled` takes only that one; `system` on
+macOS or Windows is an error, as is any other value
+([configuration](../configuration.md#the-library-inside-the-packages)).
+`Kmip.OpenSslVersion` says which OpenSSL is in use. A fix of OpenSSL
+reaches the `bundled` library only with a new release of the package
+([releases](../releases.md#openssl-in-the-prebuilt-libraries)). The names
+differ from `kmipkit_c` so that a library of your own, with that name, is
+never mistaken for the package's.
+
+The package `KmipKit.Agility` does the same for its library, and takes the
+OpenSSL the core's took ([agility](agility.md)).
+
+### A library of your own
+
+A library built from source, one with a newer OpenSSL, or one for a
+platform the package does not cover: name it with `KMIPKIT_LIBRARY` or
+`Kmip.LoadLibrary(path)`, put it next to the program, or install it where
+the system finds libraries (rows 1 to 5 above). From the archive of a C
+release, as 1.0.0 needed: [from a release's files](#from-a-releases-files).
 
 ### The library and the package
 
@@ -211,17 +251,18 @@ source-generated `[LibraryImport("kmipkit_c")]` P/Invoke declarations and
 runtime marshalling reflection, no `Marshal.GetFunctionPointerForDelegate`, and
 no dynamic code generation. Publishing a consumer application with
 `<PublishAot>true</PublishAot>` works without trimming warnings from `KmipKit`.
-Because the native library is still loaded dynamically via `NativeLibrary`,
-ship `kmipkit_c` alongside the NativeAOT binary (next to the executable or in
-`runtimes/<rid>/native/`).
+The native library is still loaded dynamically via `NativeLibrary`: from
+1.1.0 on, `dotnet publish -r <rid>` puts the package's next to the
+executable, where it is found; a library of your own goes there too, or in
+`runtimes/<rid>/native/`.
 
 ## What to ship
 
 | | |
 |---|---|
 | `KmipKit.dll` | Included automatically by `dotnet publish` from the NuGet package. |
-| The native library | One build per OS and architecture the program runs on, of matching ABI (`Abi.AbiVersion`): next to the app, in `runtimes/<rid>/native/`, or pointed to by `KMIPKIT_LIBRARY` or `Kmip.LoadLibrary(path)`. |
-| OpenSSL 3 | Installed on the machine or container image for Linux release archives or any build from source; the macOS and Windows C release archives carry OpenSSL inside. |
+| The native library | From 1.1.0 on, included by `dotnet publish` from the package too: nothing else to ship. A library of your own: one build per OS and architecture the program runs on, of matching ABI (`Abi.AbiVersion`), next to the app, in `runtimes/<rid>/native/`, or pointed to by `KMIPKIT_LIBRARY` or `Kmip.LoadLibrary(path)`. |
+| OpenSSL 3 | Only for a library of your own built from source or from a Linux release archive: installed on the machine or container image. The package's carries its own where the system has none. |
 
 On Linux the native library also links to the glibc it was built against: build
 on a system no newer than the oldest target system. The Linux release archives

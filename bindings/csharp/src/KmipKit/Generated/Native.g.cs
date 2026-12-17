@@ -236,6 +236,9 @@ internal static unsafe partial class Native
     internal static partial nint kmip_library_version();
 
     [LibraryImport(LibraryName)]
+    internal static partial nint kmip_openssl_version();
+
+    [LibraryImport(LibraryName)]
     internal static partial nint kmip_value_name(uint tag, uint value);
 
     [LibraryImport(LibraryName)]
@@ -888,6 +891,7 @@ internal static unsafe partial class Native
         "kmip_tag_in_version",
         "kmip_abi_version",
         "kmip_library_version",
+        "kmip_openssl_version",
         "kmip_value_name",
         "kmip_object_key_bytes",
         "kmip_item_name",

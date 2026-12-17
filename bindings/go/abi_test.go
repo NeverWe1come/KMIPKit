@@ -14,6 +14,10 @@ import (
 // must be called by the binding: TestEveryABIFunctionIsUsed fails when the
 // header gains one that is in neither place.
 var noWrapper = map[string]string{
+	// Looked up by name when called (kmipkit.go), so that a library older
+	// than 1.1.0 still links: OpenSSLVersion wraps it.
+	"kmip_openssl_version": "looked up at run time by OpenSSLVersion",
+
 	// An Item is a Go value, read from the library's tree whole: there is
 	// no tree of the library to change in place.
 	"kmip_item_at_mut":   "items are Go values, changed in Go",

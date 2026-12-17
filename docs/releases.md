@@ -240,15 +240,15 @@ SHA-256, as are `wheel` and `auditwheel`
 |---|---|
 | `rust` | `kmipkit-X.Y.Z.crate` (what `cargo package` makes, and what crates.io serves: [crates.io](#cratesio)); `kmipkit-X.Y.Z.cdx.json`, the SBOM (CycloneDX). |
 | `c` | One archive per platform, `kmipkit_c-X.Y.Z-<platform>.tar.gz` (`.zip` on Windows): `include/` (the three headers), the shared and the static library, `lib/pkgconfig/kmipkit.pc` (it finds the rest from where it is: unpack anywhere), `LICENSE`, `CHANGELOG.md`, a `README.txt`. Two SBOMs: `kmipkit_c-X.Y.Z-system-openssl.cdx.json` (Linux) and `-vendored-openssl.cdx.json` (macOS, Windows). |
-| `java` | `kmipkit-X.Y.Z.jar`, `-sources.jar`, `-javadoc.jar` and the pom: the files published to [Maven Central](#maven-central), there with a GPG signature each. No native library inside: it needs the C library. |
-| `csharp` | `KmipKit.X.Y.Z.nupkg`: the NuGet package published to [NuGet](#nuget), containing `KmipKit.dll`, `KmipKit.xml`, README and licence. No native library inside: it needs the C library. |
+| `java` | `kmipkit-X.Y.Z.jar`, `-sources.jar`, `-javadoc.jar` and the pom: the files published to [Maven Central](#maven-central), there with a GPG signature each. From 1.1.0 on the jar carries `kmipkit_c`, built from the same commit, for the five platforms below, in `native/<platform>/` (on Linux two: `-system` and `-bundled`, [below](#openssl-in-the-prebuilt-libraries)), with `native/LICENSE-OpenSSL.txt`; the release has the two SBOMs of `c`. Up to 1.0.0 it had none. |
+| `csharp` | `KmipKit.X.Y.Z.nupkg`: the NuGet package published to [NuGet](#nuget), containing `KmipKit.dll`, `KmipKit.xml`, README and licence; from 1.1.0 on also `kmipkit_c` for the five platforms in `runtimes/<rid>/native/`, as the jar, with `LICENSE-OpenSSL.txt` and the two SBOMs of `c`. Up to 1.0.0 it had none. |
 | `cpp` | `kmipkit-cpp-X.Y.Z.tar.gz`: the sources, the headers and the CMake files. No native library inside: it needs the C library. |
-| `python` | The sdist (no native library) and a wheel per platform carrying `kmipkit_c` in `kmipkit/_lib/`, the files published to [PyPI](#pypi); the SBOM of that library. |
+| `python` | The sdist (no native library) and a wheel per platform carrying `kmipkit_c` in `kmipkit/_lib/` (from 1.1.0 on with `LICENSE-OpenSSL.txt`), the files published to [PyPI](#pypi); the SBOM of that library. |
 | `go` | The tag and the notes: `go get` and the C release, and ABI, it needs, with a link to each archive. Go fetches the module by its tag ([Go](#go)). |
 | `probe` | One archive per platform with the program, `kmipkit-probe-X.Y.Z-<platform>.tar.gz` (`.zip` on Windows), its `README.md`, `CHANGELOG.md` and `LICENSE`; `kmipkit-probe-X.Y.Z.crate`, what [crates.io](#cratesio) serves; two SBOMs, `-system-openssl.cdx.json` (Linux) and `-vendored-openssl.cdx.json` (macOS, Windows). |
 | `rust-agility` | `kmipkit-agility-X.Y.Z.crate` and its SBOM, as `rust`. The program of the central server, `kmipkit-agility-server`, comes with the crate (`cargo install`): there is no archive of it. |
 | `c-agility` | One archive per platform, `kmipkit_agility_c-X.Y.Z-<platform>`, and two SBOMs, as `c`: the header `kmipkit_agility.h`, the libraries (the shared one named for its [ABI](#the-abi-of-the-c-library-of-crypto-agility)), `kmipkit_agility.pc`. It needs the archive of `c`. |
-| `java-agility`, `csharp-agility`, `cpp-agility` | As `java`, `csharp` and `cpp`: `kmipkit-agility-X.Y.Z.jar` and the rest, `KmipKit.Agility.X.Y.Z.nupkg`, `kmipkit-agility-cpp-X.Y.Z.tar.gz`. They need both C libraries. |
+| `java-agility`, `csharp-agility`, `cpp-agility` | As `java`, `csharp` and `cpp`: `kmipkit-agility-X.Y.Z.jar` and the rest, `KmipKit.Agility.X.Y.Z.nupkg`, `kmipkit-agility-cpp-X.Y.Z.tar.gz`. From 1.1.0 on the jar and the nupkg carry `kmipkit_agility_c` as those of the core carry `kmipkit_c`, with the SBOMs of `c-agility`; the C++ sources need both C libraries. |
 | `python-agility` | The sdist and the five wheels, `kmipkit_agility-X.Y.Z...`, each with `kmipkit_agility_c` in `kmipkit_agility/_lib/`; the SBOM of that library. The `kmipkit` it brings has the other. |
 | `go-agility` | The tag and the notes, as `go`. |
 
@@ -278,6 +278,17 @@ it: the program reads a policy. Its x86-64 wheel for Linux is installed with
 PyPI, as its crate is compiled against that of crates.io: if those lack what it
 uses, the release stops before any tag.
 
+The jars and the NuGet packages, from 1.1.0 on, are tried too, in the dry
+run as well (job `try-packages`): the core's and crypto-agility's go into an
+empty project, on a machine with no C library, on `linux-x86_64`,
+`linux-aarch64`, `macos-arm64` and `windows-x86_64`, and a program prints the
+version of the library and of its OpenSSL and reads a policy
+([`tests/packages/try.sh`](../tests/packages/try.sh)); on Linux it runs a
+second time with `KMIPKIT_OPENSSL=bundled`. No release is made unless it
+passes. Each jar and nupkg must stay under 100 MiB (about 35 MB for the
+core's and 28 MB for crypto-agility's, measured locally from the Linux
+build; NuGet takes up to 250 MB).
+
 ### OpenSSL in the prebuilt libraries
 
 TLS is OpenSSL's ([decision 0008](decisions/0008-tls-with-openssl.md)), and
@@ -288,12 +299,21 @@ a prebuilt library has to take it from somewhere:
 | Linux archives, of `c`, `c-agility` and `probe` | The system's, `libssl.so.3`, linked dynamically | What every library of a Linux system does: the distribution's security updates apply at once, and its FIPS provider and configuration are used. | The system must have OpenSSL 3 (all those in the table above do). |
 | macOS and Windows archives, of `c`, `c-agility` and `probe` | Built into the library or the program (feature `vendored-openssl`, the OpenSSL that `Cargo.lock` pins in `openssl-src`) | Neither system has an OpenSSL a library can link. A library that depends on Homebrew's or on an installer's would not load elsewhere. | A vulnerability of OpenSSL is fixed only by a new release of `kmipkit_c`, `kmipkit_agility_c` and `kmipkit-probe` (a PATCH, built with the fixed `openssl-src`). No FIPS provider. |
 | Python wheels, every platform | Built in | What Python's packaging expects of a wheel (the `manylinux` rules do not allow linking `libssl`), and what other wheels that use OpenSSL do. | The same as above, for the Python packages too. |
+| Jars and NuGet packages, from 1.1.0 on, Linux | Both: `system`, the archive's library, linked to `libssl.so.3`, tried first; `bundled`, OpenSSL built in, when the first does not load | The system's where there is one, for its updates and FIPS; a program still runs where there is none. `KMIPKIT_OPENSSL=system` or `bundled` forces one ([configuration](configuration.md#the-library-inside-the-packages)). | Two libraries per Linux platform in the package. When the `bundled` one is used, as above. |
+| Jars and NuGet packages, from 1.1.0 on, macOS and Windows | Built in (`bundled`), the archive's library | As the archives. | As above, for the jars and NuGet packages too. |
 
 A library built from source (`make install`, `cargo build`) links the
 system's OpenSSL unless `FEATURES="async probe vendored-openssl"` is given, on
-every system ([C building](c/building.md)). When OpenSSL publishes an
-advisory that affects TLS clients, the maintainer releases a PATCH of the
-C libraries, of the Python packages and of the probe with the fixed version.
+every system ([C building](c/building.md)). The OpenSSL a program runs with
+is what `kmip_openssl_version()` says (from 1.1.0 on, in every language:
+`kmipkit::openssl_version()`, `Kmip.openSslVersion()`, `Kmip.OpenSslVersion`,
+`kmipkit.openssl_version()`, `kmipkit.OpenSSLVersion()`). When OpenSSL
+publishes an advisory that affects TLS clients, the maintainer releases a
+PATCH, with the fixed version, of the C libraries, of the probe, of the
+Python packages, and from 1.1.0 on of the jars and the NuGet packages,
+core and crypto-agility, which carry it too. Each package that carries
+OpenSSL has its licence text, `LICENSE-OpenSSL.txt` (Apache-2.0, as
+KMIPKit).
 
 ## Checking a download
 
@@ -715,15 +735,16 @@ publisher. No password or token exists at any point.
 
 ### Maven Central
 
-Coordinates: **`io.github.kmipkit:kmipkit:X.Y.Z`**. The jar has no native
-library: it is the same jar as the release's, and the library comes from a
-C release ([Java install](java/install.md)). What follows is the same for
+Coordinates: **`io.github.kmipkit:kmipkit:X.Y.Z`**. The jar is the same jar
+as the release's: up to 1.0.0 with no native library, which came from a C
+release; from 1.1.0 on with it inside ([Java install](java/install.md)). What follows is the same for
 **`io.github.kmipkit:kmipkit-agility:X.Y.Z`**, from `bindings/java-agility`,
 which the same job publishes after the core's.
 
 The job checks out the tagged commit and builds the jars again (`mvn
 package`: they are reproducible, from `project.build.outputTimestamp`),
-checks they are the release's byte for byte, then runs `mvn -P release
+with the same C libraries in them (the job `java` keeps them, as the
+artifact `java-native`), checks they are the release's byte for byte, then runs `mvn -P release
 deploy`. The profile `release` of `bindings/java/pom.xml`:
 
 - signs the pom and the three jars with
@@ -825,8 +846,10 @@ Package IDs: **`KmipKit`** (`bindings/csharp/src/KmipKit/KmipKit.csproj`), tagge
 (`bindings/csharp-agility/src/KmipKit.Agility/KmipKit.Agility.csproj`), tagged
 `csharp-agility-vX.Y.Z`, made and published the same way after it. The `.nupkg` carries `KmipKit.dll` (targeting `net8.0`,
 `IsAotCompatible=true`), XML documentation (`KmipKit.xml`), README and licence,
-and no native library: `kmipkit_c` comes from a C release archive or a build
-([C# install](csharp/install.md)).
+and, from 1.1.0 on, `kmipkit_c` for the five platforms in
+`runtimes/<rid>/native/` with `LICENSE-OpenSSL.txt` (up to 1.0.0 it had no
+native library, which came from a C release archive or a build;
+[C# install](csharp/install.md)).
 
 The `csharp` job packs the package deterministically with
 `dotnet pack bindings/csharp/src/KmipKit/KmipKit.csproj -c Release -p:ContinuousIntegrationBuild=true`

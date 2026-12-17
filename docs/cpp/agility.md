@@ -76,6 +76,7 @@ or with `pkg-config --cflags --libs kmipkit-agility-cpp`, or takes
 |---|---|---|
 | `KMIPKIT_AGILITY_C_INCLUDE_DIR`, `KMIPKIT_AGILITY_C_LIBRARY` | those of the repository, then those of the system | The folder of `kmipkit_agility.h`, and the library `kmipkit_agility_c` (on Windows, `kmipkit_agility_c.dll.lib`). |
 | `KMIPKIT_C_INCLUDE_DIR`, `KMIPKIT_C_LIBRARY` | the same | Those of the core ([installation](install.md)). |
+| `KMIPKIT_AGILITY_CPP_FETCH_C` | `OFF` | From 1.1.0 on: when `kmipkit_agility_c` is not found, download the archive of its release, checked against its `SHA256SUMS`, and the core's library the same way ([as the core's option](install.md#fetching-the-c-library-with-cmake)). |
 | `KMIPKIT_AGILITY_CPP_BUILD_TESTS`, `KMIPKIT_AGILITY_CPP_BUILD_EXAMPLES` | `ON` when top-level | The tests and the examples. |
 | `KMIPKIT_AGILITY_CPP_WARNINGS_AS_ERRORS` | `ON` | `-Werror` or `/WX`. |
 

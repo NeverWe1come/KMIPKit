@@ -11,6 +11,15 @@ option(KMIPKIT_AGILITY_CPP_WARNINGS_AS_ERRORS "Treat compiler warnings as errors
 set(KMIPKIT_C_INCLUDE_DIR "" CACHE PATH "Path to kmipkit.h (crates/kmipkit-ffi/include)")
 set(KMIPKIT_AGILITY_C_INCLUDE_DIR "" CACHE PATH "Path to kmipkit_agility.h (crates/kmipkit-agility-ffi/include)")
 set(KMIPKIT_AGILITY_C_LIBRARY "" CACHE FILEPATH "Path to libkmipkit_agility_c (.so/.dylib/.dll.lib)")
+# From 1.1.0 on: when kmipkit_agility_c is not found, the archive of its release is
+# downloaded, checked against the release's SHA256SUMS; kmipkit_c too, through the
+# option KMIPKIT_CPP_FETCH_C of the core's binding, which this one turns on.
+option(KMIPKIT_AGILITY_CPP_FETCH_C "Download the release archives of kmipkit_agility_c and kmipkit_c when they are not found" OFF)
+# The release it downloads: the one this binding was released with (`cargo xtask check` holds it).
+set(KMIPKIT_AGILITY_C_RELEASE 1.0.0)
+if(KMIPKIT_AGILITY_CPP_FETCH_C)
+    set(KMIPKIT_CPP_FETCH_C ON)
+endif()
 
 # The binding of the core: the one of the repository first, then the installed one,
 # at least of this version, the one next to it (`cargo xtask check` holds it).
@@ -39,7 +48,6 @@ function(find_c_header variable header crate)
     endif()
 endfunction()
 find_c_header(KMIPKIT_C_INCLUDE_DIR kmipkit.h kmipkit-ffi)
-find_c_header(KMIPKIT_AGILITY_C_INCLUDE_DIR kmipkit_agility.h kmipkit-agility-ffi)
 
 if(NOT KMIPKIT_AGILITY_C_LIBRARY)
     get_filename_component(_target "${CMAKE_CURRENT_SOURCE_DIR}/../../target" ABSOLUTE)
@@ -48,11 +56,29 @@ if(NOT KMIPKIT_AGILITY_C_LIBRARY)
     if(NOT _kmipkit_agility_c)
         find_library(_kmipkit_agility_c NAMES kmipkit_agility_c kmipkit_agility_c.dll NO_CACHE)
     endif()
-    if(NOT _kmipkit_agility_c)
-        message(FATAL_ERROR "Could not find kmipkit_agility_c; build `cargo build -p kmipkit-agility-ffi` or set -DKMIPKIT_AGILITY_C_LIBRARY=...")
+    if(_kmipkit_agility_c)
+        set(KMIPKIT_AGILITY_C_LIBRARY "${_kmipkit_agility_c}" CACHE FILEPATH "Path to kmipkit_agility_c library" FORCE)
+    elseif(KMIPKIT_AGILITY_CPP_FETCH_C)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../cpp/cmake/KmipkitFetch.cmake")
+            include("${CMAKE_CURRENT_SOURCE_DIR}/../cpp/cmake/KmipkitFetch.cmake")
+        else()
+            include("${kmipkit-cpp_DIR}/KmipkitFetch.cmake")
+        endif()
+        kmipkit_fetch_c(kmipkit_agility_c c-agility-v ${KMIPKIT_AGILITY_C_RELEASE} _fetched)
+        set(KMIPKIT_AGILITY_C_INCLUDE_DIR "${_fetched}/include" CACHE PATH "Path to kmipkit_agility.h" FORCE)
+        if(WIN32)
+            set(_fetched_library "${_fetched}/lib/kmipkit_agility_c.dll.lib")
+        elseif(APPLE)
+            set(_fetched_library "${_fetched}/lib/libkmipkit_agility_c.dylib")
+        else()
+            set(_fetched_library "${_fetched}/lib/libkmipkit_agility_c.so")
+        endif()
+        set(KMIPKIT_AGILITY_C_LIBRARY "${_fetched_library}" CACHE FILEPATH "Path to kmipkit_agility_c library" FORCE)
+    else()
+        message(FATAL_ERROR "Could not find kmipkit_agility_c; build `cargo build -p kmipkit-agility-ffi`, set -DKMIPKIT_AGILITY_C_LIBRARY=..., or -DKMIPKIT_AGILITY_CPP_FETCH_C=ON to download its release")
     endif()
-    set(KMIPKIT_AGILITY_C_LIBRARY "${_kmipkit_agility_c}" CACHE FILEPATH "Path to kmipkit_agility_c library" FORCE)
 endif()
+find_c_header(KMIPKIT_AGILITY_C_INCLUDE_DIR kmipkit_agility.h kmipkit-agility-ffi)
 
 add_library(kmipkit_agility_cpp STATIC
     src/call.cpp

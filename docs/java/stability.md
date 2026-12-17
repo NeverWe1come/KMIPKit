@@ -83,6 +83,14 @@ The format of a server profile file is settled: a file with `format: 1`
 will be read the same way by every later version
 ([format](../profiles/format.md)).
 
+`io.github.kmipkit.NativeLibraries` is public only so that the jar of
+kmipkit-agility can load its library as the core's does: it is not part of
+the interface and may change in any release. What is stable of the library
+inside the jar (from 1.1.0 on) is how to choose it: `KMIPKIT_OPENSSL`,
+`-Dkmipkit.openssl`, `-Dkmipkit.library.extractDir`, and that a library
+named or installed comes first ([installing](install.md#the-library-inside-the-jar));
+where in the jar it is, and its file names, are not.
+
 Of what [the probe](probe.md) gives, decide by `ProbeOutcome`, `ProbeRemains`,
 `ProbeExit`, and the names in `setting()` and `value()`. Its
 texts, its report and what its command prints are for people, and change
@@ -185,15 +193,13 @@ place to change
 
 - A hosted Javadoc web site: the Javadoc is the `-javadoc.jar` on Maven
   Central, or built from a clone.
-- A prebuilt native library for a platform the C release has no archive
-  for (Linux on musl, 32-bit systems, Windows on arm64): it is built from
-  source there ([building from source](install.md#building-from-source)).
+- A native library inside the jar for a platform the C release has no
+  archive for (Linux on musl, 32-bit systems, Windows on arm64): it is
+  built from source there ([building from source](install.md#building-from-source)).
 - A check, when loading, that the native library is the very build the jar
   was made with: the jar checks the ABI, not the release
   ([the library and the jar](install.md#the-library-and-the-jar)).
 - No tool in CI compares the Java interface between commits.
 - A long-term-support branch or backports.
 - A policy for raising the minimum Java.
-- A recipe for publishing the jar to an organisation's repository manager,
-  or for packaging the native library (a system package, a container
-  layer).
+- A recipe for publishing the jar to an organisation's repository manager.

@@ -45,9 +45,10 @@ Add the NuGet package `KmipKit` (released as `csharp-vX.Y.Z`:
 dotnet add package KmipKit
 ```
 
-It carries no native code. Obtain `kmipkit_c` from the C release
-[`c-v1.0.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v1.0.0), the archive
-`kmipkit_c-1.0.0-<platform>.tar.gz` (`.zip` on Windows), or build it from
+From 1.1.0 on it carries the native library `kmipkit_c` for `linux-x64`,
+`linux-arm64`, `osx-arm64`, `osx-x64` and `win-x64`; on Linux it uses the
+system's OpenSSL 3 when there is one, its own otherwise. Up to 1.0.0 it had
+none: `kmipkit_c` came from the archive of a C release, or was built from
 source ([installing](../../docs/csharp/install.md)).
 
 A failure is a `KmipServerException` (the server answered, and refused) or a
@@ -77,8 +78,8 @@ The tests automatically locate `target/debug/libkmipkit_c.{so,dylib,dll}` (or
 
 The binding finds `kmipkit_c` through `Kmip.LoadLibrary(path)`, the
 `KMIPKIT_LIBRARY` environment variable, `runtimes/<rid>/native/` next to the
-application, or the system dynamic loader
-([finding the native library](../../docs/csharp/install.md#finding-the-native-library)).
+application, or the system dynamic loader, and then (from 1.1.0 on) the one
+the package carries ([finding the native library](../../docs/csharp/install.md#finding-the-native-library)).
 
 ## What is in it
 

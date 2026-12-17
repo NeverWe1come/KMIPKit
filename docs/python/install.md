@@ -65,6 +65,15 @@ is installed, no cargo, no OpenSSL, no `KMIPKIT_LIBRARY`
 same commit as the package; the notes of the GitHub release
 `python-vX.Y.Z` give its version and ABI.
 
+The wheel's OpenSSL is the one built into its library, fixed only by a new
+release of the package; `kmipkit.openssl_version()` (from 1.1.0 on) says
+which it is. A wheel cannot carry a library linked to the system's OpenSSL,
+as the jars and the NuGet packages do on Linux: the `manylinux` rules do not
+let it link `libssl`. To use the system's OpenSSL (its updates, its FIPS
+provider), point `KMIPKIT_LIBRARY` at a library that links it, as the Linux
+archive of a C release or one built from source does: it comes before the
+wheel's ([how the library is found](#how-the-library-is-found)).
+
 Anywhere else (Linux with musl, a glibc older than 2.34, another
 processor), pip takes the sdist, `kmipkit-X.Y.Z.tar.gz`. It installs the
 package and no library: `import kmipkit` works, and the first `Client` or

@@ -10,6 +10,18 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
+### Added
+
+- The package carries the C library of crypto-agility for the five
+  platforms of a release, as `KmipKit` carries its own, and takes the
+  OpenSSL the core's took.
+
+### Changed
+
+- A library found that is of another ABI no longer stops the loading: the
+  package's own is used instead. One named by `KMIPKIT_AGILITY_LIBRARY`
+  still does.
+
 ## [1.0.0] - 2026-12-17
 
 The first release of crypto-agility for C#: policies kept outside the program,

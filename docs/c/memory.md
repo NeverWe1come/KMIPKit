@@ -28,7 +28,7 @@ Each rule has its exceptions, and there are few:
 |---|---|
 | 1 | `kmip_item_add`, `kmip_attributes_add_item` and `kmip_attributes_add_raw` take the item they are given, and `kmip_item_symmetric_key`, `kmip_item_private_key`, `kmip_item_public_key` and `kmip_item_secret_data` the key block: it is theirs, even when they fail. |
 | 1 | A function you give (a trace, a request hook, a log function, a completion, a transport, a handler) and the `user` pointer given with it are kept, and must stay valid as long as what uses them ([callbacks](safety.md#callbacks-and-how-long-they-must-live)). |
-| 2 | `kmip_status_name`, `kmip_tag_name`, `kmip_value_name`, `kmip_library_version`, `kmip_vendor_product` and `kmip_vendor_product_at` return text that belongs to the library and lives as long as the program: it is never freed. So do the profiles (`kmip_profile_at`, `kmip_profile_find`, `kmip_profile_load_file`, `kmip_detected_profile_at`), loaded ones included, their texts (`kmip_profile_product`...) and their entries (`kmip_profile_entry_at`). The texts of a `kmip_detected` live as long as it. |
+| 2 | `kmip_status_name`, `kmip_tag_name`, `kmip_value_name`, `kmip_library_version`, `kmip_openssl_version`, `kmip_vendor_product` and `kmip_vendor_product_at` return text that belongs to the library and lives as long as the program: it is never freed. So do the profiles (`kmip_profile_at`, `kmip_profile_find`, `kmip_profile_load_file`, `kmip_detected_profile_at`), loaded ones included, their texts (`kmip_profile_product`...) and their entries (`kmip_profile_entry_at`). The texts of a `kmip_detected` live as long as it. |
 
 ## What you give
 
