@@ -24,6 +24,8 @@ its shared library: the notes of each release say which release of
   `AddCredential`, `RemoveCredential`, `AddVendor`,
   `SetUnreadableAttributes`, `SetSettings`, `Settings`, `SetTrace` and
   `SetRequestHook` ([changing the pool](../../docs/go/concurrency.md#changing-the-asynchronous-pool)).
+- `FillAndWipe`: `Fill` with a message made for one request, which may carry a
+  key, that is wiped once it is written.
 - `AsyncPoolOver`: an `AsyncPool` over a `Transport` of the program.
 - `Options.Groups` sets the key exchange groups to offer, such as the
   hybrid post-quantum `X25519MLKEM768`, and `Client.TLSDetails` says what
@@ -42,6 +44,15 @@ its shared library: the notes of each release say which release of
 
 ### Fixed
 
+- A trace, a request hook, a transport or a handler that uses or closes the
+  client or the connection that is calling it gets an error of kind
+  `StatusInvalidArgument`, as in the other languages: it waited for ever.
+- `AsyncPool.Close` in the `Exchange` of the pool's own transport is an error:
+  it waited until the exchange ran out of time.
+- With this version of the native library, a request that is not repeated (*Create*, *Encrypt*, *Sign*...) no longer
+  fails because the server closed the connection while it was idle: that is
+  seen before it is written, and it goes on a new connection
+  ([connections](../../docs/connections.md#a-lost-connection-is-opened-again)).
 - The documentation said that connecting agrees on the newest version both ends
   speak: it is the one the server prefers.
 - A response could be given as a request, and a request as the response to

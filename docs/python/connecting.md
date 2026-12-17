@@ -614,8 +614,9 @@ everything and writes what it found.
 | `connect_retry` | `None`: one attempt | How many more times `Client(options)` (and a pool, when it opens a connection) tries to open the first connection, and the waits (`Retry`; its `also` means nothing here): for a server that is starting or restarting ([connecting to a server that is not ready](../connections.md#connecting-to-a-server-that-is-not-ready)). |
 | `connection` | `Connection.PERSISTENT` | One connection kept open, or one per request (`Connection.PER_REQUEST`). |
 
-A connection the server closed, or the network dropped, is opened again by
-the next request, speaking the version agreed the first time. A request
+A connection the server closed while it was idle, or that failed in an
+earlier request, is opened again by the next request, speaking the version
+agreed the first time. A request
 that may have reached the server is sent again only if it only reads, unless
 `Retry.also` names its operation:
 

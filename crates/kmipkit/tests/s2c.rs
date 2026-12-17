@@ -391,7 +391,9 @@ fn the_listener_accepts_only_servers_it_can_authenticate() {
         .unwrap();
     client.send(&put("key-1")).unwrap();
     drop(client);
-    assert_eq!(ends.recv().unwrap().unwrap(), End::Closed);
+    // A client that sees it was refused before it writes connects once more.
+    let end = ends.iter().find_map(Result::ok).unwrap();
+    assert_eq!(end, End::Closed);
     assert_eq!(handler.seen(), SEEN[..1]);
 }
 

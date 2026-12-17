@@ -583,6 +583,28 @@ fn take_last(server: &mut fake::FakeServer) {
 }
 
 #[test]
+fn a_new_file_that_cannot_be_read_is_said_once() {
+    let folder = folder("new-unread");
+    write(&folder, "payments", &policy("DES"));
+    let store = Store::builder(Source::folder(&folder)).build();
+    let guard = store.guard(Mode::Enforce).unwrap();
+    for _ in 0..2 {
+        // Somebody adds a policy, and its file has a mistake before the name.
+        write(&folder, "pqc", "format: 1\nnam: pqc\n");
+        let changes = store.refresh();
+        assert_eq!(changes.len(), 1, "{changes:?}");
+        assert_eq!(changes[0].kind, ChangeKind::Invalid);
+        assert_eq!(changes[0].policy, "");
+        assert!(changes[0].message.contains("pqc.yaml"), "{changes:?}");
+        assert!(store.refresh().is_empty());
+        assert!(refused(&guard, CryptographicAlgorithm::Des));
+        // Taken away, and put back: said again.
+        std::fs::remove_file(folder.join("pqc.yaml")).unwrap();
+        assert!(store.refresh().is_empty());
+    }
+}
+
+#[test]
 fn a_policy_taken_away_while_the_list_is_read_is_not_an_error() {
     // The list, then each policy by its name: "b" goes after the list.
     let source = central(&["a", "b"], 1, take_last);

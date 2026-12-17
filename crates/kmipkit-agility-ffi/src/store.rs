@@ -617,7 +617,7 @@ pub unsafe extern "C" fn kmip_agility_store_check_with(
 pub struct kmip_agility_change {
     /// `sizeof(kmip_agility_change)`.
     pub size: usize,
-    /// The name of the policy.
+    /// The name of the policy; empty for a file of the folder that does not say it.
     pub policy: *const c_char,
     /// `KMIP_AGILITY_CHANGE_*`.
     pub kind: u32,

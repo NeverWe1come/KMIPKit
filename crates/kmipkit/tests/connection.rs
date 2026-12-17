@@ -17,7 +17,7 @@ use kmipkit::protocol::credential::Credential;
 use kmipkit::protocol::operations::{NotifyRequest, PutRequest};
 use kmipkit::s2c::{Handler, Refusal};
 use kmipkit::{Client, Error, ErrorKind, Version};
-use servers::{Server, serve};
+use servers::{Server, serve, serve_talkative};
 
 /// A handler of requests that never come.
 struct Nobody;
@@ -42,17 +42,17 @@ fn builder(certificates: &Certificates, server: &Server) -> ClientBuilder {
 #[test]
 fn a_lost_connection_is_opened_again_and_reads_are_repeated() {
     let certificates = Certificates::new();
-    // Every connection serves one request and is closed.
-    let server = serve(&certificates, 1);
+    let server = serve(&certificates, 0);
     let mut client = builder(&certificates, &server).connect().unwrap();
 
     let created = client.create_aes_key(256).send().unwrap();
     assert_eq!(server.connections.load(Ordering::SeqCst), 1);
 
-    // The connection is gone, which the client finds out when it asks. A
-    // Get only reads: it is sent again on a new connection, and the call
-    // never knows.
+    // The connection is lost while the client waits for the answer. A Get
+    // only reads: it is sent again on a new connection, and the call never
+    // knows.
     for _ in 0..3 {
+        server.lose(1);
         let key = client.get(&created.unique_identifier).send().unwrap();
         assert_eq!(key.object.key_bytes().map(<[u8]>::len), Some(32));
     }
@@ -62,32 +62,94 @@ fn a_lost_connection_is_opened_again_and_reads_are_repeated() {
 #[test]
 fn a_request_that_changes_the_server_is_not_repeated() {
     let certificates = Certificates::new();
-    let server = serve(&certificates, 1);
+    let server = serve(&certificates, 0);
     let mut client = builder(&certificates, &server).connect().unwrap();
     client.create_aes_key(256).send().unwrap();
 
-    // The server may have performed a Create whose answer was lost: the
-    // client says the connection failed and repeats nothing.
+    // The server performs the Create and its answer is lost: the client
+    // says the connection failed and repeats nothing.
+    server.lose(1);
     let lost = client.create_aes_key(256).send().unwrap_err();
     assert!(lost.is_connection_failure(), "{lost:?}");
+    assert!(!lost.nothing_was_sent(), "{lost:?}");
     assert!(lost.hint().is_some());
-    assert_eq!(server.state.lock().unwrap().stored(), 1);
+    assert_eq!(server.state.lock().unwrap().stored(), 2);
 
     // It is not left unusable: the next call opens a connection.
     client.create_aes_key(256).send().unwrap();
-    assert_eq!(server.state.lock().unwrap().stored(), 2);
+    assert_eq!(server.state.lock().unwrap().stored(), 3);
 }
 
+/// A connection the server closed while nobody used it is seen before
+/// anything is written: no request is lost, whatever it does, and it is not
+/// a repetition.
 #[test]
-fn retries_can_be_turned_off_and_a_client_over_a_transport_never_retries() {
+fn a_connection_closed_while_idle_costs_no_request() {
     let certificates = Certificates::new();
     let server = serve(&certificates, 1);
     let mut client = builder(&certificates, &server)
         .retry(Retry::never())
         .connect()
         .unwrap();
+    for calls in 1..=3 {
+        client.create_aes_key(256).send().unwrap();
+        assert_eq!(server.state.lock().unwrap().stored(), calls);
+        assert_eq!(server.connections.load(Ordering::SeqCst), calls);
+        server.wait_closed(calls);
+    }
+
+    let server = serve(&certificates, 1);
+    let pool = builder(&certificates, &server)
+        .retry(Retry::never())
+        .pool(1);
+    for calls in 1..=3 {
+        pool.get().unwrap().create_aes_key(256).send().unwrap();
+        assert_eq!(server.connections.load(Ordering::SeqCst), calls);
+        server.wait_closed(calls);
+    }
+}
+
+/// Bytes that answer nothing would be read as the next answer.
+#[test]
+fn a_connection_with_bytes_nobody_asked_for_is_not_used_again() {
+    let certificates = Certificates::new();
+    let server = serve_talkative(&certificates);
+    let mut client = builder(&certificates, &server)
+        .retry(Retry::never())
+        .connect()
+        .unwrap();
+    for calls in 1..=2 {
+        client.create_aes_key(256).send().unwrap();
+        assert_eq!(server.connections.load(Ordering::SeqCst), calls);
+    }
+}
+
+/// The session tickets of TLS 1.3 wait on a connection from its start, and
+/// say nothing of it being closed.
+#[test]
+fn a_connection_where_session_tickets_wait_is_used() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 0);
+    let mut client = builder(&certificates, &server).connect().unwrap();
+    assert_eq!(client.tls_details().unwrap().version, "TLSv1.3");
+    thread::sleep(std::time::Duration::from_millis(100));
+    for _ in 0..2 {
+        client.create_aes_key(256).send().unwrap();
+    }
+    assert_eq!(server.connections.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn retries_can_be_turned_off_and_a_client_over_a_transport_never_retries() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 0);
+    let mut client = builder(&certificates, &server)
+        .retry(Retry::never())
+        .connect()
+        .unwrap();
     let created = client.create_aes_key(256).send().unwrap();
     let id = &created.unique_identifier;
+    server.lose(1);
     assert!(client.get(id).send().unwrap_err().is_connection_failure());
     // Reconnecting does not depend on retrying.
     client.get(id).send().unwrap();
@@ -100,6 +162,7 @@ fn retries_can_be_turned_off_and_a_client_over_a_transport_never_retries() {
     .unwrap();
     let mut client = Client::over(transport, Version::V2_1);
     client.get(id).send().unwrap();
+    server.lose(1);
     assert!(client.get(id).send().is_err());
     assert!(client.get(id).send().is_err(), "it cannot connect again");
 }
@@ -334,7 +397,7 @@ fn what_a_borrower_changes_on_a_pooled_client_does_not_reach_the_next() {
 #[test]
 fn a_trace_shows_every_exchange_without_its_secrets() {
     let certificates = Certificates::new();
-    let server = serve(&certificates, 2);
+    let server = serve(&certificates, 0);
     let events = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&events);
     let mut client = builder(&certificates, &server)
@@ -348,7 +411,7 @@ fn a_trace_shows_every_exchange_without_its_secrets() {
 
     let created = client.create_aes_key(256).name("traced").send().unwrap();
     let key = client.get(&created.unique_identifier).send().unwrap();
-    // The server closed the connection after two requests.
+    server.lose(1);
     client.get(&created.unique_identifier).send().unwrap();
     client.get("no such object").send().unwrap_err();
 

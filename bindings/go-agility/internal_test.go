@@ -103,7 +103,7 @@ func TestTheMessageFilledInIsWipedOnceRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := verdictOf(2, func() string { return "" }, func() []byte { return bytes })
-	if !reflect.DeepEqual(got, kmipkit.Fill(item)) {
+	if !reflect.DeepEqual(got, kmipkit.FillAndWipe(item)) {
 		t.Fatalf("verdict 2: %v", got)
 	}
 	for _, b := range bytes {

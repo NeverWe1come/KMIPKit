@@ -569,6 +569,9 @@ static void together(void)
     static const uint32_t operations[] = {
         KMIP_OPERATION_CREATE, KMIP_OPERATION_CREATE_KEY_PAIR, KMIP_OPERATION_ENCRYPT,
         KMIP_OPERATION_DECRYPT, KMIP_OPERATION_SIGN, KMIP_OPERATION_SIGNATURE_VERIFY,
+        KMIP_OPERATION_LOCATE, KMIP_OPERATION_GET_ATTRIBUTES, KMIP_OPERATION_ACTIVATE,
+        KMIP_OPERATION_RE_KEY, KMIP_OPERATION_RE_KEY_KEY_PAIR, KMIP_OPERATION_ADD_ATTRIBUTE,
+        KMIP_OPERATION_MODIFY_ATTRIBUTE, KMIP_OPERATION_DELETE_ATTRIBUTE,
         KMIP_OPERATION_DESTROY};
     kmip_item *fields = kmip_item_structure(KMIP_TAG_REQUEST_PAYLOAD);
     kmip_item_add(fields, kmip_item_enumeration(KMIP_TAG_OBJECT_TYPE, 2));
@@ -579,6 +582,19 @@ static void together(void)
     for (size_t index = 0; index < sizeof operations / sizeof operations[0]; index++) {
         step.operation = operations[index];
         CHECK(kmip_agility_send_(&way, &step, NULL, fields, NULL) == KMIP_STATUS_INTERNAL);
+    }
+    /* Nor attributes where it knows none, nor more of them than it knows. */
+    for (size_t index = 0; index < sizeof operations / sizeof operations[0]; index++) {
+        step.operation = operations[index];
+        if (step.operation != KMIP_OPERATION_LOCATE && step.operation != KMIP_OPERATION_CREATE &&
+            step.operation != KMIP_OPERATION_GET_ATTRIBUTES) {
+            kmip_item *items = kmip_item_structure(KMIP_TAG_ATTRIBUTES);
+            for (int given = 0; given < 3; given++) {
+                kmip_item_add(items, kmip_item_text(KMIP_TAG_COMMENT, "new"));
+            }
+            CHECK(kmip_agility_send_(&way, &step, items, NULL, NULL) == KMIP_STATUS_INTERNAL);
+            kmip_item_free(items);
+        }
     }
     kmip_item_free(fields);
     /* Nor one it knows, of a type it does not. */

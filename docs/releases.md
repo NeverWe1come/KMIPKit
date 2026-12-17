@@ -71,8 +71,8 @@ ask for the version next to it.
 | `c-agility` | `kmipkit_c`, that version or a newer one of its ABI | Nothing to write: `make dist` puts it in `kmipkit_agility.pc`, from the `Cargo.toml` of `kmipkit-ffi` |
 
 `cargo xtask check` holds each of them to the version in this repository, and
-the release workflow does not release a package of crypto-agility before that
-version of the package of the core has its tag, or in the same run, where the
+the release workflow does not release a package of crypto-agility, or the
+probe, before that version of the package of the core has its tag, or in the same run, where the
 core's goes first.
 
 ## What a version number says

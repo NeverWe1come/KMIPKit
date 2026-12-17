@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"runtime/cgo"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 )
@@ -177,7 +178,7 @@ type operations struct {
 type Client struct {
 	operations
 	self     *Client
-	mu       sync.Mutex
+	turn     turn
 	held     *clientHeld
 	cleanup  runtime.Cleanup
 	version  Version
@@ -309,17 +310,20 @@ func ClientOver(transport Transport, version Version) (*Client, error) {
 }
 
 // Close closes the connection, or gives it back to its pool. Closing twice
-// does nothing.
+// does nothing. It fails, and closes nothing, in a function the client calls
+// (its trace, its request hook, the Exchange of its transport, a handler).
 func (c *Client) Close() error {
 	c = original(c.self, c)
-	c.mu.Lock()
+	if err := c.turn.take("client"); err != nil {
+		return err
+	}
 	held := c.held
 	if held != nil {
 		c.cleanup.Stop()
 		held.free()
 		c.held = nil
 	}
-	c.mu.Unlock()
+	c.turn.leave()
 	held.letGo().close()
 	return nil
 }
@@ -376,14 +380,45 @@ func original[T any](self, value *T) *T {
 	return value
 }
 
+// turn is a lock that knows the thread that has it: a function the library
+// calls runs on the thread of the call it is in, and waiting there for the
+// end of that call would be for ever.
+type turn struct {
+	mu     sync.Mutex
+	thread atomic.Uintptr
+}
+
+// take waits for the turn, or is an error in a function that a call on the
+// same object, named what, is calling.
+func (t *turn) take(what string) error {
+	if !t.mu.TryLock() {
+		if t.thread.Load() == uintptr(C.kmipkit_go_thread()) {
+			return argumentError("the %s is in a call on this goroutine: a function it calls (a trace, a request hook, a transport, a handler) cannot use or close it", what)
+		}
+		t.mu.Lock()
+	}
+	// No other goroutine runs on the thread meanwhile.
+	runtime.LockOSThread()
+	t.thread.Store(uintptr(C.kmipkit_go_thread()))
+	return nil
+}
+
+func (t *turn) leave() {
+	t.thread.Store(0)
+	runtime.UnlockOSThread()
+	t.mu.Unlock()
+}
+
 // with runs f with the C client, one goroutine at a time.
 func (c *Client) with(f func(client *C.kmip_client) error) error {
 	c = original(c.self, c)
-	c.mu.Lock()
+	if err := c.turn.take("client"); err != nil {
+		return err
+	}
 	defer func() {
 		// An exchange that failed closes the transport.
 		failed := c.held.letGo()
-		c.mu.Unlock()
+		c.turn.leave()
 		failed.close()
 	}()
 	if c.held == nil {

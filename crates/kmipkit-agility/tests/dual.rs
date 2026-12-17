@@ -1,6 +1,7 @@
 //! Two signatures with keys of two recipes (decision 0040), against the fake
 //! server of the library's tests: what counts as two, and what does not.
 
+mod common;
 mod keys;
 
 use keys::{Answers, Lost, active, connected, names, over, sent, set, turns};
@@ -16,7 +17,8 @@ use kmipkit::spec::{
 use kmipkit::ttlv::{Ttlv, Value};
 use kmipkit::{Client, Error, Version};
 use kmipkit_agility::{
-    Guard, KeyError, KeySignature, Mode, Policy, SignWith, SignatureCheck, VerifyOptions,
+    Guard, KeyError, KeySignature, Mode, Policy, SignWith, SignatureCheck, Source, Store,
+    VerifyOptions,
 };
 
 use SignatureCheck::{Denied, Invalid, Unknown, Valid};
@@ -44,6 +46,9 @@ recipes:
   ec:
     object_type: Key Pair
     attributes: {{Cryptographic Algorithm: EC, Cryptographic Length: 256}}
+  ml:
+    object_type: Key Pair
+    attributes: {{Cryptographic Algorithm: ML-DSA-65}}
   dek:
     object_type: Symmetric Key
     attributes: {{Cryptographic Algorithm: AES, Cryptographic Length: 256}}
@@ -348,6 +353,57 @@ fn without_a_policy_nothing_says_that_a_key_is_allowed() {
     assert_eq!(checks.unwrap(), [Valid, Valid]);
 }
 
+/// The rules of a store's floor are in force with no policy of its source.
+#[test]
+fn the_floor_alone_says_whether_a_key_is_allowed() {
+    let (mut client, _, _, signatures) = signed(Version::V2_1);
+    let folder = common::folder("dual-floor");
+    common::write(&folder, "gone", "format: 1\nname: gone\ndeprecated: true\n");
+    let floor = later("field: Cryptographic Algorithm\n    deny: RSA");
+    let store = Store::builder(Source::folder(&folder)).floor(floor).build();
+    let guard = store.guard(Mode::Enforce).unwrap();
+    assert!(guard.policies().is_empty());
+    let found = checks(&guard, &mut client, &signatures, VerifyOptions::default());
+    assert_eq!([is(&found[0]), is(&found[1])], [Refused, Good], "{found:?}");
+}
+
+/// An algorithm whose name says its size has no *Cryptographic Length*, and
+/// a server need not say one.
+#[test]
+fn a_post_quantum_key_without_a_length_signs_and_counts() {
+    let (_, shared, guard, _) = signed(Version::V3_0);
+    // The fake server gives every key a length: that of these is not said.
+    let no_length = |_, _, payload: &mut Vec<Ttlv>| {
+        for field in payload {
+            if let Value::Structure(read) = &mut field.value {
+                let ml = Value::Enumeration(CryptographicAlgorithm::MlDsa65.value());
+                if read.iter().any(|item| item.value == ml) {
+                    read.retain(|item| item.tag != Tag::CryptographicLength);
+                }
+            }
+        }
+    };
+    let mut client = over(&guard, Answers(shared, no_length), Version::V3_0);
+    for name in ["ml", "ml-2"] {
+        active(&mut client, &guard, "ml", name);
+    }
+    let keys = [SignWith::new("rsa", "one"), SignWith::new("ml", "ml")];
+    let signatures = guard.sign_dual(&mut client, &keys, DATA).unwrap();
+    let options = VerifyOptions::default();
+    let found = checks(&guard, &mut client, &signatures, options);
+    assert_eq!(found, [Valid, Valid]);
+    // Two of them may still be one key.
+    let twice = [SignWith::new("ml", "ml"), SignWith::new("ml", "ml-2")];
+    let refused = guard.sign_dual(&mut client, &twice, DATA);
+    assert!(matches!(refused, Err(KeyError::Client(Error::Refused(_)))));
+    // A rule on the length is not passed by a key that does not say it.
+    guard.set_policy(later(
+        "field: Cryptographic Length\n    allow: {at_least: 128}",
+    ));
+    let found = checks(&guard, &mut client, &signatures, options);
+    assert_eq!([is(&found[0]), is(&found[1])], [Good, NotSaid], "{found:?}");
+}
+
 /// Whoever sends the signature may say how it is verified.
 #[test]
 fn parameters_the_policies_refuse_do_not_weaken_a_signature() {
@@ -444,8 +500,9 @@ use Is::{Good, NotSaid, Refused};
 fn is(check: &SignatureCheck) -> Is {
     match check {
         Valid => Good,
-        Denied(why) if why.contains("\"use\"") => Refused,
-        Unknown(why) if why.contains("\"use\"") => NotSaid,
+        // "use", or "floor/use" for the rule of a store's floor.
+        Denied(why) if why.contains("use\"") => Refused,
+        Unknown(why) if why.contains("use\"") => NotSaid,
         other => panic!("{other:?}"),
     }
 }

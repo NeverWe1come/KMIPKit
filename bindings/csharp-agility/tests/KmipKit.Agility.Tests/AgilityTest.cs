@@ -48,7 +48,19 @@ public sealed class AgilityTest
     {
         string temporary = Path.Combine(folder, ".payments.yaml.new");
         File.WriteAllText(temporary, text);
-        File.Move(temporary, Path.Combine(folder, "payments.yaml"), overwrite: true);
+        // Windows refuses to replace a file while the store reads it.
+        for (int tries = 0; ; tries++)
+        {
+            try
+            {
+                File.Move(temporary, Path.Combine(folder, "payments.yaml"), overwrite: true);
+                return;
+            }
+            catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && tries < 100)
+            {
+                Thread.Sleep(10);
+            }
+        }
     }
 
     private static CreateRequest Aes(int length) => new()

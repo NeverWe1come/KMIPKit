@@ -224,6 +224,7 @@ const (
 
 // Change is what happened to the policy Policy of a store, and why.
 type Change struct {
+	// Policy is its name; empty for a file of the folder that does not say it.
 	Policy  string
 	Kind    ChangeKind
 	Message string

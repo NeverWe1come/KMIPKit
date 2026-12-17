@@ -22,6 +22,7 @@ credentials of its header, and returns a `Verdict`:
 | `kmipkit.Send()` | The message is sent as it is. |
 | `kmipkit.Refuse(reason)` | The call fails with an `*Error` of `StatusRefused`, whose message carries `reason`; nothing is sent. |
 | `kmipkit.Fill(message)` | This message is sent instead: the same one with fields added ([the rules](../request-hook.md#filling)). |
+| `kmipkit.FillAndWipe(message)` | The same, and `message` is wiped once it is written: for one made for this request, which may carry a key. An item in it that the program uses elsewhere is wiped too. |
 
 Anything else refuses the request too, with what went wrong as its reason:
 a panic in the hook, the zero `Verdict` (a hook that says nothing) and
@@ -127,7 +128,8 @@ Those of [every hook](../request-hook.md#the-rules-of-a-hook), and:
 
 - **It runs on the goroutine that makes the call**, inside it: every
   goroutine using a `Pool`, perhaps several at once, so what it shares must
-  be safe for them.
+  be safe for them. The client that asks it cannot be used in it: an error of
+  kind `StatusInvalidArgument`. Another client can.
 - **With an `AsyncPool` it runs on the pool's thread**: it must not block,
   nor wait for a `Pending` of the pool. `ValidateRequest` and
   `PreviewRequest` ask it on the goroutine that calls them, so it does not

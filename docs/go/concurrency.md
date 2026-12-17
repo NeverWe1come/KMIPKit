@@ -367,7 +367,7 @@ func poolOver(tunnel kmipkit.Transport) (*kmipkit.AsyncPool, error) {
 
 - The pool has one connection. `Exchange` is called for one request at a
   time, in a goroutine of its own, so it may block: the other goroutines go
-  on. The slice it is given is erased when it returns.
+  on. It cannot close the pool, which waits for it: `Close` is an error there. The slice it is given is erased when it returns.
 - An exchange that is not answered in 120 seconds, or in the
   `ExchangeTimeout` of its `CallOptions`, fails with `StatusTimeout`.
   `Exchange` is not interrupted: the transport's `Close` should make it

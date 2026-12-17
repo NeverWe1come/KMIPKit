@@ -100,6 +100,17 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ### Fixed
 
+- A request that is not repeated (*Create*, *Encrypt*, *Sign*...) failed when
+  the server had closed the connection while it was idle. The client now
+  looks at the connection before it writes, over TLS and HTTPS, also the
+  asynchronous one and those of a pool, and opens another if it was closed or
+  holds bytes nobody asked for. A connection that closes after that look is
+  still an error for such a request.
+- **Security**: `{:?}` of a `RequestMessage`, a `ResponseMessage`, their batch
+  items, a `MessageExtension` and a `Verdict` hides the keys and the passwords
+  of the payloads: a request hook that logged what it was given wrote them.
+- `s2c::respond` answers a request it cannot read in the KMIP version its
+  header says: always in 3.0, a server of 2.x could not read why.
 - In KMIP 3.0 a link to another object (*Public Key Link*, *Replacement Object
   Link*, *Group Link*...) is sent as a Reference, as the specification says, and
   no longer as an Identifier, which a server may refuse. `Attribute::as_link` gives the

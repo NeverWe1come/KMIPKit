@@ -55,6 +55,9 @@ func goRequestHook(user C.uintptr_t, message *C.uint8_t, length C.size_t, verdic
 		return
 	}
 	said := hook(item)
+	if said.wipe {
+		defer said.message.Wipe()
+	}
 	switch said.said {
 	case saidSend:
 		refuse = false

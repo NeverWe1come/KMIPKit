@@ -30,16 +30,18 @@ impl<'a> Item<'a> {
     pub(crate) fn of(item: &'a RequestBatchItem, version: Option<Version>) -> Item<'a> {
         let operation = item.operation.known();
         let payload = &item.payload[..];
-        let object_types = if makes_pair(operation) {
-            vec![ObjectType::PrivateKey, ObjectType::PublicKey]
-        } else {
-            values(payload, Tag::ObjectType)
+        let object_types = match operation {
+            _ if makes_pair(operation) => vec![ObjectType::PrivateKey, ObjectType::PublicKey],
+            // What these make is in no field: KMIP says it.
+            Some(Operation::ReKey) => vec![ObjectType::SymmetricKey],
+            Some(Operation::Certify | Operation::ReCertify) => vec![ObjectType::Certificate],
+            _ => values(payload, Tag::ObjectType)
                 .into_iter()
                 .filter_map(|value| match value {
                     Value::Enumeration(number) => ObjectType::from_value(*number),
                     _ => None,
                 })
-                .collect()
+                .collect(),
         };
         Item {
             version,
@@ -264,12 +266,13 @@ pub(crate) fn refusal(rule: &Rule, item: &Item<'_>) -> Option<String> {
             .into_iter()
             .find(|value| among(rule.field, denied, value, false))
             .map(|value| format!("{field} {} is denied", names::told(rule.field, value))),
-        // Re-key copies the attributes of the key: what the request leaves
-        // out is not missing, unless the rule is about that request.
+        // Re-key copies the attributes of the key, and Re-certify those of
+        // the certificate: what the request leaves out is not missing,
+        // unless the rule is about that request.
         Effect::Require
             if matches!(
                 item.operation,
-                Some(Operation::ReKey | Operation::ReKeyKeyPair)
+                Some(Operation::ReKey | Operation::ReKeyKeyPair | Operation::ReCertify)
             ) && rule.operations.is_empty()
                 && names::is_attribute(rule.field) =>
         {

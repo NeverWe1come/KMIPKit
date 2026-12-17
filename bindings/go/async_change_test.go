@@ -275,20 +275,6 @@ func TestAsyncPoolOver(t *testing.T) {
 	expect(t, err != nil, "no transport")
 }
 
-type slowTransport struct {
-	loopBack
-	delay     time.Duration
-	exchanges int
-	last      []byte
-}
-
-func (s *slowTransport) Exchange(request []byte) ([]byte, error) {
-	s.exchanges++
-	s.last = append([]byte(nil), request...)
-	time.Sleep(s.delay)
-	return s.loopBack.Exchange(request)
-}
-
 // endingTransport ends each exchange as told, and keeps what it was handed.
 type endingTransport struct {
 	ends      string
@@ -519,4 +505,33 @@ func TestTheHookOfAnAsyncPoolThatFailsIsLetGo(t *testing.T) {
 		expect(t, err != nil, "no server there")
 	}
 	waitFor(t, "the hooks are let go", func() bool { runtime.GC(); return freed.Load() == 2 })
+}
+
+// closingTransport closes a pool in its exchange.
+type closingTransport struct {
+	loopBack
+	close func() error
+	told  error
+}
+
+func (c *closingTransport) Exchange(request []byte) ([]byte, error) {
+	c.told = c.close()
+	return c.loopBack.Exchange(request)
+}
+
+// The Close of a pool waits for the exchange that calls it: an error. That of
+// another pool does not.
+func TestAnExchangeThatClosesItsPoolIsAnError(t *testing.T) {
+	transport := &closingTransport{loopBack: loopBack{handler: &kmipkit.Handler{}}}
+	pool := overAsync(t, transport, kmipkit.Version21)
+	other := overAsync(t, &loopBack{handler: &kmipkit.Handler{}}, kmipkit.Version21)
+	transport.close = pool.Close
+	inTime(t, func() {
+		_, err := pool.Query(ctx, serverQuery)
+		expect(t, err == nil, fmt.Sprint("answered: ", err))
+	})
+	expect(t, errors.Is(transport.told, kmipkit.StatusInvalidArgument), fmt.Sprint("its own: ", transport.told))
+	transport.close = other.Close
+	_, err := pool.Query(ctx, serverQuery)
+	expect(t, err == nil && transport.told == nil, fmt.Sprint("another: ", err, transport.told))
 }

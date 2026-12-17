@@ -20,9 +20,12 @@ use std::fmt;
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
+use std::task::Poll;
 use std::time::Duration;
 
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{
+    AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader, ReadBuf,
+};
 use tokio::net::TcpStream;
 use tokio_openssl::SslStream;
 use zeroize::Zeroizing;
@@ -33,7 +36,7 @@ use super::https::{
     is_interim, request_head, status, text_line, too_large,
 };
 use super::lines::without_query;
-use super::tls::{TlsConfig, TlsDetails, with_verification};
+use super::tls::{LOOK, LOOKS, TlsConfig, TlsDetails, with_verification};
 use super::{Encoding, Error, Received, lines};
 use crate::codec::Naming;
 use crate::ttlv::{self, Limits};
@@ -103,9 +106,20 @@ pub trait AsyncTransport: Send {
     fn tls_details(&self) -> Option<TlsDetails> {
         None
     }
+
+    /// What [`Transport::can_be_reused`](super::Transport::can_be_reused)
+    /// is for the synchronous client.
+    #[doc(hidden)]
+    fn can_be_reused(&mut self) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+        Box::pin(async { true })
+    }
 }
 
 impl<T: AsyncTransport + ?Sized> AsyncTransport for Box<T> {
+    fn can_be_reused(&mut self) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+        (**self).can_be_reused()
+    }
+
     fn tls_details(&self) -> Option<TlsDetails> {
         (**self).tls_details()
     }
@@ -136,6 +150,29 @@ impl<T: AsyncTransport + ?Sized> AsyncTransport for Box<T> {
 /// waiting for its answer.
 async fn say_goodbye(stream: &mut SslStream<TcpStream>, timeout: Option<Duration>) {
     let _ = timed(timeout, stream.shutdown()).await;
+}
+
+/// What [`still_open`](super::tls::still_open) is for the synchronous
+/// transports.
+async fn still_open(stream: &mut SslStream<TcpStream>, encoding: Encoding) -> bool {
+    // A socket is read only once the runtime knows that it has something,
+    // and a runtime that was doing something else (or nothing, between two
+    // `block_on`) has not looked: it does when a task yields.
+    tokio::task::yield_now().await;
+    let mut bytes = Zeroizing::new([0; LOOK]);
+    std::future::poll_fn(|context| {
+        for _ in 0..LOOKS {
+            let mut read = ReadBuf::new(&mut bytes[..]);
+            match Pin::new(&mut *stream).poll_read(context, &mut read) {
+                Poll::Pending => return Poll::Ready(true),
+                Poll::Ready(Ok(()))
+                    if !read.filled().is_empty() && encoding.may_follow(read.filled()) => {}
+                Poll::Ready(_) => break,
+            }
+        }
+        Poll::Ready(false)
+    })
+    .await
 }
 
 /// Waits for `step`, for as long as `timeout` allows.
@@ -264,12 +301,13 @@ async fn write(
 /// say where the message ends (TLS without HTTP): what `Encoding::read_from`
 /// does for the synchronous transport. The message, and the chunks it is
 /// read in, are erased when dropped, also if reading fails or is given up.
+/// With it, whether nothing that cannot follow it came with it.
 async fn read_message(
     stream: &mut (impl AsyncRead + Unpin),
     encoding: Encoding,
     limits: &Limits,
     timeout: Option<Duration>,
-) -> Result<Zeroizing<Vec<u8>>, Error> {
+) -> Result<(Zeroizing<Vec<u8>>, bool), Error> {
     let Some(mut end) = encoding.document_end() else {
         // TTLV carries its length.
         let mut header = [0; ttlv::HEADER_LEN];
@@ -278,7 +316,7 @@ async fn read_message(
         let mut message = Zeroizing::new(vec![0; length]);
         message[..ttlv::HEADER_LEN].copy_from_slice(&header);
         timed(timeout, stream.read_exact(&mut message[ttlv::HEADER_LEN..])).await?;
-        return Ok(message);
+        return Ok((message, true));
     };
     let mut document = Zeroizing::new(Vec::new());
     let mut chunk = Zeroizing::new([0; 8192]);
@@ -286,8 +324,8 @@ async fn read_message(
         let read = timed(timeout, stream.read(&mut chunk[..])).await?;
         // Nothing follows a response but, at most, a line break: this client
         // does not exchange roles with the server.
-        if document_ends(&mut document, &chunk[..read], end.as_mut(), limits)?.is_some() {
-            return Ok(document);
+        if let Some(last) = document_ends(&mut document, &chunk[..read], end.as_mut(), limits)? {
+            return Ok((document, encoding.may_follow(&chunk[last..read])));
         }
     }
 }
@@ -297,6 +335,8 @@ async fn read_message(
 /// one.
 pub struct AsyncTlsTransport {
     stream: SslStream<TcpStream>,
+    /// Whether nothing unexpected came with the last response.
+    in_step: bool,
     encoding: Encoding,
     names: Naming,
     limits: Limits,
@@ -316,6 +356,7 @@ impl AsyncTlsTransport {
     ) -> Result<AsyncTlsTransport, Error> {
         Ok(AsyncTlsTransport {
             stream: open(host, port, config).await?,
+            in_step: true,
             encoding: Encoding::Ttlv,
             names: Naming::default(),
             limits: config.response_limits(),
@@ -372,12 +413,13 @@ impl AsyncTlsTransport {
         let request = self.encoding.write(request, names)?;
         let (stream, encoding, limits, timeout) =
             (&mut self.stream, self.encoding, &self.limits, self.timeout);
-        let response = before(deadline(limit), async {
+        let (response, in_step) = before(deadline(limit), async {
             write(stream, &[&request], timeout).await?;
             lines::wrote(request.len(), encoding);
             read_message(stream, encoding, limits, timeout).await
         })
         .await?;
+        self.in_step = in_step;
         lines::read(response.len(), self.encoding);
         self.encoding
             .read_keeping_text(response, &self.limits, names)
@@ -408,6 +450,10 @@ impl AsyncTransport for AsyncTlsTransport {
 
     fn close(&mut self) -> Closing<'_> {
         Box::pin(say_goodbye(&mut self.stream, self.timeout))
+    }
+
+    fn can_be_reused(&mut self) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+        Box::pin(async { self.in_step && still_open(&mut self.stream, self.encoding).await })
     }
 }
 
@@ -498,7 +544,12 @@ impl AsyncHttpsTransport {
         let timeout = self.config.time_allowed();
         let body: Zeroizing<Vec<u8>> = self.encoding.write(request, names)?;
         let head = request_head(&self.path, &self.host, self.port, self.encoding, body.len())?;
-        let mut stream = match self.stream.take() {
+        // Nothing follows a body: no encoding says otherwise.
+        let kept = match self.stream.take() {
+            Some(mut kept) => still_open(&mut kept, Encoding::Ttlv).await.then_some(kept),
+            None => None,
+        };
+        let mut stream = match kept {
             Some(stream) => stream,
             None => {
                 let stream = open(&self.host, self.port, &self.config).await?;
@@ -591,8 +642,8 @@ async fn read_response(
     limits: &Limits,
     timeout: Option<Duration>,
 ) -> Result<Response, Error> {
-    // Nothing follows a response until the next request is sent, so the
-    // reader's buffer never holds bytes that belong to anything else.
+    // Nothing follows a response until the next request is sent: a
+    // connection on which something does is not used again.
     let mut reader = BufReader::new(stream);
     // Interim answers (1xx but 101) are skipped, as the synchronous
     // transport skips them (`https::Response::read`).
@@ -677,7 +728,8 @@ async fn read_response(
         status,
         reason,
         body,
-        keep_alive: head.keep_alive,
+        // What came after it is lost with the reader.
+        keep_alive: head.keep_alive && reader.buffer().is_empty(),
         cut,
     })
 }

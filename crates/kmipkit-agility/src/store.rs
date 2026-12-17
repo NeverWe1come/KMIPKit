@@ -437,7 +437,8 @@ pub struct StoredPolicy {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Change {
-    /// The name of the policy.
+    /// The name of the policy; empty for a file that does not say it
+    /// ([`Invalid`](ChangeKind::Invalid)).
     pub policy: String,
     /// What happened.
     pub kind: ChangeKind,
@@ -452,7 +453,8 @@ pub enum ChangeKind {
     /// A new version was read, checked whole and put in force.
     Applied,
     /// A new version was read and is invalid, or below the local floor:
-    /// the previous one stays in force. Reported once per version.
+    /// the previous one stays in force. Reported once per version. Or a
+    /// file was added whose policy cannot be known.
     Invalid,
     /// The policy cannot be had; the previous one stays in force or every
     /// request is refused, as [`WhenUnavailable`] says. Reported when it
@@ -550,6 +552,9 @@ struct Set {
     remembered: HashMap<String, Remembered>,
     /// The names the source gave at its last read.
     given: Vec<String>,
+    /// The files whose policy is not known at the last read, and why, so
+    /// that they are reported once.
+    unread: String,
 }
 
 /// A serial remembered: the serial, the content, and whether deprecated.
@@ -1172,14 +1177,16 @@ impl Shared {
         } else {
             Default::default()
         };
+        let unread = listing.unread.join("; ");
+        // With a policy gone, they are in what is said of it.
+        let unread_alone = gone.is_empty() && !unread.is_empty();
         for name in gone {
             // A file not read may hold it: nothing is taken away then.
             let (kind, why) = if !listing.unread.is_empty() {
                 (
                     ChangeKind::Invalid,
                     format!(
-                        "not found, and these were not read: {}; the version in force stays",
-                        listing.unread.join("; ")
+                        "not found, and these were not read: {unread}; the version in force stays"
                     ),
                 )
             } else if folder {
@@ -1270,6 +1277,14 @@ impl Shared {
                 });
             }
         }
+        if unread_alone && set.unread != unread {
+            changes.push(Change {
+                policy: String::new(),
+                kind: ChangeKind::Invalid,
+                message: format!("not read: {unread}"),
+            });
+        }
+        set.unread = unread;
         Ok(changes)
     }
 
@@ -1621,6 +1636,8 @@ impl Store {
                     let remembered = load_serials(path).map_err(StoreError::Unavailable)?;
                     lock(&self.shared.set).remembered = remembered;
                 }
+            } else if !self.shared.trusted.is_empty() {
+                log::warn!(target: LOG_TARGET, "the serials of signed policies are not remembered: after a restart, an older policy signed then is accepted (remember_serials keeps it out)");
             }
             let listing = self.shared.source.fetch(&HashMap::new());
             let mut set = lock(&self.shared.set);

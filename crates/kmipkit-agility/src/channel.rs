@@ -73,6 +73,14 @@ fn listen(connect: &Connect, channel: &mut Channel) {
         Ok(client) => client,
         Err(error) => {
             log::warn!(target: LOG_TARGET, "cannot connect to the central server: {error}");
+            // The store may have nothing else that finds out: reading its
+            // policies now says they cannot be had, if so it is, once.
+            // `on_message` reads them again when the server is back.
+            if let Some(shared) = channel.shared.upgrade()
+                && !shared.lost()
+            {
+                shared.refresh();
+            }
             return;
         }
     };

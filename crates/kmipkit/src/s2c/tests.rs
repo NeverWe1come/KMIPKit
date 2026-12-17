@@ -6,7 +6,7 @@ use crate::protocol::objects::{KeyBlock, ManagedObject};
 use crate::protocol::operations::{Operation as Request, PingRequest};
 use crate::protocol::{Identifier, operations};
 use crate::spec::{CryptographicAlgorithm, PutFunction, Tag};
-use crate::ttlv::Value;
+use crate::ttlv::{Ttlv, Value};
 
 const NOW: i64 = 1_800_000_000;
 
@@ -287,6 +287,50 @@ fn a_batch_stops_at_a_failure_unless_told_to_continue() {
         [(vec![0], false), (vec![1], false), (vec![2], false)]
     );
     assert!(stored.is_empty());
+}
+
+/// A server of KMIP 2.x cannot read an answer of 3.0, which has no *Batch
+/// Count*, and would never learn the reason.
+#[test]
+fn a_request_that_cannot_be_read_is_answered_in_its_version() {
+    let refused = |request: &Ttlv| {
+        let request = ttlv::encode(request).unwrap();
+        let reply = respond(&mut Recorder::default(), &request, NOW);
+        let response = ResponseMessage::decode(&ttlv::decode(&reply.message).unwrap()).unwrap();
+        let reason = response.batch_items[0].result_reason;
+        assert_eq!(reason, Some(ResultReason::InvalidMessage.into()));
+        response.header.version
+    };
+    for version in [Version::V2_0, Version::V2_1, Version::V3_0] {
+        // Without a batch item.
+        let header = Ttlv::structure(
+            Tag::RequestHeader,
+            vec![Ttlv::structure(
+                Tag::ProtocolVersion,
+                vec![
+                    Ttlv::new(Tag::ProtocolVersionMajor, Value::Integer(version.major())),
+                    Ttlv::new(Tag::ProtocolVersionMinor, Value::Integer(version.minor())),
+                ],
+            )],
+        );
+        assert_eq!(
+            refused(&Ttlv::structure(Tag::RequestMessage, vec![header])),
+            version
+        );
+    }
+    // A version this library does not have.
+    let old = Ttlv::structure(
+        Tag::ProtocolVersion,
+        vec![
+            Ttlv::new(Tag::ProtocolVersionMajor, Value::Integer(1)),
+            Ttlv::new(Tag::ProtocolVersionMinor, Value::Integer(4)),
+        ],
+    );
+    let old = Ttlv::structure(
+        Tag::RequestMessage,
+        vec![Ttlv::structure(Tag::RequestHeader, vec![old])],
+    );
+    assert_eq!(refused(&old), Version::LATEST);
 }
 
 #[test]

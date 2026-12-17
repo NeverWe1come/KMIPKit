@@ -3,7 +3,7 @@ package io.github.kmipkit.agility;
 /**
  * What happened to a policy of a {@link Store}.
  *
- * @param policy the name of the policy
+ * @param policy the name of the policy; empty for a file of the folder that does not say it
  * @param kind what happened
  * @param message in words: the new fingerprint, or why
  */

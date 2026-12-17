@@ -14,8 +14,9 @@ package kmipkit
 // decoded for it: the item is its own, and changing it changes nothing
 // unless it is returned in Fill. It is called on the goroutine that makes
 // the call (every goroutine using a Pool, perhaps several at once) and on
-// the thread of an AsyncPool, so it must be quick, must not block, and must
-// not use the client or the pool it was given to. A panic refuses the request, with
+// the thread of an AsyncPool, so it must be quick, must not block, and cannot
+// use the client it was given to (an error of kind StatusInvalidArgument), nor
+// must it use the pool. A panic refuses the request, with
 // the value of the panic as its reason.
 type RequestHook func(message *Item) Verdict
 
@@ -27,6 +28,7 @@ type Verdict struct {
 	said    said
 	reason  string
 	message *Item
+	wipe    bool
 }
 
 // said is what a Verdict says; the zero value is nothing.
@@ -51,3 +53,10 @@ func Refuse(reason string) Verdict { return Verdict{said: saidRefuse, reason: re
 // what the program wrote; anything else makes the call fail with
 // StatusRefused, and so does a nil message.
 func Fill(message *Item) Verdict { return Verdict{said: saidFill, message: message} }
+
+// FillAndWipe is Fill, and Item.Wipe of message once it is written or has
+// failed: for a message made for this request, which may carry a key. An
+// item in it that the program uses elsewhere is wiped too.
+func FillAndWipe(message *Item) Verdict {
+	return Verdict{said: saidFill, message: message, wipe: true}
+}

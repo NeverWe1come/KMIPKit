@@ -54,6 +54,9 @@ void kmipkit_go_handler(kmip_handler *handler, uintptr_t handle, int on_put, int
  * KMIP_LOG_OFF, no function. */
 void kmipkit_go_log_set(uint32_t level, uintptr_t handle);
 
+/* A number that only the calling thread has, while it lives; never 0. */
+uintptr_t kmipkit_go_thread(void);
+
 /* Whether the calling thread is in the middle of giving a line to Go. */
 int kmipkit_go_in_a_line(void);
 

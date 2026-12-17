@@ -59,14 +59,32 @@ persistent connection.
 ## A lost connection is opened again
 
 Servers close connections that stay idle, and networks drop them. A client
-made by `Client::builder(...).connect()` remembers how it connected: when an
-exchange fails, it discards the connection and **the next request opens a
-new one**, speaking the KMIP version agreed the first time. A client is
-never left unusable.
+made by `Client::builder(...).connect()` remembers how it connected, and
+opens a new connection, speaking the KMIP version agreed the first time, in
+two cases. A client is never left unusable.
+
+- **The server closed the connection while it was idle.** Before it writes a
+  request, the client looks, without waiting, at whether the connection was
+  closed, or holds bytes nobody asked for (an answer to them could be taken
+  for the answer to the request). If so, it opens another and sends the
+  request there, **whatever the request is**: nothing had been sent. It is not
+  a repetition, so it does not depend on `retry`.
+- **An exchange fails.** The client discards the connection, and the next
+  request opens another. Whether the request that failed is sent again is
+  [below](#what-is-sent-again-and-what-is-not).
+
+**What the look cannot see**: a server that closes the connection just after
+it, while the request is on its way, and a network that dropped the
+connection without telling anyone (a firewall that forgets idle
+connections). The request then fails during the exchange. One that only reads
+is sent again; a *Create* or an *Encrypt* returns the error, because nobody
+can tell whether the server did it. Where that happens often, open a connection
+per request, or use the client more often than the idle time of the server
+or the firewall.
 
 A client made with `Client::over(transport, version)` was given its
-transport and cannot open another: it reconnects nothing and repeats
-nothing. When an exchange fails in a way that leaves the connection in an
+transport and cannot open another: it does not look at it before a request,
+reconnects nothing and repeats nothing. When an exchange fails in a way that leaves the connection in an
 unknown state (a timeout, a broken connection, an answer that could not be
 framed), it drops the transport, which closes it, so that a late answer is
 never read as the answer to the next request; every call after that fails
@@ -127,9 +145,10 @@ depends on whether doing it twice could differ from doing it once:
 |---|---|
 | *Get*, *Get Attributes*, *Get Attribute List*, *Locate*, *Check*, *Validate*, *Query*, *Discover Versions* (and a batch of only these) | Sent again, as many times as `Retry` says. |
 | Any request, when the failure was in **opening** the connection | Sent again: nothing had been sent. |
+| Any request, when the server had closed the connection **before** it | Sent on a new connection, once, whatever `Retry` says ([above](#a-lost-connection-is-opened-again)). |
 | Everything else (*Create*, *Register*, *Activate*, *Destroy*, *Encrypt*, *Sign*...) | **Not sent again.** The call returns the error. |
 
-The third row is deliberate: a *Create* whose answer was lost may have made
+The last row is deliberate: a *Create* whose answer was lost may have made
 a key, and a second one would make another. The cryptographic operations
 change no object, but each use counts against the *Usage Limits* of the
 key, and one that is part of a stream cannot be repeated. The program knows
@@ -140,10 +159,10 @@ lost, for example, a program that gave the key a name finds out with a
 Only a failed connection is ever retried, never an answer of the server.
 
 The `retry` setting sets the policy; the default is one repetition, at
-once, which covers the usual case of a connection closed while idle. The
+once. The
 wait before each repetition doubles each time up to 30 seconds (`backoff`
 and `max_delay` change both). A program for which repeating some other
-operation is harmless says so (`also`), and the third row no longer
+operation is harmless says so (`also`), and the last row no longer
 applies to it. Each language's connecting page shows it in code.
 
 ## Timeouts
@@ -227,5 +246,6 @@ program's functions run, is in each language's page.
 ## Tests
 
 For contributors: `crates/kmipkit/tests/connection.rs` runs all of this over real TLS on the
-loopback interface, against a server that closes its connections, and
+loopback interface, against a server that closes its connections, before and
+after a request, and
 `crates/kmipkit/tests/aio.rs` does the same with the asynchronous client.

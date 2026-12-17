@@ -194,7 +194,9 @@ all of these hold:
 
 - its operation is one of `operations`, if given;
 - an *Object Type* in the request is one of `object_types`, if given. *Create
-  Key Pair* and *Re-key Key Pair* make a `Private Key` and a `Public Key`;
+  Key Pair* and *Re-key Key Pair* make a `Private Key` and a `Public Key`,
+  *Re-key* a `Symmetric Key`, and *Certify* and *Re-certify* a
+  `Certificate`, though their requests do not say it;
 - a *Name* in the part of the request the rule looks at matches one of
   `names`, if given: of a key pair, a rule on one key does not take the
   name of the other;
@@ -289,9 +291,9 @@ being retired and still has to work.
     require: true
 ```
 
-*Re-key* and *Re-key Key Pair* copy the attributes of the key they replace,
-and the request does not repeat them. So `require` on an attribute does not
-refuse those two, unless the rule names them in its `operations`. `allow` and
+*Re-key*, *Re-key Key Pair* and *Re-certify* copy the attributes of what
+they replace, and the request does not repeat them. So `require` on an
+attribute does not refuse those three, unless the rule names them in its `operations`. `allow` and
 `deny` do look at what they ask for.
 
 **`fill`: if the request does not have the field, it is added**, with the
@@ -409,8 +411,10 @@ policy, then one last line with the signature:
 ```
 
 The second form is for keys that sign a digest of the text: the line names
-the digest first, by the name OpenSSL knows it by (`sha256`, `sha384`,
-`sha3-256`, `sm3`...). A line that names none means SHA-256 for those keys.
+the digest first, by the name OpenSSL knows it by: `sha256`, `sha384`,
+`sha512`, `sha3-256`, `sha3-384`, `sha3-512` or `sm3`. Any other (`sha1`,
+`md5`) is refused, whoever signed. A line that names none means SHA-256 for
+those keys.
 
 The signature is over the exact bytes before that line, the last newline
 included; nothing may follow the line but its own line ending. The YAML
@@ -432,7 +436,8 @@ then it takes only the version it had, or a
 later one, and a policy it applied is not dropped because its file or its
 object is gone: the source counts as unavailable until it is given again,
 unless its last version taken was a deprecation. Off by default, since the library writes no file it was not
-asked for; without it the [local floor](../agility.md#where-policies-are-kept-the-store)
+asked for: a store that asks for signatures says at `warn` that it has none.
+Without it the [local floor](../agility.md#where-policies-are-kept-the-store)
 stays the defence of what must never be allowed. A deprecation is a
 version like any other: with the file, an older version cannot undo it
 after a restart either.

@@ -450,8 +450,8 @@ type Options struct {
 	Connection ConnectionMode
 	// Trace is told what the client does, on the goroutine that uses the
 	// client (for a pool, the one that uses the connection; for an
-	// asynchronous pool, the thread of the pool). It must not use the
-	// client.
+	// asynchronous pool, the thread of the pool). It cannot use the client:
+	// that is an error of kind StatusInvalidArgument.
 	Trace func(Event)
 	// RequestHook is asked about every request message before it leaves:
 	// to send it, refuse it (the call fails with StatusRefused and nothing

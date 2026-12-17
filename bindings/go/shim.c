@@ -70,6 +70,12 @@ void kmipkit_go_handler(kmip_handler *handler, uintptr_t handle, int on_put, int
     handler->on_message = on_message ? kmipkit_go_on_message : NULL;
 }
 
+uintptr_t kmipkit_go_thread(void)
+{
+    static _Thread_local char here;
+    return (uintptr_t)&here;
+}
+
 /* How many lines this thread is giving to Go: a handler that calls the
  * package back does it on the same thread. */
 static _Thread_local int giving_lines;

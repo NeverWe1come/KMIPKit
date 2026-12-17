@@ -63,6 +63,11 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- With this version of the native library, a file added to the folder of a
+  store whose policy cannot be known is reported, as an invalid change with an
+  empty policy; a rule with `object_types` applies to *Re-key* and *Certify*;
+  and a store of a central server says when the server is lost. All its fixes:
+  [its changelog](https://github.com/garaguv/KMIPKit/blob/main/crates/kmipkit-agility/CHANGELOG.md).
 - The documentation of a listener says that it cannot change any listener,
   its own or another's, as the C library now refuses.
 - The fixes of `kmipkit-agility` for stores, the central server, rotations,

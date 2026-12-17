@@ -111,6 +111,19 @@ pub trait Transport: Send {
     fn tls_details(&self) -> Option<tls::TlsDetails> {
         None
     }
+
+    /// Whether a connection kept since an earlier exchange can carry
+    /// another, as far as can be seen without writing or waiting: the other
+    /// end has not closed it, and nothing nobody asked for has arrived on
+    /// it, which would be read as the next answer. After `false` it must
+    /// not be used again.
+    ///
+    /// A client asks it only of a connection it opened, since only then can
+    /// it open another: never of a transport of a program's own.
+    #[doc(hidden)]
+    fn can_be_reused(&mut self) -> bool {
+        true
+    }
 }
 
 /// A response, as [`Transport::exchange_keeping_text`] returns it. Both
@@ -182,6 +195,10 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
 
     fn tls_details(&self) -> Option<tls::TlsDetails> {
         (**self).tls_details()
+    }
+
+    fn can_be_reused(&mut self) -> bool {
+        (**self).can_be_reused()
     }
 }
 

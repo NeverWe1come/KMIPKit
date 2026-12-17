@@ -52,7 +52,7 @@ use crate::codec::quoted_name;
 use crate::protocol::Enumerated;
 use crate::protocol::message::{
     MessageExtension, RequestBatchItem, RequestMessage, ResponseBatchItem, ResponseHeader,
-    ResponseMessage,
+    ResponseMessage, request_version,
 };
 use crate::protocol::operations::{
     DiscoverVersionsRequest, DiscoverVersionsResponse, NotifyRequest, NotifyResponse, Payload,
@@ -200,7 +200,8 @@ fn now() -> i64 {
 /// stamp of the response, in seconds since the Unix epoch.
 ///
 /// Every request gets a response: one that cannot be read is answered with
-/// an *Invalid Message* failure in the newest KMIP version.
+/// an *Invalid Message* failure, in the KMIP version its header says, or in
+/// the newest one if not even that can be read.
 ///
 /// The requests of a batch are answered in order up to the first that fails,
 /// as KMIP says, unless its *Batch Error Continuation Option* is *Continue*;
@@ -218,8 +219,13 @@ pub fn respond(handler: &mut dyn Handler, request: &[u8], now: i64) -> Reply {
 /// allow is answered with an *Invalid Message* failure.
 pub fn respond_with(handler: &mut dyn Handler, request: &[u8], now: i64, limits: &Limits) -> Reply {
     let request = ttlv::decode_with(request, limits)
-        .map_err(|error| error.to_string())
-        .and_then(|tree| RequestMessage::decode(&tree).map_err(|error| error.to_string()));
+        .map_err(|error| (Version::LATEST, error.to_string()))
+        .and_then(|tree| {
+            RequestMessage::decode(&tree).map_err(|error| {
+                let version = request_version(&tree).unwrap_or(Version::LATEST);
+                (version, error.to_string())
+            })
+        });
     let mut role = EndpointRole::Server;
     let response = match request {
         Ok(request) => {
@@ -275,10 +281,10 @@ pub fn respond_with(handler: &mut dyn Handler, request: &[u8], now: i64, limits:
                 },
             }
         }
-        Err(why) => {
+        Err((version, why)) => {
             let refusal = Refusal::new(ResultReason::InvalidMessage, why);
             ResponseMessage {
-                header: ResponseHeader::new(Version::LATEST, now),
+                header: ResponseHeader::new(version, now),
                 batch_items: vec![failure(None, refusal)],
             }
         }

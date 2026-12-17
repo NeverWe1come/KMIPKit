@@ -251,8 +251,12 @@ jobs:
             fi
             # Crypto-agility comes after the package of the core it runs on,
             # and asks for the version of it at this commit (`release
-            # versions` checks it): released already, or in this run.
+            # versions` checks it): released already, or in this run. So does
+            # the probe, with the crate.
             core="${package%-agility}"
+            if [ "$package" = probe ]; then
+              core=rust
+            fi
             if [ "$core" != "$package" ] && [ -z "$order" ] \
               && ! git rev-parse -q --verify "refs/tags/${tags[$core]:-}" > /dev/null \
               && ! printf '%s\n' "${release[@]}" | grep -qx "$core"; then

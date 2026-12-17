@@ -291,7 +291,10 @@ opened by the program, so that firewalls and NAT are no obstacle.
 - **When the connection is lost**, the store opens it again after a wait
   that doubles from 1 second to 5 minutes, less a random part of up to
   half, so that a thousand programs do not all come back at once. The
-  waits are a setting of the store.
+  waits are a setting of the store. If the first attempt fails, the policies
+  [cannot be had](../agility.md#where-policies-are-kept-the-store) until one
+  works: with "refuse", that can be as long as the longest wait after the
+  server is back.
 - **A server that says nothing** for longer than the client's timeout (30
   seconds by default) is taken for gone, and the connection opened again:
   keep `--ping` well under it.

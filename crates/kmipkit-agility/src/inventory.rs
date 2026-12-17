@@ -463,9 +463,10 @@ impl Against {
         }
     }
 
-    /// Whether a policy is in force.
+    /// Whether a policy is in force: one of the members, or a store's floor,
+    /// which is none of them.
     pub(crate) fn any(&self) -> bool {
-        !self.members.is_empty()
+        !self.members.is_empty() || !self.policy.rules.is_empty()
     }
 
     /// The names the rules are limited to: each matches itself.

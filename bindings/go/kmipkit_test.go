@@ -804,6 +804,20 @@ func (l *loopBack) Close() error {
 	return nil
 }
 
+type slowTransport struct {
+	loopBack
+	delay     time.Duration
+	exchanges int
+	last      []byte
+}
+
+func (s *slowTransport) Exchange(request []byte) ([]byte, error) {
+	s.exchanges++
+	s.last = append([]byte(nil), request...)
+	time.Sleep(s.delay)
+	return s.loopBack.Exchange(request)
+}
+
 func TestTransportAndHandler(t *testing.T) {
 	r := &received{}
 	transport := &loopBack{handler: r.handler()}

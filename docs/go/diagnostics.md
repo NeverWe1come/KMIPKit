@@ -183,7 +183,8 @@ An event of a newer native library that this package does not know has a
   trace of an `AsyncPool` runs on the pool's thread, which every answer of
   the pool waits for: keep it quick
   ([which goroutine](concurrency.md#which-goroutine-runs-your-functions)).
-- **What it may do.** It cannot use the client it traces (the trace of an
+- **What it may do.** It cannot use the client it traces: an error of kind
+  `StatusInvalidArgument` (the trace of an
   `AsyncPool` may change the pool, not wait for it or close it); a panic in it is
   recovered and dropped and the request goes on
   ([safety](safety.md#functions-the-library-calls)).

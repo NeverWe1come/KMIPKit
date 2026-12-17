@@ -52,6 +52,10 @@ native library alone is a release of the C library, not of the jar.
 
 ### Fixed
 
+- With this version of the native library, a request that is not repeated (*Create*, *Encrypt*, *Sign*...) no longer
+  fails because the server closed the connection while it was idle: that is
+  seen before it is written, and it goes on a new connection
+  ([connections](../../docs/connections.md#a-lost-connection-is-opened-again)).
 - `requestHook` and `groups` fail with a native library from before them
   (`c-v0.4.0`), which ignored them: a request the program forbids was sent.
 - With this version of the native library, an identifier with a zero byte in

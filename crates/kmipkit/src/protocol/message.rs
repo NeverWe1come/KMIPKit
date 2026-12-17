@@ -42,9 +42,12 @@
 //! # Ok::<(), kmipkit::protocol::Error>(())
 //! ```
 
+use std::fmt;
+
 use super::credential::{Credential, Nonce};
 use super::fields::{self, Reader, Result, Writer};
 use super::{Enumerated, Error};
+use crate::codec::Hidden;
 use crate::spec::{
     self, AsynchronousIndicator, AttestationType, BatchErrorContinuationOption, Enumeration,
     Operation, ResultReason, ResultStatus, Tag,
@@ -91,7 +94,7 @@ pub struct RequestHeader {
 }
 
 /// One operation of a request.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct RequestBatchItem {
     /// *Operation*.
     pub operation: Enumerated<Operation>,
@@ -148,7 +151,7 @@ pub struct ResponseHeader {
 }
 
 /// The result of one operation.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ResponseBatchItem {
     /// *Operation*: present if the request batch item had one.
     pub operation: Option<Enumerated<Operation>>,
@@ -170,7 +173,7 @@ pub struct ResponseBatchItem {
 }
 
 /// A *Message Extension*: vendor-specific data attached to a batch item.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct MessageExtension {
     /// *Vendor Identification*.
     pub vendor_identification: String,
@@ -179,6 +182,49 @@ pub struct MessageExtension {
     pub criticality_indicator: bool,
     /// The fields of the *Vendor Extension* structure.
     pub vendor_extension: Vec<Ttlv>,
+}
+
+// The payloads are raw trees, which `{:?}` would show whole: a key of a
+// *Register* in the log of a request hook.
+
+impl fmt::Debug for RequestBatchItem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RequestBatchItem")
+            .field("operation", &self.operation)
+            .field("ephemeral", &self.ephemeral)
+            .field("unique_batch_item_id", &self.unique_batch_item_id)
+            .field("payload", &Hidden(&self.payload))
+            .field("message_extensions", &self.message_extensions)
+            .finish()
+    }
+}
+
+impl fmt::Debug for ResponseBatchItem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ResponseBatchItem")
+            .field("operation", &self.operation)
+            .field("unique_batch_item_id", &self.unique_batch_item_id)
+            .field("result_status", &self.result_status)
+            .field("result_reason", &self.result_reason)
+            .field("result_message", &self.result_message)
+            .field(
+                "asynchronous_correlation_value",
+                &self.asynchronous_correlation_value,
+            )
+            .field("payload", &self.payload.as_deref().map(Hidden))
+            .field("message_extensions", &self.message_extensions)
+            .finish()
+    }
+}
+
+impl fmt::Debug for MessageExtension {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MessageExtension")
+            .field("vendor_identification", &self.vendor_identification)
+            .field("criticality_indicator", &self.criticality_indicator)
+            .field("vendor_extension", &Hidden(&self.vendor_extension))
+            .finish()
+    }
 }
 
 // --- Requests -------------------------------------------------------------------
@@ -225,6 +271,12 @@ impl RequestMessage {
             batch_items,
         })
     }
+}
+
+/// The version the header of a request says, also when the rest of the
+/// message cannot be read.
+pub(crate) fn request_version(request: &Ttlv) -> Option<Version> {
+    message_version(request, Tag::RequestMessage, Tag::RequestHeader).ok()
 }
 
 impl RequestHeader {

@@ -2,6 +2,7 @@
 //! tests: each key against the policies in force, every page of a server,
 //! and nothing taken for right that could not be read.
 
+mod common;
 #[path = "../../kmipkit/tests/fake/mod.rs"]
 mod fake;
 
@@ -21,7 +22,7 @@ use kmipkit::transport::{self, Transport};
 use kmipkit::{Client, Error, Version};
 use kmipkit_agility::{
     Guard, Inventory, InventoryKey, InventoryOptions, MadeUnder, Mode, Policy, RotateOptions,
-    RulesToday, TAG_NAMESPACE,
+    RulesToday, Source, Store, TAG_NAMESPACE,
 };
 
 const RECIPES: &str = "format: 1
@@ -350,6 +351,22 @@ fn without_a_policy_in_force_nothing_is_allowed_nor_refused() {
     let key = one(&inventory, &id);
     assert!(matches!(&key.today, RulesToday::Unknown(why) if why == "no policy is in force"));
     assert_eq!((key.made_under, key.due), (MadeUnder::Other, None));
+}
+
+/// The rules of a store's floor are in force with no policy of its source.
+#[test]
+fn the_floor_alone_judges_every_key() {
+    let (mut client, _shared, guard) = connected(Version::V2_1);
+    let id = active(&mut client, &guard, "dek", "k", LONG_AGO);
+    let folder = common::folder("inventory-floor");
+    common::write(&folder, "gone", "format: 1\nname: gone\ndeprecated: true\n");
+    let floor = "format: 1\nname: floor\nrules:\n  - rule: no-aes\n    field: Cryptographic Algorithm\n    deny: AES\n";
+    let store = Store::builder(Source::folder(&folder))
+        .floor(Policy::from_yaml(floor).unwrap())
+        .build();
+    let guard = store.guard(Mode::Enforce).unwrap();
+    let inventory = inventory_of(&guard, &mut client).unwrap();
+    assert!(refusing_rule(&one(&inventory, &id).today).contains("no-aes"));
 }
 
 #[test]

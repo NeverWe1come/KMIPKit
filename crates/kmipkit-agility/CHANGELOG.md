@@ -183,6 +183,26 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- **Security**: a signed policy whose line names a weak digest (MD5, SHA-1...)
+  is refused, and `SigningKey::sign_with` does not make one: SHA-2 and SHA-3
+  of 256 bits or more, and SM3.
+- A rule with `object_types` applies to *Re-key* (`Symmetric Key`), *Certify*
+  and *Re-certify* (`Certificate`), whose requests do not say what they make:
+  a key a *Create* could not have, a *Re-key* could. `require` on an attribute
+  does not refuse a *Re-certify* unless the rule names it, as for *Re-key*.
+- A store of a central server whose connection is lost and cannot be opened
+  again says that its policies are unavailable, and follows
+  `when_unavailable`: without `every` it never did.
+- A file added to the folder of a store whose policy cannot be known is
+  reported (`ChangeKind::Invalid`, with no policy): it was passed over.
+- A store with `signed_by` and without `remember_serials` says so in the log.
+- The floor of a store counts where no other policy is in force: two
+  signatures and an inventory took its keys as judged by none.
+- Two signatures with a key whose *Cryptographic Length* the server does not
+  say, as of ML-DSA, are made and verified.
+- The central server: a *Set Endpoint Role* whose answer is too large is not
+  done, a response is measured whole against the server's own limit, and the
+  subject of a certificate cannot add a line to the log.
 - The message of a store whose policies cannot be read says that the guards
   that enforce refuse every request, not that every request is refused.
 - What a rule says of a value that may be a secret, as a *Password*, is

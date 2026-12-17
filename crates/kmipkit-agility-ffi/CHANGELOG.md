@@ -90,6 +90,10 @@ A change to the library adds a line under **Unreleased** in the same commit.
 
 ### Fixed
 
+- `kmip_agility_run` refuses a step with a field or an item its header does not
+  know in every operation: in *Locate*, *Get Attributes*, *Activate*, *Re-key*,
+  *Re-key Key Pair* and the three of one attribute it was left out, and the
+  request of a later library would have asked for something else.
 - The fixes of `kmipkit-agility` for stores, the central server, rotations,
   migrations, signatures and re-encryption, from an independent review
   ([its changelog](https://github.com/garaguv/KMIPKit/blob/main/crates/kmipkit-agility/CHANGELOG.md)).

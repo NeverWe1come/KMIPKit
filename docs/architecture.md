@@ -296,7 +296,8 @@ version negotiation, and fluent calls such as
   `Client` and the asynchronous one (`kmipkit::aio`, feature `tokio`) each
   have a `Core` and differ only in how they carry the bytes
   ([decision 0015](decisions/0015-async-is-a-second-client.md)).
-- A lost connection is opened again, and a request is repeated only when
+- A lost connection is opened again (one the server closed while idle,
+  before anything is written: `Transport::can_be_reused`), and a request is repeated only when
   doing it twice cannot differ from doing it once; `client/pool.rs` shares
   connections between threads
   ([connections.md](connections.md),
