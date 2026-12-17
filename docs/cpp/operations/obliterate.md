@@ -29,7 +29,7 @@ auto res = client.obliterate(req);
 
 ## Advanced example
 
-Destroy a key and then obliterate its record in sequence (handling servers that do not support *Obliterate*):
+Destroy a key and then obliterate its record. On a connection whose KMIP version has no *Obliterate* (2.0 and 2.1) nothing is sent, and the destroyed object stays:
 
 ```cpp
 (void)client.destroy(key).send();

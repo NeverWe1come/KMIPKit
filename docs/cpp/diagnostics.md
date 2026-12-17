@@ -37,6 +37,11 @@ kmipkit::ScopedLogger logger(
     });
 ```
 
+The levels are `Error`, `Warn`, `Info`, `Debug` and `Trace`. Without touching
+the program, the environment variable `KMIPKIT_LOG=debug` turns the logs on,
+to the standard error or to the file `KMIPKIT_LOG_FILE` names
+([what each level adds](../diagnostics.md#the-librarys-logs)).
+
 Without a function, `set_logger(LogLevel::Debug)` writes to the standard error.
 `set_logger(LogLevel::Off)` turns the logs off. The function may be called from
 several threads at once. `AsyncPool::close` throws `LibraryError` in it: the line
@@ -54,11 +59,37 @@ inside the function of the logs writes no line of its own.
 
 Attach a `TraceCallback` on `ClientOptions::trace` (or `client.set_trace(...)`, or
 `set_trace` of an `AsyncPool`, [while requests run](concurrency.md#changing-the-asynchronous-pool))
-to observe every request, response, retry, and reconnect event with elapsed
-duration and error hints. A probe has no trace: `Probe::run` refuses one.
+to be told of every request, response, retry, reconnection and failure:
+
+```cpp
+opts.trace = [](const kmipkit::TraceEvent& event) {
+    // The whole event in one line, with no secret in it: what a log wants.
+    std::cerr << event.text << '\n';
+    if (event.kind == kmipkit::EventKind::Response) {
+        std::cerr << "the server took " << event.elapsed.count() << " us\n";
+    }
+};
+```
+
+| Field of `TraceEvent` | What it has | In which `EventKind` |
+|---|---|---|
+| `kind` | `Request`, `Response`, `Reconnecting`, `Retrying` or `Failed`. | All |
+| `text` | The whole event as text, secrets hidden. | All |
+| `message` | The message sent or received, as text, secrets hidden. | `Request`, `Response` |
+| `elapsed` | How long the server took. | `Response` |
+| `host`, `port` | Where the client connects again. | `Reconnecting` |
+| `attempt`, `attempts` | Which attempt this is, and how many there may be. | `Retrying` |
+| `error` | The error, as text. | `Retrying`, `Failed` |
+| `hint` | What may fix it, or empty. | `Failed` |
+
+A probe has no trace: `Probe::run` refuses one.
 
 ## Keeping unreadable responses
 
 Set `opts.keep_unread_answer = 65536` (up to `UnreadAnswer::kMaxBytes`, 1 MiB)
 so that if a server replies with malformed or unexpected TTLV/JSON/XML, the
-thrown `kmipkit::Error` carries the exact bytes in `err.unread_answer()`.
+thrown `kmipkit::Error` carries the exact bytes in `err.unread_answer()`. The
+`UnreadAnswer` has `bytes()` (the start of the answer, as many as were asked
+for), `length()` (how long the whole answer was), `truncated()`, `encoding()`
+and `text()` (the bytes as text, for a log). It can hold key material:
+`erase()` overwrites it, as its destructor does.

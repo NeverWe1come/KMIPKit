@@ -26,10 +26,10 @@ std::cout << res.unique_identifier.text << '\n';
 
 Every response also carries a `ResponseInfo info` field containing:
 
-- `raw_ttlv`, `raw_json`, `raw_xml` — raw response bytes when available, each a
+- `raw_ttlv`, `raw_json`, `raw_xml`: raw response bytes when available, each a
   `Secret` (they hold the same keys and data as the response).
-- `extensions` — any vendor extension items returned by the server.
-- `unread_attributes` — attributes preserved when `unreadable_attributes = UnreadableAttributes::Keep`.
+- `extensions`: any vendor extension items returned by the server.
+- `unread_attributes`: attributes preserved when `unreadable_attributes = UnreadableAttributes::Keep`.
 
 ## Identifiers (`Id`)
 
@@ -109,8 +109,22 @@ a Text String. Two items are equal (`==`) if their tag, type and value are.
 
 `child(tag)` looks directly inside a structure and `find(tag)` at any depth;
 `find`, `at(index)` and `children()` of an item that is not `const` give the
-items inside to change in place. `Item::decode` reads TTLV of any size, and JSON
-or XML up to 16 MiB.
+items inside to change in place.
+
+An item can be written and read outside a connection, in any of the three
+encodings, and shown as text:
+
+```cpp
+const kmipkit::Item item =
+    kmipkit::Item::text(kmipkit::spec::Tag::Comment, "billing-prod");
+const std::vector<std::uint8_t> ttlv = item.encode(kmipkit::Encoding::Ttlv);
+const kmipkit::Item back = kmipkit::Item::decode(kmipkit::Encoding::Ttlv, ttlv);
+std::cout << back.describe() << '\n'; // for a log: key material is hidden
+```
+
+`Item::decode` reads TTLV of any size, and JSON or XML up to 16 MiB. Both take
+a [`Naming`](settings.md#naming) for the forms of JSON and XML that are not
+the standard's.
 
 An item that cannot be written throws `InvalidArgumentError`, and nothing is
 sent: an empty `Item` inside another, a tag that is not one, or a text that is
@@ -126,8 +140,9 @@ has no key in bytes (a wrapped key, a certificate).
 ### The names of the specification
 
 `tag_name`, `value_name`, `mask_describe`, `version_name` and `link_tag`
-(`kmipkit/version.hpp`) say how the specification calls a number, and
-`library_version()` which `kmipkit_c` is running.
+(`kmipkit/version.hpp`) say how the specification calls a number,
+`tag_in_version(tag, version)` whether a version of KMIP has a tag, and
+`library_version()` and `abi_version()` which `kmipkit_c` is running.
 
 ## More than the fields: a call
 

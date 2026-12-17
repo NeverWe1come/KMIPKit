@@ -40,7 +40,9 @@ req.key_wrapping_specification = kmipkit::Structures::key_wrapping_specification
     wrapping_key,
     kmipkit::CryptographicParameters{
         .block_cipher_mode = kmipkit::spec::BlockCipherMode::NISTKeyWrap,
-    });
+    },
+    std::nullopt,
+    client.version());
 
 auto res = client.export_object(req);
 ```
