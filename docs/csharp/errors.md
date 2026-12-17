@@ -226,7 +226,7 @@ humans and may change wording between releases: print them, do not parse them.
 ## What is not an exception
 
 - Failed signature or MAC verification (`ValidityIndicator == ValidityIndicator.Invalid`).
-- *Locate* matching zero objects (`UniqueIdentifiers` is `null` or empty).
+- *Locate* matching zero objects (`UniqueIdentifiers` is empty).
 - Individual failing items in a batch (`Batch.Send()` succeeds; `BatchResults.Get(receipt)` throws).
 - Exceptions thrown inside a trace callback (caught and ignored so requests proceed).
 
