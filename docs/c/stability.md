@@ -84,6 +84,11 @@ ABI number: within one ABI,
 
 ## How the interface grows without breaking
 
+**Functions are added, not changed.** A new function is a MINOR release
+of the same ABI, as `kmip_openssl_version()` in 1.1.0: a program that calls
+it needs that release or a newer one, and the bindings look such functions
+up or treat them as optional, so that they still load an older library.
+
 **Structures start with their size.** Every request, `kmip_options`,
 `kmip_listener_options`, `kmip_call`, `kmip_naming`, `kmip_settings`,
 `kmip_retry`, `kmip_vendor` (each element of a list of them too),

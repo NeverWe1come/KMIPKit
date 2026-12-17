@@ -32,8 +32,15 @@ The module has releases from 1.0.0 on, and brings the core's; its version is
 `ModuleVersion`. `go get` fetches Go code only. The two C libraries come as
 archives, one per platform: `kmipkit_c` from the release `c-vX.Y.Z`
 ([installation](install.md)) and `kmipkit_agility_c` from the release
-`c-agility-vX.Y.Z`. cgo finds both with pkg-config, wherever they are
-unpacked:
+`c-agility-vX.Y.Z`. From 1.1.0 on the core's module fetches both, checked
+against their releases' `SHA256SUMS`, and prints what to set
+([the command kmipkit-library](install.md#with-the-command-kmipkit-library)):
+
+```sh
+eval "$(go run github.com/garaguv/KMIPKit/bindings/go/cmd/kmipkit-library@v1.1.0 -agility)"
+```
+
+By hand, cgo finds both with pkg-config, wherever they are unpacked:
 
 ```sh
 export PKG_CONFIG_PATH=<the agility archive>/lib/pkgconfig:<the core's>/lib/pkgconfig

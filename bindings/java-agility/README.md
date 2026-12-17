@@ -11,8 +11,9 @@ It is a package of its own, next to the core's jar
 ([`bindings/java`](../java/README.md)), which a program that does not use
 crypto-agility does not need. It runs on the C library of crypto-agility,
 `kmipkit_agility_c` ([`crates/kmipkit-agility-ffi`](../../crates/kmipkit-agility-ffi/README.md)),
-as the core's jar runs on `kmipkit_c`. Both come as archives, one per
-platform, of the releases `c-vX.Y.Z` and `c-agility-vX.Y.Z`; the jar is on
+as the core's jar runs on `kmipkit_c`. From 1.1.0 on each jar carries its
+library for the five platforms of a release (up to 1.0.0 both came as
+archives of the releases `c-vX.Y.Z` and `c-agility-vX.Y.Z`); the jar is on
 Maven Central ([how to use it](../../docs/java/agility.md#installing)).
 
 From a clone of the repository:

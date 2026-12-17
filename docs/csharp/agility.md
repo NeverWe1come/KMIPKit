@@ -30,9 +30,14 @@ The package is on NuGet from 1.0.0 on, and brings `KmipKit`:
 dotnet add package KmipKit.Agility
 ```
 
-Neither holds a native library. Both come as archives, one per platform:
-`kmipkit_c` from the release `c-vX.Y.Z` ([installation](install.md)) and
-`kmipkit_agility_c` from the release `c-agility-vX.Y.Z`.
+From 1.1.0 on, each package carries its C library, `kmipkit_c` and
+`kmipkit_agility_c`, for every platform of a release: nothing else to
+install. The library of crypto-agility is taken with the OpenSSL the core's
+took ([the library inside the package](install.md#the-library-inside-the-package)).
+Up to 1.0.0 neither held one: they came as archives, one per platform,
+`kmipkit_c` from the release `c-vX.Y.Z` and `kmipkit_agility_c` from the
+release `c-agility-vX.Y.Z`, named by the two variables below (as they still
+can be, to use libraries of their own).
 
 ## Building and running
 

@@ -40,6 +40,11 @@ For [the probe](probe.md), branch on `ProbeExit`, `ProbeOutcome`,
 `ProbeRemains`, `ProbeVerdict`, and setting/value names; human-readable report
 prose may change between versions.
 
+Of the library inside the package (from 1.1.0 on), what is stable is how to
+choose it: `KMIPKIT_OPENSSL`, and that a library named or installed comes
+first ([install](install.md#the-library-inside-the-package)); its file names
+(`kmipkit_c-system`, `kmipkit_c-bundled`) are not.
+
 ## How the interface grows without breaking
 
 | Addition | Impact on existing C# code |
@@ -82,8 +87,9 @@ to the next:
 
 ## Known gaps
 
-- No prebuilt native library is bundled inside the `KmipKit` NuGet package
-  (ship `kmipkit_c` from the C release archive or build from source).
+- Up to 1.0.0 no native library is inside the `KmipKit` NuGet package (ship
+  `kmipkit_c` from the C release archive or build from source); from 1.1.0
+  on it is, for the five platforms of a release.
 - No prebuilt C release archives for Alpine/musl, 32-bit systems, or Windows
   ARM64 ([building from source](install.md#building-from-source)).
 - No hosted HTML API docs website (XML docs `KmipKit.xml` are bundled in the

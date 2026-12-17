@@ -88,15 +88,18 @@ compiler is needed, as for any cgo package: without one Go turns cgo off,
 and the build stops with `kmipkit needs cgo: set CGO_ENABLED=1 and install
 a C compiler`.
 
-On Linux x86-64, with the archive of the C release:
+From 1.1.0 on the command `kmipkit-library` fetches that archive for your
+platform, checks it against the release's `SHA256SUMS`, unpacks it in your
+cache and prints what to set (it needs neither cgo nor the library):
 
 ```bash
-curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v1.0.0/kmipkit_c-1.0.0-linux-x86_64.tar.gz
-tar -xzf kmipkit_c-1.0.0-linux-x86_64.tar.gz
-export PKG_CONFIG_PATH=$PWD/kmipkit_c-1.0.0-linux-x86_64/lib/pkgconfig
-export CGO_LDFLAGS="-Wl,-rpath,$PWD/kmipkit_c-1.0.0-linux-x86_64/lib"   # the program finds the library there
-go get github.com/garaguv/KMIPKit/bindings/go@v1.0.0
+go get github.com/garaguv/KMIPKit/bindings/go@v1.1.0
+eval "$(go run github.com/garaguv/KMIPKit/bindings/go/cmd/kmipkit-library@v1.1.0)"
+go run .
 ```
+
+The archive can also be taken by hand
+([installing](../../docs/go/install.md#installing)).
 
 This is the path from 1.0.0 on. Version 0.4.0 and the older ones have
 `github.com/NeverWe1come/KMIPKit/bindings/go`

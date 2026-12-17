@@ -12,11 +12,26 @@ release moves those lines under a heading with its version and date, and
 bumps the version in `pom.xml`; the tag `java-vX.Y.Z` and the GitHub release are
 then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
-The jar does not carry the native library: it loads a `kmipkit_c` of the
-binary interface it was generated for (`Abi.ABI_VERSION`). A fix of the
-native library alone is a release of the C library, not of the jar.
+Up to 1.0.0 the jar does not carry the native library: it loads a
+`kmipkit_c` of the binary interface it was generated for
+(`Abi.ABI_VERSION`). From 1.1.0 on it carries one too, and a fix of the
+library inside (of OpenSSL in it, say) is also a release of the jar.
 
 ## [Unreleased]
+
+### Added
+
+- The jar carries the C library for linux-x86_64, linux-aarch64,
+  macos-arm64, macos-x86_64 and windows-x86_64, with OpenSSL's licence: a
+  program runs with the jar alone. It is looked for last, after a library
+  named or installed on the system, and also when that one is of another
+  ABI. On Linux the one linked to the system's OpenSSL 3 is tried first,
+  and the one with OpenSSL inside when it does not load;
+  `KMIPKIT_OPENSSL=system|bundled` or `-Dkmipkit.openssl` forces one. It is
+  copied to a new private directory (`-Dkmipkit.library.extractDir` to
+  change where) and removed once loaded.
+- `Kmip.openSslVersion()`: the OpenSSL the library runs with. With a library
+  older than 1.1.0 it throws `UnsupportedOperationException`.
 
 ## [1.0.0] - 2026-12-17
 

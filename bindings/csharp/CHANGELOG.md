@@ -15,6 +15,24 @@ the binary interface it was generated for (`Abi.AbiVersion`).
 
 ## [Unreleased]
 
+### Added
+
+- The package carries the C library for linux-x64, linux-arm64, osx-arm64,
+  osx-x64 and win-x64 (`runtimes/<rid>/native/`), with OpenSSL's licence: a
+  program runs with the package alone. It is looked for last, after a
+  library named, next to the program or installed on the system, and also
+  when that one is of another ABI. On Linux the one linked to the system's
+  OpenSSL 3 is tried first, and the one with OpenSSL inside when it does
+  not load; `KMIPKIT_OPENSSL=system|bundled` forces one.
+- `Kmip.OpenSslVersion`: the OpenSSL the library runs with. With a library
+  older than 1.1.0 it throws `NotSupportedException`.
+
+### Changed
+
+- A library found next to the program, or by the system's loader, that is of
+  another ABI no longer stops the loading: the package's own is used
+  instead. One named by `KMIPKIT_LIBRARY` or `Kmip.LoadLibrary` still does.
+
 ## [1.0.0] - 2026-12-17
 
 The first release of KMIPKit for C#, with everything the other languages have.

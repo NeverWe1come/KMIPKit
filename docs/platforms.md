@@ -53,7 +53,8 @@ the system:
 | Language | Linux | macOS | Windows |
 |---|---|---|---|
 | Python, wheel from PyPI | Inside | Inside | Inside |
-| Java, C#, C++, Go, C, with a release archive of the C library | Installed: OpenSSL 3 (every supported distribution has it) | Inside | Inside |
+| Java and C#, the package from Maven Central or NuGet, from 1.1.0 on | The system's OpenSSL 3 if installed, else inside (the package has both libraries) | Inside | Inside |
+| Java, C#, C++, Go, C, with a release archive of the C library (as the command `kmipkit-library` of Go and the option `KMIPKIT_CPP_FETCH_C` of C++ fetch) | Installed: OpenSSL 3 (every supported distribution has it) | Inside | Inside |
 | Rust (the crate, compiled into the program) | Installed, with its headers, to build | Installed, with its headers, to build | Installed, with its headers, to build |
 | Any language, the library built from source | Installed, unless built with `vendored-openssl` | The same | The same |
 
@@ -67,7 +68,13 @@ Why:
   can link to (each has TLS of its own), and a library that needed one
   installed by hand would not load on a machine without it. The cost: a
   fix of OpenSSL needs a new release of the C library, of the Python
-  package and of the probe, and there is no FIPS provider.
+  package, of the probe, and (from 1.1.0 on) of the jars and the NuGet
+  packages, and there is no FIPS provider.
+- **Java and C#, from 1.1.0 on: both on Linux.** The package carries the
+  library linked to the system's OpenSSL, tried first, and one with OpenSSL
+  inside, for a system without OpenSSL 3 (a minimal container image).
+  `KMIPKIT_OPENSSL=system|bundled` forces one
+  ([configuration](configuration.md#the-library-inside-the-packages)).
 - **Python: always inside.** A wheel must carry what it needs (the
   `manylinux` rules do not let it link the system's `libssl`), as every
   wheel that uses OpenSSL does.
@@ -83,8 +90,8 @@ released, is in [releases](releases.md#openssl-in-the-prebuilt-libraries).
 
 ## Prebuilt libraries of a release
 
-The release workflow builds the C library, and the Python wheels that
-carry it, for Linux x86-64 and arm64 (glibc 2.34 or newer, OpenSSL 3: RHEL
+The release workflow builds the C library, and the Python wheels, the
+jars and the NuGet packages (from 1.1.0 on) that carry it, for Linux x86-64 and arm64 (glibc 2.34 or newer, OpenSSL 3: RHEL
 9, Debian 12, Ubuntu 22.04 and newer), macOS arm64 and x86-64 (11 or
 newer) and Windows x86-64. [releases.md](releases.md#what-a-release-contains)
 has the table and which OpenSSL each uses. Every release publishes them
@@ -93,7 +100,9 @@ has the table and which OpenSSL each uses. Every release publishes them
 [`c-v1.0.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v1.0.0),
 and the wheels on [PyPI](https://pypi.org/project/kmipkit/). The program
 [`kmipkit-probe`](probe.md) has archives for the same five platforms on
-its own releases.
+its own releases. A program finds out which OpenSSL it runs with by
+asking the library (`kmip_openssl_version()` and its counterpart in each
+language, from 1.1.0 on).
 
 ## Where it is tested
 

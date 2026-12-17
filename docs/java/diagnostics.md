@@ -329,3 +329,6 @@ System.out.println(Kmip.valueName(Tag.STATE, State.PRE_ACTIVE));  // "Pre-Active
 or a bug report: it says which native library the JVM loaded, and
 `Kmip.abiVersion()` its binary interface (`1`)
 ([troubleshooting](troubleshooting.md#what-to-send-in-a-report)).
+`Kmip.openSslVersion()` (from 1.1.0 on) says which OpenSSL that library
+runs with, the system's or its own, to know whether an advisory of OpenSSL
+concerns the program ([OpenSSL](../releases.md#openssl-in-the-prebuilt-libraries)).

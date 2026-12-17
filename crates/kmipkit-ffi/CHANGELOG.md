@@ -19,6 +19,12 @@ says so, and the heading of the release gives the new number.
 
 ## [Unreleased]
 
+### Added
+
+- `kmip_openssl_version()`: the OpenSSL the library runs with (the system's
+  or the one built in), read at run time, to know whether an advisory of
+  OpenSSL concerns a program. An addition: the ABI stays 1.
+
 ## [1.0.0] - 2026-12-17
 
 The first stable release: from here on a change that breaks a program is a

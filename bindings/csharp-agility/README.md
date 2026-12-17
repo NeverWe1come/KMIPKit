@@ -13,8 +13,10 @@ which a program that does not use crypto-agility does not need. It runs on
 the C library of crypto-agility, `kmipkit_agility_c`
 ([`crates/kmipkit-agility-ffi`](https://github.com/garaguv/KMIPKit/blob/main/crates/kmipkit-agility-ffi/README.md)),
 as `KmipKit` runs on `kmipkit_c`; the environment variable
-`KMIPKIT_AGILITY_LIBRARY` names its file. Both come as archives, one per
-platform, of the releases `c-vX.Y.Z` and `c-agility-vX.Y.Z`.
+`KMIPKIT_AGILITY_LIBRARY` names its file. From 1.1.0 on each package
+carries its library for the five platforms of a release; up to 1.0.0 both
+came as archives, one per platform, of the releases `c-vX.Y.Z` and
+`c-agility-vX.Y.Z`.
 
 ```sh
 dotnet add package KmipKit.Agility

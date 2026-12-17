@@ -14,7 +14,7 @@ below, a version this page names or its count of the packages of
 | How many crates does the Rust library bring? | 20 on Linux: 5 chosen, 15 that those bring. 15 end in your program; 5 only run in the compiler. With the asynchronous client, 6 more; with profile files, 5 more. |
 | And the native library every other language loads? | Those 26, and the 5 of [profile files](#with-profile-files): 31, and nothing else. |
 | What does each binding add? | Nothing beyond its language's standard library. |
-| What native code? | Built from source, and in the Linux archives of a release: the system's OpenSSL (`libssl`, `libcrypto`), linked dynamically. The macOS and Windows archives of a release and the Python wheels carry OpenSSL built in ([why](../releases.md#openssl-in-the-prebuilt-libraries)). |
+| What native code? | Built from source, and in the Linux archives of a release: the system's OpenSSL (`libssl`, `libcrypto`), linked dynamically. The macOS and Windows archives of a release and the Python wheels carry OpenSSL built in; from 1.1.0 on the jars and NuGet packages carry both kinds on Linux and the second elsewhere ([why](../releases.md#openssl-in-the-prebuilt-libraries)). |
 | Where do dependencies come from? | crates.io only. A git or other registry source fails the build of the policy. |
 | Are versions pinned? | `Cargo.lock` is committed and CI builds with `--locked`. The Python package's build backend and test tools are pinned with their SHA-256, and the release workflow builds with a Rust of a fixed version ([below](#the-policy-and-who-enforces-it)). |
 | Who watches for vulnerabilities in them? | `cargo-deny`, on every change and every day, against the RustSec advisory database. Dependabot proposes updates every week ([below](#automated-updates)). |
@@ -221,14 +221,21 @@ time. Built from source
 ([below](#building-from-source-and-checking-what-you-built)), it links
 the system's OpenSSL. The C archives of a release for macOS and Windows,
 and every Python wheel, carry OpenSSL built into it instead
-([releases](../releases.md#openssl-in-the-prebuilt-libraries)).
+([releases](../releases.md#openssl-in-the-prebuilt-libraries)). From 1.1.0
+on the jars and the NuGet packages carry `kmipkit_c` (and crypto-agility's
+`kmipkit_agility_c`) themselves, built by the same jobs from the same
+commit: on Linux both, the one linked to the system's OpenSSL tried first;
+on macOS and Windows the one with OpenSSL inside. Their releases have the
+SBOMs of both builds. Go and C++ fetch the archive of a C release, checked
+against its `SHA256SUMS`, by a command and an option of CMake that are off
+until used.
 
 ## Native code
 
 | | |
 |---|---|
 | OpenSSL, built from source and in the Linux archives of a release | Linked dynamically: `ldd target/debug/libkmipkit_c.so` shows `libssl.so.3` and `libcrypto.so.3` of the system. Its patches are your system's, not KMIPKit's to ship. |
-| OpenSSL, in the macOS and Windows archives of a release and in every Python wheel | Built into the library: the feature `vendored-openssl` of `kmipkit-ffi` turns on the `vendored` option of the `openssl` crate, which compiles the OpenSSL of `openssl-src` (3.6.3 in `Cargo.lock`). Its patches are KMIPKit's to ship, as a new release ([what is supported](../releases.md#what-is-supported)); the SBOM of those files is the `-vendored-openssl` one. |
+| OpenSSL, in the macOS and Windows archives of a release, in every Python wheel, and (from 1.1.0 on) in the jars and NuGet packages where the system has none | Built into the library: the feature `vendored-openssl` of `kmipkit-ffi` turns on the `vendored` option of the `openssl` crate, which compiles the OpenSSL of `openssl-src` (3.6.3 in `Cargo.lock`). Its patches are KMIPKit's to ship, as a new release ([what is supported](../releases.md#what-is-supported)); the SBOM of those files is the `-vendored-openssl` one. Its licence text, `LICENSE-OpenSSL.txt`, is in each package that carries it. Which one a program runs with: `kmip_openssl_version()` and its counterparts. |
 | C in this repository | No C is compiled into the library. The C here is examples, tests and the verification program; the Go binding has some C glue that cgo compiles (`bindings/go/shim.c`), and the C++ binding is a static library of C++ that a program compiles and links (`bindings/cpp`). |
 | The headers | `crates/kmipkit-ffi/include/*.h` are generated from the Rust source, and CI fails if they are not what it generates (`cargo xtask ffi --check`). |
 

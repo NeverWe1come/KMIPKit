@@ -18,6 +18,14 @@ of the package (docs/releases.md).
 
 ## [Unreleased]
 
+### Added
+
+- `kmipkit.openssl_version()`: the OpenSSL the library runs with. With a
+  library older than 1.1.0 it raises `NotImplementedError`; the package
+  still loads such a library.
+- The wheels carry OpenSSL's licence, `LICENSE-OpenSSL.txt`, next to the
+  library in `kmipkit/_lib/`.
+
 ## [1.0.0] - 2026-12-17
 
 The first stable release: from here on a change that breaks a program is a

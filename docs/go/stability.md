@@ -95,6 +95,11 @@ func advice(err error) string {
 }
 ```
 
+
+`OpenSSLVersion` (from 1.1.0 on) looks `kmip_openssl_version` up when it is
+called instead of linking it: the module still builds and runs with a
+`kmipkit_c` older than 1.1.0, and only that call returns an error (as with
+a library linked statically, where it cannot be looked up).
 ## Go itself
 
 | | |

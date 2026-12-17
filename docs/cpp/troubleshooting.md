@@ -9,7 +9,20 @@ each.
 
 Pass `-DKMIPKIT_C_INCLUDE_DIR=...` and `-DKMIPKIT_C_LIBRARY=...` explicitly to
 CMake, or run `cargo build -p kmipkit-ffi --release --locked` first when
-building inside the KMIPKit repository.
+building inside the KMIPKit repository. From 1.1.0 on,
+`-DKMIPKIT_CPP_FETCH_C=ON` downloads the release archive instead
+([install](install.md#fetching-the-c-library-with-cmake)).
+
+## Downloading the C library fails
+
+With `KMIPKIT_CPP_FETCH_C`, CMake stops at configure time and says why:
+`SHA256SUMS: ... (is there such a release?)` when GitHub cannot be reached
+or the release does not exist; `HASH mismatch` when the archive is not the
+one the release's `SHA256SUMS` lists (a proxy that rewrites downloads, or a
+damaged file: nothing is unpacked); `outside the archive's directory:
+refused` for an archive that is not one of a release. Behind a proxy,
+CMake reads `https_proxy`. Or download and check the archive yourself
+([from a release archive](install.md#from-a-release-archive)).
 
 ## Shared library not found at runtime
 

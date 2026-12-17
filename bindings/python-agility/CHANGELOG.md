@@ -10,6 +10,11 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
+### Added
+
+- The wheels carry OpenSSL's licence, `LICENSE-OpenSSL.txt`, next to the
+  library in `kmipkit_agility/_lib/`.
+
 ## [1.0.0] - 2026-12-17
 
 The first release of crypto-agility for Python: policies kept outside the

@@ -442,4 +442,8 @@ interface (`1`). The header has no version of its own; it has the ABI it
 describes, `KMIP_ABI_VERSION`. A program that compares the two at start
 finds a library it cannot use before its first call
 ([the ABI](../releases.md#the-abi-of-the-c-library),
-[stability](stability.md)).
+[stability](stability.md)). `kmip_openssl_version()` (from 1.1.0 on) is
+the OpenSSL it runs with, as OpenSSL names itself (`"OpenSSL 3.5.5 27 Jan
+2026"`): the system's or the one built in, to know whether an advisory of
+OpenSSL concerns the program
+([OpenSSL](../releases.md#openssl-in-the-prebuilt-libraries)).

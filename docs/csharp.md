@@ -27,7 +27,7 @@ static byte[] EncryptWithNewKey(ClientOptions options, byte[] data)
 | **On the wire** | TTLV, JSON or XML; straight over TLS (port 5696) or as HTTPS requests. TLS 1.2 and 1.3, by OpenSSL inside the native library, not by `SslStream` or `HttpClient`. |
 | **Shape** | A blocking `Client`, disposed with `using`. A `Pool` for threads. An `AsyncPool` whose methods return `Task<T>` and implements `IAsyncDisposable`. |
 | **How it is made** | The Rust library of this project behind its [C ABI](c-abi.md), called through source-generated `[LibraryImport("kmipkit_c")]` P/Invoke and `[UnmanagedCallersOnly]` callbacks. No C glue code, and NativeAOT compatible (`IsAotCompatible=true`). |
-| **Needs** | .NET 8 (LTS) or later. The native library `kmipkit_c`: the archive of a C release for the platform, or built from this repository (Rust 1.94, OpenSSL 3 with its headers, a C compiler: [platforms.md](platforms.md)). |
+| **Needs** | .NET 8 (LTS) or later. The native library `kmipkit_c`: inside the package from 1.1.0 on, for the five platforms of a release; otherwise the archive of a C release, or built from this repository (Rust 1.94, OpenSSL 3 with its headers, a C compiler: [platforms.md](platforms.md)). |
 | **Systems** | 64-bit only. The tests run on Linux x86-64, macOS arm64 and Windows x86-64, with .NET 8, on every change ([where it is tested](csharp/install.md#where-it-is-tested)). |
 | **Brings in** | Zero external NuGet runtime dependencies: only the .NET 8 BCL. One native library, which, built from source, links to the system's OpenSSL; the C release's archives for macOS and Windows have OpenSSL built in ([which OpenSSL](releases.md#openssl-in-the-prebuilt-libraries)). |
 | **Is not** | Pure managed C#. A `System.Security.Cryptography` provider or key store: it computes nothing itself, the server does. A KMIP server. |
@@ -49,29 +49,18 @@ Or in your `.csproj`:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="KmipKit" Version="1.0.0" />
+  <PackageReference Include="KmipKit" Version="1.1.0" />
 </ItemGroup>
 ```
 
-The NuGet package carries no native code. Obtain `kmipkit_c` from the archive
-`kmipkit_c-<version>-<platform>.tar.gz` (`.zip` on Windows) of a GitHub C
-release (`c-vX.Y.Z`), for `linux-x86_64`, `linux-aarch64`, `macos-arm64`,
-`macos-x86_64` or `windows-x86_64`. Point the application at that file via
-`KMIPKIT_LIBRARY`, `Kmip.LoadLibrary(path)`, or place it in
-`runtimes/<rid>/native/` next to the application. The archive is of the release
-the package's notes name, or a newer one of its ABI: with an older
-library, a request hook or TLS groups fail, and other new options are ignored. For `KmipKit`
-1.0.0 that is `c-v1.0.0`:
-
-```bash
-curl -LO https://github.com/garaguv/KMIPKit/releases/download/c-v1.0.0/kmipkit_c-1.0.0-linux-x86_64.tar.gz
-tar -xzf kmipkit_c-1.0.0-linux-x86_64.tar.gz
-export KMIPKIT_LIBRARY=$PWD/kmipkit_c-1.0.0-linux-x86_64/lib/libkmipkit_c.so
-dotnet run
-```
-
-The Linux library links to the system's OpenSSL 3; the macOS and Windows ones
-carry OpenSSL inside.
+From 1.1.0 on the package carries the native library `kmipkit_c` for
+`linux-x64`, `linux-arm64`, `osx-arm64`, `osx-x64` and `win-x64`, and
+`dotnet run` is all it takes. On Linux it uses the system's OpenSSL 3 if it
+is installed, and a library with OpenSSL inside if not; on macOS and
+Windows, its own. `Kmip.OpenSslVersion` says which. A library of your own
+(`KMIPKIT_LIBRARY`, `Kmip.LoadLibrary(path)`, or next to the program) comes
+first; up to 1.0.0 it was needed, as the package had none
+([finding the native library](csharp/install.md#finding-the-native-library)).
 
 **From source**, for another platform or a commit that is not released: with
 Rust, OpenSSL 3 with its headers, and the .NET 8 SDK installed,

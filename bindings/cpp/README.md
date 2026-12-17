@@ -15,7 +15,9 @@ has the sources, `kmipkit-cpp-1.0.0.tar.gz`, and
 [`c-v1.0.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v1.0.0)
 the library `kmipkit_c` for your platform. Build the first against the second
 with CMake
-([how](../../docs/cpp/install.md#from-a-release-archive)).
+([how](../../docs/cpp/install.md#from-a-release-archive)); from 1.1.0 on,
+`-DKMIPKIT_CPP_FETCH_C=ON` makes CMake download and check the second itself
+([how](../../docs/cpp/install.md#fetching-the-c-library-with-cmake)).
 
 ## Building from source
 

@@ -18,6 +18,18 @@ its shared library: the notes of each release say which release of
 
 ## [Unreleased]
 
+### Added
+
+- The command `kmipkit-library` (`go run
+  github.com/garaguv/KMIPKit/bindings/go/cmd/kmipkit-library@vX.Y.Z`):
+  downloads the archive of the C library's release for this platform,
+  checks it against the release's `SHA256SUMS`, unpacks it in the user's
+  cache and prints what to set; `-agility` for the library of
+  crypto-agility too. It needs neither cgo nor the C library.
+- `OpenSSLVersion()`: the OpenSSL the library runs with. It is looked up at
+  run time, so the module still builds and runs with a library older than
+  1.1.0, where it returns an error.
+
 ## [1.0.0] - 2026-12-17
 
 The first stable release: from here on a change that breaks a program is a

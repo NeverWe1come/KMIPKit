@@ -10,6 +10,13 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
+### Added
+
+- The CMake option `KMIPKIT_AGILITY_CPP_FETCH_C` (off by default): when
+  `kmipkit_agility_c` is not found, the archive of its release is
+  downloaded, checked against its `SHA256SUMS`, and used; it turns on the
+  core's `KMIPKIT_CPP_FETCH_C` too.
+
 ## [1.0.0] - 2026-12-17
 
 The first release of crypto-agility for C++: policies kept outside the program,

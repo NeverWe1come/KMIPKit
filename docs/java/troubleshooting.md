@@ -30,6 +30,7 @@ with `KMIPKIT_LOG=debug`, or `-Dkmipkit.log=debug`
 | `Could not find directory of OpenSSL installation` while building | [The build does not find OpenSSL](#the-build-does-not-find-openssl) |
 | `Detected JDK version ... is not in the allowed range [22,)`, `UnsupportedClassVersionError` | [The Java is too old](#the-java-is-too-old) |
 | `UnsatisfiedLinkError: cannot find the KMIPKit library`, `... which is not a file` | [UnsatisfiedLinkError: the library is not found](#unsatisfiedlinkerror-the-library-is-not-found) |
+| `the jar's own cannot be used either`, `KMIPKIT_OPENSSL is "..."`, `cannot copy /native/...` | [The library inside the jar cannot be used](#the-library-inside-the-jar-cannot-be-used) |
 | `UnsatisfiedLinkError: ... which cannot be loaded as a library` | [The library is found but cannot be loaded](#the-library-is-found-but-cannot-be-loaded) |
 | `UnsatisfiedLinkError: the KMIPKit library ... has ABI ...`, `... has no function kmip_abi_version` | [The library has another ABI](#the-library-has-another-abi) |
 | `IllegalArgumentException: Cannot open library` | [The library is found but cannot be loaded](#the-library-is-found-but-cannot-be-loaded) |
@@ -83,14 +84,17 @@ which Java runs the program; `JAVA_HOME` is the one Maven uses
 ## UnsatisfiedLinkError: the library is not found
 
 ```text
-Exception in thread "main" java.lang.UnsatisfiedLinkError: cannot find the KMIPKit library (libkmipkit_c.so): name its file with -Dkmipkit.library.path=<path> or the environment variable KMIPKIT_LIBRARY, or put it where the system finds libraries (docs/java.md)
-	at io.github.kmipkit.Library.lookup(Library.java:73)
+Exception in thread "main" java.lang.UnsatisfiedLinkError: cannot find the KMIPKit library (libkmipkit_c.so): name its file with -Dkmipkit.library.path=<path> or the environment variable KMIPKIT_LIBRARY, or put it where the system finds libraries (docs/java/install.md); the jar's own cannot be used either: /native/linux-x86_64/libkmipkit_c-system.so is not in the jar (one built without the libraries); /native/linux-x86_64/libkmipkit_c-bundled.so is not in the jar (one built without the libraries)
+	at io.github.kmipkit.Library.failure(Library.java:252)
 	...
 	Suppressed: java.lang.UnsatisfiedLinkError: no kmipkit_c in java.library.path: /usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib
 ```
 
-Nothing named the file, and neither the system's loader nor
-`java.library.path` has it. Name it:
+Nothing named the file, neither the system's loader nor
+`java.library.path` has it, and the jar has none: a jar built from source,
+or one of 1.0.0 or older (from 1.1.0 on the released jar carries it; with a
+jar that does and a platform it covers, see
+[the next section](#the-library-inside-the-jar-cannot-be-used)). Name it:
 
 ```bash
 java --enable-native-access=ALL-UNNAMED \
@@ -116,6 +120,25 @@ The library is looked for once per JVM. When it cannot be used, every use
 of the binding in that JVM, the first and every later one, throws an
 `UnsatisfiedLinkError` with the same message: which file, and why. What
 is pure Java (`ClientOptions`, the requests) is built without it.
+
+## The library inside the jar cannot be used
+
+From 1.1.0 on, after the places a library is named or installed, the jar's
+own is tried ([installing](install.md#the-library-inside-the-jar)). The
+message then ends with why each of its libraries could not be used:
+
+```text
+... the jar's own cannot be used either: the jar (OpenSSL system) names /tmp/kmipkit-native-1771.../libkmipkit_c-system.so, which cannot be loaded as a library: libssl.so.3: cannot open shared object file: No such file or directory (...)
+```
+
+| The reason | What to do |
+|---|---|
+| `libssl.so.3: cannot open shared object file`, with `KMIPKIT_OPENSSL=system` | The system has no OpenSSL 3: install it, or leave `KMIPKIT_OPENSSL` unset (the jar then uses the library with OpenSSL inside). |
+| `KMIPKIT_OPENSSL is "...": it must be system or bundled` | Correct the variable or `-Dkmipkit.openssl`. |
+| `KMIPKIT_OPENSSL=system: on macos-arm64 the jar carries the library with OpenSSL built in only` | macOS and Windows have no OpenSSL to link to: unset it, or name a library of your own with `KMIPKIT_LIBRARY`. |
+| `cannot copy /native/... out of the jar`, or `failed to map segment from shared object` | The temporary directory is not writable, or is mounted `noexec`: name another with `-Dkmipkit.library.extractDir=<directory>`. |
+| `the jar carries no kmipkit_c for ...` | A platform the jar does not cover (Linux on another processor, FreeBSD): build the library and name it ([building from source](install.md#building-from-source)). |
+| `GLIBC_2.34 not found` | A Linux older than RHEL 9, Debian 12, Ubuntu 22.04: build the library on it. |
 
 ## The library is found but cannot be loaded
 

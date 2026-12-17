@@ -242,6 +242,32 @@ started with a library of another ABI stops at once
 ([Go troubleshooting](go/troubleshooting.md#the-library-has-another-abi));
 the remedy is to build it against the library's headers.
 
+### The library inside the packages
+
+From 1.1.0 on the jars and the NuGet packages carry the C library (core
+and crypto-agility), and are the last place it is looked for: a file named
+(`KMIPKIT_LIBRARY`, `-Dkmipkit.library.path`, `Kmip.LoadLibrary`) or one the
+system finds comes first, and one found of another ABI gives way to the
+package's ([Java](java/install.md#the-library-inside-the-jar),
+[C#](csharp/install.md#the-library-inside-the-package)). Go and C++ fetch
+the release's archive instead, by a command or an option.
+
+| Setting | Default | What it decides | Change it when |
+|---|---|---|---|
+| `KMIPKIT_OPENSSL=system` or `bundled`; Java also `-Dkmipkit.openssl=`, which comes first | Linux: `system` if it loads, else `bundled`; macOS, Windows: `bundled` | Which of the package's libraries is used: the one linked to the system's OpenSSL 3 (`libssl.so.3`, Linux only) or the one with OpenSSL built in. Core and crypto-agility take the same. Another value is an error, and `system` on macOS or Windows too, which says to name a library of your own instead. | `bundled`: the system's OpenSSL is older than the package's and you want the newer one, or the same behaviour on every machine. `system`: to fail rather than run without the system's OpenSSL (its FIPS provider, its updates). |
+| Java: `-Dkmipkit.library.extractDir=<directory>` | `java.io.tmpdir` | Where the jar's library is copied before it is loaded (a new directory of a random name, owner-only, removed at the end; on Windows at a later start). | `/tmp` is mounted `noexec`, or is not writable. |
+| Go: `kmipkit-library -dir <directory>` | `kmipkit` under the user's cache directory | Where [the command](go/install.md#with-the-command-kmipkit-library) unpacks the release archive; `-version`, `-agility-version` another release of the same ABI. | A build machine with its own cache or a shared directory. |
+| C++: `-DKMIPKIT_CPP_FETCH_C=ON`, `-DKMIPKIT_AGILITY_CPP_FETCH_C=ON` | `OFF` | Whether CMake downloads the release archive of the C library when it does not find it ([C++ install](cpp/install.md#fetching-the-c-library-with-cmake)). | A build with no C library installed and network access to GitHub. |
+
+`KMIPKIT_LIBRARY` still decides over all of these, and is how a library
+built with a newer OpenSSL than the package's is used. Python leaves its
+loading as it was: its wheels carry the library with OpenSSL inside
+(the `manylinux` rules do not let them link the system's); to use the
+system's OpenSSL, point `KMIPKIT_LIBRARY` at a library that links it (a
+Linux archive of a C release, or one built from source; [Python
+install](python/install.md)). Every language says which OpenSSL is in use:
+`openssl_version()` and its like ([releases](releases.md#openssl-in-the-prebuilt-libraries)).
+
 ## Crypto-agility (a package of its own)
 
 The settings of [`kmipkit-agility`](agility.md), for a program that

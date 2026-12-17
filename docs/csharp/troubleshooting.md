@@ -14,6 +14,7 @@ with `KMIPKIT_LOG=debug` ([the library's logs](diagnostics.md#the-librarys-logs)
 |---|---|
 | `Could not find directory of OpenSSL installation` while building `kmipkit-ffi` | [The build does not find OpenSSL](#the-build-does-not-find-openssl) |
 | `DllNotFoundException: the KMIPKit C library (kmipkit_c) cannot be loaded` | [DllNotFoundException: the library is not found](#dllnotfoundexception-the-library-is-not-found) |
+| `KMIPKIT_OPENSSL is "..."`, `KMIPKIT_OPENSSL=system: on this system ...` | [KMIPKIT_OPENSSL is refused](#kmipkit_openssl-is-refused) |
 | `libkmipkit_c.so` exists but fails to load (`libssl.so.3`, `GLIBC_`, wrong arch, OpenSSL DLLs on Windows) | [The library is found but cannot be loaded](#the-library-is-found-but-cannot-be-loaded) |
 | `InvalidOperationException: ... KMIPKit C library has ABI version ..., but this C# binding was generated for ABI version ...` | [The library has another ABI](#the-library-has-another-abi) |
 | `NotSupportedException: the KMIPKit library was built without ...` | [Missing optional feature (`async` or `probe`)](#missing-optional-feature-async-or-probe) |
@@ -46,8 +47,14 @@ for Linux, macOS, and Windows setup (on Windows, set `OPENSSL_LIB_DIR` and
 System.DllNotFoundException: the KMIPKit C library (kmipkit_c) cannot be loaded; build it with `cargo build -p kmipkit-ffi` and set KMIPKIT_LIBRARY or call Kmip.LoadLibrary(path). Tried: ...
 ```
 
-`KmipKit` carries no native binary inside its NuGet package. Provide `kmipkit_c`
-using any of the supported locations
+From 1.1.0 on the package carries `kmipkit_c` for `linux-x64`,
+`linux-arm64`, `osx-arm64`, `osx-x64` and `win-x64`, and the list `Tried:`
+ends with why each of its libraries could not be used: a package built
+from source has none (`not in the program's directory`), and on Linux
+`libssl.so.3: cannot open shared object file` with `KMIPKIT_OPENSSL=system`
+means the system has no OpenSSL 3 (unset the variable to use the library
+with OpenSSL inside). Up to 1.0.0, and for a platform the package does not
+cover, provide `kmipkit_c` using any of the supported locations
 ([finding the native library](install.md#finding-the-native-library)):
 
 1. Call `Kmip.LoadLibrary("/path/to/libkmipkit_c.so")` before any KMIP call.
@@ -58,6 +65,17 @@ using any of the supported locations
    `win-x64`).
 4. Install it on the system loader path (`LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`,
    or `PATH` on Windows).
+
+## KMIPKIT_OPENSSL is refused
+
+```text
+System.InvalidOperationException: the environment variable KMIPKIT_OPENSSL is "vendored": it must be system or bundled (docs/configuration.md)
+```
+
+It takes `system` or `bundled` only, and `system` only on Linux: macOS and
+Windows have no OpenSSL to link to, so the package carries only the library
+with OpenSSL built in. Unset it, or name a library of your own with
+`KMIPKIT_LIBRARY` ([the library inside the package](install.md#the-library-inside-the-package)).
 
 ## The library is found but cannot be loaded
 
