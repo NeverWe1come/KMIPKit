@@ -1002,7 +1002,10 @@ pub fn problems(root: &Path) -> Vec<String> {
                 .iter()
                 .filter(|(name, ..)| *name == package.name)
                 .map(|(_, file, artifact)| {
-                    (file, read(root, file).map(|text| pom_version(&text, artifact)))
+                    (
+                        file,
+                        read(root, file).map(|text| pom_version(&text, artifact)),
+                    )
                 }),
         );
         for (file, also) in stated {
