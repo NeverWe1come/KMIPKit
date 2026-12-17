@@ -71,6 +71,7 @@ mod cpp;
 mod csharp;
 mod csv;
 mod doc_examples;
+mod editors;
 mod docx;
 mod extract;
 mod ffi;

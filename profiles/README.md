@@ -59,5 +59,5 @@ adding one is measuring it (with [`kmipkit-probe`](../docs/probe.md), and
 and adding it here, with an `until` on the rows it no longer needs.
 
 The generator also writes the JSON Schema of the format,
-[`docs/profiles/profile.schema.json`](../docs/profiles/profile.schema.json),
+[`docs/schemas/kmip-profile.schema.json`](../docs/schemas/kmip-profile.schema.json),
 for editors.

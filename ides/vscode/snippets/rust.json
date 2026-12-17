@@ -1,0 +1,84 @@
+{
+  "KMIPKit: connect to a KMIP server over TLS": {
+    "prefix": "kmip-connect",
+    "description": "KMIPKit: connect to a KMIP server over TLS",
+    "body": [
+      "let mut tls = TlsConfig::new();",
+      "tls = tls.ca_file(${1:ca});",
+      "tls = tls.identity_files(${2:certificate}, ${3:key});",
+      "let mut builder = Client::builder(${4:host}).port(${5:port}).tls(tls);",
+      "let mut client = builder.connect()?;",
+      "$0"
+    ]
+  },
+  "KMIPKit: create a 256-bit AES key": {
+    "prefix": "kmip-create-key",
+    "description": "KMIPKit: create a 256-bit AES key",
+    "body": [
+      "let created = client",
+      "    .create_aes_key(256)",
+      "    .usage(CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT)",
+      "    .send()?;",
+      "let id = created.unique_identifier;",
+      "$0"
+    ]
+  },
+  "KMIPKit: encrypt and decrypt with AES-GCM on the server": {
+    "prefix": "kmip-encrypt",
+    "description": "KMIPKit: encrypt and decrypt with AES-GCM on the server",
+    "body": [
+      "let gcm = || CryptographicParameters {",
+      "    cryptographic_algorithm: Some(CryptographicAlgorithm::Aes.into()),",
+      "    block_cipher_mode: Some(BlockCipherMode::Gcm.into()),",
+      "    ..CryptographicParameters::default()",
+      "};",
+      "let encrypted = client",
+      "    .encrypt(${1:key}, &${2:plaintext}[..])",
+      "    .parameters(gcm())",
+      "    .additional_data(&${3:context}[..])",
+      "    .send()?;",
+      "let ciphertext = encrypted.data.expect(\"the server returns the ciphertext\");",
+      "let iv = encrypted.iv_counter_nonce.expect(\"the server chose an IV\");",
+      "let tag = encrypted",
+      "    .authenticated_encryption_tag",
+      "    .expect(\"GCM gives an authentication tag\");",
+      "let decrypted = client",
+      "    .decrypt(${1:key}, ciphertext.to_vec())",
+      "    .parameters(gcm())",
+      "    .iv(iv.clone())",
+      "    .tag(tag.clone())",
+      "    .additional_data(&${3:context}[..])",
+      "    .send()?;",
+      "$0"
+    ]
+  },
+  "KMIPKit: envelope encryption, seal and open": {
+    "prefix": "kmip-envelope",
+    "description": "KMIPKit: envelope encryption, seal and open",
+    "body": [
+      "let envelope = Envelope::new(${1:key});",
+      "let sealed = envelope.seal(client, ${2:data}, ${3:context})?;",
+      "let opened = envelope.open(client, &sealed, ${3:context})?;",
+      "$0"
+    ]
+  },
+  "KMIPKit: a client whose requests follow a crypto-agility policy": {
+    "prefix": "kmip-guard",
+    "description": "KMIPKit: a client whose requests follow a crypto-agility policy",
+    "body": [
+      "let policy = match Policy::from_file(${1:POLICY}) {",
+      "    Ok(policy) => policy,",
+      "    Err(error) => {",
+      "        eprintln!(\"error: {error}\");",
+      "        return ExitCode::FAILURE;",
+      "    }",
+      "};",
+      "let guard = Guard::new(policy, Mode::Enforce);",
+      "let mut client = Client::builder(${2:host})",
+      "    .request_hook(guard.hook())",
+      "    .connect()?;",
+      "let key = guard.create_key(client, \"${3:payments-dek}\", &${4:name})?;",
+      "$0"
+    ]
+  }
+}

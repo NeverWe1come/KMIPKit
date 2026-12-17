@@ -1,0 +1,72 @@
+{
+  "KMIPKit: connect to a KMIP server over TLS": {
+    "prefix": "kmip-connect",
+    "description": "KMIPKit: connect to a KMIP server over TLS",
+    "body": [
+      "ClientOptions options = new ClientOptions().host(${1:host}).port(${2:port});",
+      "options.caFile(Path.of(${3:ca}));",
+      "options.certificateFile(Path.of(${4:certificate})).keyFile(Path.of(${5:key}));",
+      "try (Client client = Client.connect(options)) {",
+      "    $0",
+      "}"
+    ]
+  },
+  "KMIPKit: create a 256-bit AES key": {
+    "prefix": "kmip-create-key",
+    "description": "KMIPKit: create a 256-bit AES key",
+    "body": [
+      "Id id = client.createAesKey(256)",
+      "    .usage(CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT)",
+      "    .send()",
+      "    .uniqueIdentifier();",
+      "$0"
+    ]
+  },
+  "KMIPKit: encrypt and decrypt with AES-GCM on the server": {
+    "prefix": "kmip-encrypt",
+    "description": "KMIPKit: encrypt and decrypt with AES-GCM on the server",
+    "body": [
+      "Item parameters = new CryptographicParameters()",
+      "    .blockCipherMode(BlockCipherMode.GCM)",
+      "    .cryptographicAlgorithm(CryptographicAlgorithm.AES)",
+      "    .item();",
+      "EncryptResponse encrypted = client.encrypt(${1:key}, ${2:plaintext})",
+      "    .parameters(parameters)",
+      "    .additionalData(${3:context})",
+      "    .send();",
+      "byte[] ciphertext = encrypted.data();",
+      "byte[] iv = encrypted.ivCounterNonce();",
+      "byte[] tag = encrypted.authenticatedEncryptionTag();",
+      "DecryptCall<DecryptResponse> decrypt = client.decrypt(${1:key}, ciphertext)",
+      "    .parameters(parameters)",
+      "    .iv(iv)",
+      "    .tag(tag)",
+      "    .additionalData(${3:context});",
+      "DecryptResponse decrypted = decrypt.send();",
+      "$0"
+    ]
+  },
+  "KMIPKit: envelope encryption, seal and open": {
+    "prefix": "kmip-envelope",
+    "description": "KMIPKit: envelope encryption, seal and open",
+    "body": [
+      "try (Envelope envelope = new Envelope(${1:key})) {",
+      "    byte[] sealed = envelope.seal(client, ${2:iban}, ${3:context});",
+      "    byte[] opened = envelope.open(client, sealed, ${3:context});",
+      "    $0",
+      "}"
+    ]
+  },
+  "KMIPKit: a client whose requests follow a crypto-agility policy": {
+    "prefix": "kmip-guard",
+    "description": "KMIPKit: a client whose requests follow a crypto-agility policy",
+    "body": [
+      "try (Policy policy = Policy.fromFile(${1:path});",
+      "     Guard guard = Guard.of(policy, Mode.ENFORCE);",
+      "     Client client = Client.connect(${2:Common.options()}.requestHook(guard.hook()))) {",
+      "    Created key = guard.createKey(client, \"${3:payments-dek}\", ${4:Common.uniqueName(\"dek\")});",
+      "    $0",
+      "}"
+    ]
+  }
+}

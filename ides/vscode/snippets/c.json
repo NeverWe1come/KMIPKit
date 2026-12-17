@@ -1,0 +1,101 @@
+{
+  "KMIPKit: connect to a KMIP server over TLS": {
+    "prefix": "kmip-connect",
+    "description": "KMIPKit: connect to a KMIP server over TLS",
+    "body": [
+      "kmip_options options = KMIP_OPTIONS_INIT;",
+      "options.host = ${1:host};",
+      "options.ca_file = ${2:ca};",
+      "options.certificate_file = ${3:certificate};",
+      "options.key_file = ${4:key};",
+      "kmip_client *client = NULL;",
+      "kmip_error *error = NULL;",
+      "kmip_status status = kmip_connect(&options, &client, &error);",
+      "$0"
+    ]
+  },
+  "KMIPKit: create a 256-bit AES key": {
+    "prefix": "kmip-create-key",
+    "description": "KMIPKit: create a 256-bit AES key",
+    "body": [
+      "kmip_attributes *attributes = kmip_attributes_new();",
+      "kmip_create_request create = KMIP_CREATE_REQUEST_INIT;",
+      "kmip_status status = kmip_create_request_set_aes_key(&create, attributes, 256, error);",
+      "kmip_attributes_add_usage(attributes, KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |",
+      "                                          KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);",
+      "kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;",
+      "if (status == KMIP_STATUS_OK) {",
+      "    status = kmip_create(client, &create, &created, error);",
+      "}",
+      "kmip_attributes_free(attributes);",
+      "$0"
+    ]
+  },
+  "KMIPKit: encrypt and decrypt with AES-GCM on the server": {
+    "prefix": "kmip-encrypt",
+    "description": "KMIPKit: encrypt and decrypt with AES-GCM on the server",
+    "body": [
+      "kmip_cryptographic_parameters fields = KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT;",
+      "fields.block_cipher_mode = KMIP_BLOCK_CIPHER_MODE_GCM;",
+      "fields.cryptographic_algorithm = KMIP_CRYPTOGRAPHIC_ALGORITHM_AES;",
+      "kmip_item *parameters = kmip_item_cryptographic_parameters(&fields);",
+      "kmip_encrypt_response encrypted = KMIP_ENCRYPT_RESPONSE_INIT;",
+      "kmip_decrypt_response decrypted = KMIP_DECRYPT_RESPONSE_INIT;",
+      "kmip_encrypt_request encrypt = KMIP_ENCRYPT_REQUEST_INIT;",
+      "encrypt.unique_identifier.text = ${1:key};",
+      "encrypt.cryptographic_parameters = parameters;",
+      "encrypt.data.data = (const uint8_t *)${2:plaintext};",
+      "encrypt.data.len = ${3:plaintext_len};",
+      "kmip_status status = kmip_encrypt(client, &encrypt, &encrypted, error);",
+      "kmip_decrypt_request decrypt = KMIP_DECRYPT_REQUEST_INIT;",
+      "decrypt.unique_identifier.text = ${1:key};",
+      "decrypt.cryptographic_parameters = parameters;",
+      "decrypt.data.data = encrypted.data.data;",
+      "decrypt.data.len = encrypted.data.len;",
+      "decrypt.iv_counter_nonce = encrypted.iv_counter_nonce;",
+      "decrypt.authenticated_encryption_tag = encrypted.authenticated_encryption_tag;",
+      "status = kmip_decrypt(client, &decrypt, &decrypted, error);",
+      "kmip_response_free(&decrypted);",
+      "kmip_response_free(&encrypted);",
+      "kmip_item_free(parameters);",
+      "$0"
+    ]
+  },
+  "KMIPKit: envelope encryption, seal and open": {
+    "prefix": "kmip-envelope",
+    "description": "KMIPKit: envelope encryption, seal and open",
+    "body": [
+      "kmip_envelope *envelope = NULL;",
+      "kmip_buffer sealed = KMIP_BUFFER_INIT;",
+      "kmip_buffer opened = KMIP_BUFFER_INIT;",
+      "kmip_status status = kmip_envelope_new(${1:key}, &envelope, error);",
+      "status = kmip_envelope_seal(envelope, client, (const uint8_t *)${2:iban}, sizeof ${2:iban} - 1,",
+      "                            (const uint8_t *)${3:context}, sizeof ${3:context} - 1, &sealed, error);",
+      "status = kmip_envelope_open(envelope, client, sealed.data, sealed.len,",
+      "                            (const uint8_t *)${3:context}, sizeof ${3:context} - 1, &opened, error);",
+      "kmip_buffer_free(&opened);",
+      "kmip_buffer_free(&sealed);",
+      "kmip_envelope_free(envelope);",
+      "$0"
+    ]
+  },
+  "KMIPKit: a client whose requests follow a crypto-agility policy": {
+    "prefix": "kmip-guard",
+    "description": "KMIPKit: a client whose requests follow a crypto-agility policy",
+    "body": [
+      "kmip_agility_policy *policy = NULL;",
+      "kmip_agility_error *problem = NULL;",
+      "if (kmip_agility_policy_from_file(${1:path}, &policy, &problem) != KMIP_STATUS_OK) {",
+      "    fprintf(stderr, \"error: %s\\n\", kmip_agility_error_message(problem));",
+      "    kmip_agility_error_free(problem);",
+      "    return EXIT_FAILURE;",
+      "}",
+      "kmip_agility_guard *guard = NULL;",
+      "kmip_status made = kmip_agility_guard_new(policy, KMIP_AGILITY_MODE_ENFORCE, &guard, &problem);",
+      "kmip_agility_policy_free(policy); /* the guard has its own copy */",
+      "options.request_hook = kmip_agility_hook;",
+      "options.request_hook_user = guard;",
+      "$0"
+    ]
+  }
+}

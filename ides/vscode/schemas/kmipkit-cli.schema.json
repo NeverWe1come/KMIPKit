@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://garaguv.github.io/KMIPKit/docs/schemas/kmipkit-cli.schema.json",
+  "$comment": "Written by hand. The format is docs/cli.md#the-configuration-file; the reader of kmipkit-cli is what decides (no lists, no tabs, no password).",
+  "title": "Configuration file of the command line kmipkit",
+  "description": "Named servers; --server NAME (or KMIP_SERVER) picks one, default: says which when none is named. A flag or a variable wins over the file.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "default": { "description": "The server used when none is named.", "type": "string", "minLength": 1 },
+    "servers": {
+      "description": "The servers, by name.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "host": { "description": "The server. Required, here or as a flag or a variable.", "type": "string" },
+          "port": { "description": "Default 5696, or 9998 over HTTPS.", "type": ["integer", "string"] },
+          "ca": { "description": "The CA certificates (PEM) the server is verified with. Default: the system's.", "type": "string" },
+          "cert": { "description": "The client certificate (PEM), with key.", "type": "string" },
+          "key": { "description": "The private key of the client certificate (PEM), with cert.", "type": "string" },
+          "server-name": { "description": "The name the server's certificate is checked against, when it is not the host.", "type": "string" },
+          "kmip-version": { "description": "2.0, 2.1 or 3.0. Default: negotiated.", "enum": ["2.0", "2.1", "3.0", 2.0, 2.1, 3.0] },
+          "profile": { "description": "The server's profile, product and version: Cosmian KMS 5.30.0. Default: standard KMIP.", "type": "string" },
+          "profile-file": { "description": "A profile file to load first; profile then names it.", "type": "string" },
+          "transport": { "description": "How requests travel. Default ttlv-tls.", "enum": ["ttlv-tls", "ttlv-https", "json-https", "xml-https"] },
+          "username": { "description": "A user name sent with every request.", "type": "string" },
+          "password-file": { "description": "The file of its password, readable by its owner only. A password is never in this file.", "type": "string" },
+          "insecure": { "description": "Do not verify the server's certificate. For tests only.", "type": "boolean" }
+        }
+      }
+    }
+  }
+}

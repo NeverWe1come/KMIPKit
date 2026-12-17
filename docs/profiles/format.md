@@ -159,10 +159,11 @@ in the file:
 
 ## The JSON Schema
 
-[`profile.schema.json`](profile.schema.json) describes the same keys for
+[`kmip-profile.schema.json`](../schemas/kmip-profile.schema.json) describes the same keys for
 editors that check YAML against a JSON Schema (with the YAML extension of
 VS Code, for example, a first line
-`# yaml-language-server: $schema=<path>/profile.schema.json`). It is
+`# yaml-language-server: $schema=https://garaguv.github.io/KMIPKit/docs/schemas/kmip-profile.schema.json`;
+the [plugins](../editors.md) apply it to files named `*.kmip-profile.yaml`). It is
 generated from the table of settings of the reader
 (`cargo xtask codegen`; CI fails if it is out of date). The reader is
 what decides. It refuses what a schema cannot see: anchors, tags, keys

@@ -1,0 +1,69 @@
+{
+  "KMIPKit: connect to a KMIP server over TLS": {
+    "prefix": "kmip-connect",
+    "description": "KMIPKit: connect to a KMIP server over TLS",
+    "body": [
+      "kmipkit::ClientOptions opts{};",
+      "opts.host = ${1:host};",
+      "opts.ca_file = ${2:ca};",
+      "opts.certificate_file = ${3:cert};",
+      "opts.key_file = ${4:key};",
+      "auto client = Client::connect(opts);",
+      "$0"
+    ]
+  },
+  "KMIPKit: create a 256-bit AES key": {
+    "prefix": "kmip-create-key",
+    "description": "KMIPKit: create a 256-bit AES key",
+    "body": [
+      "auto created = client.create_aes_key(256)",
+      "    .usage(spec::CryptographicUsageMask::Encrypt | spec::CryptographicUsageMask::Decrypt)",
+      "    .send();",
+      "$0"
+    ]
+  },
+  "KMIPKit: encrypt and decrypt with AES-GCM on the server": {
+    "prefix": "kmip-encrypt",
+    "description": "KMIPKit: encrypt and decrypt with AES-GCM on the server",
+    "body": [
+      "CryptographicParameters gcm{};",
+      "gcm.block_cipher_mode = spec::BlockCipherMode::GCM;",
+      "gcm.random_iv = true;",
+      "gcm.iv_length = 96;   // bits",
+      "gcm.tag_length = 16;  // bytes",
+      "auto enc = client.encrypt(${1:key_id}, ${2:plain})",
+      "    .cryptographic_parameters(gcm)",
+      "    .authenticated_encryption_additional_data(${3:aad})",
+      "    .send();",
+      "auto dec_call = client.decrypt(${1:key_id}, enc.data.value().span())",
+      "    .cryptographic_parameters(gcm)",
+      "    .authenticated_encryption_additional_data(${3:aad});",
+      "if (enc.iv_counter_nonce) dec_call.iv(*enc.iv_counter_nonce);",
+      "auto dec = dec_call.send();",
+      "$0"
+    ]
+  },
+  "KMIPKit: envelope encryption, seal and open": {
+    "prefix": "kmip-envelope",
+    "description": "KMIPKit: envelope encryption, seal and open",
+    "body": [
+      "const Envelope envelope{${1:key}};",
+      "const std::vector<std::uint8_t> sealed = envelope.seal(client, ${2:iban}, \"${3:table=users;column=iban}\");",
+      "const Secret opened = envelope.open(client, sealed, \"${3:table=users;column=iban}\");",
+      "$0"
+    ]
+  },
+  "KMIPKit: a client whose requests follow a crypto-agility policy": {
+    "prefix": "kmip-guard",
+    "description": "KMIPKit: a client whose requests follow a crypto-agility policy",
+    "body": [
+      "const auto policy = agility::Policy::from_file(${1:path});",
+      "const agility::Guard guard(policy, agility::Mode::Enforce);",
+      "auto options = examples::options();",
+      "options.request_hook = guard.hook();",
+      "auto client = Client::connect(options);",
+      "const auto key = guard.create_key(client, \"${2:payments-dek}\", ${3:examples::unique_name(\"dek\")});",
+      "$0"
+    ]
+  }
+}
