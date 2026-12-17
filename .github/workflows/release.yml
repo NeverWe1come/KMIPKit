@@ -66,7 +66,7 @@ on:
       package:
         description: "The package to build (and release, with publish). crates: kmipkit, kmipkit-probe, kmipkit-agility and kmipkit-cli to crates.io again, once tagged"
         type: choice
-        options: [all, rust, c, java, csharp, cpp, python, go, probe, rust-agility, c-agility, java-agility, csharp-agility, cpp-agility, python-agility, go-agility, cli, crates]
+        options: [all, rust, c, java, csharp, cpp, python, go, probe, rust-agility, c-agility, java-agility, csharp-agility, cpp-agility, python-agility, go-agility, cli, java-spring-boot, csharp-aspnetcore, crates]
         default: all
       publish:
         description: Make the tags and the GitHub releases (off, a dry run that only builds)
@@ -336,7 +336,7 @@ jobs:
             builds python || build+=(python)
             builds c-agility || build+=(c-agility)
           fi
-          if builds 'java|csharp|java-agility|csharp-agility' && ! builds c-agility; then build+=(c-agility); fi
+          if builds 'java|csharp|java-agility|csharp-agility|java-spring-boot|csharp-aspnetcore' && ! builds c-agility; then build+=(c-agility); fi
           if builds 'python|probe|cli|c-agility' && ! builds c; then build+=(c); fi
           json() { if [ "$#" -eq 0 ]; then echo '[]'; else printf '"%s"\n' "$@" | paste -sd, - | sed 's/^/[/;s/$/]/'; fi; }
           {
@@ -414,7 +414,7 @@ jobs:
           agility_release="$(release_of c-agility docs/c/agility.md)"
           # The packages released in this run, as `rust,c,...`.
           releasing="$(printf '%s' "$RELEASE" | tr -d '[]" ')"
-          for package in rust c java csharp cpp python go probe rust-agility c-agility java-agility csharp-agility cpp-agility python-agility go-agility cli; do
+          for package in rust c java csharp cpp python go probe rust-agility c-agility java-agility csharp-agility cpp-agility python-agility go-agility cli java-spring-boot csharp-aspnetcore; do
             printf '%s' "$BUILD" | grep -q "\"$package\"" || continue
             # First how to install it and where the other languages are,
             # then its changelog section.
@@ -439,6 +439,7 @@ jobs:
                 java-agility|csharp-agility) echo "Carries \`kmipkit_agility_c\` $agility_version (ABI $agility_abi), built from this commit, for the platforms the core's package has; it runs with the core's package of ABI $abi." ;;
                 cpp-agility|go-agility) echo "Needs \`kmipkit_agility_c\` of ABI $agility_abi, $agility_version ($agility_release) or newer, and \`kmipkit_c\` of ABI $abi, $c_version ($c_release) or newer." ;;
                 python-agility) echo "The wheels carry \`kmipkit_agility_c\` $agility_version (ABI $agility_abi), built from this commit; the sdist needs one of that ABI: $agility_release." ;;
+                java-spring-boot|csharp-aspnetcore) echo "No C library of its own: it runs on the core's package, which carries \`kmipkit_c\`." ;;
                 probe|cli) echo "OpenSSL: the system's on Linux; built in (vendored) on macOS and Windows. How to check a download: docs/releases.md." ;;
               esac
             } >> "notes/$package.md"
@@ -548,7 +549,7 @@ jobs:
       RUST_TARGET: ${{ matrix.rust-target }}
       WHEEL: ${{ matrix.wheel }}
       # Whether the jars and the NuGet packages are built: they carry the libraries.
-      PACKAGES: ${{ contains(fromJSON(needs.plan.outputs.build), 'java') || contains(fromJSON(needs.plan.outputs.build), 'csharp') || contains(fromJSON(needs.plan.outputs.build), 'java-agility') || contains(fromJSON(needs.plan.outputs.build), 'csharp-agility') }}
+      PACKAGES: ${{ contains(fromJSON(needs.plan.outputs.build), 'java') || contains(fromJSON(needs.plan.outputs.build), 'csharp') || contains(fromJSON(needs.plan.outputs.build), 'java-agility') || contains(fromJSON(needs.plan.outputs.build), 'csharp-agility') || contains(fromJSON(needs.plan.outputs.build), 'java-spring-boot') || contains(fromJSON(needs.plan.outputs.build), 'csharp-aspnetcore') }}
       # The oldest macOS the libraries run on.
       MACOSX_DEPLOYMENT_TARGET: '11.0'
     steps:
@@ -1183,7 +1184,7 @@ jobs:
   java:
     name: Java
     needs: [plan, c]
-    if: contains(fromJSON(needs.plan.outputs.build), 'java') || contains(fromJSON(needs.plan.outputs.build), 'java-agility')
+    if: contains(fromJSON(needs.plan.outputs.build), 'java') || contains(fromJSON(needs.plan.outputs.build), 'java-agility') || contains(fromJSON(needs.plan.outputs.build), 'java-spring-boot')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1232,7 +1233,15 @@ jobs:
         run: |
           set -euo pipefail
           mvn -B -ntp -f bindings/java/pom.xml install -DskipTests "-Dkmipkit.native=$RUNNER_TEMP/native/core"
-          mvn -B -ntp -f bindings/java-agility/pom.xml package -DskipTests "-Dkmipkit.native=$RUNNER_TEMP/native/agility"
+          mvn -B -ntp -f bindings/java-agility/pom.xml install -DskipTests "-Dkmipkit.native=$RUNNER_TEMP/native/agility"
+          # The Spring Boot starter, built against both, carries no library
+          # and is not tried with them.
+          if printf '%s' "$BUILD" | grep -q '"java-spring-boot"'; then
+            mvn -B -ntp -f bindings/java-spring-boot/pom.xml package -DskipTests
+            file="bindings/java-spring-boot/target/kmipkit-spring-boot-starter-$(printf '%s' "$VERSIONS" | jq -r '.["java-spring-boot"]')"
+            mkdir -p out/java-spring-boot
+            cp "$file.jar" "$file-sources.jar" "$file-javadoc.jar" "$file.pom" out/java-spring-boot/
+          fi
           mkdir -p try
           for each in "java kmipkit" "java-agility kmipkit-agility"; do
             read -r package name <<< "$each"
@@ -1270,7 +1279,7 @@ jobs:
   csharp:
     name: C#
     needs: [plan, c]
-    if: contains(fromJSON(needs.plan.outputs.build), 'csharp') || contains(fromJSON(needs.plan.outputs.build), 'csharp-agility')
+    if: contains(fromJSON(needs.plan.outputs.build), 'csharp') || contains(fromJSON(needs.plan.outputs.build), 'csharp-agility') || contains(fromJSON(needs.plan.outputs.build), 'csharp-aspnetcore')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1321,6 +1330,12 @@ jobs:
             mkdir -p "out/$package"
             cp "try/$package"/*.nupkg "out/$package/"
           done
+          # The package for ASP.NET Core carries no library and is not tried
+          # with them.
+          if printf '%s' "$BUILD" | grep -q '"csharp-aspnetcore"'; then
+            dotnet pack bindings/csharp-aspnetcore/src/KmipKit.AspNetCore/KmipKit.AspNetCore.csproj -c Release \
+              -o out/csharp-aspnetcore -p:ContinuousIntegrationBuild=true
+          fi
           ls -l try/* out/*
           # Each platform's libraries make them large: far below what the
           # registries take (NuGet 250 MB), and a jump says something is wrong.
@@ -1562,7 +1577,7 @@ jobs:
           RELEASE: ${{ needs.plan.outputs.release }}
         run: |
           set -euo pipefail
-          for package in rust c java csharp cpp python go probe rust-agility c-agility java-agility csharp-agility cpp-agility python-agility go-agility cli; do
+          for package in rust c java csharp cpp python go probe rust-agility c-agility java-agility csharp-agility cpp-agility python-agility go-agility cli java-spring-boot csharp-aspnetcore; do
             printf '%s' "$RELEASE" | grep -q "\"$package\"" || continue
             # A Go module has no files: its tag is its release.
             case "$package" in go | go-agility) continue ;; esac
@@ -1599,11 +1614,13 @@ jobs:
         run: |
           set -euo pipefail
           declare -A prefix=([rust]=rust-v [c]=c-v [java]=java-v [csharp]=csharp-v [cpp]=cpp-v [python]=python-v [go]=bindings/go/v [probe]=probe-v
-            [rust-agility]=rust-agility-v [c-agility]=c-agility-v [java-agility]=java-agility-v [csharp-agility]=csharp-agility-v [cpp-agility]=cpp-agility-v [python-agility]=python-agility-v [go-agility]=bindings/go-agility/v [cli]=cli-v)
+            [rust-agility]=rust-agility-v [c-agility]=c-agility-v [java-agility]=java-agility-v [csharp-agility]=csharp-agility-v [cpp-agility]=cpp-agility-v [python-agility]=python-agility-v [go-agility]=bindings/go-agility/v [cli]=cli-v
+            [java-spring-boot]=java-spring-boot-v [csharp-aspnetcore]=csharp-aspnetcore-v)
           declare -A title=([rust]="Rust crate kmipkit" [c]="C library kmipkit_c" [java]="Java" [csharp]="C#" [cpp]="C++20 binding kmipkit-cpp" [python]="Python" [go]="Go module" [probe]="Profile probe kmipkit-probe"
-            [rust-agility]="Rust crate kmipkit-agility" [c-agility]="C library kmipkit_agility_c" [java-agility]="Java, crypto-agility" [csharp-agility]="C#, crypto-agility" [cpp-agility]="C++20 binding kmipkit-agility-cpp" [python-agility]="Python, crypto-agility" [go-agility]="Go module, crypto-agility" [cli]="Command line kmipkit")
+            [rust-agility]="Rust crate kmipkit-agility" [c-agility]="C library kmipkit_agility_c" [java-agility]="Java, crypto-agility" [csharp-agility]="C#, crypto-agility" [cpp-agility]="C++20 binding kmipkit-agility-cpp" [python-agility]="Python, crypto-agility" [go-agility]="Go module, crypto-agility" [cli]="Command line kmipkit"
+            [java-spring-boot]="Java, Spring Boot starter" [csharp-aspnetcore]="C#, ASP.NET Core")
           released=() failed=()
-          for package in rust c java csharp cpp python go probe rust-agility c-agility java-agility csharp-agility cpp-agility python-agility go-agility cli; do
+          for package in rust c java csharp cpp python go probe rust-agility c-agility java-agility csharp-agility cpp-agility python-agility go-agility cli java-spring-boot csharp-aspnetcore; do
             printf '%s' "$RELEASE" | grep -q "\"$package\"" || continue
             version="$(printf '%s' "$VERSIONS" | jq -r --arg p "$package" '.[$p]')"
             tag="${prefix[$package]}$version"
@@ -1907,7 +1924,8 @@ jobs:
     if: >-
       !cancelled() && needs.plan.outputs.publish == 'true' &&
       (contains(fromJSON(needs.publish.outputs.released || '[]'), 'java') ||
-       contains(fromJSON(needs.publish.outputs.released || '[]'), 'java-agility'))
+       contains(fromJSON(needs.publish.outputs.released || '[]'), 'java-agility') ||
+       contains(fromJSON(needs.publish.outputs.released || '[]'), 'java-spring-boot'))
     runs-on: ubuntu-latest
     environment:
       name: maven-central
@@ -1946,7 +1964,7 @@ jobs:
         id: there
         run: |
           set -euo pipefail
-          for each in "java kmipkit" "java-agility kmipkit-agility"; do
+          for each in "java kmipkit" "java-agility kmipkit-agility" "java-spring-boot kmipkit-spring-boot-starter"; do
             read -r package name <<< "$each"
             printf '%s' "$RELEASED" | grep -q "\"$package\"" || continue
             echo "$package $name $(printf '%s' "$VERSIONS" | jq -r --arg p "$package" '.[$p]')"
@@ -1959,16 +1977,17 @@ jobs:
             fi
           done < "$RUNNER_TEMP/released.txt" > "$RUNNER_TEMP/publish.txt"
           if [ -s "$RUNNER_TEMP/publish.txt" ]; then echo "publish=true" >> "$GITHUB_OUTPUT"; else echo "publish=false" >> "$GITHUB_OUTPUT"; fi
-      # The core's is installed first in any case: the other needs it, and
-      # Central may take half an hour to have it.
+      # The core's and crypto-agility's are installed first in any case: the
+      # others need them, and Central may take half an hour to have them.
       - name: The jars are the ones released
         if: steps.there.outputs.publish == 'true'
         run: |
           set -euo pipefail
           mvn -B -ntp -f bindings/java/pom.xml install -DskipTests "-Dkmipkit.native=$RUNNER_TEMP/native/core"
+          mvn -B -ntp -f bindings/java-agility/pom.xml install -DskipTests "-Dkmipkit.native=$RUNNER_TEMP/native/agility"
           while read -r package name version; do
-            if [ "$package" != java ]; then
-              mvn -B -ntp -f "bindings/$package/pom.xml" package -DskipTests "-Dkmipkit.native=$RUNNER_TEMP/native/agility" < /dev/null
+            if [ "$package" = java-spring-boot ]; then
+              mvn -B -ntp -f "bindings/$package/pom.xml" package -DskipTests < /dev/null
             fi
             for file in "$name-$version.jar" "$name-$version-sources.jar" "$name-$version-javadoc.jar" "$name-$version.pom"; do
               cmp "bindings/$package/target/$file" "$RUNNER_TEMP/released/$package/$file"
@@ -1985,7 +2004,8 @@ jobs:
           MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
         run: |
           set -euo pipefail
-          declare -A part=([java]=core [java-agility]=agility)
+          # The starter has no library: the property is not used.
+          declare -A part=([java]=core [java-agility]=agility [java-spring-boot]=none)
           while read -r package _; do
             mvn -B -ntp -f "bindings/$package/pom.xml" -P release deploy -DskipTests \
               "-Dkmipkit.native=$RUNNER_TEMP/native/${part[$package]}" < /dev/null
@@ -2063,7 +2083,8 @@ jobs:
     if: >-
       !cancelled() && needs.plan.outputs.publish == 'true' &&
       (contains(fromJSON(needs.publish.outputs.released || '[]'), 'csharp') ||
-       contains(fromJSON(needs.publish.outputs.released || '[]'), 'csharp-agility'))
+       contains(fromJSON(needs.publish.outputs.released || '[]'), 'csharp-agility') ||
+       contains(fromJSON(needs.publish.outputs.released || '[]'), 'csharp-aspnetcore'))
     runs-on: ubuntu-latest
     environment:
       name: nuget
@@ -2092,7 +2113,7 @@ jobs:
             echo "::error::the environment nuget has no variable NUGET_USER, the nuget.org user name of the trusted publishing policy (docs/releases.md, NuGet)"
             exit 1
           fi
-          for each in "csharp KmipKit" "csharp-agility KmipKit.Agility"; do
+          for each in "csharp KmipKit" "csharp-agility KmipKit.Agility" "csharp-aspnetcore KmipKit.AspNetCore"; do
             read -r package name <<< "$each"
             printf '%s' "$RELEASED" | grep -q "\"$package\"" || continue
             echo "$package $name $(printf '%s' "$VERSIONS" | jq -r --arg p "$package" '.[$p]')"

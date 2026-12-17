@@ -1,7 +1,8 @@
 name: C#
 
 # The C# (.NET 8) binding (bindings/csharp), its package of crypto-agility
-# (bindings/csharp-agility) and the verification battery written with both
+# (bindings/csharp-agility), its package for ASP.NET Core
+# (bindings/csharp-aspnetcore) and the verification battery written with them
 # (verifications/csharp). docs/csharp.md says how they are
 # made and tested.
 
@@ -87,6 +88,13 @@ jobs:
           dotnet build bindings/csharp-agility/KmipKit.Agility.sln
           dotnet test bindings/csharp-agility/KmipKit.Agility.sln --no-build --logger "console;verbosity=normal"
           dotnet pack bindings/csharp-agility/src/KmipKit.Agility/KmipKit.Agility.csproj -c Release -o bindings/csharp-agility/nupkg
+      - name: Build, test, pack (ASP.NET Core)
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet build bindings/csharp-aspnetcore/KmipKit.AspNetCore.sln
+          dotnet test bindings/csharp-aspnetcore/KmipKit.AspNetCore.sln --no-build --logger "console;verbosity=normal"
+          dotnet pack bindings/csharp-aspnetcore/src/KmipKit.AspNetCore/KmipKit.AspNetCore.csproj -c Release -o bindings/csharp-aspnetcore/nupkg
 
   verifier:
     name: battery (C#) / Linux

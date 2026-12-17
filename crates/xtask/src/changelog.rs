@@ -84,6 +84,14 @@ const PACKAGES: &[Package] = &[
         ships: |path| path.starts_with("bindings/csharp-agility/src/"),
     },
     Package {
+        changelog: "bindings/java-spring-boot/CHANGELOG.md",
+        ships: |path| path.starts_with("bindings/java-spring-boot/src/main/"),
+    },
+    Package {
+        changelog: "bindings/csharp-aspnetcore/CHANGELOG.md",
+        ships: |path| path.starts_with("bindings/csharp-aspnetcore/src/"),
+    },
+    Package {
         changelog: "bindings/cpp-agility/CHANGELOG.md",
         ships: |path| {
             path.starts_with("bindings/cpp-agility/include/")

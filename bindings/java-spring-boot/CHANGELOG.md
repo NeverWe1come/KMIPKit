@@ -1,0 +1,27 @@
+# Changelog: `kmipkit-spring-boot-starter`
+
+All notable changes to the Spring Boot starter,
+`io.github.kmipkit:kmipkit-spring-boot-starter` (`bindings/java-spring-boot`),
+are written here. The format is
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
+follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) by
+compatibility: of its classes and of the names of its settings.
+
+A change to the package adds a line under **Unreleased** in the same commit.
+
+## [Unreleased]
+
+The first release will be 1.1.0.
+
+### Added
+
+- The starter (docs/java/spring-boot.md), for Spring Boot 4.0 and later:
+  `kmipkit.*` in `application.yml` with metadata for IDEs, the same names as
+  the command line `kmipkit`; beans of the `ClientOptions`, a `Pool` closed
+  with the context and connecting at its first use (or at the start with
+  `kmipkit.pool.connect-at-start`), an `Envelope` when
+  `kmipkit.envelope.key` is set, and the guard of `kmipkit.agility.policy`
+  when `kmipkit-agility` is on the class path, each only when the program
+  has none of its own; `KmipKitOptionsCustomizer` to change the options in
+  code; the health indicator `kmipkit` with Actuator. A wrong setting stops
+  the start with its name.

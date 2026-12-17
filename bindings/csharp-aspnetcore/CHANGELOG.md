@@ -1,0 +1,25 @@
+# Changelog: `KmipKit.AspNetCore`
+
+All notable changes to the NuGet package `KmipKit.AspNetCore`
+(`bindings/csharp-aspnetcore`) are written here. The format is
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
+follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) by
+compatibility: of its types and of the names of its settings.
+
+A change to the package adds a line under **Unreleased** in the same commit.
+
+## [Unreleased]
+
+The first release will be 1.1.0.
+
+### Added
+
+- The package (docs/csharp/aspnetcore.md), for ASP.NET Core 8.0 and later:
+  `services.AddKmipKit(configuration.GetSection("KmipKit"))` and an overload
+  with a delegate, the same names as the command line `kmipkit`; the
+  `ClientOptions`, a `Pool` disposed with the host and connecting at its
+  first use (or at the start with `ConnectAtStart`) and the `Envelope`, each
+  only when the program has not added its own; the settings checked at the
+  start of the host, a wrong one named; `AddHealthChecks().AddKmip()`;
+  `AddDataProtection().ProtectKeysWithKmip()`, the key ring sealed with the
+  envelope, keys of former KMS keys opened through `Envelope:Accept`.
