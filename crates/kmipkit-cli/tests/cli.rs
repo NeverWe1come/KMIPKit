@@ -490,7 +490,11 @@ fn policies() {
 fn configuration_file_and_precedence() {
     let lab = Lab::new("config");
     let port = lab.server.port.to_string();
-    let folder = lab.dir.join(".config/kmipkit");
+    let folder = lab.dir.join(if cfg!(windows) {
+        "kmipkit"
+    } else {
+        ".config/kmipkit"
+    });
     std::fs::create_dir_all(&folder).unwrap();
     let config = format!(
         "default: lab\nservers:\n  lab:\n    host: localhost\n    port: 1\n    ca: {}\n    cert: {}\n    key: {}\n  other:\n    host: elsewhere.invalid\n",
