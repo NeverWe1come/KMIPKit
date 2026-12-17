@@ -508,6 +508,111 @@ guard (a request of its own is decided, and its findings told, on the same
 thread), but not change any listener nor close its guard
 (`AgilityError` of status `INVALID_ARGUMENT`).
 
+## Which policies a key was made under
+
+The guard writes them in the key, in an *Application Specific Information* of
+the namespace `TAG_NAMESPACE` ([the
+mark](../agility.md#which-policies-each-object-was-made-under)). The program
+reads it back with *Get Attributes*, and a *Locate* by the same text finds
+every key made under the same versions, by the same recipe
+([`policy_tag.py`](../../bindings/python-agility/examples/policy_tag.py)).
+Reading the mark:
+
+<!-- python-example: bindings/python-agility/examples/policy_tag.py#read -->
+```python
+def mark(client: Client, key: str) -> str | None:
+    """The mark of a key, as the server keeps it; None if it has none. A key
+    may have several Application Specific Information, each of a namespace:
+    the guard's is one."""
+    answer = client.get_attributes(key, attribute_references=[Tag.APPLICATION_SPECIFIC_INFORMATION])
+    assert answer.attributes is not None
+    for information in answer.attributes.get_all(Tag.APPLICATION_SPECIFIC_INFORMATION):
+        namespace = information.child(Tag.APPLICATION_NAMESPACE)
+        data = information.child(Tag.APPLICATION_DATA)
+        if namespace is not None and namespace.get_text() == TAG_NAMESPACE and data is not None:
+            return data.get_text()
+    return None
+```
+
+Looking for it:
+
+<!-- python-example: bindings/python-agility/examples/policy_tag.py#locate -->
+```python
+# Every key made under the same versions, by recipe.
+information = Item.structure(
+    Tag.APPLICATION_SPECIFIC_INFORMATION,
+    Item.text(Tag.APPLICATION_NAMESPACE, TAG_NAMESPACE),
+    Item.text(Tag.APPLICATION_DATA, found_mark),
+)
+located = client.locate(attributes=Attributes().add_item(information))
+found = [str(identifier) for identifier in located.unique_identifiers or []]
+print(f"a Locate by it finds {len(found)} key(s), {key} among them: {key in found}")
+```
+
+The client keeps apart the attributes it cannot read
+(`UnreadableAttributes.KEEP`), so that another attribute of the answer does
+not hide the mark. What it prints against the fake server of the tests:
+
+```text
+policy "payments", version 2d44d300b9854cc3, serial 1
+fake-1 was made under '{"policies":[{"name":"payments","version":"2d44d300b9854cc3","serial":1}],"recipe":"payments-dek"}'
+a Locate by it finds 1 key(s), fake-1 among them: True
+```
+
+## With an asynchronous pool
+
+`create_key` takes a client and blocks, so with an `AsyncPool` the program
+asks the guard for the request (`key_request`) and awaits the pool's `send`.
+The hook is in the options of the pool: every connection asks the same guard,
+on the thread of the pool
+([`policy_async.py`](../../bindings/python-agility/examples/policy_async.py)):
+
+<!-- python-example: bindings/python-agility/examples/policy_async.py#pool -->
+```python
+# Every connection the pool opens asks this guard.
+with Policy.from_file(SAMPLE) as policy, Guard(policy, Mode.ENFORCE) as guard:
+    async with await AsyncPool.connect(options(guard.hook), 2) as pool:
+        return await example(pool, guard)
+```
+
+<!-- python-example: bindings/python-agility/examples/policy_async.py#create -->
+```python
+async def create_key(pool: AsyncPool, guard: Guard, recipe: str, name: str) -> str:
+    """Makes the key the recipe says, with the request the guard writes: what
+    `guard.create_key` does on a client, without blocking."""
+    request = guard.key_request(recipe, name, pool.version)
+    if not isinstance(request, CreateRequest):
+        raise ValueError(f"{recipe} is the recipe of a pair")
+    created = await pool.send(request)
+    return str(created.unique_identifier)
+```
+
+<!-- python-example: bindings/python-agility/examples/policy_async.py#async -->
+```python
+async def example(pool: AsyncPool, guard: Guard) -> int:
+    key = await create_key(pool, guard, "payments-dek", unique_name("async-dek"))
+    print(f"made {key} as the recipe payments-dek says")
+    try:
+        # Another request, on any connection of the pool: the same policy
+        # refuses a DES key, and nothing is sent.
+        made = await pool.send(symmetric_key(CryptographicAlgorithm.DES, 64))
+        print(f"the policy did not refuse {made.unique_identifier}", file=sys.stderr)
+        return 1
+    except Refused as refused:
+        print(f"refused: {refused.message}")
+        return 0
+    finally:
+        reason = RevocationReason(RevocationReasonCode.CESSATION_OF_OPERATION, None).to_item()
+        await pool.retire(key, reason)
+```
+
+What it prints against the fake server of the tests:
+
+```text
+made fake-1 as the recipe payments-dek says
+refused: KMIPKit: the request was refused before it was sent: policy "payments", rule "no-des": Cryptographic Algorithm DES is denied: broken algorithms are not used for new keys
+```
+
 ## Policies kept outside the program: the store
 
 A `Store` reads its policies from a `Source`, puts them in force in the
@@ -556,6 +661,90 @@ connection to a central server, maybe two at once. It may use its store
 (a refresh tells its changes on the same thread), but not change any
 listener nor close the store (`INVALID_ARGUMENT`). Closing the store stops
 its thread; its guards keep the policies they have.
+
+### From a KMIP server, and replacing it
+
+The policy is an *Opaque Object* whose *Name* is the policy's, on the server
+the keys are made in
+([`policy_from_kmip.py`](../../bindings/python-agility/examples/policy_from_kmip.py)).
+The store reads it with a connection of its own (`Source.kmip`), and again
+when the program calls `refresh()`, or every so often with `every=` of the
+`Store`:
+
+<!-- python-example: bindings/python-agility/examples/policy_from_kmip.py#store -->
+```python
+def open_store(name: str) -> Store:
+    """A store that reads the policy `name` from the server, with a
+    connection of its own. Without every=..., the program says when to
+    refresh."""
+    server = Connection(
+        variable("KMIP_HOST") or "localhost",
+        port=int(variable("KMIP_PORT") or 5696),
+        ca_file=variable("KMIP_CA"),
+        certificate_file=required("KMIP_CERT"),
+        key_file=required("KMIP_KEY"),
+    )
+    return Store(Source.kmip(server, [name]))
+```
+
+Whoever administers the policies registers it. Before an object is removed,
+its *Name* is read back, so that nothing of someone else's is removed:
+
+<!-- python-example: bindings/python-agility/examples/policy_from_kmip.py#publish -->
+```python
+def publish(admin: Client, name: str, text: str) -> str:
+    """Keeps `text` on the server as an Opaque Object named `name`."""
+    policy = Item.structure(
+        Tag.OPAQUE_OBJECT,
+        Item.enumeration(Tag.OPAQUE_DATA_TYPE, POLICY_DATA_TYPE),
+        Item.bytes(Tag.OPAQUE_DATA_VALUE, text.encode()),
+    )
+    return str(admin.register(policy, name=name).unique_identifier)
+
+
+def retire_policy(admin: Client, identifier: str, name: str) -> None:
+    """Removes the object, once its Get Attributes says it is named `name`:
+    never an object of someone else's."""
+    answer = admin.get_attributes(identifier, attribute_references=[Tag.NAME])
+    if answer.attributes is not None and answer.attributes.name == name:
+        retire(admin, identifier)
+    else:
+        print(f"{identifier} is not named {name!r}: left as it is", file=sys.stderr)
+```
+
+To replace it, the old object is removed and then the new one added, since
+names are unique on a server:
+
+<!-- python-example: bindings/python-agility/examples/policy_from_kmip.py#replace -->
+```python
+# The new version, which also refuses ChaCha20. Names are unique on a
+# server, so the old object is removed first, then the new one added.
+# A refresh in between finds no policy, and keeps the version in force
+# (or refuses, with Unavailable.REFUSE) until the next.
+second = first.replace("[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]")
+retire_policy(admin, kept.pop(), name)
+kept.append(publish(admin, name, second))
+for change in store.refresh():
+    print(f"the store says of the policy: {ChangeKind(change.kind).name}")
+try:
+    made = client.send(symmetric_key(CryptographicAlgorithm.CHACHA20, 256))
+    print("the new version did not refuse ChaCha20", file=sys.stderr)
+    retire(client, str(made.unique_identifier))
+    return 1
+except Refused as refused:
+    print(f"refused, as the new version says: {refused.message}")
+    return 0
+```
+
+What it prints against the fake server of the tests (the name changes with
+each run):
+
+```text
+the store read the policy from the object fake-1
+made fake-2 as the recipe payments-dek says
+the store says of the policy: APPLIED
+refused, as the new version says: KMIPKit: the request was refused before it was sent: policy "kmipkit-example-policy-563288", rule "no-des": Cryptographic Algorithm ChaCha20 is denied: broken algorithms are not used for new keys
+```
 
 ## Signed policies
 
@@ -702,6 +891,120 @@ print(f"the server pushed {len(central.refresh())} new version(s)")
 store.refresh()
 ```
 
+### Which policies each program is given
+
+The server's `clients.yaml` says it ([its
+format](../agility/clients-format.md)), by the Common Name of each program's
+certificate. The example
+([`policy_targeting.py`](../../bindings/python-agility/examples/policy_targeting.py))
+writes the assignments:
+
+<!-- python-example: bindings/python-agility/examples/policy_targeting.py#assign -->
+```python
+def assign(folder: Path, pay: str, others: str) -> None:
+    """The assignments: the programs whose Common Name starts with `pay-` are
+    given `pay`; every other program, `others`. The first line that matches
+    decides."""
+    text = f"""format: 1
+clients:
+  - cn: pay-*
+    policies: [{pay}]
+  - cn: "*"
+    policies: [{others}]
+"""
+    write(folder, text, "clients.yaml")
+```
+
+and gives every program `payments`, then also `orders`, then `payments` alone
+again. The second policy is sent to the store (*Put*), and then taken away
+(*Notify*, and the store reads its set again):
+
+<!-- python-example: bindings/python-agility/examples/policy_targeting.py#targeting -->
+```python
+# The program: its certificate is that of KMIP_CERT, whose Common Name
+# does not start with pay-: it is given payments only.
+changes: Queue[Change] = Queue()
+with (
+    central_server(folder) as central,
+    Store(central_source(central)) as store,
+    store.guard(Mode.ENFORCE) as guard,
+):
+    store.on_change(changes.put)
+    given(guard)
+    wait_listening(central)
+
+    # Every program is given orders too: the server sends it.
+    assign(folder, "payments, orders", "payments, orders")
+    told(expect(changes, ChangeKind.APPLIED))
+    given(guard)
+
+    # And then no longer: the server tells the program, which reads its
+    # set again, and stops applying it.
+    assign(folder, "payments, orders", "payments")
+    told(expect(changes, ChangeKind.WITHDRAWN))
+    given(guard)
+```
+
+What it prints:
+
+```text
+given: ['payments']
+the store: orders APPLIED: fingerprint orders-202dd4c5e458f456 digest 202dd4c5e458f4566e709c4602eb147387e1cdcbc8f82405ca8a4151d68d2dd2
+given: ['orders', 'payments']
+the store: orders WITHDRAWN: no longer given; no longer applied
+given: ['payments']
+```
+
+The variables are those of the example above. The folder of the server is one
+of its own, removed at the end.
+
+### Deprecating a policy, and restoring it
+
+`deprecate` writes a new version of the policy's file, with `deprecated: true`
+and its serial raised by one; its rules and recipes stay in it, and `restore`
+takes it back. The command `kmipkit-agility-server deprecate` [does the
+same](../agility/central-server.md). A program that listens stops applying the
+policy, and the server's status says so
+([`policy_deprecate.py`](../../bindings/python-agility/examples/policy_deprecate.py)):
+
+<!-- python-example: bindings/python-agility/examples/policy_deprecate.py#deprecate -->
+```python
+# Deprecated: a new version of the file, serial raised, with
+# deprecated: true; its rules and recipes stay in it.
+print(f"{deprecate(folder, 'payments')}: deprecated")
+told(expect(changes, ChangeKind.DEPRECATED))
+try:
+    make(client, guard)
+    print("a recipe of a deprecated policy was used", file=sys.stderr)
+    return 1
+except AgilityError as refused:
+    if refused.status != REFUSED:
+        raise
+    print(f"refused: {refused}")
+# Where the program stands, once its answer is there.
+time.sleep(0.5)
+print("what the server knows:")
+print(json.dumps(central.status(), indent=2))
+
+# Restored: the next version, as it was.
+restore(folder, "payments")
+told(expect(changes, ChangeKind.APPLIED))
+print(f"made {make(client, guard)} again")
+```
+
+What it prints, the status cut short:
+
+```text
+made fake-1 as the recipe payments-dek says
+/tmp/kmipkit-example-deprecatep3ca8eqt/payments.yaml: deprecated
+the store: payments DEPRECATED
+refused: KMIPKit: the request was refused before it was sent: the recipe "payments-dek" is of the policy "payments", which is deprecated: it is no longer applied
+what the server knows:
+...
+the store: payments APPLIED
+made fake-2 again
+```
+
 ## Whether a KMS can make the keys
 
 Before a policy is published, a check says whether a KMS can make the keys
@@ -778,7 +1081,7 @@ named as for the core's examples (`KMIP_HOST`, `KMIP_PORT`, `KMIP_CA`,
 python bindings/python-agility/examples/policy.py docs/agility/samples/payments.yaml
 ```
 
-`central.py` and `policy_check.py` also need `CENTRAL_CERT` and
-`CENTRAL_KEY`, the central server's certificate for `localhost` and its key,
-signed by the authority of `KMIP_CA`. They make the server's folder
-themselves.
+`central.py`, `policy_check.py`, `policy_targeting.py` and
+`policy_deprecate.py` also need `CENTRAL_CERT` and `CENTRAL_KEY`, the central
+server's certificate for `localhost` and its key, signed by the authority of
+`KMIP_CA`. They make the server's folder themselves.
