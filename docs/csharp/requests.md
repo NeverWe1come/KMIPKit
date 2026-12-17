@@ -7,7 +7,7 @@ This page covers the request form: a request class per operation, with a
 property and fluent `With...` setter per field, passed to the operation's method
 on `Client` or `AsyncPool`. The [shortcuts](shortcuts.md)
 (`client.CreateAesKey(256).WithName("k").Send()`) build the same request objects
-for the 24 operations programs write most. Use the request form when:
+for the 22 operations programs write most. Use the request form when:
 
 - calling an operation with no shortcut (*Query*, *Export*, *Import*, *Derive
   Key*, *Check*, *Poll*...);
