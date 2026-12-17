@@ -62,7 +62,7 @@ fn valid(root: &Value, schema: &Value, value: &Value) -> bool {
             | "uniqueItems" => true,
             "$ref" => {
                 let pointer = arg.as_str().unwrap().strip_prefix('#').unwrap();
-                valid(root, root.pointer(&pointer).expect(&pointer), value)
+                valid(root, root.pointer(pointer).expect(pointer), value)
             }
             "type" => {
                 let one = |name: &str| match name {

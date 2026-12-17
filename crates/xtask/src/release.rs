@@ -618,7 +618,7 @@ fn install(package: &str, version: &str, repo: &str) -> Install {
             language: "VS Code",
             registry: Some((
                 "the Visual Studio Marketplace",
-                format!("https://marketplace.visualstudio.com/items?itemName=kmipkit.kmipkit"),
+                "https://marketplace.visualstudio.com/items?itemName=kmipkit.kmipkit".to_string(),
             )),
             guide: "docs/editors.md#vs-code",
         },
@@ -626,7 +626,7 @@ fn install(package: &str, version: &str, repo: &str) -> Install {
             language: "JetBrains IDEs",
             registry: Some((
                 "the JetBrains Marketplace",
-                format!("https://plugins.jetbrains.com/plugin/io.github.kmipkit"),
+                "https://plugins.jetbrains.com/plugin/io.github.kmipkit".to_string(),
             )),
             guide: "docs/editors.md#jetbrains-ides",
         },

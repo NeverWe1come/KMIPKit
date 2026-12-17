@@ -43,6 +43,7 @@ in any editor with the YAML language server, a first line names it:
 ```yaml
 # yaml-language-server: $schema=https://garaguv.github.io/KMIPKit/docs/schemas/kmip-policy.schema.json
 format: 1
+name: payments
 ```
 
 The schema cannot see everything the reader checks (the type of a number
