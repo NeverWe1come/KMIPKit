@@ -35,8 +35,8 @@ import (
 // The releases of the C libraries this module was released with: of the
 // ABI it needs (`cargo xtask check` keeps them equal to the libraries').
 const (
-	cVersion       = "1.0.0"
-	agilityVersion = "1.0.0"
+	cVersion       = "1.1.0"
+	agilityVersion = "1.0.1"
 )
 
 // Where the releases are. Only HTTPS.

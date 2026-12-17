@@ -10,6 +10,8 @@ A change to the module adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-18
+
 ### Fixed
 
 - A push of the central server that comes late, after a refresh already read
@@ -42,5 +44,6 @@ of those ABIs.
   `Policy.Check`, `Store.CheckWith` and `CentralServer.Check`.
 - Errors of its own, `*Error`, each with a status.
 
-[Unreleased]: https://github.com/garaguv/KMIPKit/compare/bindings/go-agility/v1.0.0...HEAD
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/bindings/go-agility/v1.0.1...HEAD
+[1.0.1]: https://github.com/garaguv/KMIPKit/releases/tag/bindings/go-agility/v1.0.1
 [1.0.0]: https://github.com/garaguv/KMIPKit/releases/tag/bindings/go-agility/v1.0.0

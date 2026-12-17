@@ -5,8 +5,7 @@ readme = "README.md"
 keywords = ["kmip", "key-management", "kms", "cli"]
 categories = ["cryptography", "command-line-utilities"]
 # Its own version, and the `kmipkit` it needs is the one next to it
-# (docs/releases.md; `cargo xtask check` holds it). Not released yet: its
-# first release, 1.1.0, publishes it to crates.io.
+# (docs/releases.md; `cargo xtask check` holds it).
 version = "1.1.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -15,9 +14,9 @@ repository.workspace = true
 
 [dependencies]
 # `profile-files`: `--profile-file`, a profile of a server read at run time.
-kmipkit = { path = "../kmipkit", version = "1.0.1", features = ["profile-files"] }
+kmipkit = { path = "../kmipkit", version = "1.1.0", features = ["profile-files"] }
 # The policies: `--policy` and `kmipkit policy`.
-kmipkit-agility = { path = "../kmipkit-agility", version = "1.0.1" }
+kmipkit-agility = { path = "../kmipkit-agility", version = "1.0.2" }
 # `--json`.
 serde_json = "1"
 # The OpenSSL of `kmipkit`, the same crate: for `vendored-openssl`, and for

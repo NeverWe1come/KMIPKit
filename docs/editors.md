@@ -1,6 +1,6 @@
 # Editors
 
-KMIPKit helps in the editor in two ways, from 1.1.0 on (not released yet):
+KMIPKit helps in the editor in two ways, from 1.1.0 on:
 
 - **JSON Schemas** of its YAML files, which any editor with a YAML language
   server reads: completion of every key and of every name of KMIP (fields,
