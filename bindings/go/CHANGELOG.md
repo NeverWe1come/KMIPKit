@@ -24,6 +24,8 @@ its shared library: the notes of each release say which release of
   `AddCredential`, `RemoveCredential`, `AddVendor`,
   `SetUnreadableAttributes`, `SetSettings`, `Settings`, `SetTrace` and
   `SetRequestHook` ([changing the pool](../../docs/go/concurrency.md#changing-the-asynchronous-pool)).
+- `FillAndWipe`: `Fill` with a message made for one request, which may carry a
+  key, that is wiped once it is written.
 - `AsyncPoolOver`: an `AsyncPool` over a `Transport` of the program.
 - `Options.Groups` sets the key exchange groups to offer, such as the
   hybrid post-quantum `X25519MLKEM768`, and `Client.TLSDetails` says what

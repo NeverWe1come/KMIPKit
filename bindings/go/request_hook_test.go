@@ -2,6 +2,7 @@ package kmipkit_test
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -178,4 +179,29 @@ func TestEveryClientOfAPoolAsksTheHook(t *testing.T) {
 		}()
 	}
 	group.Wait()
+}
+
+// The message a hook made for one request may carry a key; one it keeps
+// for others stays as it is.
+func TestAMessageToWipeIsWipedOnceWritten(t *testing.T) {
+	for _, wipes := range []bool{false, true} {
+		transport := &slowTransport{loopBack: loopBack{handler: &kmipkit.Handler{}}}
+		client, err := kmipkit.ClientOver(transport, kmipkit.Version21)
+		expect(t, err == nil, "over")
+		defer client.Close()
+		var given *kmipkit.Item
+		expect(t, client.SetRequestHook(func(message *kmipkit.Item) kmipkit.Verdict {
+			given = message
+			withGroup(message)
+			if wipes {
+				return kmipkit.FillAndWipe(message)
+			}
+			return kmipkit.Fill(message)
+		}) == nil, "set")
+		_, _ = client.Create(ctx, aesKey("go-hook-wiped"))
+		expect(t, strings.Contains(string(transport.last), "by-policy"), "sent as filled")
+		bytes, err := kmipkit.Encode(given, kmipkit.EncodingTTLV)
+		expect(t, err == nil, "the item is still one")
+		expect(t, strings.Contains(string(bytes), "go-hook-wiped") != wipes, fmt.Sprint("wipes: ", wipes))
+	}
 }

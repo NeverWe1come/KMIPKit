@@ -27,6 +27,7 @@ type Verdict struct {
 	said    said
 	reason  string
 	message *Item
+	wipe    bool
 }
 
 // said is what a Verdict says; the zero value is nothing.
@@ -51,3 +52,10 @@ func Refuse(reason string) Verdict { return Verdict{said: saidRefuse, reason: re
 // what the program wrote; anything else makes the call fail with
 // StatusRefused, and so does a nil message.
 func Fill(message *Item) Verdict { return Verdict{said: saidFill, message: message} }
+
+// FillAndWipe is Fill, and Item.Wipe of message once it is written or has
+// failed: for a message made for this request, which may carry a key. An
+// item in it that the program uses elsewhere is wiped too.
+func FillAndWipe(message *Item) Verdict {
+	return Verdict{said: saidFill, message: message, wipe: true}
+}

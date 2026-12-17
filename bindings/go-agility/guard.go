@@ -306,9 +306,7 @@ func verdictOf(verdict uint32, reason func() string, message func() []byte) kmip
 		if err != nil {
 			return kmipkit.Refuse("kmipkit-agility: " + err.Error())
 		}
-		// shortcut: the core encodes filled after this and nobody wipes it, so
-		// it stays until it is collected; wipe it when a Verdict can say so.
-		return kmipkit.Fill(filled)
+		return kmipkit.FillAndWipe(filled)
 	default:
 		if why := reason(); why != "" {
 			return kmipkit.Refuse(why)
