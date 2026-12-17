@@ -118,6 +118,61 @@ void the_store() {
     KMIP_CHECK(lines[5].starts_with("made "));
 }
 
+void the_asynchronous_pool() {
+    const auto lines = run("policy_async", server().port);
+    KMIP_CHECK_EQ(lines.size(), 2u);
+    KMIP_CHECK(between(lines[0], "made ", " as the recipe payments-dek says"));
+    KMIP_CHECK(between(lines[1], "refused: ", "no-des"));
+}
+
+void the_mark() {
+    const auto lines = run("policy_tag", server().port);
+    KMIP_CHECK_EQ(lines.size(), 3u);
+    const std::string start = "policy \"payments\", version ";
+    KMIP_CHECK(between(lines[0], start, ", serial 1"));
+    const std::string version = lines[0].substr(start.size(), 16);
+    KMIP_CHECK(contains(lines[1], " was made under "));
+    KMIP_CHECK(contains(lines[1], "\"version\":\"" + version + "\""));
+    KMIP_CHECK(contains(lines[1], "\"recipe\":\"payments-dek\""));
+    // The server is shared by the tests: other keys may have the mark.
+    const std::string key = lines[1].substr(0, lines[1].find(' '));
+    KMIP_CHECK(between(lines[2], "a Locate by it finds ", " key(s), " + key + " among them: true"));
+}
+
+void the_policy_on_the_kms() {
+    const auto lines = run("policy_from_kmip", server().port);
+    KMIP_CHECK_EQ(lines.size(), 4u);
+    KMIP_CHECK(lines[0].starts_with("the store read the policy from the object "));
+    KMIP_CHECK(lines[1].starts_with("made "));
+    KMIP_CHECK_EQ(lines[2], "the store says of the policy: Applied");
+    KMIP_CHECK(between(lines[3], "refused, as the new version says: ", "ChaCha20"));
+}
+
+void the_targeting() {
+    const auto lines = run("policy_targeting", server().port);
+    KMIP_CHECK_EQ(lines.size(), 5u);
+    KMIP_CHECK_EQ(lines[0], "given: [payments]");
+    KMIP_CHECK(lines[1].starts_with("the store: orders Applied: fingerprint orders-"));
+    KMIP_CHECK_EQ(lines[2], "given: [orders, payments]");
+    KMIP_CHECK_EQ(lines[3], "the store: orders Withdrawn: no longer given; no longer applied");
+    KMIP_CHECK_EQ(lines[4], "given: [payments]");
+}
+
+void the_deprecated_policy() {
+    const auto lines = run("policy_deprecate", server().port);
+    KMIP_CHECK(lines.size() > 7);
+    KMIP_CHECK(lines[0].starts_with("made "));
+    KMIP_CHECK(lines[1].ends_with("payments.yaml: deprecated"));
+    KMIP_CHECK_EQ(lines[2], "the store: payments Deprecated");
+    KMIP_CHECK(between(lines[3], "refused: ", "payments-dek"));
+    KMIP_CHECK_EQ(lines[4], "what the server knows:");
+    KMIP_CHECK(std::any_of(lines.begin() + 5, lines.end(), [](const auto& line) {
+        return contains(line, "\"state\": \"deprecated\"");
+    }));
+    KMIP_CHECK_EQ(lines[lines.size() - 2], "the store: payments Applied");
+    KMIP_CHECK(between(lines.back(), "made ", " again"));
+}
+
 /// `folder`, with the sample policy given to every program.
 std::string sample(const Folder& folder) {
     put(folder.string(), read("docs/agility/samples/payments.yaml"));
@@ -208,7 +263,12 @@ int main(int argc, char** argv) {
         {{"the_policy", the_policy},
          {"the_rollout", the_rollout},
          {"the_signed_policies", the_signed_policies},
+         {"the_asynchronous_pool", the_asynchronous_pool},
+         {"the_mark", the_mark},
          {"the_store", the_store},
+         {"the_policy_on_the_kms", the_policy_on_the_kms},
+         {"the_targeting", the_targeting},
+         {"the_deprecated_policy", the_deprecated_policy},
          {"the_central_server", the_central_server},
          {"the_check", the_check},
          {"the_rotation", the_rotation},
