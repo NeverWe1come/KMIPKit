@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using KmipKit.Spec;
@@ -192,6 +193,63 @@ public sealed class AspNetCoreTest
 
     private static IDataProtector Protector(IHost host) =>
         host.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("test");
+
+    [Fact]
+    public async Task TheCSharpOfThePageCompiles()
+    {
+        string page = (await File.ReadAllTextAsync(Path.Combine(TestServer.Repository, "docs/csharp/aspnetcore.md")))
+            .Replace("\r\n", "\n", StringComparison.Ordinal);
+        // The block of crypto-agility needs KmipKit.Agility, which this package does not bring.
+        string[] blocks = Regex.Matches(page, "```csharp\n(.*?)```", RegexOptions.Singleline)
+            .Select(block => block.Groups[1].Value).Where(block => !block.Contains("Guard", StringComparison.Ordinal)).ToArray();
+        Assert.True(blocks.Length >= 3);
+        string directory = Directory.CreateTempSubdirectory("kmipkit-aspnetcore-guide-").FullName;
+        try
+        {
+            for (int i = 0; i < blocks.Length; i++)
+            {
+                // The first block makes the builder; the others take it as given.
+                string given = blocks[i].Contains("WebApplicationBuilder builder", StringComparison.Ordinal)
+                    ? "string[] args" : "WebApplicationBuilder builder, ILogger logger";
+                await File.WriteAllTextAsync(Path.Combine(directory, $"Block{i}.cs"),
+                    $"using KmipKit;\nusing KmipKit.AspNetCore;\nusing Microsoft.AspNetCore.DataProtection;\n"
+                    + $"class Block{i}\n{{\nstatic void Run({given})\n{{\n{blocks[i]}}}\n}}\n");
+            }
+            await File.WriteAllTextAsync(Path.Combine(directory, "Guide.csproj"), $"""
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net8.0</TargetFramework>
+                    <ImplicitUsings>enable</ImplicitUsings>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+                    <Using Include="Microsoft.AspNetCore.Builder;Microsoft.Extensions.DependencyInjection;Microsoft.Extensions.Logging" />
+                    <Reference Include="KmipKit"><HintPath>{typeof(Client).Assembly.Location}</HintPath></Reference>
+                    <Reference Include="KmipKit.AspNetCore"><HintPath>{typeof(KmipHealthCheck).Assembly.Location}</HintPath></Reference>
+                  </ItemGroup>
+                </Project>
+                """);
+            var start = new ProcessStartInfo(
+                Path.GetFileNameWithoutExtension(Environment.ProcessPath) == "dotnet" ? Environment.ProcessPath! : "dotnet")
+            {
+                RedirectStandardOutput = true,
+                WorkingDirectory = directory,
+            };
+            // No process stays behind that would keep the output of this one open.
+            foreach (string argument in new[] { "build", "--nologo", "-v:q", "-nodeReuse:false", "-p:UseSharedCompilation=false" })
+            {
+                start.ArgumentList.Add(argument);
+            }
+            using Process build = Process.Start(start)!;
+            string output = await build.StandardOutput.ReadToEndAsync();
+            Assert.True(build.WaitForExit(300_000));
+            Assert.True(build.ExitCode == 0, output);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
 
     [Fact]
     public async Task TheExampleApplication()

@@ -55,8 +55,8 @@ final class Docs {
         try (Stream<Path> files = Files.walk(repository.resolve("docs/java"))) {
             files.map(path -> repository.relativize(path).toString().replace('\\', '/'))
                 .filter(name -> name.endsWith(".md"))
-                // The page of another package, kmipkit-agility: its own tests read it.
-                .filter(name -> !name.equals("docs/java/agility.md"))
+                // The pages of other packages, kmipkit-agility and the starter: their own tests read them.
+                .filter(name -> !name.equals("docs/java/agility.md") && !name.equals("docs/java/spring-boot.md"))
                 .sorted()
                 .forEach(pages::add);
         }

@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -21,6 +22,36 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
  * own, its settings on the command line as a reader gives them.
  */
 class ExamplesTest {
+    /** What the fragments of the page take as given. */
+    private static final String IMPORTS = """
+        import io.github.kmipkit.*;
+        import io.github.kmipkit.spring.*;
+        import org.springframework.boot.*;
+        import org.springframework.boot.autoconfigure.SpringBootApplication;
+        import org.springframework.context.annotation.Bean;
+        """;
+
+    @Test
+    void theJavaOfThePageCompiles() throws Exception {
+        String page = Files.readString(TestServer.repository().resolve("docs/java/spring-boot.md")).replace("\r\n", "\n");
+        List<String> blocks = Pattern.compile("(?s)```java\n(.*?)```").matcher(page).results()
+            .map(block -> block.group(1)).toList();
+        assertThat(blocks).hasSizeGreaterThanOrEqualTo(2);
+        Path sources = Files.createTempDirectory("kmipkit-spring-guide");
+        List<String> arguments = new ArrayList<>(List.of(
+            "-cp", System.getProperty("java.class.path"), "-d", sources.resolve("classes").toString()));
+        for (int i = 0; i < blocks.size(); i++) {
+            // Each in a package of its own: a whole class, or the methods of one.
+            String block = blocks.get(i);
+            boolean whole = block.contains("public class Application");
+            Path file = Files.createDirectories(sources.resolve("page" + i)).resolve(whole ? "Application.java" : "Guide.java");
+            Files.writeString(file, "package page" + i + ";\n" + IMPORTS + (whole ? block
+                : "class Guide {\n    interface Log { void debug(String format, Object value); }\n    Log log;\n" + block + "}\n"));
+            arguments.add(file.toString());
+        }
+        assertThat(ToolProvider.getSystemJavaCompiler().run(null, null, null, arguments.toArray(String[]::new))).isZero();
+    }
+
     @Test
     void theExampleApplication() throws Exception {
         Path examples = TestServer.repository().resolve("bindings/java-spring-boot/examples/src/main");
