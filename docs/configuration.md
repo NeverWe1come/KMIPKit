@@ -348,3 +348,17 @@ be observed, and that each setting changes what it says, for both clients;
 `crates/kmipkit/tests/profiles.rs` checks what reaches the wire for each
 setting of [server compatibility](#server-compatibility),
 for the connection and for a call, and which level wins.
+
+## In Spring Boot and ASP.NET Core
+
+From 1.1.0 on, the [Spring Boot starter](java/spring-boot.md#every-setting)
+and [`KmipKit.AspNetCore`](csharp/aspnetcore.md#every-setting) make these
+settings from the framework's configuration, with the names of the
+[command line](cli.md). The few they decide themselves, each with its
+setting:
+
+| Setting | Default | Why |
+|---|---|---|
+| `kmipkit.pool.size`, `KmipKit:PoolSize` | 4 | A service uses the server from several threads; the library's own default is no pool. |
+| `kmipkit.pool.connect-at-start`, `KmipKit:ConnectAtStart` | off: connect at the first use | An application starts when its KMS is down, and its health says so. |
+| `kmipkit.health.timeout`, the `timeout` of `AddKmip` | 5 seconds | A health endpoint must answer soon, whatever the request timeout. |

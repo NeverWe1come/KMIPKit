@@ -393,8 +393,10 @@ The tests build it with cargo and are skipped where there is none.
 |---|---|---|
 | Java | `mvn -f bindings/java/pom.xml install` | [java.md](java.md) |
 | Java, crypto-agility | `mvn -f bindings/java-agility/pom.xml install`, after the one above | [java/agility.md](java/agility.md) |
+| Java, Spring Boot | `mvn -f bindings/java-spring-boot/pom.xml install`, after the two above | [java/spring-boot.md](java/spring-boot.md) |
 | C# | `dotnet test bindings/csharp/KmipKit.sln` | [csharp.md](csharp.md) |
 | C#, crypto-agility | `dotnet test bindings/csharp-agility/KmipKit.Agility.sln` | [csharp/agility.md](csharp/agility.md) |
+| C#, ASP.NET Core | `dotnet test bindings/csharp-aspnetcore/KmipKit.AspNetCore.sln` | [csharp/aspnetcore.md](csharp/aspnetcore.md) |
 | C++ | `cmake -S bindings/cpp -B bindings/cpp/build && cmake --build bindings/cpp/build && ctest --test-dir bindings/cpp/build` | [cpp.md](cpp.md) |
 | C++, crypto-agility | `cmake -S bindings/cpp-agility -B bindings/cpp-agility/build && cmake --build bindings/cpp-agility/build && ctest --test-dir bindings/cpp-agility/build` | [cpp/agility.md](cpp/agility.md) |
 | Python | `pytest` in `bindings/python` | [python.md](python.md) |

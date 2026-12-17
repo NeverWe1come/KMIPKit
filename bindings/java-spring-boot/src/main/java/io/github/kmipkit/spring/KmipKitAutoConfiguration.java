@@ -116,9 +116,15 @@ public class KmipKitAutoConfiguration {
             }
         }
 
+    }
+
+    /** The hook of the guard, the starter's or the application's own, in the options. */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "io.github.kmipkit.agility.Guard")
+    static class AgilityHookConfiguration {
         @Bean
-        KmipKitOptionsCustomizer kmipKitGuardCustomizer(Guard guard) {
-            return options -> options.requestHook(guard.hook());
+        KmipKitOptionsCustomizer kmipKitGuardCustomizer(ObjectProvider<Guard> guard) {
+            return options -> guard.ifAvailable(each -> options.requestHook(each.hook()));
         }
     }
 

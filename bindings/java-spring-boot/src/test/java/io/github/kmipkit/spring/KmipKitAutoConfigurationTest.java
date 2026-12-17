@@ -3,13 +3,21 @@ package io.github.kmipkit.spring;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.kmipkit.Attributes;
 import io.github.kmipkit.Client;
 import io.github.kmipkit.ClientOptions;
+import io.github.kmipkit.CreateRequest;
 import io.github.kmipkit.DiscoverVersionsRequest;
 import io.github.kmipkit.Envelope;
+import io.github.kmipkit.KmipException;
 import io.github.kmipkit.Pool;
 import io.github.kmipkit.agility.Guard;
+import io.github.kmipkit.agility.Mode;
+import io.github.kmipkit.agility.Policy;
+import io.github.kmipkit.spec.CryptographicAlgorithm;
 import io.github.kmipkit.spec.CryptographicUsageMask;
+import io.github.kmipkit.spec.ObjectType;
+import io.github.kmipkit.spec.Tag;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -116,14 +124,32 @@ class KmipKitAutoConfigurationTest {
         });
     }
 
+    /** Whether a request for a DES key is refused by the policy no-des. */
+    private static void refusesDes(Pool pool, boolean refused) {
+        CreateRequest des = new CreateRequest().objectType(ObjectType.SYMMETRIC_KEY).attributes(new Attributes()
+            .addEnumeration(Tag.CRYPTOGRAPHIC_ALGORITHM, CryptographicAlgorithm.DES)
+            .addInteger(Tag.CRYPTOGRAPHIC_LENGTH, 64));
+        try (Client client = pool.get()) {
+            if (refused) {
+                assertThatThrownBy(() -> client.create(des)).isInstanceOf(KmipException.class).hasMessageContaining("no-des");
+            } else {
+                client.create(des);
+            }
+        }
+    }
+
     @Test
     void agility(@TempDir Path folder) throws Exception {
         Path policy = Files.writeString(folder.resolve("payments.yaml"), "format: 1\nname: payments\nserial: 1\n"
             + "rules:\n  - rule: no-des\n    field: Cryptographic Algorithm\n    deny: [DES]\n");
         runner().withPropertyValues("kmipkit.agility.policy=" + policy).run(context -> {
             assertThat(context).hasSingleBean(Guard.class);
-            assertThat(context).hasBean("kmipKitGuardCustomizer");
+            refusesDes(context.getBean(Pool.class), true);
         });
+        // The application's own guard is hooked too; without any, nothing is refused.
+        runner().withBean(Guard.class, () -> Guard.of(Policy.fromFile(policy), Mode.ENFORCE))
+            .run(context -> refusesDes(context.getBean(Pool.class), true));
+        runner().run(context -> refusesDes(context.getBean(Pool.class), false));
         runner().withPropertyValues("kmipkit.agility.policy=" + policy, "kmipkit.agility.mode=loud").run(context ->
             assertThat(context).getFailure().hasStackTraceContaining("kmipkit.agility.mode: loud"));
         runner().withPropertyValues("kmipkit.agility.policy=" + folder.resolve("none.yaml")).run(context ->

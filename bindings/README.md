@@ -15,6 +15,12 @@ examples and its verification of a server.
 C uses the C ABI directly ([docs/c-abi.md](../docs/c-abi.md)), in
 [`crates/kmipkit-ffi`](../crates/kmipkit-ffi).
 
+Over the Java and C# bindings, two integrations with frameworks:
+[`java-spring-boot/`](java-spring-boot/README.md), the Spring Boot starter
+([docs/java/spring-boot.md](../docs/java/spring-boot.md)), and
+[`csharp-aspnetcore/`](csharp-aspnetcore/README.md), `KmipKit.AspNetCore`
+([docs/csharp/aspnetcore.md](../docs/csharp/aspnetcore.md)).
+
 ## What they share
 
 All five are built the same way

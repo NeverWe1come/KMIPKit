@@ -52,6 +52,7 @@ under the table says so.
 | [0042](0042-the-c-library-inside-the-packages.md) | The C library inside the Java and C# packages, with both kinds of OpenSSL on Linux, and a command for Go and C++ | Accepted |
 | [0043](0043-envelope-encryption.md) | Envelope encryption: a format of its own, sealed here, the data key wrapped by the KMS | Accepted |
 | [0044](0044-the-command-line.md) | The command line `kmipkit`: a crate over the library, for administrators and scripts | Accepted |
+| [0045](0045-integrations-with-frameworks.md) | Integrations with Spring Boot and ASP.NET Core: thin packages of their own | Accepted |
 
 [0026](0026-branches-and-contributions.md) supersedes
 [0009](0009-commit-directly-to-master.md) as a whole: the default branch is
@@ -125,6 +126,8 @@ deleted.
 [0018](0018-errors-have-a-kind-with-a-number.md) and [0019](0019-the-c-abi.md).
 [0044](0044-the-command-line.md) adds to
 [0025](0025-publishing-to-registries.md) and [0033](0033-the-profile-probe.md).
+[0045](0045-integrations-with-frameworks.md) adds to
+[0025](0025-publishing-to-registries.md), [0036](0036-crypto-agility-a-package-of-its-own.md) and [0043](0043-envelope-encryption.md).
 
 ## By question
 
@@ -140,6 +143,7 @@ deleted.
 | How does the client know a response is the one to its request? | [0029](0029-a-response-names-the-object-of-its-request.md) |
 | How should a program encrypt fields and files with a KMS key, and rotate that key without encrypting them again? | [0043](0043-envelope-encryption.md) |
 | How does an administrator or a script manage keys and policies without writing a program? | [0044](0044-the-command-line.md) |
+| How does a Spring Boot or ASP.NET Core application get its client, its health check and its key ring sealed? | [0045](0045-integrations-with-frameworks.md) |
 | How can a program change its algorithms, or move to post-quantum ones, without changing its code? | [0036](0036-crypto-agility-a-package-of-its-own.md), [0037](0037-the-central-server-who-gets-what.md) |
 | How is a key rotated without changing the program, and which keys are no longer as the policy says? | [0039](0039-keys-by-name-rotation-inventory.md) |
 | How is a key replaced by one of another algorithm, and what happens to its data? How is something signed with two algorithms? | [0040](0040-migration-and-dual-signatures.md) |
