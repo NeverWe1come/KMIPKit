@@ -1,0 +1,96 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Runtime.CompilerServices;
+using Xunit;
+
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
+namespace KmipKit.AspNetCore.Tests;
+
+/// <summary>
+/// The fake server of the Rust tests (crates/kmipkit-test-server), as the other C# packages start it: its server that
+/// authenticates what it encrypts (the envelope needs it), and the certificates in its folder.
+/// </summary>
+internal sealed class TestServer
+{
+    private static readonly Lazy<TestServer> Started = new(() => new TestServer());
+
+    private readonly string _folder = Directory.CreateTempSubdirectory("kmipkit-aspnetcore-test").FullName;
+
+    private TestServer()
+    {
+        var start = new ProcessStartInfo(Program()) { RedirectStandardInput = true, RedirectStandardOutput = true };
+        foreach (string argument in new[] { _folder, "--identity", "a vendor||" })
+        {
+            start.ArgumentList.Add(argument);
+        }
+        Process process = Process.Start(start)!;
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            process.Kill();
+            process.WaitForExit(3000);
+            Directory.Delete(_folder, recursive: true);
+        };
+        Assert.StartsWith("ready ", process.StandardOutput.ReadLine());
+        string? identity = process.StandardOutput.ReadLine();
+        Assert.StartsWith("identity ", identity);
+        Port = int.Parse(identity!.Split(' ')[1], CultureInfo.InvariantCulture);
+    }
+
+    internal int Port { get; }
+
+    internal static TestServer Get() => Started.Value;
+
+    internal static string Repository { get; } = Root();
+
+    [ModuleInitializer]
+    internal static void Library()
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KMIPKIT_LIBRARY")))
+        {
+            string file = OperatingSystem.IsWindows() ? "kmipkit_c.dll"
+                : OperatingSystem.IsMacOS() ? "libkmipkit_c.dylib" : "libkmipkit_c.so";
+            Environment.SetEnvironmentVariable("KMIPKIT_LIBRARY", Path.Combine(Repository, "target", "debug", file));
+        }
+    }
+
+    private static string Root()
+    {
+        string folder = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(folder, "Cargo.lock")))
+        {
+            folder = Path.GetDirectoryName(folder) ?? throw new InvalidOperationException("not in the repository");
+        }
+        return folder;
+    }
+
+    private static string Program()
+    {
+        if (Environment.GetEnvironmentVariable("KMIPKIT_TEST_SERVER") is { Length: > 0 } given)
+        {
+            return given;
+        }
+        var build = new ProcessStartInfo("cargo", "build --quiet --locked -p kmipkit-test-server") { WorkingDirectory = Repository };
+        using Process cargo = Process.Start(build)!;
+        cargo.WaitForExit();
+        Assert.Equal(0, cargo.ExitCode);
+        return Path.Combine(
+            Repository, "target", "debug", "kmipkit-test-server" + (OperatingSystem.IsWindows() ? ".exe" : string.Empty));
+    }
+
+    /// <summary>The section KmipKit of this server, as appsettings.json would give it.</summary>
+    internal Dictionary<string, string?> Settings() => new()
+    {
+        ["KmipKit:Host"] = "localhost",
+        ["KmipKit:Port"] = Port.ToString(CultureInfo.InvariantCulture),
+        ["KmipKit:Ca"] = Path.Combine(_folder, "ca.pem"),
+        ["KmipKit:Cert"] = Path.Combine(_folder, "client.pem"),
+        ["KmipKit:Key"] = Path.Combine(_folder, "client.key"),
+        ["KmipKit:Timeout"] = "00:00:10",
+    };
+}

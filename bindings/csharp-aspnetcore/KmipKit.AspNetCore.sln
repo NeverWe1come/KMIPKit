@@ -1,0 +1,30 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "KmipKit.AspNetCore", "src\KmipKit.AspNetCore\KmipKit.AspNetCore.csproj", "{B5E3D92A-5E8D-4D8B-AC4F-32A7B9F20001}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "KmipKit.AspNetCore.Tests", "tests\KmipKit.AspNetCore.Tests\KmipKit.AspNetCore.Tests.csproj", "{B5E3D92A-5E8D-4D8B-AC4F-32A7B9F20002}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "KmipKit.AspNetCore.Example", "examples\KmipKit.AspNetCore.Example.csproj", "{B5E3D92A-5E8D-4D8B-AC4F-32A7B9F20003}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{B5E3D92A-5E8D-4D8B-AC4F-32A7B9F20001}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B5E3D92A-5E8D-4D8B-AC4F-32A7B9F20001}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B5E3D92A-5E8D-4D8B-AC4F-32A7B9F20001}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B5E3D92A-5E8D-4D8B-AC4F-32A7B9F20001}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B5E3D92A-5E8D-4D8B-AC4F-32A7B9F20002}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B5E3D92A-5E8D-4D8B-AC4F-32A7B9F20002}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B5E3D92A-5E8D-4D8B-AC4F-32A7B9F20002}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B5E3D92A-5E8D-4D8B-AC4F-32A7B9F20002}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B5E3D92A-5E8D-4D8B-AC4F-32A7B9F20003}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B5E3D92A-5E8D-4D8B-AC4F-32A7B9F20003}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B5E3D92A-5E8D-4D8B-AC4F-32A7B9F20003}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B5E3D92A-5E8D-4D8B-AC4F-32A7B9F20003}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

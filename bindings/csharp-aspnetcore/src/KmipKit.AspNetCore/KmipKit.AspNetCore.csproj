@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>12.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+
+    <PackageId>KmipKit.AspNetCore</PackageId>
+    <Version>1.1.0</Version>
+    <Authors>The KMIPKit contributors</Authors>
+    <Description>KmipKit in ASP.NET Core: the options from configuration, a pool of connections, the envelope, a health check, and the Data Protection key ring sealed with a KMS key.</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/garaguv/KMIPKit</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/garaguv/KMIPKit</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>kmip;kms;cryptography;aspnetcore;dataprotection;healthchecks;key-management</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Dependency injection, options, hosting, health checks and Data Protection: all in the shared framework. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../../csharp/src/KmipKit/KmipKit.csproj" />
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="../../../../LICENSE" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+</Project>
