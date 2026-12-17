@@ -1503,6 +1503,48 @@ fn an_attribute_is_required_of_a_re_key_only_by_a_rule_that_names_it() {
     refusal(named.decide(&pair));
 }
 
+/// What the request does not say of the object it makes, and KMIP does.
+#[test]
+fn a_rule_for_an_object_type_applies_to_what_makes_it_without_saying_so() {
+    for (operation, object_type) in [
+        (Operation::ReKey, "Symmetric Key"),
+        (Operation::Certify, "Certificate"),
+        (Operation::ReCertify, "Certificate"),
+    ] {
+        let request = |attributes| {
+            let attributes = Ttlv::structure(Tag::Attributes, attributes);
+            asking(Version::V2_1, operation, attributes)
+        };
+        let old = request(vec![Ttlv::new(
+            Tag::ObjectGroup,
+            Value::TextString("old".into()),
+        )]);
+        let rule = |kind: &str, effect: &str| {
+            rules(&format!(
+                "  - rule: r\n    object_types: [{kind}]\n    field: Object Group\n    {effect}\n"
+            ))
+        };
+        refusal(rule(object_type, "deny: old").decide(&old));
+        let other = rule("Private Key", "deny: old");
+        assert_eq!(other.decide(&old), Verdict::Send, "{operation:?}");
+        // Both renewals copy what they do not say.
+        let required = rule(object_type, "require: true").decide(&request(vec![]));
+        match operation {
+            Operation::Certify => drop(refusal(required)),
+            _ => assert_eq!(required, Verdict::Send, "{operation:?}"),
+        }
+    }
+    let fill = rules(
+        "  - rule: r\n    object_types: [Symmetric Key]\n    field: Object Group\n    fill: payments\n",
+    );
+    let request = asking(
+        Version::V2_1,
+        Operation::ReKey,
+        Ttlv::structure(Tag::Attributes, vec![]),
+    );
+    assert!(matches!(fill.decide(&request), Verdict::Fill(_)));
+}
+
 #[test]
 fn a_field_is_filled_in_every_request_that_makes_an_object() {
     let guard = rules("  - rule: r\n    field: Object Group\n    fill: payments\n");

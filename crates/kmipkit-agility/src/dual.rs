@@ -151,8 +151,9 @@ impl fmt::Display for SignatureCheck {
     }
 }
 
-/// The algorithm and the length of a key, if the server says them.
-type Kind = (Enumerated<CryptographicAlgorithm>, i32);
+/// The algorithm of a key, and its length if the server says it: that of
+/// ML-DSA and SLH-DSA is in the algorithm's name.
+type Kind = (Enumerated<CryptographicAlgorithm>, Option<i32>);
 
 fn kind(read: &GetAttributesResponse) -> Option<Kind> {
     let algorithm = read.attributes.iter().find_map(|item| match item {
@@ -163,7 +164,7 @@ fn kind(read: &GetAttributesResponse) -> Option<Kind> {
         Attribute::CryptographicLength(length) => Some(*length),
         _ => None,
     });
-    algorithm.zip(length)
+    algorithm.map(|algorithm| (algorithm, length))
 }
 
 /// Whether two keys of these kinds cannot be the same one, kept twice under
@@ -176,7 +177,7 @@ fn differ(one: Kind, other: Kind) -> bool {
         Some(named @ (Ecdsa | Ed25519 | Ed448)) => Some(Some(named)),
         _ => None,
     };
-    one.1 != other.1
+    one.1.zip(other.1).is_some_and(|(one, other)| one != other)
         || match (curve(one.0), curve(other.0)) {
             (Some(one), Some(other)) => one.is_some() && other.is_some() && one != other,
             _ => one.0 != other.0,
@@ -264,7 +265,7 @@ impl Guard {
         match public_key(&read.attributes).zip(kind(&read)) {
             Some((public, kind)) => Ok((id, public, kind)),
             None => Err(KeyError::NotKnown(format!(
-                "the server does not say the public key of {who} its algorithm or its length"
+                "the server does not say the public key of {who} or its algorithm"
             ))),
         }
     }
@@ -460,7 +461,7 @@ fn counts(
 ) -> Option<SignatureCheck> {
     let unknown = |why: String| Some(SignatureCheck::Unknown(why));
     if kind(public).is_none() {
-        return unknown("the server does not say the algorithm and the length of its key".into());
+        return unknown("the server does not say the algorithm of its key".into());
     }
     let compromised = |read: &GetAttributesResponse| {
         state(&read.attributes)

@@ -142,6 +142,16 @@ impl Step {
             fields: Vec::new(),
             ephemeral: false,
         };
+        // Of any other request, attributes go in `fields`: a program built
+        // before the library sent them refuses what it finds there.
+        let has_items = matches!(
+            operation,
+            spec::Operation::Locate
+                | spec::Operation::Create
+                | spec::Operation::AddAttribute
+                | spec::Operation::ModifyAttribute
+                | spec::Operation::DeleteAttribute
+        );
         for field in payload {
             match (field.tag.known(), &field.value) {
                 (
@@ -158,7 +168,9 @@ impl Step {
                 (Some(Tag::Offset), Value::Interval(seconds)) => step.offset = Some(*seconds),
                 (Some(Tag::MaximumItems), Value::Integer(most)) => step.maximum_items = Some(*most),
                 (Some(Tag::OffsetItems), Value::Integer(past)) => step.offset_items = Some(*past),
-                (Some(Tag::Attributes | Tag::CurrentAttribute), Value::Structure(items)) => {
+                (Some(Tag::Attributes | Tag::CurrentAttribute), Value::Structure(items))
+                    if has_items =>
+                {
                     step.items.extend_from_slice(items);
                 }
                 // First, also where the specification puts it after the
@@ -655,4 +667,26 @@ fn key_json(key: &InventoryKey) -> Json {
         "due": key.due,
         "error": key.error,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Who sends a step refuses a field it does not know, and does not look
+    /// at the items of a request that had none.
+    #[test]
+    fn attributes_are_items_only_of_the_requests_that_have_them() {
+        let attribute = Ttlv::new(Tag::Comment, Value::TextString("new".into()));
+        let attributes = Ttlv::structure(Tag::Attributes, vec![attribute.clone()]);
+        let step = |operation| Step::of(operation, vec![attributes.clone()]).unwrap();
+        for operation in [spec::Operation::Locate, spec::Operation::Create] {
+            assert_eq!(step(operation).items, std::slice::from_ref(&attribute));
+            assert!(step(operation).fields.is_empty());
+        }
+        for operation in [spec::Operation::ReKey, spec::Operation::Activate] {
+            assert!(step(operation).items.is_empty());
+            assert_eq!(step(operation).fields, std::slice::from_ref(&attributes));
+        }
+    }
 }

@@ -1256,7 +1256,7 @@ fn connected(state: &Arc<State>, connection: Connection) {
         policies: state.assigned(cn.as_deref()),
         deliveries: Vec::new(),
     };
-    log::info!(target: LOG_TARGET, "connection {number} from {} ({})", report.identity, report.address.map_or("?".into(), |address| address.to_string()));
+    log::info!(target: LOG_TARGET, "connection {number} from {:?} ({})", report.identity, report.address.map_or("?".into(), |address| address.to_string()));
     lock(&state.entries).push(Entry {
         report,
         cn: cn.clone(),
@@ -1654,11 +1654,11 @@ fn respond(
         .and_then(|tree| RequestMessage::decode(&tree).map_err(|error| error.to_string()));
     let mut handed = None;
     let mut denied = false;
-    // What the client takes (KMIP 2.1, Maximum Response Size).
+    // What the client takes (KMIP 2.1, Maximum Response Size), and the server.
     let asked = message.as_ref().ok();
     let asked = asked.and_then(|message| message.header.maximum_response_size);
     let room = asked.and_then(|size| usize::try_from(size).ok());
-    let room = room.unwrap_or(usize::MAX);
+    let most = room.unwrap_or(usize::MAX).min(limits.max_message_size);
     let response = match message {
         Ok(message) => {
             let version = message.header.version;
@@ -1682,7 +1682,7 @@ fn respond(
                     .find_map(|item| default_message_extensions(&item.message_extensions).err())
             };
             let mut placeholder = None;
-            let mut room = room.min(limits.max_message_size);
+            let mut room = most;
             let mut items = Vec::new();
             for item in &message.batch_items {
                 let answered = match (&rejected, assigned) {
@@ -1750,11 +1750,13 @@ fn respond(
         .encode()
         .map_err(|error| wrong(error.to_string()))
         .and_then(|tree| ttlv::encode(&tree).map_err(|error| wrong(error.to_string())))
-        .and_then(|reply| match reply.len() > room {
+        .and_then(|reply| match reply.len() > most {
             true => Err(too_large()),
             false => Ok(reply),
         });
     let reply = encoded.unwrap_or_else(|(reason, why)| {
+        // The client is not told that it handed its turn over.
+        handed = None;
         let response = ResponseMessage {
             header: ResponseHeader::new(version, now()),
             batch_items: vec![failure(None, reason, why)],

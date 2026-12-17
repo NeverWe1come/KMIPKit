@@ -15,7 +15,9 @@ use kmipkit_agility::{
     ChangeKind, Guard, Mode, Policy, PolicyError, SIGNATURE_PREFIX, SigningKey, Source, Store,
     StoreError, TrustedKey,
 };
+use openssl::hash::MessageDigest;
 use openssl::pkey::PKey;
+use openssl::sign::Signer;
 
 const POLICY: &str = "format: 1
 name: payments
@@ -162,7 +164,7 @@ fn a_digest_is_named_by_its_openssl_name_only() {
             &renamed,
             std::slice::from_ref(&trusted)
         ))
-        .contains("does not know")
+        .contains("not a digest this OpenSSL knows")
     );
     let renamed = signed.replace("# kmipkit-signature: ", "# kmipkit-signature: sha256:");
     assert!(
@@ -325,6 +327,38 @@ fn signing_keeps_crlf_and_drops_blank_lines_and_an_old_signature() {
         std::slice::from_ref(&trusted),
     ));
     assert!(message.contains("is not signed"), "{message}");
+}
+
+/// The line is written by whoever supplies the policy, and OpenSSL knows
+/// digests that prove nothing today.
+#[test]
+fn a_weak_digest_is_not_taken_though_its_key_signed() {
+    let key = PKey::from_rsa(openssl::rsa::Rsa::generate(2048).unwrap()).unwrap();
+    let signing = SigningKey::from_pem(&key.private_key_to_pem_pkcs8().unwrap()).unwrap();
+    let trusted = [TrustedKey::from_pem(&key.public_key_to_pem().unwrap()).unwrap()];
+    for (name, digest) in [
+        ("md5", MessageDigest::md5()),
+        ("sha1", MessageDigest::sha1()),
+    ] {
+        let mut signer = Signer::new(digest, &key).unwrap();
+        let signature = signer.sign_oneshot_to_vec(POLICY.as_bytes()).unwrap();
+        let signature = openssl::base64::encode_block(&signature);
+        let signed = format!("{POLICY}{SIGNATURE_PREFIX}{name}:{signature}\n");
+        let why = invalid(Policy::from_signed_yaml(&signed, &trusted));
+        assert!(
+            why.contains("not a digest a policy is signed with"),
+            "{why}"
+        );
+        // Nor is it signed with one.
+        signing.sign_with(POLICY, Some(name)).unwrap_err();
+    }
+    for name in ["sha256", "SHA512", "sha3-384", "sm3"] {
+        let Ok(signed) = signing.sign_with(POLICY, Some(name)) else {
+            assert_eq!(name, "sm3", "an OpenSSL may be built without it");
+            continue;
+        };
+        Policy::from_signed_yaml(&signed, &trusted).unwrap();
+    }
 }
 
 /// The policy as version `serial`, denying `deny`, signed.

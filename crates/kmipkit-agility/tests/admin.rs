@@ -12,8 +12,10 @@ use std::process::Command;
 
 use certificates::Certificates;
 use common::{folder, write};
-use kmipkit_agility::{Mode, PolicyState, SigningKey, TrustedKey, deprecate, restore, validate};
-use serving::{builder as server, eventually, store};
+use kmipkit_agility::{
+    Mode, PolicyState, SigningKey, Source, Store, TrustedKey, deprecate, restore, validate,
+};
+use serving::{builder as server, eventually, store, store_as};
 
 /// The policy of every test, at `serial`.
 fn policy(name: &str, serial: u64, deny: &str) -> String {
@@ -600,29 +602,84 @@ fn the_largest_serial_cannot_be_raised() {
     assert!(error.contains("the largest there is"), "{error}");
 }
 
-/// The lines logged at warn, by any test of this binary.
-static WARNED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// The lines logged, but those of debugging, by any test of this binary.
+static LOGGED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
-struct Warned;
+struct Logged;
 
-impl log::Log for Warned {
+impl log::Log for Logged {
     fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
-        metadata.level() <= log::Level::Warn
+        metadata.level() <= log::Level::Info
     }
 
     fn log(&self, record: &log::Record<'_>) {
         if self.enabled(record.metadata()) {
-            WARNED.lock().unwrap().push(record.args().to_string());
+            LOGGED.lock().unwrap().push(record.args().to_string());
         }
     }
 
     fn flush(&self) {}
 }
 
+fn keep_logs() {
+    // Another test may have done it.
+    let _ = log::set_logger(&Logged);
+    log::set_max_level(log::LevelFilter::Info);
+}
+
+/// The name in a certificate is whoever asked for it's to write: it cannot
+/// end the line of the log and write another.
+#[test]
+fn the_name_of_a_client_is_one_line_of_the_log() {
+    keep_logs();
+    let certificates = Certificates::new();
+    let folder = folder("forged-log");
+    write(&folder, "pay", &policy("payments", 1, "DES"));
+    everyone(&folder, "payments");
+    let server = server(&certificates, &folder).start().unwrap();
+    let forged = "eve\nconnection 9 from CN=root";
+    let store = store_as(&certificates, &server, forged).build();
+    store.guard(Mode::Enforce).unwrap();
+    let logged = LOGGED.lock().unwrap().clone();
+    let mut lines = logged.iter().filter(|line| line.contains("CN=eve"));
+    let line = lines.next().expect("the connection is logged");
+    assert!(!line.contains('\n'), "{line}");
+}
+
+/// Without the serials it took, a program that starts again takes an older
+/// policy that was signed then: it is said, once.
+#[test]
+fn a_store_that_forgets_the_serials_of_signed_policies_says_so() {
+    keep_logs();
+    let (signing, trusted) = keys();
+    let folder = folder("forgotten-serials");
+    let text = signing.sign(&policy("payments", 1, "DES")).unwrap();
+    write(&folder, "payments", &text);
+    let warned = || {
+        let logged = LOGGED.lock().unwrap();
+        logged
+            .iter()
+            .filter(|line| line.contains("remember_serials"))
+            .count()
+    };
+    let remembers = Store::builder(Source::folder(&folder))
+        .signed_by(trusted.clone())
+        .remember_serials(folder.join("serials.json"))
+        .build();
+    remembers.guard(Mode::Enforce).unwrap();
+    assert_eq!(warned(), 0);
+    let forgets = Store::builder(Source::folder(&folder))
+        .signed_by(trusted)
+        .build();
+    for _ in 0..2 {
+        forgets.guard(Mode::Enforce).unwrap();
+    }
+    assert_eq!(warned(), 1);
+}
+
 #[test]
 fn a_problem_that_stays_is_logged_once() {
-    log::set_logger(&Warned).unwrap();
-    log::set_max_level(log::LevelFilter::Warn);
+    keep_logs();
     let certificates = Certificates::new();
     let folder = folder("logged-once");
     write(&folder, "pay", &policy("payments", 1, "DES"));
@@ -636,7 +693,7 @@ fn a_problem_that_stays_is_logged_once() {
     }
     let lines = |file: &str| {
         let path = folder.join(file).display().to_string();
-        WARNED
+        LOGGED
             .lock()
             .unwrap()
             .iter()

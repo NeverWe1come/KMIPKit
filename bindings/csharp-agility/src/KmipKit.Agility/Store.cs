@@ -195,7 +195,7 @@ public enum ChangeKind : uint
 }
 
 /// <summary>What happened to a policy of a <see cref="Store"/>.</summary>
-/// <param name="Policy">The name of the policy.</param>
+/// <param name="Policy">The name of the policy; empty for a file of the folder that does not say it.</param>
 /// <param name="Kind">What happened.</param>
 /// <param name="Message">In words: the new fingerprint, or why.</param>
 public sealed record Change(string Policy, ChangeKind Kind, string Message)

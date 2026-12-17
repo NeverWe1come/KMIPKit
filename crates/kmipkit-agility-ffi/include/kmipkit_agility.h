@@ -1170,8 +1170,35 @@ static inline kmip_status kmip_agility_send_(
 
     kmip_id id = {step->unique_identifier, KMIP_ID_TEXT, 0};
     const uint32_t *offset = step->has_offset ? &step->offset : NULL;
+    /* How many items the request has, where it is not any number. */
+    const size_t listed = kmip_item_count(items);
+    switch (step->operation) {
+    case KMIP_OPERATION_LOCATE:
+    case KMIP_OPERATION_GET_ATTRIBUTES:
+    case KMIP_OPERATION_CREATE:
+        break;
+    case KMIP_OPERATION_ADD_ATTRIBUTE:
+    case KMIP_OPERATION_DELETE_ATTRIBUTE:
+        if (listed != 1) {
+            return KMIP_STATUS_INTERNAL;
+        }
+        break;
+    case KMIP_OPERATION_MODIFY_ATTRIBUTE:
+        if (listed != 2) {
+            return KMIP_STATUS_INTERNAL;
+        }
+        break;
+    default:
+        if (listed != 0) {
+            return KMIP_STATUS_INTERNAL;
+        }
+        break;
+    }
     switch (step->operation) {
     case KMIP_OPERATION_LOCATE: {
+        if (kmip_item_count(fields) != 0) {
+            break;
+        }
         kmip_attributes *attributes = kmip_agility_listed_(items);
         kmip_locate_request request = KMIP_LOCATE_REQUEST_INIT;
         request.maximum_items = step->maximum_items != 0 ? &step->maximum_items : NULL;
@@ -1182,6 +1209,9 @@ static inline kmip_status kmip_agility_send_(
         return status;
     }
     case KMIP_OPERATION_GET_ATTRIBUTES: {
+        if (kmip_item_count(fields) != 0) {
+            break;
+        }
         size_t count = kmip_item_count(items);
         const kmip_item **references =
             (const kmip_item **)malloc((count + 1) * sizeof(const kmip_item *));
@@ -1200,29 +1230,44 @@ static inline kmip_status kmip_agility_send_(
         return status;
     }
     case KMIP_OPERATION_ACTIVATE: {
+        if (kmip_item_count(fields) != 0) {
+            break;
+        }
         kmip_activate_request request = KMIP_ACTIVATE_REQUEST_INIT;
         request.unique_identifier = id;
         return kmip_agility_go_(way, step, &request, error);
     }
     case KMIP_OPERATION_RE_KEY: {
+        if (kmip_item_count(fields) != 0) {
+            break;
+        }
         kmip_re_key_request request = KMIP_RE_KEY_REQUEST_INIT;
         request.unique_identifier = id;
         request.offset = offset;
         return kmip_agility_go_(way, step, &request, error);
     }
     case KMIP_OPERATION_RE_KEY_KEY_PAIR: {
+        if (kmip_item_count(fields) != 0) {
+            break;
+        }
         kmip_re_key_key_pair_request request = KMIP_RE_KEY_KEY_PAIR_REQUEST_INIT;
         request.private_key_unique_identifier = id;
         request.offset = offset;
         return kmip_agility_go_(way, step, &request, error);
     }
     case KMIP_OPERATION_ADD_ATTRIBUTE: {
+        if (kmip_item_count(fields) != 0) {
+            break;
+        }
         kmip_add_attribute_request request = KMIP_ADD_ATTRIBUTE_REQUEST_INIT;
         request.unique_identifier = id;
         request.new_attribute = kmip_item_at(items, 0);
         return kmip_agility_go_(way, step, &request, error);
     }
     case KMIP_OPERATION_MODIFY_ATTRIBUTE: {
+        if (kmip_item_count(fields) != 0) {
+            break;
+        }
         kmip_modify_attribute_request request = KMIP_MODIFY_ATTRIBUTE_REQUEST_INIT;
         request.unique_identifier = id;
         request.new_attribute = kmip_item_at(items, 0);
@@ -1230,6 +1275,9 @@ static inline kmip_status kmip_agility_send_(
         return kmip_agility_go_(way, step, &request, error);
     }
     case KMIP_OPERATION_DELETE_ATTRIBUTE: {
+        if (kmip_item_count(fields) != 0) {
+            break;
+        }
         kmip_delete_attribute_request request = KMIP_DELETE_ATTRIBUTE_REQUEST_INIT;
         request.unique_identifier = id;
         request.current_attribute = kmip_item_at(items, 0);
@@ -2095,7 +2143,7 @@ kmip_status kmip_agility_store_check_with(
 typedef struct kmip_agility_change {
     /** sizeof(kmip_agility_change): read only the fields that fit. */
     size_t size;
-    /** The name of the policy. */
+    /** The name of the policy; empty for a file of the folder that does not say it. */
     const char *policy;
     /** KMIP_AGILITY_CHANGE_*. */
     uint32_t kind;

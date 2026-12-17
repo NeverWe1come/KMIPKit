@@ -14,11 +14,13 @@
 //! the object holds both, so they never get out of step. Any key OpenSSL
 //! verifies with is taken (decision 0037): the policy says what it says.
 //! The keys that sign a digest of the text (RSA, RSA-PSS, ECDSA, DSA, SM2)
-//! name it before the signature, by the name OpenSSL knows it by; SHA-256
-//! when the line names none. The others (Ed25519, Ed448, ML-DSA, SLH-DSA)
-//! sign the text itself, and the line names no digest.
+//! name it before the signature, by the name OpenSSL knows it by (SHA-2 and
+//! SHA-3 of 256 bits or more, and SM3); SHA-256 when the line names none.
+//! The others (Ed25519, Ed448, ML-DSA, SLH-DSA) sign the text itself, and the
+//! line names no digest.
 
 use openssl::hash::MessageDigest;
+use openssl::nid::Nid;
 use openssl::pkey::{Id, PKey, Private, Public};
 use openssl::sign::{Signer, Verifier};
 
@@ -47,11 +49,33 @@ fn default_digest(id: Id) -> Option<&'static str> {
         .then_some("sha256")
 }
 
+/// The digests a policy is signed with. The line that names one is written
+/// by whoever supplies the policy, and OpenSSL knows others that prove
+/// nothing today (MD5, SHA-1).
+const DIGESTS: [Nid; 7] = [
+    Nid::SHA256,
+    Nid::SHA384,
+    Nid::SHA512,
+    Nid::SHA3_256,
+    Nid::SHA3_384,
+    Nid::SHA3_512,
+    Nid::SM3,
+];
+
 /// The digest named `name`, or none if `name` is `None`.
 fn digest(name: Option<&str>) -> Result<Option<MessageDigest>, SignatureError> {
     name.map(|name| {
-        MessageDigest::from_name(name)
-            .ok_or_else(|| SignatureError(format!("{name:?} is not a digest this OpenSSL knows")))
+        let digest = MessageDigest::from_name(name).ok_or_else(|| {
+            SignatureError(format!("{name:?} is not a digest this OpenSSL knows"))
+        })?;
+        if DIGESTS.contains(&digest.type_()) {
+            Ok(digest)
+        } else {
+            Err(SignatureError(format!(
+                "{name:?} is not a digest a policy is signed with: sha256, sha384, sha512, \
+                 sha3-256, sha3-384, sha3-512 or sm3"
+            )))
+        }
     })
     .transpose()
 }
@@ -164,7 +188,8 @@ impl SigningKey {
     }
 
     /// As [`sign`](SigningKey::sign), with the digest named `digest`
-    /// (`"sha384"`, `"sha3-256"`, any name OpenSSL knows), or none: for a
+    /// (`"sha256"`, `"sha384"`, `"sha512"`, `"sha3-256"`, `"sha3-384"`,
+    /// `"sha3-512"` or `"sm3"`; no other is accepted), or none: for a
     /// key that signs the text itself.
     pub fn sign_with(
         &self,
@@ -244,13 +269,7 @@ pub(crate) fn verified<'a>(text: &'a str, keys: &[TrustedKey]) -> Result<&'a str
     let (body, signature) = split(text).ok_or_else(|| {
         format!("the policy is not signed: its last line is not \"{SIGNATURE_PREFIX}...\"")
     })?;
-    if let Some(name) = signature.digest
-        && MessageDigest::from_name(name).is_none()
-    {
-        return Err(format!(
-            "the signature names {name:?}, a digest this OpenSSL does not know"
-        ));
-    }
+    digest(signature.digest).map_err(|error| format!("the signature line: {error}"))?;
     let bytes = openssl::base64::decode_block(signature.base64)
         .map_err(|_| "the signature is not base64".to_string())?;
     if keys

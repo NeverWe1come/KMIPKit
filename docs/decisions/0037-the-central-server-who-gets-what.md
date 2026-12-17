@@ -100,7 +100,9 @@ history.
 
 **5. Signatures accept any key OpenSSL verifies with.** The digest, for the
 keys that need one, is written in the signature line (`sha256:` before the
-signature); SHA-256 when the line says none.
+signature); SHA-256 when the line says none. Since 2026-12-17 only SHA-2 and
+SHA-3 of 256 bits or more, and SM3: whoever supplies the policy writes that
+line, and could have named MD5 or SHA-1.
 
 **6. A program can keep the last serial of each policy in a file**
 (`remember_serials`), so that a restart does not accept an older signed

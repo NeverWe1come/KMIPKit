@@ -93,7 +93,7 @@ struct Change {
         Kept = 7u,
     };
 
-    /// The name of the policy.
+    /// The name of the policy; empty for a file of the folder that does not say it.
     std::string policy{};
     Kind kind{};
     /// In words: the new fingerprint, or why.

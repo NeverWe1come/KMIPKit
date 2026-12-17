@@ -7,7 +7,8 @@ mod common;
 mod serving;
 
 use std::path::Path;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use certificates::Certificates;
@@ -20,7 +21,9 @@ use kmipkit::spec::{Operation, ResultReason};
 use kmipkit::transport::Transport;
 use kmipkit::transport::tls::TlsTransport;
 use kmipkit::{Client, Version, ttlv};
-use kmipkit_agility::{Answer, CentralServer, ChangeKind, ClientReport, Policy, Source, Store};
+use kmipkit_agility::{
+    Answer, CentralServer, ChangeKind, ClientReport, Policy, Source, Store, WhenUnavailable,
+};
 use serving::{builder, eventually, store, store_as};
 
 /// Gives every program the policies `names`, unless `clients.yaml` says
@@ -563,6 +566,87 @@ fn a_dropped_store_closes_its_connection() {
     assert!(server.clients().iter().all(|client| !client.connected));
 }
 
+/// A store whose server can be changed for another: the port it connects to.
+fn movable(certificates: &Certificates, when: WhenUnavailable) -> (Store, Arc<AtomicU16>) {
+    let port = Arc::new(AtomicU16::new(0));
+    let (config, to) = (certificates.config(), Arc::clone(&port));
+    let source = Source::central(move || {
+        Client::builder("localhost")
+            .port(to.load(Ordering::SeqCst))
+            .tls(config.clone())
+            .connect()
+    });
+    let store = Store::builder(source)
+        .reconnect_between(Duration::from_millis(50), Duration::from_millis(200))
+        .when_unavailable(when)
+        .build();
+    (store, port)
+}
+
+fn listening(server: &CentralServer) -> Option<()> {
+    let clients = server.clients();
+    clients.iter().any(|client| client.listening).then_some(())
+}
+
+/// The store has no `every`: only its connection says the server is gone.
+#[test]
+fn a_central_server_that_is_lost_is_said_once_and_so_is_its_return() {
+    let certificates = Certificates::new();
+    for when in [WhenUnavailable::Refuse, WhenUnavailable::KeepLast] {
+        let folders = [folder("gone"), folder("back")];
+        for folder in &folders {
+            write(folder, "payments", &policy("payments", "DES", "AES"));
+        }
+        let mut first = server(&certificates, &folders[0]);
+        let (store, port) = movable(&certificates, when);
+        port.store(first.local_addr().port(), Ordering::SeqCst);
+        let guard = store.guard(kmipkit_agility::Mode::Enforce).unwrap();
+        let (told, changes) = mpsc::channel();
+        store.on_change(move |change| told.send(change.clone()).unwrap());
+        eventually("the store listens", || listening(&first));
+        assert!(!guard_refuses_rc4(&guard));
+
+        first.stop();
+        let change = changes.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(change.kind, ChangeKind::Unavailable, "{change:?}");
+        // It tries again a few times, and says no more.
+        let more = changes.recv_timeout(Duration::from_secs(1));
+        assert!(more.is_err(), "{more:?}");
+        assert_eq!(guard_refuses_rc4(&guard), when == WhenUnavailable::Refuse);
+
+        let second = server(&certificates, &folders[1]);
+        port.store(second.local_addr().port(), Ordering::SeqCst);
+        let change = changes.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(change.kind, ChangeKind::Available, "{change:?}");
+        assert!(!guard_refuses_rc4(&guard));
+    }
+}
+
+#[test]
+fn a_connection_opened_again_at_once_refuses_nothing() {
+    let certificates = Certificates::new();
+    let folders = [folder("restarted"), folder("restarted-2")];
+    for folder in &folders {
+        write(folder, "payments", &policy("payments", "DES", "AES"));
+    }
+    let mut first = server(&certificates, &folders[0]);
+    let second = server(&certificates, &folders[1]);
+    let (store, port) = movable(&certificates, WhenUnavailable::Refuse);
+    port.store(first.local_addr().port(), Ordering::SeqCst);
+    let guard = store.guard(kmipkit_agility::Mode::Enforce).unwrap();
+    let (told, changes) = mpsc::channel();
+    store.on_change(move |change| told.send(change.clone()).unwrap());
+    eventually("the store listens", || listening(&first));
+    port.store(second.local_addr().port(), Ordering::SeqCst);
+    first.stop();
+    eventually("the store listens to the other", || {
+        assert!(!guard_refuses_rc4(&guard));
+        listening(&second)
+    });
+    let told = changes.recv_timeout(Duration::from_millis(500));
+    assert!(told.is_err(), "{told:?}");
+}
+
 /// A client of the server, as a program's.
 fn client_of(certificates: &Certificates, server: &CentralServer) -> Client {
     Client::builder("localhost")
@@ -993,6 +1077,79 @@ fn a_response_is_not_larger_than_it_may_be() {
         let answer = exchange(&mut transport, &message);
         assert_eq!(answer.batch_items[0].is_success(), fits);
     }
+}
+
+/// A batch of `first` and of thirty small requests, whose answers are not
+/// small.
+fn talkative(first: Vec<RequestBatchItem>) -> RequestMessage {
+    use kmipkit::protocol::operations::DiscoverVersionsRequest;
+    let versions = DiscoverVersionsRequest {
+        protocol_versions: Vec::new(),
+    };
+    let versions = versions.encode(Version::V2_1).unwrap();
+    let item = RequestBatchItem::new(Operation::DiscoverVersions, versions);
+    let items = first.into_iter().chain(vec![item; 30]).collect();
+    RequestMessage::new(Version::V2_1, items)
+}
+
+fn too_large(answer: &ResponseMessage) -> bool {
+    let reason = answer.batch_items[0].result_reason;
+    answer.batch_items.len() == 1
+        && reason.and_then(|reason| reason.known()) == Some(ResultReason::ResponseTooLarge)
+}
+
+#[test]
+fn the_limit_of_the_server_is_for_the_whole_response() {
+    use kmipkit::transport::listener::ListenerConfig;
+    let certificates = Certificates::new();
+    let folder = folder("too-large-whole");
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    everyone(&folder, &["payments"]);
+    let mut limits = ttlv::Limits::default();
+    limits.max_message_size = 4096;
+    let listener = ListenerConfig::new()
+        .identity_pem(
+            certificates.server.certificate_pem(),
+            certificates.server.key_pem(),
+        )
+        .ca_pem(certificates.authority.certificate_pem())
+        .limits(limits);
+    let server = CentralServer::builder(&folder, listener)
+        .address("127.0.0.1:0")
+        .start()
+        .unwrap();
+    let port = server.local_addr().port();
+    let mut transport = TlsTransport::connect("localhost", port, &certificates.config()).unwrap();
+    let mut message = talkative(Vec::new());
+    assert!(too_large(&exchange(&mut transport, &message)));
+    // Nor does a client that takes more raise it.
+    message.header.maximum_response_size = Some(1 << 20);
+    assert!(too_large(&exchange(&mut transport, &message)));
+}
+
+/// The client was not told that the roles changed, so they did not.
+#[test]
+fn a_change_of_roles_whose_answer_is_too_large_is_not_made() {
+    use kmipkit::protocol::operations::SetEndpointRoleRequest;
+    use kmipkit::spec::EndpointRole;
+    let certificates = Certificates::new();
+    let folder = folder("too-large-role");
+    write(&folder, "payments", &policy("payments", "DES", "AES"));
+    let server = server(&certificates, &folder);
+    let port = server.local_addr().port();
+    let mut transport = TlsTransport::connect("localhost", port, &certificates.config()).unwrap();
+    let role = SetEndpointRoleRequest {
+        endpoint_role: EndpointRole::Server.into(),
+    };
+    let role = role.encode(Version::V2_1).unwrap();
+    let role = RequestBatchItem::new(Operation::SetEndpointRole, role);
+    let mut message = talkative(vec![role]);
+    message.header.maximum_response_size = Some(1000);
+    assert!(too_large(&exchange(&mut transport, &message)));
+    // It still answers.
+    let answer = exchange(&mut transport, &talkative(Vec::new()));
+    assert_eq!(answer.batch_items.len(), 30);
+    assert!(server.clients().iter().all(|client| !client.listening));
 }
 
 #[test]

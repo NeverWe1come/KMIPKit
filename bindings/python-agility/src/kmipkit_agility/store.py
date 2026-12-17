@@ -156,6 +156,7 @@ class ChangeKind(IntEnum):
 class Change:
     """What happened to the policy `policy` of a store, and why."""
 
+    #: Its name; empty for a file of the folder that does not say it.
     policy: str
     #: A number for a kind of a later library.
     kind: ChangeKind | int

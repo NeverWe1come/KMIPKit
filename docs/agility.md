@@ -509,9 +509,13 @@ policy, or a KMS's every *Opaque Object* would be read.
   files say), the store keeps the last valid ones in force, by default, or
   refuses every request until they are back (the guards that enforce; one that
   only warns reports it and sends). Either way it is reported, when it starts and when it ends: never "no
-  policy" silently.
+  policy" silently. With a central server it starts when the connection is
+  lost and the first attempt to open it again fails: a server that only
+  restarts fast is not reported. It ends when a later attempt works, or a
+  refresh.
 - **What it does is reported** in the log, under the same target, and given
   to a function of the program's: a version applied, a version invalid, a
+  file of the folder whose policy cannot be known (no valid `name`), a
   policy deprecated, withdrawn or kept, and the policies unavailable and
   available again. A function that panics is
   logged, and the store goes on.
@@ -554,6 +558,10 @@ version before publishing it, and accepts none over the network.
 - **It concentrates power**: whoever controls it controls the cryptography
   of every program that listens. Sign the policies, with a key it does not
   hold, and give each program a floor.
+- **One trusted certificate can hold every connection.** The server limits the
+  connections open in all, not those of one program: whoever has a certificate
+  of its authority can take them all, and the other programs get no new
+  version meanwhile. Give it an authority of its own.
 
 [How to run it, and what it does](agility/central-server.md).
 
