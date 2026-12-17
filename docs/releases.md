@@ -481,7 +481,7 @@ From then on `kmipkit-probe` is released as the others are.
 
 ### The first release of crypto-agility
 
-The seven packages of crypto-agility use what no release of the core up to
+It was done so on 2026-12-17. The seven packages of crypto-agility use what no release of the core up to
 0.4.0 has: they come after its 1.0.0. What each registry needs
 was set up on 2026-12-17 ([what is set up](#what-is-set-up)); check that the
 environment `nuget` has its variable `NUGET_USER`, without which its job
@@ -498,8 +498,9 @@ stops. Then, in this order:
    releases what has no tag yet, `csharp`, `cpp` and the seven of
    crypto-agility. It stops before any tag if steps 2 and 3 are not done: the
    crate and the wheel are tried against crates.io and PyPI. Approve `pypi`,
-   `maven-central`, `nuget` and `crates-io`. The last publishes nothing: it
-   says that crates.io has no crate `kmipkit-agility` yet.
+   `maven-central`, `nuget` and `crates-io`. The last publishes
+   `kmipkit-agility` if the token of step 5 is set already; if not, it says that
+   crates.io has no such crate yet.
 5. The first publish of that crate, with a token. On crates.io, *Account
    Settings > API Tokens > New Token*: a short expiry, only the scope
    `publish-new`, and the crate pattern `kmipkit-agility`. Paste it as the
@@ -508,6 +509,8 @@ stops. Then, in this order:
    and approve `crates-io`. Then delete the secret and revoke the token.
 6. On crates.io, trusted publishing for `kmipkit-agility`, with the same values
    as for `kmipkit` ([below](#cratesio)).
+7. The notes of the packages of step 2 say *not released yet* of those of
+   step 4: take their rows from the notes of one of these (`gh release edit`).
 
 From then on they are released as the others are.
 
@@ -612,11 +615,11 @@ As last checked, on 2026-12-17, before the release of 1.0.0:
 
 | Registry | Done | Still to do |
 |---|---|---|
-| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) with no secret; the trusted publisher of `kmipkit` and of `kmipkit-probe` (`garaguv/KMIPKit`, `release.yml`, environment `crates-io`); `kmipkit` 0.1.0 to 0.4.0 published (0.1.0 to 0.3.0 with a token, deleted and revoked on 2026-12-11; 0.4.0 by trusted publishing); `kmipkit-probe` 0.1.0 (by hand) and 0.2.0 (trusted publishing). The two trusted publishers were made again with the owner `garaguv` on 2026-12-17. | `kmipkit-agility`: its first publish and then its trusted publisher ([how](#the-first-release-of-crypto-agility)). |
-| PyPI | The trusted publisher of `kmipkit` and the pending one of `kmipkit-agility`, which its first upload turns into its publisher (`garaguv/KMIPKit`, `release.yml`, environment `pypi`; both of 2026-12-17); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`); `kmipkit` 0.1.0 to 0.4.0 published (each a sdist and five wheels). | Nothing. |
-| Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central), found on keyserver.ubuntu.com on 2026-12-10; the namespace `io.github.kmipkit`, *Verified* through the GitHub organisation `KMIPKit`; `io.github.kmipkit:kmipkit` 0.1.0 to 0.4.0 uploaded and validated, published by Central. | Nothing. |
-| NuGet | The environment `nuget` (approval; `main`, `release/*`, `hotfix/*`), with no secret; the account on nuget.org and its trusted publishing policy (`garaguv/KMIPKit`, `release.yml`, environment `nuget`; of 2026-12-17). | Check that the environment has the variable `NUGET_USER` ([NuGet](#nuget)). |
-| Go | Nothing is needed; proxy.golang.org serves `v0.1.0` to `v0.4.0`, at the old path. | |
+| crates.io | The environment `crates-io` (approval; `main`, `release/*`, `hotfix/*`) with no secret; the trusted publisher of `kmipkit`, `kmipkit-probe` and `kmipkit-agility` (`garaguv/KMIPKit`, `release.yml`, environment `crates-io`); `kmipkit` 0.1.0 to 0.4.0 published (0.1.0 to 0.3.0 with a token, deleted and revoked on 2026-12-11; 0.4.0 by trusted publishing); `kmipkit-probe` 0.1.0 (by hand) and 0.2.0 (trusted publishing). The first two trusted publishers were made again with the owner `garaguv` on 2026-12-17; that day the three went out at 1.0.0, `kmipkit-agility` with a token, deleted from GitHub after. | Nothing. |
+| PyPI | The trusted publisher of `kmipkit` and that of `kmipkit-agility`, a pending one until its first upload (`garaguv/KMIPKit`, `release.yml`, environment `pypi`; both of 2026-12-17); the environment `pypi` (approval; `main`, `release/*`, `hotfix/*`); `kmipkit` 0.1.0 to 1.0.0 and `kmipkit-agility` 1.0.0 published (each a sdist and five wheels). | Nothing. |
+| Maven Central | The environment `maven-central` and its four secrets; the [release key](#a-signature-from-maven-central), found on keyserver.ubuntu.com on 2026-12-10; the namespace `io.github.kmipkit`, *Verified* through the GitHub organisation `KMIPKit`; `io.github.kmipkit:kmipkit` 0.1.0 to 1.0.0 and `kmipkit-agility` 1.0.0 uploaded and validated, published by Central. | Nothing. |
+| NuGet | The environment `nuget` (approval; `main`, `release/*`, `hotfix/*`), with no secret; the account on nuget.org and its trusted publishing policy (`garaguv/KMIPKit`, `release.yml`, environment `nuget`; of 2026-12-17); the variable `NUGET_USER`; `KmipKit` and `KmipKit.Agility` 1.0.0 pushed. | Nothing. |
+| Go | Nothing is needed; proxy.golang.org serves `v0.1.0` to `v0.4.0` at the old path, and 1.0.0 of both modules at the new one. | |
 
 The release tags of the fifteen packages are protected: none can be moved or
 deleted ([what GitHub enforces](branching.md#what-github-enforces)).
