@@ -115,9 +115,10 @@ destructures them and what they hold is fixed:
 
 Adding to one of these is a breaking change, for a MAJOR release.
 
-`ErrorKind::ALL` is an array of every kind, so its length grows when a MINOR
-release adds one. Go through it with `for kind in ErrorKind::ALL`, and do not
-write its length in a type.
+The lists of every value (`ErrorKind::ALL`, `Version::ALL`, the `ALL` of the
+vendors' enumerations, `logging::TARGETS`) are arrays, so their length grows
+when a MINOR release adds one. Go through them with `for kind in
+ErrorKind::ALL`, and do not write their length in a type.
 
 ## Features
 
