@@ -5,7 +5,7 @@ KMS)."""
 from __future__ import annotations
 
 import io
-import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -15,7 +15,6 @@ from kmipkit import (
     ConfigurationError,
     Envelope,
     Integrity,
-    KmipError,
     Options,
     Pool,
 )
@@ -147,25 +146,18 @@ def test_the_vectors_say_what_they_are() -> None:
 def test_threads_share_an_envelope_and_a_pool(servers: Servers) -> None:
     with Client(options(servers)) as client:
         key = kms_key(client)
-    failures: list[BaseException] = []
     with Pool(options(servers), 3) as pool, Envelope(key) as envelope:
         envelope.reuse_data_key(5, 60).cache_data_keys(5, 60)
 
-        def work() -> None:
-            try:
-                for i in range(10):
-                    with pool.get() as lent:
-                        sealed = envelope.seal(lent, data(i), CONTEXT)
-                        assert envelope.open(lent, sealed, CONTEXT) == data(i)
-            except (KmipError, AssertionError) as failure:
-                failures.append(failure)
+        def work(_: int) -> None:
+            for i in range(10):
+                with pool.get() as lent:
+                    sealed = envelope.seal(lent, data(i), CONTEXT)
+                    assert envelope.open(lent, sealed, CONTEXT) == data(i)
 
-        threads = [threading.Thread(target=work) for _ in range(6)]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join()
-    assert not failures
+        with ThreadPoolExecutor(6) as threads:
+            # list() raises here what a thread raised.
+            list(threads.map(work, range(6)))
 
 
 def test_the_example_opens_what_it_sealed(servers: Servers) -> None:

@@ -6,8 +6,9 @@
  * (docs/envelope/vectors).
  */
 
-/* strdup */
+/* strdup; and mkdtemp, which macOS hides from a program of POSIX only */
 #define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE
 
 #include <pthread.h>
 #include <stdio.h>
