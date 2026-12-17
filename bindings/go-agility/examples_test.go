@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -138,6 +139,60 @@ func TestTheExampleOfAStore(t *testing.T) {
 	if len(lines) != 6 || lines[0] != applied || !strings.HasPrefix(lines[1], "made ") || lines[2] != applied ||
 		!strings.HasPrefix(lines[3], "refused, as the new version says: ") || !strings.Contains(lines[3], "ChaCha20") ||
 		!strings.HasPrefix(lines[4], "the store says of payments: ") || !strings.HasPrefix(lines[5], "made ") {
+		t.Fatalf("printed %q", lines)
+	}
+}
+
+func TestTheExampleOfAnAsynchronousPool(t *testing.T) {
+	lines := run(t, "policy_async")
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "made ") || !strings.HasSuffix(lines[0], " as the recipe payments-dek says") ||
+		!strings.HasPrefix(lines[1], "refused: ") || !strings.Contains(lines[1], "no-des") {
+		t.Fatalf("printed %q", lines)
+	}
+}
+
+func TestTheExampleOfTheMark(t *testing.T) {
+	lines := run(t, "policy_tag")
+	if len(lines) != 3 {
+		t.Fatalf("printed %q", lines)
+	}
+	policy := regexp.MustCompile(`^policy "payments", version ([0-9a-f]{16}), serial 1$`).FindStringSubmatch(lines[0])
+	key, mark, _ := strings.Cut(lines[1], " was made under ")
+	// The server is shared by the tests: other keys may have the mark.
+	found := regexp.MustCompile(`^a Locate by it finds [1-9]\d* key\(s\), ` + regexp.QuoteMeta(key) + ` among them: true$`)
+	if policy == nil || !strings.Contains(mark, `"version":"`+policy[1]+`"`) ||
+		!strings.Contains(mark, `"recipe":"payments-dek"`) || !found.MatchString(lines[2]) {
+		t.Fatalf("printed %q", lines)
+	}
+}
+
+func TestTheExampleOfAPolicyOnTheKMS(t *testing.T) {
+	lines := run(t, "policy_from_kmip")
+	if len(lines) != 4 || !strings.HasPrefix(lines[0], "the store read the policy from the object ") ||
+		!strings.HasPrefix(lines[1], "made ") || lines[2] != "the store says of the policy: applied" ||
+		!strings.HasPrefix(lines[3], "refused, as the new version says: ") || !strings.Contains(lines[3], "ChaCha20") {
+		t.Fatalf("printed %q", lines)
+	}
+}
+
+func TestTheExampleOfTargeting(t *testing.T) {
+	lines := run(t, "policy_targeting")
+	if len(lines) != 5 || lines[0] != `given: ["payments"]` ||
+		!strings.HasPrefix(lines[1], `the store: "orders" applied: fingerprint orders-`) ||
+		lines[2] != `given: ["orders" "payments"]` ||
+		lines[3] != `the store: "orders" withdrawn: no longer given; no longer applied` ||
+		lines[4] != `given: ["payments"]` {
+		t.Fatalf("printed %q", lines)
+	}
+}
+
+func TestTheExampleOfADeprecatedPolicy(t *testing.T) {
+	lines := run(t, "policy_deprecate")
+	if len(lines) < 8 || !strings.HasPrefix(lines[0], "made ") || !strings.HasSuffix(lines[1], "payments.yaml: deprecated") ||
+		lines[2] != `the store: "payments" deprecated` ||
+		!strings.HasPrefix(lines[3], "refused: ") || !strings.Contains(lines[3], "payments-dek") ||
+		lines[4] != "what the server knows:" || !strings.Contains(strings.Join(lines, "\n"), `"state": "deprecated"`) ||
+		lines[len(lines)-2] != `the store: "payments" applied` || !strings.HasSuffix(lines[len(lines)-1], " again") {
 		t.Fatalf("printed %q", lines)
 	}
 }

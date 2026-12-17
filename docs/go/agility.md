@@ -595,6 +595,149 @@ may use its guard (a request of its own is decided, and its findings
 told, on the same goroutine), but not change any listener nor close
 its guard (an `*Error` of `StatusInvalidArgument`).
 
+## Which policies a key was made under
+
+The guard writes them in the key, in an *Application Specific Information* of
+the namespace `TagNamespace` ([the
+mark](../agility.md#which-policies-each-object-was-made-under)). The program
+reads it back with *Get Attributes*, and a *Locate* by the same text finds
+every key made under the same versions, by the same recipe
+([`examples/policy_tag`](../../bindings/go-agility/examples/policy_tag/main.go)).
+Reading the mark:
+
+<!-- go-example: bindings/go-agility/examples/policy_tag/main.go#read -->
+```go
+// mark is the mark of a key, as the server keeps it; "" if it has none. A
+// key may have several Application Specific Information, each of a
+// namespace: the guard's is one.
+func mark(ctx context.Context, client *kmipkit.Client, key string) (string, error) {
+	answer, err := client.GetAttributes(ctx, kmipkit.NewGetAttributesRequest(kmipkit.TextID(key),
+		kmipkit.WithAttributeReference(kmipkit.TagApplicationSpecificInformation)))
+	if err != nil {
+		return "", err
+	}
+	for _, information := range answer.Attributes.All(kmipkit.TagApplicationSpecificInformation) {
+		namespace, _ := information.Child(kmipkit.TagApplicationNamespace).AsText()
+		if namespace == agility.TagNamespace {
+			data, _ := information.Child(kmipkit.TagApplicationData).AsText()
+			return data, nil
+		}
+	}
+	return "", nil
+}
+```
+
+Looking for it:
+
+<!-- go-example: bindings/go-agility/examples/policy_tag/main.go#locate -->
+```go
+// Every key made under the same versions, by recipe.
+information := kmipkit.Structure(kmipkit.TagApplicationSpecificInformation,
+	kmipkit.Text(kmipkit.TagApplicationNamespace, agility.TagNamespace),
+	kmipkit.Text(kmipkit.TagApplicationData, found))
+located, err := client.Locate(ctx, kmipkit.NewLocateRequest(kmipkit.WithAttribute(information)))
+if err != nil {
+	return err
+}
+among := slices.Contains(located.UniqueIdentifiers, kmipkit.TextID(key))
+fmt.Printf("a Locate by it finds %d key(s), %s among them: %t\n", len(located.UniqueIdentifiers), key, among)
+```
+
+The client keeps apart the attributes it cannot read
+(`UnreadableAttributesKeep`), so that another attribute of the answer does not
+hide the mark. What it prints against the fake server of the tests:
+
+```text
+policy "payments", version 2d44d300b9854cc3, serial 1
+fake-1 was made under `{"policies":[{"name":"payments","version":"2d44d300b9854cc3","serial":1}],"recipe":"payments-dek"}`
+a Locate by it finds 1 key(s), fake-1 among them: true
+```
+
+## With an asynchronous pool
+
+`CreateKey` takes a client and waits, so with an `AsyncPool` the program asks
+the guard for the request (`KeyRequest`) and gives it to `Go`, whose answer
+arrives on a channel. The hook is in the options of the pool: every connection
+asks the same guard, on the thread of the pool
+([`examples/policy_async`](../../bindings/go-agility/examples/policy_async/main.go)):
+
+<!-- go-example: bindings/go-agility/examples/policy_async/main.go#pool -->
+```go
+// Every connection the pool opens asks this guard.
+policy, err := agility.PolicyFromFile(common.Sample())
+if err != nil {
+	return err
+}
+defer policy.Close()
+guard, err := agility.NewGuard(policy, agility.ModeEnforce)
+if err != nil {
+	return err
+}
+defer guard.Close()
+pool, err := kmipkit.NewAsyncPool(common.Options(guard.Hook()), 2)
+if err != nil {
+	return err
+}
+defer pool.Close()
+```
+
+<!-- go-example: bindings/go-agility/examples/policy_async/main.go#create -->
+```go
+// createKey asks the pool for the key the recipe says, with the request the
+// guard writes: what guard.CreateKey sends on a client. It returns at once;
+// the answer arrives on Done, and response is filled then.
+func createKey(pool *kmipkit.AsyncPool, guard *agility.Guard, recipe, name string, response *kmipkit.CreateResponse) (*kmipkit.Pending, error) {
+	request, err := guard.KeyRequest(recipe, name, pool.Version())
+	if err != nil {
+		return nil, err
+	}
+	if request.Create == nil {
+		return nil, fmt.Errorf("%s is the recipe of a pair", recipe)
+	}
+	return pool.Go(request.Create, response, nil, nil)
+}
+```
+
+<!-- go-example: bindings/go-agility/examples/policy_async/main.go#async -->
+```go
+var created kmipkit.CreateResponse
+creating, err := createKey(pool, guard, "payments-dek", common.UniqueName("async-dek"), &created)
+if err != nil {
+	return err
+}
+// The goroutine is free until it reads the answer.
+if pending := <-creating.Done; pending.Err != nil {
+	return pending.Err
+}
+key := created.UniqueIdentifier
+fmt.Println("made", key.Text, "as the recipe payments-dek says")
+
+// Another request, on any connection of the pool: the same policy
+// refuses a DES key, and nothing is sent. Send waits for the answer.
+var made kmipkit.CreateResponse
+failure := pool.Send(ctx, common.SymmetricKey(kmipkit.CryptographicAlgorithmDES, 64), &made)
+
+reason := kmipkit.RevocationReason{Code: kmipkit.RevocationReasonCodeCessationOfOperation}.Item()
+if _, err := pool.Retire(ctx, key, reason); err != nil {
+	return err
+}
+if failure == nil {
+	return fmt.Errorf("the policy did not refuse %s", made.UniqueIdentifier.Text)
+}
+refused := common.Refused(failure)
+if refused == "" {
+	return failure
+}
+fmt.Println("refused:", refused)
+```
+
+What it prints against the fake server of the tests:
+
+```text
+made fake-1 as the recipe payments-dek says
+refused: KMIPKit: the request was refused before it was sent: policy "payments", rule "no-des": Cryptographic Algorithm DES is denied: broken algorithms are not used for new keys
+```
+
 ## Policies kept outside the program: the store
 
 A `Store` reads its policies from a `Source`, puts them in force in the
@@ -666,6 +809,116 @@ connection to a central server, maybe two at once. It may use its store
 listener nor close the store (an `*Error` of
 `StatusInvalidArgument`). Closing the store stops its goroutine; its guards keep the policies
 they have.
+
+### From a KMIP server, and replacing it
+
+The policy is an *Opaque Object* whose *Name* is the policy's, on the server
+the keys are made in
+([`examples/policy_from_kmip`](../../bindings/go-agility/examples/policy_from_kmip/main.go)).
+The store reads it with a connection of its own (`SourceKMIP`), and again when
+the program calls `Refresh`, or every so often with `Every` of its
+`StoreOptions`:
+
+<!-- go-example: bindings/go-agility/examples/policy_from_kmip/main.go#store -->
+```go
+// open is a store that reads the policy from the server by its name, with a
+// connection of its own. Without Every, the program says when to refresh.
+func open(name string) (*agility.Store, error) {
+	server := common.Options(nil)
+	source, err := agility.SourceKMIP(agility.Connection{
+		Host:            server.Host,
+		Port:            server.Port,
+		CAFile:          server.CAFile,
+		CertificateFile: common.Required("KMIP_CERT"),
+		KeyFile:         common.Required("KMIP_KEY"),
+	}, []string{name})
+	if err != nil {
+		return nil, err
+	}
+	return agility.NewStore(source, nil)
+}
+```
+
+Whoever administers the policies registers it. Before an object is removed,
+its *Name* is read back, so that nothing of someone else's is removed:
+
+<!-- go-example: bindings/go-agility/examples/policy_from_kmip/main.go#publish -->
+```go
+// publish keeps the text on the server as an Opaque Object with that name.
+func publish(ctx context.Context, admin *kmipkit.Client, name, text string) (string, error) {
+	policy := kmipkit.Structure(kmipkit.TagOpaqueObject,
+		kmipkit.Enumeration(kmipkit.TagOpaqueDataType, policyDataType),
+		kmipkit.Bytes(kmipkit.TagOpaqueDataValue, []byte(text)))
+	kept, err := admin.Register(ctx, kmipkit.NewRegisterRequest(policy, kmipkit.WithName(name)))
+	if err != nil {
+		return "", err
+	}
+	return kept.UniqueIdentifier.Text, nil
+}
+
+// retirePolicy removes the object, once its Get Attributes says it has that
+// name: never an object of someone else's.
+func retirePolicy(ctx context.Context, admin *kmipkit.Client, id, name string) error {
+	answer, err := admin.GetAttributes(ctx, kmipkit.NewGetAttributesRequest(kmipkit.TextID(id),
+		kmipkit.WithAttributeReference(kmipkit.TagName)))
+	if err != nil {
+		return err
+	}
+	if found, _ := answer.Attributes.Name(); found != name {
+		return fmt.Errorf("%s is not named %q: left as it is", id, name)
+	}
+	common.Retire(ctx, admin, id)
+	return nil
+}
+```
+
+To replace it, the old object is removed and then the new one added, since
+names are unique on a server:
+
+<!-- go-example: bindings/go-agility/examples/policy_from_kmip/main.go#replace -->
+```go
+// The new version, which also refuses ChaCha20. Names are unique on a
+// server, so the old object is removed first, then the new one added. A
+// Refresh in between finds no policy, and keeps the version in force (or
+// refuses, with UnavailableRefuse) until the next.
+second := strings.Replace(first, "[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]", 1)
+old := kept
+kept = ""
+if err := retirePolicy(ctx, admin, old, name); err != nil {
+	return err
+}
+if kept, err = publish(ctx, admin, name, second); err != nil {
+	return err
+}
+changes, err := store.Refresh()
+if err != nil {
+	return err
+}
+for _, change := range changes {
+	fmt.Println("the store says of the policy:", common.ChangeName(change.Kind))
+}
+var made kmipkit.CreateResponse
+err = client.Send(ctx, common.SymmetricKey(kmipkit.CryptographicAlgorithmChaCha20, 256), &made)
+if err == nil {
+	common.Retire(ctx, client, made.UniqueIdentifier.Text)
+	return fmt.Errorf("the new version did not refuse ChaCha20")
+}
+refused := common.Refused(err)
+if refused == "" {
+	return err
+}
+fmt.Println("refused, as the new version says:", refused)
+```
+
+What it prints against the fake server of the tests (the name changes with
+each run):
+
+```text
+the store read the policy from the object fake-1
+made fake-2 as the recipe payments-dek says
+the store says of the policy: applied
+refused, as the new version says: KMIPKit: the request was refused before it was sent: policy "kmipkit-example-policy-563288", rule "no-des": Cryptographic Algorithm ChaCha20 is denied: broken algorithms are not used for new keys
+```
 
 ## Signed policies
 
@@ -876,6 +1129,163 @@ if _, err := store.Refresh(); err != nil {
 }
 ```
 
+### Which policies each program is given
+
+The server's `clients.yaml` says it ([its
+format](../agility/clients-format.md)), by the Common Name of each program's
+certificate. The example
+([`examples/policy_targeting`](../../bindings/go-agility/examples/policy_targeting/main.go))
+writes the assignments:
+
+<!-- go-example: bindings/go-agility/examples/policy_targeting/main.go#assign -->
+```go
+// assign writes the assignments: the programs whose Common Name starts with
+// pay- are given pay; every other program, others. The first line that
+// matches decides.
+func assign(folder, pay, others string) error {
+	return common.Write(folder, "clients.yaml", fmt.Sprintf(`format: 1
+clients:
+  - cn: pay-*
+    policies: [%s]
+  - cn: "*"
+    policies: [%s]
+`, pay, others))
+}
+```
+
+and gives every program `payments`, then also `orders`, then `payments` alone
+again. The second policy is sent to the store (*Put*), and then taken away
+(*Notify*, and the store reads its set again):
+
+<!-- go-example: bindings/go-agility/examples/policy_targeting/main.go#targeting -->
+```go
+// The program: its certificate is that of KMIP_CERT, whose Common Name
+// does not start with pay-: it is given payments only.
+central, err := common.Central(folder)
+if err != nil {
+	return err
+}
+defer central.Close()
+store, err := common.CentralStore(central)
+if err != nil {
+	return err
+}
+defer store.Close()
+guard, err := store.Guard(agility.ModeEnforce)
+if err != nil {
+	return err
+}
+defer guard.Close()
+changes := make(chan agility.Change, 16)
+if err := store.OnChange(func(change agility.Change) { changes <- change }); err != nil {
+	return err
+}
+if err := given(guard); err != nil {
+	return err
+}
+if err := common.WaitListening(central); err != nil {
+	return err
+}
+
+// Every program is given orders too: the server sends it.
+if err := assign(folder, "payments, orders", "payments, orders"); err != nil {
+	return err
+}
+if err := told(changes, agility.ChangeApplied); err != nil {
+	return err
+}
+if err := given(guard); err != nil {
+	return err
+}
+
+// And then no longer: the server tells the program, which reads its set
+// again, and stops applying it.
+if err := assign(folder, "payments, orders", "payments"); err != nil {
+	return err
+}
+if err := told(changes, agility.ChangeWithdrawn); err != nil {
+	return err
+}
+return given(guard)
+```
+
+What it prints:
+
+```text
+given: ["payments"]
+the store: "orders" applied: fingerprint orders-202dd4c5e458f456 digest 202dd4c5e458f4566e709c4602eb147387e1cdcbc8f82405ca8a4151d68d2dd2
+given: ["orders" "payments"]
+the store: "orders" withdrawn: no longer given; no longer applied
+given: ["payments"]
+```
+
+The variables are those of the example above. The folder of the server is one
+of its own, removed at the end.
+
+### Deprecating a policy, and restoring it
+
+`agility.Deprecate` writes a new version of the policy's file, with
+`deprecated: true` and its serial raised by one; its rules and recipes stay in
+it, and `agility.Restore` takes it back. The command `kmipkit-agility-server
+deprecate` [does the same](../agility/central-server.md). A program that
+listens stops applying the policy, and the server's status says so
+([`examples/policy_deprecate`](../../bindings/go-agility/examples/policy_deprecate/main.go)):
+
+<!-- go-example: bindings/go-agility/examples/policy_deprecate/main.go#deprecate -->
+```go
+// Deprecated: a new version of the file, serial raised, with deprecated:
+// true; its rules and recipes stay in it.
+path, err := agility.Deprecate(folder, "payments", nil)
+if err != nil {
+	return err
+}
+fmt.Println(path + ": deprecated")
+if err := told(changes, agility.ChangeDeprecated); err != nil {
+	return err
+}
+_, err = makeKey(ctx, client, guard)
+if err == nil {
+	return errors.New("a recipe of a deprecated policy was used")
+}
+var refused *agility.Error
+if !errors.As(err, &refused) || refused.Kind != agility.StatusRefused {
+	return err
+}
+fmt.Println("refused:", refused.Message)
+// Where the program stands, once its answer is there.
+time.Sleep(500 * time.Millisecond)
+status, err := central.Status()
+if err != nil {
+	return err
+}
+fmt.Print("what the server knows:\n", status)
+
+// Restored: the next version, as it was.
+if _, err := agility.Restore(folder, "payments", nil); err != nil {
+	return err
+}
+if err := told(changes, agility.ChangeApplied); err != nil {
+	return err
+}
+if key, err = makeKey(ctx, client, guard); err != nil {
+	return err
+}
+fmt.Println("made", key, "again")
+```
+
+What it prints, the status cut short:
+
+```text
+made fake-1 as the recipe payments-dek says
+/tmp/kmipkit-example-deprecate1893047611/payments.yaml: deprecated
+the store: "payments" deprecated
+refused: KMIPKit: the request was refused before it was sent: the recipe "payments-dek" is of the policy "payments", which is deprecated: it is no longer applied
+what the server knows:
+...
+the store: "payments" applied
+made fake-2 again
+```
+
 ## Whether a KMS can make the keys
 
 Before a policy is published, a check says whether a KMS can make the keys
@@ -978,6 +1388,7 @@ export PKG_CONFIG_PATH=$PWD/../go/.pkgconfig
 go run ./examples/policy ../../docs/agility/samples/payments.yaml
 ```
 
-`examples/central` and `examples/policy_check` also need `CENTRAL_CERT` and `CENTRAL_KEY`, the
+`examples/central`, `examples/policy_check`, `examples/policy_targeting` and
+`examples/policy_deprecate` also need `CENTRAL_CERT` and `CENTRAL_KEY`, the
 central server's certificate for `localhost` and its key, signed by the
-authority of `KMIP_CA`, and the server's folder as its argument.
+authority of `KMIP_CA`; the first two, the server's folder as their argument.

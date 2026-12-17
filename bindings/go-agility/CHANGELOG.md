@@ -15,7 +15,11 @@ A change to the module adds a line under **Unreleased** in the same commit.
 - The example `policy_rollout`: a stricter policy tried in warn mode, then
   enforced, then replaced while the program runs. The example
   `policy_signed`: a store that takes only signed policies, and no older
-  version.
+  version. The examples `policy_async` (one guard for an asynchronous pool),
+  `policy_tag` (which policies a key was made under), `policy_from_kmip` (a
+  policy kept on the KMS, and replaced), `policy_targeting` (which policies
+  each program is given) and `policy_deprecate` (a policy deprecated, and
+  restored).
 - When the program starts, the module checks that `kmipkit_agility_c` has its
   binary interface (`KMIP_AGILITY_ABI_VERSION`): with another, the program
   stops and says both numbers.

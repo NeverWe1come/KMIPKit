@@ -30,9 +30,15 @@ The guide: [Crypto-agility in Go](../../docs/go/agility.md). The examples:
 [`examples/policy`](examples/policy/main.go) (a policy, keys by recipe),
 [`examples/policy_rollout`](examples/policy_rollout/main.go) (a stricter policy tried in warn mode, then enforced),
 [`examples/policy_signed`](examples/policy_signed/main.go) (only signed policies, and no older version),
+[`examples/policy_tag`](examples/policy_tag/main.go) (which policies a key was made under),
+[`examples/policy_async`](examples/policy_async/main.go) (one guard for an asynchronous pool),
 [`examples/store`](examples/store/main.go) (a store of a folder, changed
-while the program runs), [`examples/central`](examples/central/main.go)
+while the program runs),
+[`examples/policy_from_kmip`](examples/policy_from_kmip/main.go) (a policy kept on the KMS, and replaced),
+[`examples/central`](examples/central/main.go)
 (a central server, and a program that listens to it),
+[`examples/policy_targeting`](examples/policy_targeting/main.go) (which policies each program is given),
+[`examples/policy_deprecate`](examples/policy_deprecate/main.go) (a policy deprecated, and restored),
 [`examples/policy_check`](examples/policy_check/main.go) (whether the KMSs
 can make the keys of a policy),
 [`examples/policy_rotate`](examples/policy_rotate/main.go) (a key by its

@@ -1,6 +1,7 @@
 // Package common is what the examples share: how to connect to the server
 // the environment names, as the examples of the core do, a unique name,
-// and how to leave nothing behind. Not an example itself.
+// how to leave nothing behind, and the central server of the examples that
+// have one. Not an example itself.
 //
 //	KMIP_HOST              Host name of the server.            localhost
 //	KMIP_PORT              Port.                               5696
@@ -8,15 +9,22 @@
 //	                       signed the server's certificate.
 //	KMIP_CERT, KMIP_KEY    PEM files with the client           none
 //	                       certificate and its key.
+//	CENTRAL_CERT,          PEM files with the central          none
+//	CENTRAL_KEY            server's certificate, for
+//	                       localhost, and its key.
 package common
 
 import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
+	"time"
 
 	kmipkit "github.com/garaguv/KMIPKit/bindings/go"
+	agility "github.com/garaguv/KMIPKit/bindings/go-agility"
 )
 
 // Required is a variable that must be set; the program ends if it is not.
@@ -91,4 +99,122 @@ func Refused(err error) string {
 		return ""
 	}
 	return failure.Message
+}
+
+// Sample is the path of the sample policy, for a program run from the root
+// of the repository or, as go run does, from bindings/go-agility.
+func Sample() string {
+	const path = "docs/agility/samples/payments.yaml"
+	if _, err := os.Stat(path); err != nil {
+		return "../../" + path
+	}
+	return path
+}
+
+// Write puts the file name in the folder as a whole: written apart, then
+// renamed over the old one.
+func Write(folder, name, text string) error {
+	temporary := filepath.Join(folder, "."+name+".new")
+	if err := os.WriteFile(temporary, []byte(text), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(temporary, filepath.Join(folder, name))
+}
+
+// InFolder runs example with a new folder that has the sample policy, and
+// removes it; a real central server is given one.
+func InFolder(name string, example func(folder string) error) error {
+	folder, err := os.MkdirTemp("", "kmipkit-example-"+name)
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(folder)
+	sample, err := os.ReadFile(Sample())
+	if err != nil {
+		return err
+	}
+	if err := Write(folder, "payments.yaml", string(sample)); err != nil {
+		return err
+	}
+	return example(folder)
+}
+
+// Central starts a central server of the folder on a free port, which reads
+// it five times a second. It asks the programs for a certificate signed by
+// the authority of KMIP_CA.
+func Central(folder string) (*agility.CentralServer, error) {
+	return agility.StartCentral(&agility.CentralOptions{
+		Folder:          folder,
+		CertificateFile: Required("CENTRAL_CERT"),
+		KeyFile:         Required("CENTRAL_KEY"),
+		CAFile:          Required("KMIP_CA"),
+		Address:         "127.0.0.1:0",
+		Every:           200 * time.Millisecond,
+	})
+}
+
+// CentralStore is a store of the policies central gives the program, whose
+// certificate is that of KMIP_CERT.
+func CentralStore(central *agility.CentralServer) (*agility.Store, error) {
+	source, err := agility.SourceCentral(agility.Connection{
+		Host:            "localhost",
+		Port:            central.Port(),
+		CAFile:          Required("KMIP_CA"),
+		CertificateFile: Required("KMIP_CERT"),
+		KeyFile:         Required("KMIP_KEY"),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return agility.NewStore(source, nil)
+}
+
+// WaitListening waits until the program listens to the server.
+func WaitListening(central *agility.CentralServer) error {
+	for range 100 {
+		status, err := central.Status()
+		if err != nil {
+			return err
+		}
+		if strings.Contains(status, `"connected": true`) {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return fmt.Errorf("the program does not listen")
+}
+
+// ChangeName is what happened to a policy, in a word.
+func ChangeName(kind agility.ChangeKind) string {
+	switch kind {
+	case agility.ChangeApplied:
+		return "applied"
+	case agility.ChangeInvalid:
+		return "invalid"
+	case agility.ChangeUnavailable:
+		return "unavailable"
+	case agility.ChangeAvailable:
+		return "available"
+	case agility.ChangeDeprecated:
+		return "deprecated"
+	case agility.ChangeWithdrawn:
+		return "withdrawn"
+	case agility.ChangeKept:
+		return "kept"
+	}
+	return fmt.Sprintf("change %d", kind)
+}
+
+// Expect waits for the next change the store tells, which must be of kind.
+func Expect(changes <-chan agility.Change, kind agility.ChangeKind) (agility.Change, error) {
+	select {
+	case change := <-changes:
+		if change.Kind != kind {
+			return change, fmt.Errorf("expected %s, and the store told %s: %s",
+				ChangeName(kind), ChangeName(change.Kind), change.Message)
+		}
+		return change, nil
+	case <-time.After(10 * time.Second):
+		return agility.Change{}, fmt.Errorf("expected %s, and the store told nothing", ChangeName(kind))
+	}
 }
