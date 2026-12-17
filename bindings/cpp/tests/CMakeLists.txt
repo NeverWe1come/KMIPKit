@@ -51,3 +51,9 @@ endif()
 add_test(NAME guide
     COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target guide --config $<CONFIG>
 )
+
+# The option KMIPKIT_CPP_FETCH_C, against releases made of files (links need
+# no privilege off Windows).
+if(NOT WIN32)
+    add_test(NAME fetch COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/fetch_test.cmake)
+endif()

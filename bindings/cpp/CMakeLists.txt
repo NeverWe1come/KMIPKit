@@ -10,6 +10,11 @@ option(KMIPKIT_CPP_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 
 set(KMIPKIT_C_INCLUDE_DIR "" CACHE PATH "Path to kmipkit.h (crates/kmipkit-ffi/include)")
 set(KMIPKIT_C_LIBRARY "" CACHE FILEPATH "Path to libkmipkit_c (.so/.dylib/.dll.lib)")
+# From 1.1.0 on: when kmipkit_c is not found, the archive of its release is
+# downloaded, checked against the release's SHA256SUMS (cmake/KmipkitFetch.cmake).
+option(KMIPKIT_CPP_FETCH_C "Download the release archive of kmipkit_c when it is not found" OFF)
+# The release it downloads: the one this binding was released with (`cargo xtask check` holds it).
+set(KMIPKIT_C_RELEASE 1.0.0)
 
 # Locate C ABI headers (in-repo first, then standard paths)
 if(NOT KMIPKIT_C_INCLUDE_DIR)
@@ -22,9 +27,6 @@ if(NOT KMIPKIT_C_INCLUDE_DIR)
             set(KMIPKIT_C_INCLUDE_DIR "${_found_kmipkit_inc}" CACHE PATH "Path to kmipkit.h" FORCE)
         endif()
     endif()
-endif()
-if(NOT KMIPKIT_C_INCLUDE_DIR)
-    message(FATAL_ERROR "Could not find kmipkit.h; set -DKMIPKIT_C_INCLUDE_DIR=...")
 endif()
 
 # Locate kmipkit_c shared/import library
@@ -50,8 +52,25 @@ if(NOT KMIPKIT_C_LIBRARY)
         set(KMIPKIT_C_LIBRARY "${_found_kmipkit_lib}" CACHE FILEPATH "Path to kmipkit_c library" FORCE)
     endif()
 endif()
+if(NOT KMIPKIT_C_LIBRARY AND KMIPKIT_CPP_FETCH_C)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/KmipkitFetch.cmake")
+    kmipkit_fetch_c(kmipkit_c c-v ${KMIPKIT_C_RELEASE} _kmipkit_c_fetched)
+    # Its header with it: the one of the library.
+    set(KMIPKIT_C_INCLUDE_DIR "${_kmipkit_c_fetched}/include" CACHE PATH "Path to kmipkit.h" FORCE)
+    if(WIN32)
+        set(_fetched_library "${_kmipkit_c_fetched}/lib/kmipkit_c.dll.lib")
+    elseif(APPLE)
+        set(_fetched_library "${_kmipkit_c_fetched}/lib/libkmipkit_c.dylib")
+    else()
+        set(_fetched_library "${_kmipkit_c_fetched}/lib/libkmipkit_c.so")
+    endif()
+    set(KMIPKIT_C_LIBRARY "${_fetched_library}" CACHE FILEPATH "Path to kmipkit_c library" FORCE)
+endif()
+if(NOT KMIPKIT_C_INCLUDE_DIR)
+    message(FATAL_ERROR "Could not find kmipkit.h; set -DKMIPKIT_C_INCLUDE_DIR=..., or -DKMIPKIT_CPP_FETCH_C=ON")
+endif()
 if(NOT KMIPKIT_C_LIBRARY)
-    message(FATAL_ERROR "Could not find kmipkit_c library; build `cargo build -p kmipkit-ffi` or set -DKMIPKIT_C_LIBRARY=...")
+    message(FATAL_ERROR "Could not find kmipkit_c library; build `cargo build -p kmipkit-ffi`, set -DKMIPKIT_C_LIBRARY=..., or -DKMIPKIT_CPP_FETCH_C=ON to download its release")
 endif()
 
 find_package(Threads REQUIRED)
@@ -97,6 +116,9 @@ target_include_directories(kmipkit_cpp
 )
 
 target_link_libraries(kmipkit_cpp
+    PRIVATE
+        # dlsym: kmip_openssl_version is looked up, not linked (src/version.cpp).
+        ${CMAKE_DL_LIBS}
     PUBLIC
         Threads::Threads
         # Where the C library is belongs to this build; once installed, the package config finds it.
@@ -149,6 +171,8 @@ install(EXPORT kmipkit-cppTargets
 install(FILES
     "${CMAKE_CURRENT_BINARY_DIR}/kmipkit-cppConfig.cmake"
     "${CMAKE_CURRENT_BINARY_DIR}/kmipkit-cppConfigVersion.cmake"
+    # For the binding of crypto-agility, whose option KMIPKIT_AGILITY_CPP_FETCH_C uses it.
+    cmake/KmipkitFetch.cmake
     DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/kmipkit-cpp"
 )
 

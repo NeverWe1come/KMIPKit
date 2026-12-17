@@ -169,7 +169,7 @@ const GO_NEEDS: &str = "github.com/garaguv/KMIPKit/bindings/go v";
 /// own, and what the packages written against it ask for. With an older
 /// number, what is published would accept a core that lacks what the
 /// package uses. (C# and the C library take it from the core's own file.)
-const ALSO: [(&str, &str, &str); 9] = [
+const ALSO: [(&str, &str, &str); 13] = [
     ("rust", "crates/kmipkit-probe/Cargo.toml", CRATE_NEEDS),
     ("rust", "crates/kmipkit-agility/Cargo.toml", CRATE_NEEDS),
     (
@@ -198,6 +198,20 @@ const ALSO: [(&str, &str, &str); 9] = [
         "cpp",
         "bindings/cpp/include/kmipkit/version.hpp",
         "inline constexpr std::string_view kBindingVersion = ",
+    ),
+    // The releases of the C libraries the command kmipkit-library and the
+    // options of CMake download: those of this commit.
+    ("c", "bindings/go/cmd/kmipkit-library/main.go", "cVersion       = "),
+    (
+        "c-agility",
+        "bindings/go/cmd/kmipkit-library/main.go",
+        "agilityVersion = ",
+    ),
+    ("c", "bindings/cpp/CMakeLists.txt", "set(KMIPKIT_C_RELEASE "),
+    (
+        "c-agility",
+        "bindings/cpp-agility/CMakeLists.txt",
+        "set(KMIPKIT_AGILITY_C_RELEASE ",
     ),
 ];
 
