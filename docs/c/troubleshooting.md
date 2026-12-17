@@ -245,8 +245,9 @@ Give the port apart (`kmip_options.port`), and an IPv6 address as `::1` or
 
 ### Nothing answers
 
-`KMIP_STATUS_CONNECTION`: `Connection refused`, or `cannot find the
-address of <host>` for a host name that does not resolve (its hint says to
+`KMIP_STATUS_CONNECTION`: `could not connect to <host>:<port> (connection
+refused)`, or `could not find the address of <host>` for a host name that
+does not resolve (its hint says to
 check the name and the DNS). In both, nothing left the program:
 `kmip_error_nothing_was_sent` is true. To a port where nothing listens:
 
