@@ -30,6 +30,20 @@ public final class Kmip {
     }
 
     /**
+     * The OpenSSL the native library runs with, as OpenSSL names itself
+     * ({@code "OpenSSL 3.5.4 30 Sep 2025"}): the system's or the one built
+     * into the library, read at run time. Whether a vulnerability of OpenSSL
+     * reaches the program is a question of this version.
+     *
+     * @return the version
+     * @throws UnsupportedOperationException with a library older than
+     *     kmipkit_c 1.1.0, which does not say
+     */
+    public static String openSslVersion() {
+        return Read.cText(Native.kmip_openssl_version());
+    }
+
+    /**
      * The version of the binary interface of the native library that was
      * loaded. It is {@link Abi#ABI_VERSION}, the one this jar was generated
      * for: a library of another ABI is refused when it is loaded, unless the

@@ -33,4 +33,12 @@
     <None Include="../../../../LICENSE" Pack="true" PackagePath="/" Condition="Exists('../../../../LICENSE')" />
   </ItemGroup>
 
+  <!-- From 1.1.0 on, the release puts the C library in the package, for each platform:
+       -p:KmipKitNative=<directory> with runtimes/<rid>/native/<library>-<flavour> files and
+       LICENSE-OpenSSL.txt (Library.LoadInside loads them). Without it, as in a build of a
+       developer, the package has none, and the library is looked for on the system. -->
+  <ItemGroup Condition="'$(KmipKitNative)' != ''">
+    <None Include="$(KmipKitNative)/**" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
 </Project>

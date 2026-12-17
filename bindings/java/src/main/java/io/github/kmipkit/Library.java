@@ -27,7 +27,9 @@ import java.nio.file.Path;
  *       {@code kmipkit_c.dll}), where the system's loader looks for libraries
  *       ({@code LD_LIBRARY_PATH}, {@code DYLD_LIBRARY_PATH}, {@code PATH}, the
  *       system's directories);
- *   <li>in the directories of {@code java.library.path}.
+ *   <li>in the directories of {@code java.library.path};
+ *   <li>last, from 1.1.0 on, the one the jar carries ({@link NativeLibraries}),
+ *       also when the system's is of another ABI.
  * </ol>
  *
  * <p>The library found must have the binary interface this jar was generated
@@ -122,6 +124,8 @@ final class Library {
         if (size == null || size.byteSize() != 8) {
             throw new UnsatisfiedLinkError("KMIPKit for Java needs a 64-bit system");
         }
+        // A wrong KMIPKIT_OPENSSL is an error wherever the library comes from.
+        NativeLibraries.forced();
         String named = System.getProperty(PROPERTY);
         String from = "the system property " + PROPERTY;
         if (named == null || named.isBlank()) {
@@ -136,28 +140,49 @@ final class Library {
             file[0] = path.toString();
             return open(path, from);
         }
+        // The jar's own comes last: a library installed on the system wins,
+        // unless it is of another ABI.
+        String otherAbi = null;
+        UnsatisfiedLinkError notFound = null;
+        boolean checking = Boolean.parseBoolean(System.getProperty(CHECK_ABI, "true"));
         try {
             file[0] = System.mapLibraryName(NAME) + " (found by the system's loader)";
-            return SymbolLookup.libraryLookup(System.mapLibraryName(NAME), Arena.global());
-        } catch (IllegalArgumentException notFound) {
+            SymbolLookup system = SymbolLookup.libraryLookup(System.mapLibraryName(NAME), Arena.global());
+            otherAbi = checking ? abiProblem(system, file[0]) : null;
+            if (otherAbi == null) {
+                return system;
+            }
+        } catch (IllegalArgumentException notThere) {
             try {
                 System.loadLibrary(NAME);
                 file[0] = System.mapLibraryName(NAME) + " (found in java.library.path)";
-                return SymbolLookup.loaderLookup();
+                SymbolLookup loaded = SymbolLookup.loaderLookup();
+                otherAbi = checking ? abiProblem(loaded, file[0]) : null;
+                if (otherAbi == null) {
+                    return loaded;
+                }
             } catch (UnsatisfiedLinkError alsoNotFound) {
-                UnsatisfiedLinkError error = new UnsatisfiedLinkError(
-                    "cannot find the KMIPKit library (" + System.mapLibraryName(NAME)
-                        + "): name its file with -D" + PROPERTY + "=<path> or the environment "
-                        + "variable " + VARIABLE + ", or put it where the system finds libraries "
-                        + "(docs/java.md)");
-                error.addSuppressed(alsoNotFound);
-                throw error;
+                notFound = alsoNotFound;
             }
+        }
+        try {
+            return NativeLibraries.load(Library.class, NAME, file);
+        } catch (UnsatisfiedLinkError inside) {
+            UnsatisfiedLinkError error = new UnsatisfiedLinkError((otherAbi != null ? otherAbi
+                : "cannot find the KMIPKit library (" + System.mapLibraryName(NAME)
+                    + "): name its file with -D" + PROPERTY + "=<path> or the environment "
+                    + "variable " + VARIABLE + ", or put it where the system finds libraries "
+                    + "(docs/java/install.md)")
+                + "; the jar's own cannot be used either: " + inside.getMessage());
+            if (notFound != null) {
+                error.addSuppressed(notFound);
+            }
+            throw error;
         }
     }
 
     /** The library in the file {@code path}, which {@code from} named. */
-    private static SymbolLookup open(Path path, String from) {
+    static SymbolLookup open(Path path, String from) {
         try {
             return SymbolLookup.libraryLookup(path, Arena.global());
         } catch (IllegalArgumentException refused) {
@@ -215,6 +240,11 @@ final class Library {
             + expected + ": use a release of kmipkit_c with ABI " + expected
             + " (docs/releases.md), or -D" + CHECK_ABI + "=false to use it anyway "
             + "(docs/java/troubleshooting.md#the-library-has-another-abi)";
+    }
+
+    /** Whether the library can be used; the first call loads it. */
+    static boolean usable() {
+        return LOOKUP != null;
     }
 
     /** What every use of a library that cannot be used throws: a new one each time. */

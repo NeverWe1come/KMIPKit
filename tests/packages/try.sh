@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# The jars or the NuGet packages of a release, in an empty project, with no
+# C library on the system nor named: a program that prints the version of
+# the library and of its OpenSSL and reads a policy with crypto-agility.
+#
+#   tests/packages/try.sh java <directory with the two jars> <work directory>
+#   tests/packages/try.sh csharp <directory with the two .nupkg> <work directory>
+#
+# On Linux it runs twice: as it comes (the system's OpenSSL, or the one
+# inside if the system has none) and with KMIPKIT_OPENSSL=bundled. The
+# release workflow runs it on each platform (job try-packages).
+set -euo pipefail
+language="$1" packages="$(cd "$2" && pwd)" work="$3"
+here="$(cd "$(dirname "$0")" && pwd)"
+mkdir -p "$work"
+work="$(cd "$work" && pwd)"
+# Nothing of the machine's: neither a library named nor a path to one.
+unset KMIPKIT_LIBRARY KMIPKIT_AGILITY_LIBRARY KMIPKIT_OPENSSL LD_LIBRARY_PATH DYLD_LIBRARY_PATH
+
+case "$language" in
+  java)
+    separator=':'
+    case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) separator=';' ;; esac
+    jars="$(find "$packages" -maxdepth 1 -name 'kmipkit*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' | sort | paste -sd "$separator" -)"
+    javac -cp "$jars" -d "$work/classes" "$here/Main.java"
+    run() { java --enable-native-access=ALL-UNNAMED -cp "$work/classes$separator$jars" Main; }
+    ;;
+  csharp)
+    # Only the packages here: nothing else is fetched, and the machine's
+    # cache of packages is neither read nor written.
+    export NUGET_PACKAGES="$work/packages"
+    cat > "$work/nuget.config" <<XML
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="here" value="$packages" />
+  </packageSources>
+</configuration>
+XML
+    version_of() { find "$packages" -maxdepth 1 -name "$1.[0-9]*.nupkg" | sed "s/.*\/$1\.\(.*\)\.nupkg/\1/"; }
+    cat > "$work/Try.csproj" <<XML
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="KmipKit" Version="$(version_of KmipKit)" />
+    <PackageReference Include="KmipKit.Agility" Version="$(version_of KmipKit.Agility)" />
+  </ItemGroup>
+</Project>
+XML
+    cp "$here/Program.cs" "$work/"
+    dotnet build "$work/Try.csproj" -c Release -o "$work/bin" --nologo -v quiet
+    run() { dotnet "$work/bin/Try.dll"; }
+    ;;
+  *) echo "try.sh: java or csharp, not $language" >&2; exit 2 ;;
+esac
+
+output="$(run)"
+printf '%s\n' "$output"
+grep -q '^kmipkit_c [0-9.]*, OpenSSL 3' <<< "$output"
+grep -q 'read the policy smoke' <<< "$output"
+if [ "$(uname -s)" = Linux ]; then
+  bundled="$(KMIPKIT_OPENSSL=bundled run)"
+  printf 'KMIPKIT_OPENSSL=bundled:\n%s\n' "$bundled"
+  grep -q '^kmipkit_c [0-9.]*, OpenSSL 3' <<< "$bundled"
+  grep -q 'read the policy smoke' <<< "$bundled"
+fi

@@ -9,6 +9,12 @@
 
 #include "kmipkit.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
 namespace kmipkit {
 
 void secure_zero(void* ptr, std::size_t len) noexcept {
@@ -35,6 +41,27 @@ bool Secret::constant_time_equals(std::span<const std::uint8_t> other) const noe
 
 std::string library_version() {
     return detail::get_text(kmip_library_version());
+}
+
+std::string openssl_version() {
+    // Looked up, not linked: a kmipkit_c older than 1.1.0 lacks the function, and the
+    // binding still builds and runs with that library.
+    using Function = const char* (*)();
+#ifdef _WIN32
+    HMODULE library = GetModuleHandleA("kmipkit_c.dll");
+    auto function = library != nullptr
+        ? reinterpret_cast<Function>(GetProcAddress(library, "kmip_openssl_version"))
+        : nullptr;
+#else
+    auto function = reinterpret_cast<Function>(dlsym(RTLD_DEFAULT, "kmip_openssl_version"));
+#endif
+    if (function == nullptr) {
+        throw LibraryError(
+            ErrorKind::Internal,
+            "the kmipkit_c library does not say which OpenSSL it runs with",
+            "it is older than kmipkit_c 1.1.0, or linked statically: use a newer shared library");
+    }
+    return detail::get_text(function());
 }
 
 std::uint32_t abi_version() noexcept {

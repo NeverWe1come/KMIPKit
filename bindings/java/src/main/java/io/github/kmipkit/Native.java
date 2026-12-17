@@ -1118,6 +1118,25 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_OPENSSL_VERSION =
+        Library.function("kmip_openssl_version", FunctionDescriptor.of(ADDRESS));
+
+    /**
+     * The OpenSSL the library runs with, as OpenSSL names itself
+     * ({@code "OpenSSL 3.5.4 30 Sep 2025"}): the one loaded at run time, the
+     * system's or the one built into the library. Whether a vulnerability of
+     * OpenSSL reaches the program is a question of this version. Since
+     * kmipkit_c 1.1.0: a binding loads an older library and says the function
+     * is missing.
+     */
+    static MemorySegment kmip_openssl_version() {
+        try {
+            return (MemorySegment) KMIP_OPENSSL_VERSION.invokeExact();
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     private static final MethodHandle KMIP_VALUE_NAME =
         Library.function("kmip_value_name", FunctionDescriptor.of(ADDRESS, JAVA_INT, JAVA_INT));
 
@@ -4698,6 +4717,7 @@ final class Native {
         "kmip_tag_in_version",
         "kmip_abi_version",
         "kmip_library_version",
+        "kmip_openssl_version",
         "kmip_value_name",
         "kmip_object_key_bytes",
         "kmip_item_name",

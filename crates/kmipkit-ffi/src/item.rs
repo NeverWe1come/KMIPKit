@@ -859,6 +859,19 @@ pub unsafe extern "C" fn kmip_library_version() -> *const c_char {
     })
 }
 
+/// The OpenSSL the library runs with, as OpenSSL names itself
+/// (`"OpenSSL 3.5.4 30 Sep 2025"`): the one loaded at run time, the
+/// system's or the one built into the library. Whether a vulnerability of
+/// OpenSSL reaches the program is a question of this version. Since
+/// kmipkit_c 1.1.0: a binding loads an older library and says the function
+/// is missing.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_openssl_version() -> *const c_char {
+    guard_version(std::ptr::null(), || {
+        memory::static_text(kmipkit::openssl_version())
+    })
+}
+
 /// The name the specification gives to a value of the enumeration the tag
 /// holds (`"Symmetric Key"` for `KMIP_TAG_OBJECT_TYPE` and
 /// `KMIP_OBJECT_TYPE_SYMMETRIC_KEY`; `"Active"` for a *State*), or to one

@@ -474,6 +474,7 @@ NAMES: dict[str, str] = {
     "kmip_object_key_bytes": "Item.key_bytes",
     "kmip_obliterate": "Client.obliterate",
     "kmip_obtain_lease": "Client.obtain_lease",
+    "kmip_openssl_version": "kmipkit.openssl_version",
     "kmip_options": "Options",
     "kmip_options.ca_file": "Options.ca_file",
     "kmip_options.ca_pem": "Options.ca_pem",

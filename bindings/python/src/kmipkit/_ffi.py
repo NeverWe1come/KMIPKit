@@ -2104,6 +2104,7 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_tag_in_version": (c_bool, (c_uint32, c_uint32)),
     "kmip_abi_version": (c_uint32, ()),
     "kmip_library_version": (c_char_p, ()),
+    "kmip_openssl_version": (c_char_p, ()),
     "kmip_value_name": (c_char_p, (c_uint32, c_uint32)),
     "kmip_object_key_bytes": (c_uint32, (c_void_p, c_uint32, POINTER(kmip_buffer), POINTER(c_void_p))),
     "kmip_item_name": (c_void_p, (c_char_p,)),
@@ -2297,6 +2298,7 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
 # The functions a library built without one of its features lacks, and the
 # feature.
 OPTIONAL: dict[str, str] = {
+    "kmip_openssl_version": "1.1.0",
     "kmip_async_pool_new": "async",
     "kmip_async_pool_version": "async",
     "kmip_async_pool_in_flight": "async",

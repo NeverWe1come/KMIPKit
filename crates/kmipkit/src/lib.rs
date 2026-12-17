@@ -186,3 +186,16 @@ pub use client::{Client, Error, ErrorKind, Origin};
 pub use secret::Secret;
 #[doc(inline)]
 pub use version::{Version, VersionSet};
+
+/// The OpenSSL this program runs with, as OpenSSL names itself
+/// (`"OpenSSL 3.5.4 30 Sep 2025"`): the one it was linked to, read at run
+/// time. Whether a vulnerability of OpenSSL reaches the program is a question
+/// of this version (docs/releases.md, "OpenSSL in the prebuilt libraries").
+///
+/// ```
+/// assert!(kmipkit::openssl_version().starts_with("OpenSSL "));
+/// ```
+#[must_use]
+pub fn openssl_version() -> &'static str {
+    openssl::version::version()
+}

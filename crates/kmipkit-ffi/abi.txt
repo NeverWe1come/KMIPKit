@@ -1093,6 +1093,7 @@ struct-sized kmip_obtain_lease_response
     kmip_bytes raw_xml
     kmip_item_list extensions
     kmip_item_list unread_attributes
+function kmip_openssl_version() -> const char *
 struct-sized kmip_options
     size_t size
     const char * host

@@ -48,6 +48,8 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>22</maven.compiler.release>
     <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
+    <!-- The C libraries the jar carries (the release names them): none here. -->
+    <kmipkit.native>${project.build.directory}/no-native</kmipkit.native>
     <!-- The libraries the tests load: those `cargo build -p kmipkit-ffi
          -p kmipkit-agility-ffi` makes. -->
     <kmipkit.library>${project.basedir}/../../target/debug/${kmipkit.library.name}</kmipkit.library>
@@ -80,6 +82,15 @@
            from inside the project). -->
       <resource>
         <directory>${project.build.directory}/licence</directory>
+      </resource>
+      <!-- From 1.1.0 on, the release puts the C library in the jar, for each
+           platform: -Dkmipkit.native=<directory> with <platform>/kmipkit_agility_c-<flavour>
+           files and LICENSE-OpenSSL.txt (io.github.kmipkit.NativeLibraries
+           loads them). Without it, as in a build of a developer, the jar
+           has none, and the library is looked for on the system. -->
+      <resource>
+        <directory>${kmipkit.native}</directory>
+        <targetPath>native</targetPath>
       </resource>
     </resources>
     <plugins>
@@ -187,6 +198,14 @@
             <goals>
               <goal>jar-no-fork</goal>
             </goals>
+            <configuration>
+              <!-- The C libraries go in the jar, not in its sources. -->
+              <excludes>
+                <exclude>*-*/*_c-system.*</exclude>
+                <exclude>*-*/*_c-bundled.*</exclude>
+                <exclude>LICENSE-OpenSSL.txt</exclude>
+              </excludes>
+            </configuration>
           </execution>
         </executions>
       </plugin>

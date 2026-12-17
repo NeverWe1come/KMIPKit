@@ -74,9 +74,17 @@ def test_every_function_of_the_library_is_used() -> None:
     assert unused == []
 
 
+def test_a_library_older_than_openssl_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    kmipkit.library_version()
+    monkeypatch.setattr(_library, "_missing", frozenset({"1.1.0"}))
+    with pytest.raises(NotImplementedError, match="older than kmipkit_c 1.1.0"):
+        kmipkit.openssl_version()
+
+
 def test_the_library_is_loaded_with_every_function() -> None:
     assert _library.has_async()
     assert re.fullmatch(r"\d+\.\d+\.\d+", kmipkit.library_version())
+    assert kmipkit.openssl_version().startswith("OpenSSL 3")
     assert kmipkit.abi_version() == _library.ABI == _ffi.KMIP_ABI_VERSION
     assert _library.library_path() is not None
     with pytest.raises(RuntimeError):

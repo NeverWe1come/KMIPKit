@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -116,6 +117,17 @@ internal static class Library
         }
     }
 
+    /// <summary>Fails if the library lacks <paramref name="function"/>, added in <paramref name="since"/>.</summary>
+    internal static void Require(string function, string since)
+    {
+        EnsureLoaded();
+        if (!NativeLibrary.TryGetExport(_handle, function, out _))
+        {
+            throw new NotSupportedException(
+                $"the KMIPKit library is older than {since} and has no function {function}: use a newer release");
+        }
+    }
+
     internal static void RequireProbe()
     {
         if (!HasProbe)
@@ -159,20 +171,35 @@ internal static class Library
 
     private static nint LoadLocked()
     {
+        // A wrong KMIPKIT_OPENSSL is an error wherever the library comes from.
+        string? forced = ForcedOpenSsl();
         var problems = new List<string>();
+        bool named = IsNamed(_explicitPath);
         foreach (var candidate in Candidates(_explicitPath))
         {
             if (NativeLibrary.TryLoad(candidate, out var loaded))
             {
-                VerifyAndAccept(loaded, candidate);
-                return loaded;
+                // One the program names must be right; one found may give way to the package's own.
+                if (Accept(loaded, candidate, strict: named, problems))
+                {
+                    return loaded;
+                }
+                continue;
             }
             problems.Add(candidate);
         }
-        if (!IsNamed(_explicitPath) && NativeLibrary.TryLoad(Native.LibraryName, typeof(Native).Assembly, null, out var sys))
+        if (!named)
         {
-            VerifyAndAccept(sys, Native.LibraryName);
-            return sys;
+            if (NativeLibrary.TryLoad(Native.LibraryName, typeof(Native).Assembly, null, out var sys)
+                && Accept(sys, Native.LibraryName, strict: false, problems))
+            {
+                return sys;
+            }
+            nint inside = LoadInside(Native.LibraryName, forced, problems);
+            if (inside != 0 && Accept(inside, Native.LibraryName + " of the package", strict: true, problems))
+            {
+                return inside;
+            }
         }
         throw new DllNotFoundException(
             "the KMIPKit C library (kmipkit_c) cannot be loaded; build it with "
@@ -180,31 +207,127 @@ internal static class Library
             + " or call Kmip.LoadLibrary(path). Tried: " + string.Join("; ", problems));
     }
 
-    private static unsafe void VerifyAndAccept(nint loaded, string source)
+    /// <summary>The environment variable that forces one flavour of the libraries the packages carry.</summary>
+    internal const string OpenSslVariable = "KMIPKIT_OPENSSL";
+
+    /// <summary>The flavour the libraries the packages carry took: the next ones take it too.</summary>
+    internal static string? Flavour { get; private set; }
+
+    /// <summary>The flavour <see cref="OpenSslVariable"/> forces (<c>system</c>, <c>bundled</c>), or null.</summary>
+    internal static string? ForcedOpenSsl(string? value = null)
+    {
+        value ??= Environment.GetEnvironmentVariable(OpenSslVariable);
+        if (string.IsNullOrEmpty(value))
+        {
+            return null;
+        }
+        if (value is "system" or "bundled")
+        {
+            return value;
+        }
+        throw new InvalidOperationException(
+            $"the environment variable {OpenSslVariable} is \"{value}\": it must be system or bundled "
+            + "(docs/configuration.md)");
+    }
+
+    /// <summary>The flavours to try, in order: on Linux the system's OpenSSL first.</summary>
+    internal static IReadOnlyList<string> Flavours(string? forced, bool linux)
+    {
+        if (forced is null)
+        {
+            return linux ? new[] { "system", "bundled" } : new[] { "bundled" };
+        }
+        if (forced == "system" && !linux)
+        {
+            throw new InvalidOperationException(
+                $"{OpenSslVariable}=system: on this system the package carries the library with OpenSSL built in "
+                + $"only; unset it, or name a library built with the OpenSSL you want with {EnvironmentVariable} "
+                + "(docs/configuration.md)");
+        }
+        return new[] { forced };
+    }
+
+    /// <summary>
+    /// The library <paramref name="name"/> the package carries, from 1.1.0 on: in <c>runtimes/&lt;rid&gt;/native/</c>
+    /// as <c>&lt;name&gt;-system</c> (Linux, the system's OpenSSL) and <c>&lt;name&gt;-bundled</c> (OpenSSL built in),
+    /// where the build of the program puts it. 0 if none loads; <paramref name="problems"/> says why.
+    /// </summary>
+    internal static nint LoadInside(string name, string? forced, List<string> problems)
+    {
+        IReadOnlyList<string> flavours = Flavour is { } taken
+            ? new[] { taken }
+            : Flavours(forced, OperatingSystem.IsLinux());
+        var directories = new List<string>
+        {
+            AppContext.BaseDirectory,
+            Path.Combine(AppContext.BaseDirectory, "runtimes", RuntimeRid(), "native"),
+        };
+        if (AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES") is string searched)
+        {
+            directories.AddRange(searched.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries));
+        }
+        foreach (string flavour in flavours)
+        {
+            string file = NativeFileName(name + "-" + flavour);
+            string? path = directories.Select(directory => Path.Combine(directory, file)).FirstOrDefault(File.Exists);
+            if (path is null)
+            {
+                problems.Add($"{file}: not in the program's directory (a package built without the libraries?)");
+                continue;
+            }
+            try
+            {
+                nint loaded = NativeLibrary.Load(path);
+                Flavour = flavour;
+                return loaded;
+            }
+            catch (DllNotFoundException refused)
+            {
+                problems.Add(refused.Message);
+            }
+        }
+        return 0;
+    }
+
+    /// <summary>
+    /// Takes <paramref name="loaded"/> if it is of the ABI of the binding; else frees it and, when
+    /// <paramref name="strict"/>, throws, or else notes why in <paramref name="problems"/>.
+    /// </summary>
+    private static unsafe bool Accept(nint loaded, string source, bool strict, List<string> problems)
     {
         if (_checkAbi)
         {
+            string? problem = null;
             if (!NativeLibrary.TryGetExport(loaded, "kmip_abi_version", out var abiSym))
             {
                 // Not kmipkit_c, or one from before it had an ABI number: none of its functions is called.
-                NativeLibrary.Free(loaded);
-                throw new InvalidOperationException(
-                    $"{source}: not a KMIPKit C library this C# binding can use: it has no kmip_abi_version");
+                problem = $"{source}: not a KMIPKit C library this C# binding can use: it has no kmip_abi_version";
             }
-            var abiFn = (delegate* unmanaged[Cdecl]<uint>)abiSym;
-            uint found = abiFn();
-            if (found != Abi.AbiVersion)
+            else
+            {
+                uint found = ((delegate* unmanaged[Cdecl]<uint>)abiSym)();
+                if (found != Abi.AbiVersion)
+                {
+                    problem = $"{source}: KMIPKit C library has ABI version {found}, "
+                        + $"but this C# binding was generated for ABI version {Abi.AbiVersion}";
+                }
+            }
+            if (problem is not null)
             {
                 NativeLibrary.Free(loaded);
-                throw new InvalidOperationException(
-                    $"{source}: KMIPKit C library has ABI version {found}, "
-                    + $"but this C# binding was generated for ABI version {Abi.AbiVersion}");
+                if (strict)
+                {
+                    throw new InvalidOperationException(problem);
+                }
+                problems.Add(problem);
+                return false;
             }
         }
         _hasAsync = NativeLibrary.TryGetExport(loaded, "kmip_async_pool_new", out _);
         _hasProbe = NativeLibrary.TryGetExport(loaded, "kmip_probe_run", out _);
         Volatile.Write(ref _handle, loaded);
         Logs.ApplyEnvironmentDefault(loaded);
+        return true;
     }
 
     /// <summary>
@@ -250,7 +373,7 @@ internal static class Library
         return $"lib{name}.so";
     }
 
-    private static string RuntimeRid()
+    internal static string RuntimeRid()
     {
         string os = OperatingSystem.IsWindows() ? "win"
             : OperatingSystem.IsMacOS() ? "osx"

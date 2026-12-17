@@ -184,6 +184,12 @@ def has_async() -> bool:
     return "async" not in _missing
 
 
+def has_openssl_version() -> bool:
+    """Whether the library has `kmip_openssl_version` (kmipkit_c 1.1.0 and newer)."""
+    lib()
+    return "1.1.0" not in _missing
+
+
 def has_probe() -> bool:
     """Whether the library was built with the probe."""
     lib()

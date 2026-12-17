@@ -114,6 +114,26 @@ package kmipkit
 #include <stdlib.h>
 #include <string.h>
 #include "kmipkit.h"
+
+// kmip_openssl_version is looked up when it is called, not linked: a
+// kmipkit_c older than 1.1.0 lacks it, and the package still builds and
+// runs with that library.
+#ifdef _WIN32
+#include <windows.h>
+static const char *kmipkit_openssl_version(void)
+{
+	HMODULE library = GetModuleHandleA("kmipkit_c.dll");
+	FARPROC function = library ? GetProcAddress(library, "kmip_openssl_version") : NULL;
+	return function ? ((const char *(*)(void))function)() : NULL;
+}
+#else
+#include <dlfcn.h>
+static const char *kmipkit_openssl_version(void)
+{
+	void *function = dlsym(RTLD_DEFAULT, "kmip_openssl_version");
+	return function ? ((const char *(*)(void))function)() : NULL;
+}
+#endif
 */
 import "C"
 
@@ -521,3 +541,18 @@ func takeBuffer(buffer *C.kmip_buffer) []byte {
 // information: which release of kmipkit_c the program runs with. Whether this
 // package can use it is [ABIVersion].
 func LibraryVersion() string { return goText(C.kmip_library_version()) }
+
+// OpenSSLVersion is the OpenSSL the C library runs with, as OpenSSL names
+// itself ("OpenSSL 3.5.4 30 Sep 2025"): the system's or the one built into
+// the library, read at run time. Whether a vulnerability of OpenSSL reaches
+// the program is a question of this version. It fails with a library older
+// than kmipkit_c 1.1.0, or one linked statically, where the function cannot
+// be looked up.
+func OpenSSLVersion() (string, error) {
+	text := C.kmipkit_openssl_version()
+	if text == nil {
+		return "", errors.New("kmipkit: the C library does not say which OpenSSL it runs with: " +
+			"it is older than kmipkit_c 1.1.0, or linked statically")
+	}
+	return goText(text), nil
+}
