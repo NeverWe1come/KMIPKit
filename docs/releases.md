@@ -652,12 +652,10 @@ no tag or GitHub release (a tag without its release is an error), and publishes
 what crates.io has not got, after the same approval.
 (Found with 0.4.0, the first release with trusted publishing.)
 
-**How it authenticates**: with the secret `CARGO_REGISTRY_TOKEN` of the
-environment when it is set; with crates.io's trusted publishing when it is
-not, as now. The summary says which. The first publish of a crate needs a
-token, because crates.io configures trusted publishing only for a crate that exists. A
-token whose pattern is `kmipkit` does not publish `kmipkit-probe`: either
-its pattern is `kmipkit*`, or the crates use trusted publishing.
+**How it authenticates**: with crates.io's trusted publishing for a crate that
+exists, and with the secret `CARGO_REGISTRY_TOKEN` of the environment for one
+that crates.io does not have yet, because it configures trusted publishing only
+for a crate that exists. The summary says which, for each crate.
 
 Before the first release of `kmipkit` (done: [what is set up](#what-is-set-up)):
 
