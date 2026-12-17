@@ -11,9 +11,7 @@
  *     crates/kmipkit-agility-ffi/examples/store
  */
 
-#include "common.h"
-
-#include "kmipkit_agility.h"
+#include "agility_common.h"
 
 /* [told] */
 /* What the store does: a real program logs it. */
@@ -27,49 +25,6 @@ static void told(void *user, const kmip_agility_change *change)
     }
 }
 /* [/told] */
-
-/* The text of a file, for the caller to free; null if it cannot be read. */
-static char *read_text(const char *path)
-{
-    FILE *file = fopen(path, "rb");
-    if (file == NULL) {
-        return NULL;
-    }
-    char *text = calloc(1, 65536);
-    if (text != NULL) {
-        size_t read = fread(text, 1, 65535, file);
-        text[read] = '\0';
-    }
-    fclose(file);
-    return text;
-}
-
-/* Writes the policy of the folder: payments.yaml. */
-static void write_policy(const char *path, const char *text)
-{
-    FILE *file = fopen(path, "wb");
-    if (file != NULL) {
-        fputs(text, file);
-        fclose(file);
-    }
-}
-
-/* `text` with `from` replaced by `to`, once, for the caller to free. */
-static char *replaced(const char *text, const char *from, const char *to)
-{
-    const char *at = strstr(text, from);
-    size_t before = at != NULL ? (size_t)(at - text) : strlen(text);
-    size_t after = at != NULL ? strlen(at + strlen(from)) : 0;
-    char *result = calloc(1, before + strlen(to) + after + 1);
-    if (result != NULL && at != NULL) {
-        memcpy(result, text, before);
-        memcpy(result + before, to, strlen(to));
-        memcpy(result + before + strlen(to), at + strlen(from), after);
-    } else if (result != NULL) {
-        memcpy(result, text, before);
-    }
-    return result;
-}
 
 /* Makes a key as the recipe "payments-dek" of the version in force says,
  * and removes it. */
@@ -105,7 +60,7 @@ static void refresh(const kmip_agility_store *store)
     }
 }
 
-static int run(const char *folder, const char *path, const char *first)
+static int run(const char *folder, const char *first)
 {
     /* [store] */
     /* 1. A store of the folder, and a guard that applies every policy in it. */
@@ -146,9 +101,11 @@ static int run(const char *folder, const char *path, const char *first)
 
     /* 2. A new version, which also refuses ChaCha20: in force at the next
      *    refresh, and the program has not changed. */
-    char *stricter = replaced(first, "[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
+    char *stricter = agility_replaced(first, "[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
+    if (status == KMIP_STATUS_OK && !agility_write(folder, "payments.yaml", stricter)) {
+        status = KMIP_STATUS_INTERNAL;
+    }
     if (status == KMIP_STATUS_OK) {
-        write_policy(path, stricter);
         refresh(store);
         kmip_attributes *attributes = kmip_attributes_new();
         kmip_create_request chacha = KMIP_CREATE_REQUEST_INIT;
@@ -171,9 +128,11 @@ static int run(const char *folder, const char *path, const char *first)
     }
 
     /* 3. A version with a mistake: reported, and the previous one stays. */
-    char *mistaken = replaced(first, "[DES, 3DES, RC4]", "[DES, 3DES, Rc4]");
+    char *mistaken = agility_replaced(first, "[DES, 3DES, RC4]", "[DES, 3DES, Rc4]");
+    if (status == KMIP_STATUS_OK && !agility_write(folder, "payments.yaml", mistaken)) {
+        status = KMIP_STATUS_INTERNAL;
+    }
     if (status == KMIP_STATUS_OK) {
-        write_policy(path, mistaken);
         refresh(store);
         status = make(client, guard);
     }
@@ -192,7 +151,7 @@ static int run(const char *folder, const char *path, const char *first)
 
 int main(int argc, char **argv)
 {
-    char *first = read_text(argc > 1 ? argv[1] : "docs/agility/samples/payments.yaml");
+    char *first = agility_read(argc > 1 ? argv[1] : AGILITY_SAMPLE);
     if (first == NULL) {
         fprintf(stderr, "error: the sample policy cannot be read: run from the repository\n");
         return EXIT_FAILURE;
@@ -207,9 +166,10 @@ int main(int argc, char **argv)
         free(first);
         return EXIT_FAILURE;
     }
-    write_policy(path, first);
-
-    int outcome = run(folder, path, first);
+    int outcome = EXIT_FAILURE;
+    if (agility_write(folder, "payments.yaml", first)) {
+        outcome = run(folder, first);
+    }
 
     remove(path);
     portable_rmdir(folder);

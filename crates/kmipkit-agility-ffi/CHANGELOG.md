@@ -15,7 +15,11 @@ A change to the library adds a line under **Unreleased** in the same commit.
 - The example `policy_rollout.c`: a stricter policy tried in warn mode, then
   enforced, then replaced while the program runs. The example
   `policy_signed.c`: a store that takes only signed policies, and no older
-  version.
+  version. The examples `policy_async.c` (one guard for an asynchronous
+  pool), `policy_tag.c` (which policies a key was made under),
+  `policy_from_kmip.c` (a policy kept on the KMS, and replaced),
+  `policy_targeting.c` (which policies each program is given) and
+  `policy_deprecate.c` (a policy deprecated, and restored).
 - The version of the binary interface, as the core's: `KMIP_AGILITY_ABI_VERSION`
   in the header, 1, and `kmip_agility_abi_version()` in the library. A released
   shared library is named for it, `libkmipkit_agility_c.so.1` (macOS:

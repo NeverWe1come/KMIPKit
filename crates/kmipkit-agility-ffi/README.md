@@ -20,9 +20,15 @@ The guide: [Crypto-agility in C](../../docs/c/agility.md). The examples:
 [`examples/policy.c`](examples/policy.c) (a policy, keys by recipe),
 [`examples/policy_rollout.c`](examples/policy_rollout.c) (a stricter policy tried in warn mode, then enforced),
 [`examples/policy_signed.c`](examples/policy_signed.c) (only signed policies, and no older version),
+[`examples/policy_tag.c`](examples/policy_tag.c) (which policies a key was made under),
+[`examples/policy_async.c`](examples/policy_async.c) (one guard for an asynchronous pool),
 [`examples/store.c`](examples/store.c) (a store of a folder, changed while
-the program runs), [`examples/central.c`](examples/central.c) (a central
+the program runs), [`examples/policy_from_kmip.c`](examples/policy_from_kmip.c)
+(a policy kept on the KMS, and replaced),
+[`examples/central.c`](examples/central.c) (a central
 server, and a program that listens to it),
+[`examples/policy_targeting.c`](examples/policy_targeting.c) (which policies each program is given),
+[`examples/policy_deprecate.c`](examples/policy_deprecate.c) (a policy deprecated, and restored),
 [`examples/policy_check.c`](examples/policy_check.c) (whether the KMSs can
 make the keys of a policy),
 [`examples/policy_rotate.c`](examples/policy_rotate.c) (a key by its name,

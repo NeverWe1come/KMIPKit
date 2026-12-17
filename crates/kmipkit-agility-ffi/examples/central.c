@@ -18,69 +18,16 @@
  * of KMIP_CA, which also signed the program's certificate (KMIP_CERT).
  */
 
-#include "common.h"
-
-#include "kmipkit_agility.h"
-
-/* The whole text of a file, for the caller to free; null if it cannot be
- * read or is of 64 KiB or more. */
-static char *read_text(const char *path)
-{
-    FILE *file = fopen(path, "rb");
-    if (file == NULL) {
-        return NULL;
-    }
-    char *text = calloc(1, 65537);
-    if (text != NULL) {
-        size_t read = fread(text, 1, 65536, file);
-        if (read == 65536 || ferror(file)) {
-            free(text);
-            text = NULL;
-        }
-    }
-    fclose(file);
-    return text;
-}
-
-/* `text` with `from` replaced by `to`, once, in place of `text`; null for
- * null. */
-static char *replace(char *text, const char *from, const char *to)
-{
-    if (text == NULL) {
-        return NULL;
-    }
-    const char *at = strstr(text, from);
-    if (at == NULL) {
-        return text;
-    }
-    size_t before = (size_t)(at - text);
-    size_t after = strlen(at + strlen(from));
-    char *result = calloc(1, before + strlen(to) + after + 1);
-    if (result != NULL) {
-        memcpy(result, text, before);
-        memcpy(result + before, to, strlen(to));
-        memcpy(result + before + strlen(to), at + strlen(from), after);
-    }
-    free(text);
-    return result;
-}
-
-static const char *required(const char *name)
-{
-    const char *value = common_variable(name);
-    if (value == NULL) {
-        fprintf(stderr, "error: %s is not set\n", name);
-        exit(EXIT_FAILURE);
-    }
-    return value;
-}
+#include "agility_common.h"
 
 /* The KMS, through the policies: a key by recipe, then ChaCha20 once the
  * new version is in force. */
 static kmip_status use(kmip_client *client, const kmip_agility_guard *guard,
                        const kmip_agility_central *central, const kmip_agility_store *store,
-                       const char *path, kmip_error **error)
+                       const char *folder, kmip_error **error)
 {
+    char path[4096];
+    snprintf(path, sizeof path, "%s/payments.yaml", folder);
     char name[96];
     common_unique_name(name, sizeof name, "dek");
     kmip_agility_created key = {0};
@@ -103,16 +50,15 @@ static kmip_status use(kmip_client *client, const kmip_agility_guard *guard,
     /* 3. Whoever administers the policies writes a new version, which also
      *    refuses ChaCha20, in the server's folder. The server reads it
      *    within a second and pushes it; here it is asked to now. */
-    char *next = read_text(path);
-    next = replace(next, "serial: 1", "serial: 2");
-    next = replace(next, "[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
-    /* Opened, which empties it, only with the new text at hand. */
-    FILE *file = next != NULL ? fopen(path, "wb") : NULL;
-    bool written = file != NULL && fputs(next, file) >= 0;
-    written = file != NULL && fclose(file) == 0 && written;
+    char *first = agility_read(path);
+    char *second = agility_replaced(first, "serial: 1", "serial: 2");
+    char *next = agility_replaced(second, "[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]");
+    bool written = agility_write(folder, "payments.yaml", next);
+    free(first);
+    free(second);
     free(next);
     if (!written) {
-        fprintf(stderr, "error: %s cannot be read or written\n", path);
+        fprintf(stderr, "error: the new version of %s was not written\n", path);
         return KMIP_STATUS_INTERNAL;
     }
     kmip_agility_strings *pushed = NULL;
@@ -163,17 +109,15 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
     const char *folder = argv[1];
-    char path[4096];
-    snprintf(path, sizeof path, "%s/payments.yaml", folder);
 
     /* [server] */
     /* 1. The central server: its certificate, the authority the programs'
      *    certificates are signed by, and its folder. Port 0 is any free port. */
     kmip_agility_central_options options = KMIP_AGILITY_CENTRAL_OPTIONS_INIT;
     options.folder = folder;
-    options.certificate_file = required("CENTRAL_CERT");
-    options.key_file = required("CENTRAL_KEY");
-    options.ca_file = required("KMIP_CA");
+    options.certificate_file = agility_required("CENTRAL_CERT");
+    options.key_file = agility_required("CENTRAL_KEY");
+    options.ca_file = agility_required("KMIP_CA");
     options.address = "127.0.0.1:0";
     kmip_agility_central *central = NULL;
     kmip_agility_error *problem = NULL;
@@ -190,9 +134,9 @@ int main(int argc, char **argv)
     kmip_agility_connection connection = KMIP_AGILITY_CONNECTION_INIT;
     connection.host = "localhost";
     connection.port = kmip_agility_central_port(central);
-    connection.ca_file = required("KMIP_CA");
-    connection.certificate_file = required("KMIP_CERT");
-    connection.key_file = required("KMIP_KEY");
+    connection.ca_file = agility_required("KMIP_CA");
+    connection.certificate_file = agility_required("KMIP_CERT");
+    connection.key_file = agility_required("KMIP_KEY");
     kmip_agility_source *source = NULL;
     kmip_agility_store *store = NULL;
     kmip_agility_guard *guard = NULL;
@@ -220,7 +164,7 @@ int main(int argc, char **argv)
     kmip_error *error = NULL;
     status = kmip_connect(&kms, &client, &error);
     if (status == KMIP_STATUS_OK) {
-        status = use(client, guard, central, store, path, &error);
+        status = use(client, guard, central, store, folder, &error);
     }
     int outcome = status == KMIP_STATUS_OK ? EXIT_SUCCESS : common_report(status, error);
 
