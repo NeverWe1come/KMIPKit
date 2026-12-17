@@ -1,0 +1,53 @@
+package io.github.kmipkit.spring;
+
+import io.github.kmipkit.Client;
+import io.github.kmipkit.DiscoverVersionsRequest;
+import io.github.kmipkit.Pool;
+import io.github.kmipkit.ProtocolVersion;
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.springframework.boot.health.contributor.Health;
+import org.springframework.boot.health.contributor.HealthIndicator;
+
+/**
+ * Up when the server answers a Discover Versions within the time; its
+ * details are the versions, or why not, never a secret.
+ */
+public class KmipKitHealthIndicator implements HealthIndicator {
+    private final Pool pool;
+    private final Duration timeout;
+
+    /**
+     * An indicator of the server of {@code pool}.
+     *
+     * @param pool the pool it takes a connection of
+     * @param timeout the time the check may take
+     */
+    public KmipKitHealthIndicator(Pool pool, Duration timeout) {
+        this.pool = pool;
+        this.timeout = timeout;
+    }
+
+    @Override
+    public Health health() {
+        CompletableFuture<String> check = CompletableFuture.supplyAsync(() -> {
+            try (Client client = pool.get()) {
+                return ProtocolVersion.all(client.discoverVersions(new DiscoverVersionsRequest()).protocolVersions()).toString();
+            }
+        });
+        try {
+            return Health.up().withDetail("versions", check.get(timeout.toMillis(), TimeUnit.MILLISECONDS)).build();
+        } catch (TimeoutException failure) {
+            check.cancel(true);
+            return Health.down().withDetail("error", "no answer in " + timeout).build();
+        } catch (ExecutionException failure) {
+            return Health.down().withDetail("error", failure.getCause().toString()).build();
+        } catch (InterruptedException failure) {
+            Thread.currentThread().interrupt();
+            return Health.down().withDetail("error", "interrupted").build();
+        }
+    }
+}

@@ -1,0 +1,212 @@
+package io.github.kmipkit.spring;
+
+import io.github.kmipkit.ClientOptions;
+import io.github.kmipkit.Encoding;
+import io.github.kmipkit.Envelope;
+import io.github.kmipkit.KmipVersion;
+import io.github.kmipkit.Pool;
+import io.github.kmipkit.Profile;
+import io.github.kmipkit.agility.Guard;
+import io.github.kmipkit.agility.Mode;
+import io.github.kmipkit.agility.Policy;
+import java.util.Arrays;
+import java.util.Locale;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.health.autoconfigure.contributor.ConditionalOnEnabledHealthIndicator;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/**
+ * The beans of KMIPKit, each only when the program has none of its own: the
+ * {@link ClientOptions} of {@code kmipkit.*}, a {@link Pool}, an
+ * {@link Envelope} when {@code kmipkit.envelope.key} is set, the guard of
+ * {@code kmipkit.agility.policy} with kmipkit-agility, and the health
+ * indicator {@code kmipkit} with Actuator.
+ */
+@AutoConfiguration
+@EnableConfigurationProperties(KmipKitProperties.class)
+public class KmipKitAutoConfiguration {
+    /** Made by Spring. */
+    public KmipKitAutoConfiguration() {}
+
+    /**
+     * The options of {@code kmipkit.*}, then of the customizers.
+     *
+     * @param properties kmipkit.*
+     * @param customizers the customizers, in their order
+     * @return the options
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public ClientOptions kmipKitClientOptions(KmipKitProperties properties,
+            ObjectProvider<KmipKitOptionsCustomizer> customizers) {
+        ClientOptions options = options(properties);
+        customizers.orderedStream().forEach(customizer -> customizer.customize(options));
+        return options;
+    }
+
+    /**
+     * The pool, closed with the context. It connects at the first use, or
+     * now with {@code kmipkit.pool.connect-at-start}.
+     *
+     * @param options the options
+     * @param properties kmipkit.*
+     * @return the pool
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public Pool kmipKitPool(ClientOptions options, KmipKitProperties properties) {
+        int size = properties.getPool().getSize();
+        if (size < 1) {
+            throw wrong("kmipkit.pool.size", size + " is not a size: at least 1");
+        }
+        Pool pool = Pool.open(options, size);
+        if (properties.getPool().isConnectAtStart()) {
+            try {
+                pool.get().close();
+            } catch (RuntimeException failure) {
+                pool.close();
+                throw new IllegalStateException("kmipkit.pool.connect-at-start: cannot connect to "
+                    + properties.getHost() + ": " + failure.getMessage(), failure);
+            }
+        }
+        return pool;
+    }
+
+    /**
+     * The envelope of {@code kmipkit.envelope.key}, opening also what the
+     * keys of {@code kmipkit.envelope.accept} sealed.
+     *
+     * @param properties kmipkit.*
+     * @return the envelope
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty("kmipkit.envelope.key")
+    public Envelope kmipKitEnvelope(KmipKitProperties properties) {
+        Envelope envelope = new Envelope(properties.getEnvelope().getKey());
+        properties.getEnvelope().getAccept().forEach(envelope::accept);
+        return envelope;
+    }
+
+    /** The guard of {@code kmipkit.agility.policy}, when kmipkit-agility is on the class path. */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "io.github.kmipkit.agility.Guard")
+    @ConditionalOnProperty("kmipkit.agility.policy")
+    static class AgilityConfiguration {
+        @Bean
+        @ConditionalOnMissingBean
+        Guard kmipKitGuard(KmipKitProperties properties) {
+            KmipKitProperties.Agility agility = properties.getAgility();
+            Mode mode;
+            try {
+                mode = Mode.valueOf(agility.getMode().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException failure) {
+                throw wrong("kmipkit.agility.mode", agility.getMode() + " is not one of off, warn, enforce");
+            }
+            try {
+                return Guard.of(Policy.fromFile(agility.getPolicy()), mode);
+            } catch (RuntimeException failure) {
+                throw new IllegalStateException("kmipkit.agility.policy: " + failure.getMessage(), failure);
+            }
+        }
+
+        @Bean
+        KmipKitOptionsCustomizer kmipKitGuardCustomizer(Guard guard) {
+            return options -> options.requestHook(guard.hook());
+        }
+    }
+
+    /** The health indicator {@code kmipkit}, with Actuator. */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "org.springframework.boot.health.contributor.HealthIndicator")
+    @ConditionalOnEnabledHealthIndicator("kmipkit")
+    static class HealthConfiguration {
+        @Bean
+        @ConditionalOnMissingBean(name = "kmipkitHealthIndicator")
+        KmipKitHealthIndicator kmipkitHealthIndicator(Pool pool, KmipKitProperties properties) {
+            return new KmipKitHealthIndicator(pool, properties.getHealth().getTimeout());
+        }
+    }
+
+    static ClientOptions options(KmipKitProperties properties) {
+        if (properties.getHost() == null || properties.getHost().isBlank()) {
+            throw wrong("kmipkit.host", "not set: the server is required");
+        }
+        ClientOptions options = new ClientOptions().host(properties.getHost());
+        String transport = properties.getTransport();
+        switch (transport) {
+            case "ttlv-tls" -> { }
+            case "ttlv-https" -> options.https(true);
+            case "json-https" -> options.https(true).encoding(Encoding.JSON);
+            case "xml-https" -> options.https(true).encoding(Encoding.XML);
+            default -> throw wrong("kmipkit.transport", transport + " is not one of ttlv-tls, ttlv-https, json-https, xml-https");
+        }
+        Integer port = properties.getPort();
+        int chosen = port != null ? port : transport.endsWith("-https") ? 9998 : 5696;
+        if (chosen < 1 || chosen > 65535) {
+            throw wrong("kmipkit.port", chosen + " is not a port");
+        }
+        options.port(chosen);
+        if (properties.getCa() != null) {
+            options.caFile(properties.getCa());
+        }
+        if ((properties.getCert() == null) != (properties.getKey() == null)) {
+            throw wrong(properties.getCert() == null ? "kmipkit.cert" : "kmipkit.key",
+                "not set: kmipkit.cert and kmipkit.key go together");
+        }
+        if (properties.getCert() != null) {
+            options.certificateFile(properties.getCert()).keyFile(properties.getKey());
+        }
+        if (properties.getServerName() != null) {
+            options.serverName(properties.getServerName());
+        }
+        if (properties.getKmipVersion() != null) {
+            String version = properties.getKmipVersion();
+            options.versions(Arrays.stream(KmipVersion.values()).filter(each -> each.toString().equals(version))
+                .findFirst().orElseThrow(() -> wrong("kmipkit.kmip-version", version + " is not one of 2.0, 2.1, 3.0")));
+        }
+        if (properties.getProfileFile() != null) {
+            try {
+                Profile.load(properties.getProfileFile());
+            } catch (RuntimeException failure) {
+                throw new IllegalStateException("kmipkit.profile-file: " + failure.getMessage(), failure);
+            }
+        }
+        if (properties.getProfile() != null) {
+            String profile = properties.getProfile().trim();
+            int space = profile.lastIndexOf(' ');
+            if (space < 1) {
+                throw wrong("kmipkit.profile", profile + " is not a product and its version: \"Cosmian KMS 5.30.0\"");
+            }
+            try {
+                options.profile(Profile.find(profile.substring(0, space), profile.substring(space + 1)));
+            } catch (RuntimeException failure) {
+                throw new IllegalStateException("kmipkit.profile: " + failure.getMessage(), failure);
+            }
+        }
+        if (properties.getTimeout() != null) {
+            options.timeout(properties.getTimeout());
+        }
+        if (properties.getConnectTimeout() != null) {
+            options.connectTimeout(properties.getConnectTimeout());
+        }
+        if ((properties.getUsername() == null) != (properties.getPassword() == null)) {
+            throw wrong(properties.getUsername() == null ? "kmipkit.username" : "kmipkit.password",
+                "not set: kmipkit.username and kmipkit.password go together");
+        }
+        if (properties.getUsername() != null) {
+            options.credential(properties.getUsername(), properties.getPassword());
+        }
+        return options;
+    }
+
+    private static IllegalStateException wrong(String setting, String why) {
+        return new IllegalStateException(setting + ": " + why);
+    }
+}

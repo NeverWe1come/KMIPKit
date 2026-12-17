@@ -1,0 +1,342 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The Spring Boot starter of KMIPKit: auto-configuration over the core's jar
+  (io.github.kmipkit:kmipkit), and over kmipkit-agility when the program has
+  it. docs/java/spring-boot.md says how to build and use it.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>io.github.kmipkit</groupId>
+  <artifactId>kmipkit-spring-boot-starter</artifactId>
+  <version>1.1.0</version>
+  <packaging>jar</packaging>
+
+  <name>KMIPKit Spring Boot starter</name>
+  <description>KMIPKit in Spring Boot: the options from application.yml, a pool of connections, the envelope, crypto-agility policies and a health indicator.</description>
+  <url>https://github.com/garaguv/KMIPKit</url>
+  <inceptionYear>2026</inceptionYear>
+
+  <licenses>
+    <license>
+      <name>Apache-2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+
+  <!-- Maven Central asks for a developer; the maintainer, by the GitHub
+       account (docs/evaluating/governance.md). -->
+  <developers>
+    <developer>
+      <id>garaguv</id>
+      <name>garaguv</name>
+      <url>https://github.com/garaguv</url>
+    </developer>
+  </developers>
+
+  <scm>
+    <url>https://github.com/garaguv/KMIPKit</url>
+    <connection>scm:git:https://github.com/garaguv/KMIPKit.git</connection>
+    <developerConnection>scm:git:ssh://git@github.com/garaguv/KMIPKit.git</developerConnection>
+  </scm>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <maven.compiler.release>22</maven.compiler.release>
+    <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
+    <!-- The libraries the tests load: those `cargo build -p kmipkit-ffi
+         -p kmipkit-agility-ffi` makes. -->
+    <kmipkit.library>${project.basedir}/../../target/debug/${kmipkit.library.name}</kmipkit.library>
+    <kmipkit.library.name>libkmipkit_c.so</kmipkit.library.name>
+    <kmipkit.agility.library>${project.basedir}/../../target/debug/${kmipkit.agility.library.name}</kmipkit.agility.library>
+    <kmipkit.agility.library.name>libkmipkit_agility_c.so</kmipkit.agility.library.name>
+    <junit.version>6.1.3</junit.version>
+    <!-- Built and tested with this line; it works with Spring Boot 4.0 and later. -->
+    <spring-boot.version>4.2.1</spring-boot.version>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-dependencies</artifactId>
+        <version>${spring-boot.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <dependencies>
+    <!-- The core, at the version that has the envelope. -->
+    <dependency>
+      <groupId>io.github.kmipkit</groupId>
+      <artifactId>kmipkit</artifactId>
+      <version>1.0.0</version>
+    </dependency>
+    <!-- Used when the program has it: the policies of kmipkit.agility. -->
+    <dependency>
+      <groupId>io.github.kmipkit</groupId>
+      <artifactId>kmipkit-agility</artifactId>
+      <version>1.0.0</version>
+      <optional>true</optional>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-autoconfigure</artifactId>
+    </dependency>
+    <!-- Used when the program has it (Actuator): the health indicator. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-health</artifactId>
+      <optional>true</optional>
+    </dependency>
+    <!-- Only for javac, which reads the annotations of Health. -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-annotations</artifactId>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>${junit.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <resources>
+      <!-- The licence text in the jar and the sources jar, as Apache-2.0
+           asks of a redistribution: META-INF/LICENSE, copied below from
+           the repository's LICENSE (the sources jar takes resources only
+           from inside the project). -->
+      <resource>
+        <directory>${project.build.directory}/licence</directory>
+      </resource>
+      <resource>
+        <directory>${project.basedir}/src/main/resources</directory>
+      </resource>
+    </resources>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-resources-plugin</artifactId>
+        <version>3.5.0</version>
+        <executions>
+          <execution>
+            <id>licence</id>
+            <phase>generate-resources</phase>
+            <goals>
+              <goal>copy-resources</goal>
+            </goals>
+            <configuration>
+              <outputDirectory>${project.build.directory}/licence/META-INF</outputDirectory>
+              <resources>
+                <resource>
+                  <directory>${project.basedir}/../..</directory>
+                  <includes>
+                    <include>LICENSE</include>
+                  </includes>
+                </resource>
+              </resources>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <!-- The pom that is installed and published is a flattened copy
+           (target/kmipkit-spring-boot-starter-VERSION.pom): what a user of the jar needs, and
+           what Maven Central asks for (name, description, url, licenses,
+           developers, scm, the dependencies), without how this repository
+           builds and tests it: no build section, no properties (the path
+           of the library the tests load), no profiles. -->
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>flatten-maven-plugin</artifactId>
+        <version>1.10.1</version>
+        <configuration>
+          <flattenMode>ossrh</flattenMode>
+          <updatePomFile>true</updatePomFile>
+          <outputDirectory>${project.build.directory}</outputDirectory>
+          <flattenedPomFilename>kmipkit-spring-boot-starter-${project.version}.pom</flattenedPomFilename>
+        </configuration>
+        <executions>
+          <execution>
+            <id>flatten</id>
+            <phase>process-resources</phase>
+            <goals>
+              <goal>flatten</goal>
+            </goals>
+          </execution>
+          <execution>
+            <id>flatten-clean</id>
+            <phase>clean</phase>
+            <goals>
+              <goal>clean</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.16.0</version>
+        <configuration>
+          <!-- Every warning of javac and of its documentation checker is an error. -->
+          <compilerArgs>
+            <!-- Not "processing": no processor claims the annotations of Spring. -->
+            <arg>-Xlint:all,-processing</arg>
+            <arg>-Werror</arg>
+            <arg>-Xdoclint:all/protected</arg>
+          </compilerArgs>
+          <!-- The metadata of kmipkit.* (META-INF/spring-configuration-metadata.json), which IDEs complete from. -->
+          <annotationProcessorPaths>
+            <path>
+              <groupId>org.springframework.boot</groupId>
+              <artifactId>spring-boot-configuration-processor</artifactId>
+              <version>${spring-boot.version}</version>
+            </path>
+          </annotationProcessorPaths>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.6.1</version>
+        <configuration>
+          <argLine>-Xmx512m --enable-native-access=ALL-UNNAMED "-Dkmipkit.library.path=${kmipkit.library}" "-Dkmipkit.agility.library.path=${kmipkit.agility.library}"</argLine>
+          <systemPropertyVariables>
+            <kmipkit.repository>${project.basedir}/../..</kmipkit.repository>
+          </systemPropertyVariables>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.5.1</version>
+        <configuration>
+          <archive>
+            <manifestEntries>
+              <Automatic-Module-Name>io.github.kmipkit.spring</Automatic-Module-Name>
+            </manifestEntries>
+          </archive>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-source-plugin</artifactId>
+        <version>3.4.0</version>
+        <executions>
+          <execution>
+            <id>sources</id>
+            <goals>
+              <goal>jar-no-fork</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-javadoc-plugin</artifactId>
+        <version>3.12.0</version>
+        <configuration>
+          <doclint>all,-missing</doclint>
+          <quiet>true</quiet>
+          <!-- The default bottom line says "All rights reserved", which the
+               licence does not. -->
+          <bottom>KMIPKit Spring Boot starter ${project.version}, Apache-2.0.</bottom>
+        </configuration>
+        <executions>
+          <execution>
+            <id>javadoc</id>
+            <goals>
+              <goal>jar</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
+  <profiles>
+    <!-- Publishing to Maven Central, as the core's pom does, which says how
+         (`mvn -P release deploy`). -->
+    <profile>
+      <id>release</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-gpg-plugin</artifactId>
+            <version>3.2.8</version>
+            <executions>
+              <execution>
+                <id>sign</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>sign</goal>
+                </goals>
+                <configuration>
+                  <signer>bc</signer>
+                  <!-- The passphrase from the environment, never from a
+                       property or settings.xml; no gpg-agent on a runner. -->
+                  <bestPractices>true</bestPractices>
+                  <useAgent>false</useAgent>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.sonatype.central</groupId>
+            <artifactId>central-publishing-maven-plugin</artifactId>
+            <version>0.12.0</version>
+            <extensions>true</extensions>
+            <configuration>
+              <publishingServerId>central</publishingServerId>
+              <deploymentName>kmipkit-spring-boot-starter ${project.version}</deploymentName>
+              <autoPublish>true</autoPublish>
+              <waitUntil>validated</waitUntil>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <profile>
+      <id>macos</id>
+      <activation>
+        <os>
+          <family>mac</family>
+        </os>
+      </activation>
+      <properties>
+        <kmipkit.library.name>libkmipkit_c.dylib</kmipkit.library.name>
+        <kmipkit.agility.library.name>libkmipkit_agility_c.dylib</kmipkit.agility.library.name>
+      </properties>
+    </profile>
+    <profile>
+      <id>windows</id>
+      <activation>
+        <os>
+          <family>windows</family>
+        </os>
+      </activation>
+      <properties>
+        <kmipkit.library.name>kmipkit_c.dll</kmipkit.library.name>
+        <kmipkit.agility.library.name>kmipkit_agility_c.dll</kmipkit.agility.library.name>
+      </properties>
+    </profile>
+  </profiles>
+</project>
