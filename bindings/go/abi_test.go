@@ -18,6 +18,28 @@ var noWrapper = map[string]string{
 	// than 1.1.0 still links: OpenSSLVersion wraps it.
 	"kmip_openssl_version": "looked up at run time by OpenSSLVersion",
 
+	// Envelope encryption came with 1.1.0 too: shim.c calls its functions
+	// through weak references (Unix) or GetProcAddress (Windows), so that a
+	// library older than 1.1.0 still links and loads.
+	"kmip_envelope_new":                 "called by shim.c through a reference that may be null",
+	"kmip_envelope_free":                "called by shim.c through a reference that may be null",
+	"kmip_envelope_accept":              "called by shim.c through a reference that may be null",
+	"kmip_envelope_accept_any_key":      "called by shim.c through a reference that may be null",
+	"kmip_envelope_set_segment_size":    "called by shim.c through a reference that may be null",
+	"kmip_envelope_set_reuse_data_key":  "called by shim.c through a reference that may be null",
+	"kmip_envelope_set_cache_data_keys": "called by shim.c through a reference that may be null",
+	"kmip_envelope_seal":                "called by shim.c through a reference that may be null",
+	"kmip_envelope_open":                "called by shim.c through a reference that may be null",
+	"kmip_envelope_rewrap":              "called by shim.c through a reference that may be null",
+	"kmip_envelope_seal_stream":         "called by shim.c through a reference that may be null",
+	"kmip_envelope_open_stream":         "called by shim.c through a reference that may be null",
+	"kmip_envelope_seal_file":           "called by shim.c through a reference that may be null",
+	"kmip_envelope_open_file":           "called by shim.c through a reference that may be null",
+	"kmip_envelope_rewrap_file":         "called by shim.c through a reference that may be null",
+	"kmip_envelope_info":                "called by shim.c through a reference that may be null",
+	"kmip_envelope_info_file":           "called by shim.c through a reference that may be null",
+	"kmip_sealed_info_free":             "called by shim.c through a reference that may be null",
+
 	// An Item is a Go value, read from the library's tree whole: there is
 	// no tree of the library to change in place.
 	"kmip_item_at_mut":   "items are Go values, changed in Go",

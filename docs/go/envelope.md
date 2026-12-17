@@ -1,0 +1,149 @@
+# Envelope encryption
+
+Part of the [Go guide](../go.md). From 1.1.0 on. Data is sealed in the
+program with a key of its own, used once, and the KMS encrypts only that
+key with one of its keys. What it is, when to use it and when not, and
+what each setting costs, are in [envelope.md](../envelope.md); the bytes,
+in [the format](../envelope/format.md). This page is the Go of it.
+
+It is synchronous only: it takes no `context.Context`, and a call cannot
+be cancelled. The example is
+[`envelope`](../../bindings/go/examples/envelope/main.go). Its functions
+are not linked as the others are (weak references on Unix, looked up in
+`kmipkit_c.dll` on Windows): with a `kmipkit_c` older than 1.1.0 the
+program still loads, and `NewEnvelope` fails with `StatusConfiguration`.
+
+## Sealing and opening bytes
+
+`kmipkit.NewEnvelope(key)` makes an envelope for the KMS key (its *Unique
+Identifier*: an AES key, *Active*, that may *Encrypt* and *Decrypt*).
+`Seal` seals bytes with one *Encrypt* of the client, bound to a
+*context*: bytes of yours, not stored, that must be the same to open.
+`Open` opens them with one *Decrypt*, into a `Secret` (`Wipe` erases it).
+`Close` frees the envelope and the data keys it kept.
+
+```go
+func sealIBAN(client *kmipkit.Client, key string, iban []byte) ([]byte, error) {
+	envelope, err := kmipkit.NewEnvelope(key)
+	if err != nil {
+		return nil, err
+	}
+	defer envelope.Close()
+	sealed, err := envelope.Seal(client, iban, []byte("table=users;column=iban"))
+	if err != nil {
+		return nil, err
+	}
+	opened, err := envelope.Open(client, sealed, []byte("table=users;column=iban"))
+	if err != nil {
+		return nil, err
+	}
+	defer opened.Wipe()
+	return sealed, nil
+}
+```
+
+Data that was changed, or a context or a KMS key that is not the one it
+was sealed with, fail with an `*Error` of kind `StatusIntegrity`, with one
+message that does not say which. Data sealed with a KMS key the envelope
+does not accept fails with `StatusConfiguration` before anything is sent.
+
+An envelope is used by many goroutines at once, each with its own client:
+`pool.Acquire` gives them ([concurrency](concurrency.md)).
+
+## Settings
+
+Each waits for the calls running.
+
+| Method | What it does | Default |
+|---|---|---|
+| `Accept(key)` | Also opens data sealed with another KMS key: an older one, after a rotation. | Only the envelope's key. |
+| `AcceptAnyKey()` | Opens data sealed with any key the client may use. | Off. |
+| `SetSegmentSize(bytes)` | The size of the segments it seals, 16 bytes to 16 MiB. | 64 KiB. |
+| `ReuseDataKey(messages, time)` | One data key for up to `messages` messages and a `time.Duration`. | Off. |
+| `CacheDataKeys(entries, time)` | Keeps up to `entries` opened data keys, each for a `time.Duration`. | Off. |
+
+What reusing and caching cost in safety is in
+[envelope.md](../envelope.md#reusing-a-data-key-and-caching-opened-ones).
+
+```go
+func busyEnvelope(key string) (*kmipkit.Envelope, error) {
+	envelope, err := kmipkit.NewEnvelope(key)
+	if err != nil {
+		return nil, err
+	}
+	if err := errors.Join(envelope.ReuseDataKey(1000, 5*time.Minute),
+		envelope.CacheDataKeys(100, 5*time.Minute)); err != nil {
+		envelope.Close()
+		return nil, err
+	}
+	return envelope, nil
+}
+```
+
+## Streams
+
+`SealStream` and `OpenStream` read an `io.Reader` to its end and write an
+`io.Writer`, a segment at a time. What a stream fails with, the call fails
+with.
+
+**Opening a stream writes data before its end is verified.** Each segment
+is authenticated before it is written, but data cut short is found only
+at the end: when `OpenStream` fails, discard everything it wrote.
+
+```go
+func sealReport(client *kmipkit.Client, envelope *kmipkit.Envelope, in io.Reader, out io.Writer) error {
+	return envelope.SealStream(client, in, out, []byte("report"))
+}
+```
+
+## Files
+
+`SealFile` and `OpenFile` take two paths. The target is written to a new
+file beside it and renamed only at the end; when opening, that file can
+be read only by its owner (on Unix), and a failure removes it and leaves
+the target as it was.
+
+```go
+func openReport(client *kmipkit.Client, envelope *kmipkit.Envelope) error {
+	return envelope.OpenFile(client, "report.sealed", "report.pdf", []byte("report"))
+}
+```
+
+## Rotating the KMS key: rewrap
+
+`Rewrap` gives the same sealed data for another KMS key: the KMS decrypts
+the data key with the old key and encrypts it with the new one. Only the
+key part changes; the data is copied, not decrypted, and the context is
+not needed. `RewrapFile` does it for a file (the target may be the
+source). The old key must be one the envelope accepts.
+
+```go
+func rotate(client *kmipkit.Client, sealed []byte, oldKey, newKey string) ([]byte, error) {
+	rotated, err := kmipkit.NewEnvelope(newKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rotated.Close()
+	if err := rotated.Accept(oldKey); err != nil {
+		return nil, err
+	}
+	return rotated.Rewrap(client, sealed, newKey)
+}
+```
+
+## What sealed data says of itself
+
+`kmipkit.EnvelopeInfo` (bytes) and `kmipkit.EnvelopeInfoFile` (a path)
+read the header without the KMS: a `SealedInfo` with the KMS `Key` it
+names, `SegmentSize`, `HeaderSize`, `SealedSize` and `PlaintextSize`.
+Nothing of it is authenticated until the data is opened.
+
+```go
+func describe(sealed []byte) (string, error) {
+	info, err := kmipkit.EnvelopeInfo(sealed)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s, %d bytes", info.Key, info.PlaintextSize), nil
+}
+```

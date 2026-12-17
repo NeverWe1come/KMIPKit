@@ -21,6 +21,7 @@ the package is [`docs/go.md`](../../../docs/go.md).
 | [`wrap_export`](wrap_export/main.go) | Take a key out of the server wrapped with another key (AES Key Wrap). |
 | [`certificate`](certificate/main.go) | Have the server issue an X.509 certificate for a key pair; write it as PEM. Also how a vendor's extension is used. |
 | [`batch`](batch/main.go) | Several requests in one message: create a key and read it back in one round trip (the ID Placeholder); each request's own outcome. |
+| [`envelope`](envelope/main.go) | Envelope encryption: seal data here with a key of its own that a KMS key protects, open it, and see another context refused ([the guide](../../../docs/go/envelope.md)). It needs a server that authenticates *Encrypt* with AES-GCM: the test server's `--identity` ports do. |
 | [`reencrypt`](reencrypt/main.go) | Change the key under encrypted data in one batch, without the plaintext reaching the program: an ephemeral *Decrypt* with the old key and an *Encrypt* of its output with the new one (`batch.Ephemeral`). |
 | [`pool`](pool/main.go) | Share a pool of connections between goroutines; retries. |
 | [`async_pool`](async_pool/main.go) | The asynchronous pool: many requests in flight, collected from a channel. |
