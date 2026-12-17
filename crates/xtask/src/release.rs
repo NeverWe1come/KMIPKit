@@ -201,7 +201,11 @@ const ALSO: [(&str, &str, &str); 13] = [
     ),
     // The releases of the C libraries the command kmipkit-library and the
     // options of CMake download: those of this commit.
-    ("c", "bindings/go/cmd/kmipkit-library/main.go", "cVersion       = "),
+    (
+        "c",
+        "bindings/go/cmd/kmipkit-library/main.go",
+        "cVersion       = ",
+    ),
     (
         "c-agility",
         "bindings/go/cmd/kmipkit-library/main.go",

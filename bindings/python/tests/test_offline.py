@@ -77,7 +77,7 @@ def test_every_function_of_the_library_is_used() -> None:
 def test_a_library_older_than_openssl_version(monkeypatch: pytest.MonkeyPatch) -> None:
     kmipkit.library_version()
     monkeypatch.setattr(_library, "_missing", frozenset({"1.1.0"}))
-    with pytest.raises(NotImplementedError, match="older than kmipkit_c 1.1.0"):
+    with pytest.raises(NotImplementedError, match=r"older than kmipkit_c 1\.1\.0"):
         kmipkit.openssl_version()
 
 

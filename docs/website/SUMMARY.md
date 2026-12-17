@@ -904,3 +904,4 @@ The pages of the operations are written by `cargo xtask operation-pages`. -->
   - [0039. Keys by name, rotation and an inventory, as the policy says](../decisions/0039-keys-by-name-rotation-inventory.md)
   - [0040. Migration: another algorithm, re-encryption and two signatures](../decisions/0040-migration-and-dual-signatures.md)
   - [0041. The asynchronous pool can be changed, and takes a transport](../decisions/0041-the-asynchronous-pool-changes-and-takes-a-transport.md)
+  - [0042. The C library inside the Java and C# packages, and a command for Go and C++](../decisions/0042-the-c-library-inside-the-packages.md)
