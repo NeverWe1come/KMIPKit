@@ -1577,8 +1577,8 @@ jobs:
           set -euo pipefail
           if printf '%s' "$BUILD" | grep -q '"vscode"'; then
             mkdir -p out/vscode
-            (cd ides/vscode && npm ci --ignore-scripts --no-audit --no-fund && node --test test/ \
-              && npx vsce package --out "../../out/vscode/kmipkit-$VSCODE_VERSION.vsix")
+            (cd ides/vscode && npm ci --ignore-scripts --no-audit --no-fund && node --test \
+              && node_modules/.bin/vsce package --out "../../out/vscode/kmipkit-$VSCODE_VERSION.vsix")
           fi
           if printf '%s' "$BUILD" | grep -q '"jetbrains"'; then
             mkdir -p out/jetbrains
@@ -2237,13 +2237,13 @@ jobs:
             file="$PWD/editors/vscode/kmipkit-$(printf '%s' "$VERSIONS" | jq -r .vscode).vsix"
             (cd ides/vscode && npm ci --ignore-scripts --no-audit --no-fund)
             if [ -n "$VSCE_PAT" ]; then
-              (cd ides/vscode && npx vsce publish --packagePath "$file")
+              (cd ides/vscode && node_modules/.bin/vsce publish --packagePath "$file")
               summary "VS Code Marketplace: published."
             else
               summary "VS Code Marketplace: no VSCE_PAT in the environment marketplaces; install the .vsix of the release: code --install-extension $(basename "$file")"
             fi
             if [ -n "$OVSX_PAT" ]; then
-              (cd ides/vscode && npx ovsx publish "$file" --pat "$OVSX_PAT")
+              (cd ides/vscode && node_modules/.bin/ovsx publish "$file" --pat "$OVSX_PAT")
               summary "Open VSX: published."
             else
               summary "Open VSX: no OVSX_PAT in the environment marketplaces; the .vsix of the release installs in any editor that takes it."

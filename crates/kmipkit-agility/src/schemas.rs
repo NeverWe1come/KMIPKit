@@ -199,7 +199,9 @@ fn every_sample_is_valid_for_its_schema() {
     }
     // The example of the configuration file of docs/cli.md.
     let cli = schema("kmipkit-cli.schema.json");
-    let page = fs::read_to_string(root.join("docs/cli.md")).unwrap();
+    let page = fs::read_to_string(root.join("docs/cli.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
     let example = page
         .split("```yaml\n# ~/.config/kmipkit/config.yaml\n")
         .nth(1)
