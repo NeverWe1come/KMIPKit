@@ -8,9 +8,9 @@ pages, with a sidebar and search, are on the website:
 These pages describe the branch `main`, which can be ahead of the last
 release: the changelog of each package says, under *Unreleased*, what is not
 in a release yet. For the pages of a release, open its tag on GitHub
-(`rust-v1.0.0`, `c-v1.0.0`, `java-v1.0.0`, `csharp-v1.0.0`, `cpp-v1.0.0`,
+(`rust-v1.0.1`, `c-v1.0.0`, `java-v1.0.0`, `csharp-v1.0.0`, `cpp-v1.0.0`,
 `python-v1.0.0`, `bindings/go/v1.0.0`, `probe-v1.0.0`; for crypto-agility,
-`rust-agility-v1.0.0` and so on).
+`rust-agility-v1.0.1` and so on).
 
 The website has the same order: **Introduction**, a guide for each language
 (with its own introduction, the **basic** tasks, a page for each

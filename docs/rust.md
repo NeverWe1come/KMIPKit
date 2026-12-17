@@ -43,7 +43,7 @@ The crate is on crates.io:
 cargo add kmipkit
 ```
 
-That writes `kmipkit = "1.0.0"` under `[dependencies]`, which takes any
+That writes `kmipkit = "1.0.1"` under `[dependencies]`, which takes any
 later 1.x as well. For the asynchronous client,
 `cargo add kmipkit --features tokio`. The build needs Rust 1.94 or later,
 OpenSSL 3.0 or later with its headers, and a C compiler; on Debian and
