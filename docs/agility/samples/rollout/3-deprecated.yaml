@@ -1,0 +1,23 @@
+# The third version of "hashes": deprecated. Its rule moved to the
+# company's base policy, and this one is retired.
+#
+# A deprecated version takes the policy out of a store's set: none of its
+# rules applies, and its recipes are gone. The rules may stay in the file.
+# The file is not just deleted: from a folder a missing file takes nothing
+# away, and with signed policies only a signed deprecation does. A later
+# version without `deprecated`, with a higher serial, restores the policy.
+# The central server's `deprecate` and `restore` commands write these
+# versions.
+#
+# Refuses: nothing. Reports: nothing.
+# Lets pass: everything, a Sign with SHA-1 included.
+format: 1
+name: hashes
+serial: 3
+deprecated: true                     # true or false; false if not given
+
+rules:
+  - rule: old-hashes
+    field: Hashing Algorithm
+    deny: [SHA-1, MD5]
+    reason: use SHA-256

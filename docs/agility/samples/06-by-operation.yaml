@@ -1,0 +1,94 @@
+# Rules on the operations that use a key, not only on those that make one.
+#
+# Shows: rules on fields inside the Cryptographic Parameters of a request,
+# on the identifier a request names, and on the attribute a request
+# deletes; `warn`; a range of a number that is not a key length.
+#
+# Refuses: an Encrypt that names no Block Cipher Mode (say-the-mode), one
+#   in CBC (authenticated-modes), with a tag of 8 bytes (tag-length) or
+#   with Random IV: false (random-iv); a Sign or a Hash with SHA-1
+#   (no-weak-hashes); an Encrypt with the padding PKCS1 v1.5 (rsa-oaep); a
+#   Destroy that names no key (destroy-says-which) or names "the last one
+#   of the batch" (destroy-no-placeholder); a Delete Attribute of a key's
+#   Deactivation Date (keep-end-dates).
+# Reports, and sends: a Sign with the padding PKCS1 v1.5 (pss-soon).
+# Lets pass: an Encrypt in GCM with a tag of 16 bytes and a random IV; a
+#   Sign with SHA-256 and PSS; a Destroy of a key by its identifier; a
+#   Locate for DES keys, since no rule here is about Locate.
+#
+# These rules see what the request says, and only that. An Encrypt with no
+# Cryptographic Parameters uses those of the key, on the server: only
+# say-the-mode refuses it, because it asks for the field to be there.
+format: 1
+name: operations
+
+rules:
+  # An Encrypt says its mode. Not asked of Decrypt: old data is decrypted
+  # with the parameters its key has.
+  - rule: say-the-mode
+    operations: [Encrypt]
+    field: Block Cipher Mode
+    require: true
+    reason: say the mode, or the server chooses
+
+  # Only modes that authenticate, to encrypt and to decrypt.
+  - rule: authenticated-modes
+    operations: [Encrypt, Decrypt]
+    field: Block Cipher Mode
+    allow: [GCM, CCM]
+
+  # The tag of GCM and CCM, in bytes: a number that is not a key length.
+  - rule: tag-length
+    operations: [Encrypt]
+    field: Tag Length
+    allow: {at_least: 12, at_most: 16}
+
+  # If the request says who makes the IV, it is the server.
+  - rule: random-iv
+    operations: [Encrypt]
+    field: Random IV
+    deny: false
+    reason: an IV is never used twice with a key
+
+  # One rule for several operations: wherever a hash is named.
+  - rule: no-weak-hashes
+    operations: [Sign, Signature Verify, Hash, MAC, MAC Verify]
+    field: Hashing Algorithm
+    deny: [MD5, SHA-1]
+    reason: use SHA-256 or longer
+
+  # RSA encryption is OAEP.
+  - rule: rsa-oaep
+    operations: [Encrypt, Decrypt]
+    field: Padding Method
+    deny: [PKCS1 v1.5, None]
+
+  # RSA signatures are still PKCS1 v1.5 in places: reported, and sent.
+  - rule: pss-soon
+    operations: [Sign]
+    field: Padding Method
+    warn: PKCS1 v1.5
+    reason: signatures move to PSS
+
+  # A Destroy names the key it destroys. Without an identifier, KMIP takes
+  # the object of the request before it in the batch.
+  - rule: destroy-says-which
+    operations: [Destroy, Revoke]
+    field: Unique Identifier
+    require: true
+
+  # An identifier is a text, or the name of a value of KMIP's Unique
+  # Identifier enumeration: ID Placeholder says "the last one" in words.
+  - rule: destroy-no-placeholder
+    operations: [Destroy, Revoke]
+    field: Unique Identifier
+    deny: ID Placeholder
+
+  # A key's end dates are not taken away. A Delete Attribute names the
+  # attribute it deletes in its Attribute Reference; its values are the
+  # names of the attributes.
+  - rule: keep-end-dates
+    operations: [Delete Attribute]
+    field: Attribute Reference
+    deny: [Deactivation Date, Protect Stop Date]
+    reason: a key does not outlive its dates

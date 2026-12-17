@@ -12,6 +12,10 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 ### Added
 
+- Sample policies from the first to a company's baseline, in
+  `docs/agility/samples`, each tested against what its comments say
+  (`tests/samples.rs`). The example `policy_signed` also shows an older
+  signed version refused.
 - Migration, re-encryption and two signatures (decision 0040).
   `Guard::migrate` replaces a key that is not what its recipe says any more,
   with another algorithm, length or usage mask: a new key, named with

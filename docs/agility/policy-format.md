@@ -3,9 +3,9 @@
 A policy of [`kmipkit-agility`](../agility.md) is one YAML document with
 two sections: **recipes**, how each kind of key is made, and **rules**,
 what is refused, warned of, required or filled in. This page is the whole
-format, `format: 1`, with an example of every kind of rule. Two complete
-policies are in [`samples/`](samples/): [`payments.yaml`](samples/payments.yaml)
-and [`post-quantum.yaml`](samples/post-quantum.yaml).
+format, `format: 1`, with an example of every kind of rule. Whole policies,
+from one of five lines to a company's baseline, each tested, are the
+[sample policies](samples.md).
 
 ```yaml
 format: 1

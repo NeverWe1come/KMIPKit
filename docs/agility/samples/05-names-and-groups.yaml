@@ -1,0 +1,62 @@
+# Naming conventions, and each key in its group.
+#
+# Shows: texts with `*`, `require` on Name, `names` to give each family of
+# keys its own rules, and a field one version of KMIP does not have.
+#
+# Refuses: a key with no Name (named); one named "orders-tmp"
+#   (no-temporary); one named "dek" (name-shape); a key named "orders-dek"
+#   that says Object Group: billing (orders-group), or one named
+#   "billing-kek" that says Object Group: orders (billing-group).
+# Fills in: Object Group: orders in a key named "orders-*" that says no
+#   group (orders-group-by-default).
+# Lets pass: "billing-kek" in the group billing; "orders-dek-migrating",
+#   the name a migration gives the new key while it replaces "orders-dek".
+#
+# Object Group is not in KMIP 3.0. Over a 3.0 connection the three rules
+# on it do not apply: the group is neither filled in nor checked.
+format: 1
+name: naming
+
+rules:
+  # Every key made or stored has a name. In a Create Key Pair one name is
+  # enough for this rule, of either key.
+  - rule: named
+    operations: [Create, Create Key Pair, Register]
+    field: Name
+    require: true
+
+  # Before the rule that allows: the first refusal is the one said.
+  - rule: no-temporary
+    operations: [Create, Create Key Pair, Register]
+    field: Name
+    deny: ["*-tmp", "*-test"]
+    reason: temporary keys are made in the test KMS
+
+  # Names start with the team. "orders-*" also allows "orders-dek-migrating"
+  # and "orders-dek-public"; a list of exact names would refuse them.
+  - rule: name-shape
+    operations: [Create, Create Key Pair, Register]
+    field: Name
+    allow: [orders-*, billing-*]     # a * inside a text needs no quotes
+    reason: a key's name starts with its team
+
+  # The keys of orders go in the group orders, unless the program said a
+  # group.
+  - rule: orders-group-by-default
+    operations: [Create, Create Key Pair]
+    names: [orders-*]
+    field: Object Group
+    fill: orders                     # a text
+
+  # And if the program said one, it is that one.
+  - rule: orders-group
+    operations: [Create, Create Key Pair, Register]
+    names: [orders-*]
+    field: Object Group
+    allow: orders                    # one value needs no list
+
+  - rule: billing-group
+    operations: [Create, Create Key Pair, Register]
+    names: [billing-*]
+    field: Object Group
+    allow: billing

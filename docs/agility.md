@@ -41,6 +41,99 @@ rules:
     reason: broken algorithms are not used for new keys
 ```
 
+[Sample policies](agility/samples.md) go from this one to a company's
+baseline, each with what it refuses and what it lets pass.
+
+## The whole path
+
+From the file somebody writes to the request that is refused. Each step
+has its section below, and its calls in the page of
+[each language](#in-each-language).
+
+```mermaid
+flowchart LR
+    A["Whoever administers<br/>the policies<br/>writes, signs"]
+    subgraph Sources["Where policies are kept"]
+        F["A folder"]
+        K["The KMS:<br/>Opaque Objects"]
+        C["The central server:<br/>its folder, clients.yaml"]
+    end
+    subgraph Program["The program"]
+        S["Store<br/>checks each version:<br/>format, signature, serial,<br/>floor, the set"]
+        G["Guard<br/>Enforce, Warn or Off"]
+        P["The program's calls"]
+        L["Client<br/>request hook"]
+    end
+    KMS[("KMIP server")]
+    A --> F
+    A --> K
+    A --> C
+    F -- "read, every interval" --> S
+    K -- "read, every interval" --> S
+    C -- "read, then pushed (Put)" --> S
+    S -. "its answer" .-> C
+    S -- "the set in force" --> G
+    P --> L
+    L -- "every request" --> G
+    G -- "send, fill in<br/>or refuse" --> L
+    L -- "what was not refused" --> KMS
+```
+
+1. **Somebody writes a policy**: a YAML file with recipes and rules
+   ([the format](agility/policy-format.md), [samples](agility/samples.md)).
+   It may be signed: one last line, made with a key the programs trust.
+2. **It is kept outside the program**: in a folder, on the KMS itself as
+   an *Opaque Object*, or in the folder of a central server, which gives
+   each program the policies its certificate's name is assigned
+   ([the store](#where-policies-are-kept-the-store),
+   [the central server](#the-central-server)). The simplest program reads
+   one file itself and needs none of this.
+3. **The program's store reads it and keeps it up to date**: at an
+   interval, when the program asks, or at once when a central server
+   pushes a new version. Each version is checked whole before it is put
+   in force: its format, its signature and that its `serial` is higher
+   (if the program asks for signed policies), the program's own floor, and
+   that it goes together with the other policies of the set. A version
+   that fails is reported, and the one in force stays.
+4. **A guard applies the set to every request**, before it leaves the
+   client ([how it is applied](#how-it-is-applied)): first the rules that
+   fill in what the program left out, then the others in order. The first
+   refusal stops the request: nothing is sent, and the call fails with the
+   policy, the rule and the reason.
+5. **Warn or Enforce is the guard's mode.** In Warn everything is sent as
+   written and what would be refused is reported: the way to try a policy
+   on a running program. In Enforce it is refused.
+6. **If the policies cannot be had** (the folder, the KMS or the central
+   server cannot be read), the guards keep the last valid set, or refuse
+   every request until it is back: the program chooses. Either way it is
+   reported when it starts and when it ends.
+7. **An older version cannot come back** to a store that asks for
+   signatures: it takes only a higher `serial`. With a file of its own for
+   the serials, not after a restart either
+   ([signed policies](agility/policy-format.md#signed-policies)).
+8. **Before a policy is published**, a check says whether each KMS can
+   make the keys of its recipes ([can the KMS do it](#can-the-kms-do-it)).
+9. **Keys are made by recipe**, and marked with the policies they were
+   made under ([the mark](#which-policies-each-object-was-made-under)).
+   The **inventory** then says, of each key, which policies made it and
+   whether today's rules would allow it
+   ([the inventory](#the-inventory)).
+10. **When a recipe says `rotate_every`**, the program rotates the key
+    when it is due: new material, the same algorithm
+    ([rotating a key](#rotating-a-key)).
+11. **When a recipe changes its algorithm or its length**, the program
+    migrates the key: a new key takes the name
+    ([replacing a key](#replacing-a-key)); then it re-encrypts what the
+    old key encrypted
+    ([re-encrypting](#re-encrypting-what-the-old-key-encrypted)), and
+    signs with two keys while verifiers learn the new algorithm
+    ([two signatures](#two-signatures)). A deadline is a later version of
+    the policy, which refuses what the earlier one reported
+    ([a sample](agility/samples/07-migration.yaml)).
+
+The library starts nothing by itself in steps 9 to 11: the program calls
+each, when it decides ([what it is not](#what-it-is-not)).
+
 ## How it is applied
 
 A **guard** holds a policy and a mode, and gives the client a
@@ -522,7 +615,9 @@ policy, or a KMS's every *Opaque Object* would be read.
 - **To replace a policy kept in a folder**, write the new version to
   another file in the same folder, then rename it over the old one: a
   refresh that read a file being written could find half a policy, and
-  half a policy can be a valid one with fewer rules.
+  half a policy can be a valid one with fewer rules. On Windows the rename
+  can fail with "access denied" if it falls on the moment the store reads
+  the file: whoever publishes tries again a moment later.
 - **To replace a policy kept on a KMIP server**, remove the old object, then
   add the new one with the same name: names are unique on a server that
   follows KMIP. A refresh in between finds no policy: it keeps the version
@@ -633,3 +728,24 @@ boundary: a program can leave it out or turn it off, and only the server can
 enforce anything. Rules see the request, not the object it uses: an
 *Encrypt* names a key, not its algorithm, so a rule on the algorithm does
 not see it there ([the scope](agility/policy-format.md#the-scope)).
+
+What the library does not do:
+
+- **It reads no calendar.** No rule has a date, and nothing changes on a
+  day: a deadline is a new version of the policy, published then.
+- **It rotates and migrates nothing by itself.** It starts no thread for
+  it: the program calls `rotate_if_due` and `migrate`, from one place.
+- **It destroys, revokes and deactivates no key.** Old keys are left as
+  the server leaves them; what they encrypted needs them.
+- **It does not know where the program's data is.** Re-encrypting is one
+  call for each piece of data the program gives it.
+- **It does not see the key a request uses.** Only two signatures and
+  re-encrypting read the key and apply the rules to it.
+- **It does not stop another program**, nor a request sent without the
+  guard's hook, nor whoever uses the KMS directly.
+- **It makes no trial key** to learn what a KMS can do: the check sends a
+  *Query* and compares with what was verified.
+- **It does not keep the signing key**, and the central server takes no
+  policy over the network: whoever writes in its folder decides.
+- **It writes no file it was not asked for**: not the serials of signed
+  policies, unless the program names their file.

@@ -1,0 +1,31 @@
+# Which program is given which policies: the clients file of a central
+# server (docs/agility/clients-format.md). This folder is one a central
+# server can serve as it is: this file and the three policies next to it.
+#
+# A program is the Common Name of the certificate it connects with. From
+# the top, the first line whose `cn` matches decides, and only that one.
+#
+#   cards-07                 base and cards-pqc: the pilot of the new keys
+#   cards-01, billing-3...   base and cards
+#   monitoring               no policy, on purpose
+#   any other program        base
+#   no Common Name           refused: no line matches it, not even "*"
+format: 1                            # the version of this format: always 1
+clients:
+  # One program, by its exact name. It is above the line of cards-*, or
+  # that line would decide for it.
+  - cn: cards-07
+    policies: [base, cards-pqc]
+
+  # Several patterns in one line; * is any text.
+  - cn: [cards-*, billing-*]
+    policies: [base, cards]
+
+  # No policy: its store applies only the program's local floor.
+  - cn: monitoring
+    policies: []
+
+  # Every other program. Quoted: a bare * is not a text in YAML. One
+  # policy needs no list.
+  - cn: "*"
+    policies: base

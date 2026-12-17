@@ -1,0 +1,41 @@
+# The policy of the cards and billing services (clients.yaml), applied
+# together with base.yaml: a request must pass the rules of both.
+#
+# Refuses: a key whose name does not start with "cards-" (cards-names); an
+#   Encrypt or a Decrypt in ECB or CBC (no-ecb-no-cbc). And, with base,
+#   what base refuses.
+# Lets pass: the keys of its two recipes; an Encrypt in GCM.
+format: 1
+name: cards
+serial: 3
+
+recipes:
+  cards-dek:
+    object_type: Symmetric Key
+    rotate_every: 90 days
+    attributes:
+      Cryptographic Algorithm: AES
+      Cryptographic Length: 256
+      Cryptographic Usage Mask: [Encrypt, Decrypt]
+
+  cards-signing:
+    object_type: Key Pair
+    attributes:
+      Cryptographic Algorithm: ECDSA
+      Cryptographic Length: 256
+    private_key_attributes:
+      Cryptographic Usage Mask: Sign
+    public_key_attributes:
+      Cryptographic Usage Mask: Verify
+
+rules:
+  - rule: cards-names
+    operations: [Create, Create Key Pair, Register]
+    field: Name
+    allow: cards-*
+
+  - rule: no-ecb-no-cbc
+    operations: [Encrypt, Decrypt]
+    field: Block Cipher Mode
+    deny: [ECB, CBC]
+    reason: use GCM

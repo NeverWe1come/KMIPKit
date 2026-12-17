@@ -1,0 +1,74 @@
+# A migration with a calendar: AES-128 is replaced by AES-256.
+#
+# Shows: `serial`, `rotate_every` in days and in hours, `warn` with the
+# date in its `reason`, and the names a migration needs.
+#
+# The format has no date and the library reads no calendar: a deadline is
+# a version of the policy, published on its day. The calendar of this one:
+#
+#   serial 3  the recipe orders-dek still said 128 bits; making a 128-bit
+#             key was reported (warn).
+#   serial 4  this file. The recipe says 256 bits and making a 128-bit key
+#             is refused. Each program migrates "orders-dek"
+#             (docs/agility.md, "Replacing a key") and re-encrypts its
+#             data. Encrypting in CBC is reported.
+#   serial 5  on 2027-01-01: the rule cbc-until-2027 becomes a `deny`.
+#
+# Refuses: a Create or a Register of an AES key under 256 bits
+#   (new-keys-aes-256); a key whose name does not start with "orders-"
+#   (orders-names).
+# Reports, and sends: an Encrypt in CBC (cbc-until-2027).
+# Lets pass: the key of each recipe; a Create named "orders-dek-migrating";
+#   a Decrypt in CBC; a Locate for 128-bit keys, to find what is left.
+format: 1
+name: orders
+serial: 4                            # raised with every version
+
+recipes:
+  # The key that encrypts orders. It was 128 bits until serial 3: a key
+  # made then is no longer what the recipe says, so a rotation is refused
+  # and a migration replaces it.
+  orders-dek:
+    object_type: Symmetric Key
+    rotate_every: 90 days            # rotate_if_due rotates an older key
+    attributes:
+      Cryptographic Algorithm: AES
+      Cryptographic Length: 256
+      Cryptographic Usage Mask: [Encrypt, Decrypt]
+
+  # The key that authenticates session tokens: short-lived.
+  orders-token-key:
+    object_type: Symmetric Key
+    rotate_every: 12 hours           # days or hours; "1 day", "1 hour"
+    attributes:
+      Cryptographic Algorithm: HMAC-SHA256
+      Cryptographic Length: 256
+      Cryptographic Usage Mask: [MAC Generate, MAC Verify]
+
+rules:
+  # No new 128-bit AES key. The rule names the operations that make or
+  # store a key, so a Locate for the old keys still goes out.
+  - rule: new-keys-aes-256
+    operations: [Create, Register, Derive Key]
+    object_types: [Symmetric Key]
+    when:
+      Cryptographic Algorithm: AES
+    field: Cryptographic Length
+    allow: {at_least: 256}
+    reason: AES-128 keys are replaced; none is left after 2027-06-30
+
+  # The service's keys are named orders-*. A migration makes the new key as
+  # "orders-dek-migrating", which this allows; `allow: orders-dek` would
+  # refuse it, and the migration with it.
+  - rule: orders-names
+    operations: [Create, Create Key Pair, Register]
+    field: Name
+    allow: orders-*
+
+  # Still sent, and reported with the date, so that it is in the logs of
+  # every program that has to change.
+  - rule: cbc-until-2027
+    operations: [Encrypt]
+    field: Block Cipher Mode
+    warn: CBC
+    reason: refused from 2027-01-01; encrypt in GCM

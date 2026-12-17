@@ -1,0 +1,60 @@
+# Minimum key sizes, by kind of key.
+#
+# Shows: the scope of a rule (`operations`, `object_types`, `when`), the
+# forms of a number (a range with one end or two, a list), `require`, and
+# `reason`.
+#
+# Refuses: a Create of an AES key of 128 bits (symmetric-256), or of one
+#   that says no length (say-the-length); an RSA pair of 2048 or of 16384
+#   bits (rsa-3072-to-8192); an ECDSA pair of 224 bits (ec-sizes); a
+#   Register of a secret of 80 bits (nothing-under-112).
+# Lets pass: an AES key of 256 bits; an RSA pair of 4096; an ECDSA pair of
+#   384; an ML-DSA pair, which says no length; a Locate for keys of 128
+#   bits, since no rule here is about Locate.
+format: 1
+name: key-sizes
+
+rules:
+  # Whatever it is, nothing under 112 bits is made or stored. A range with
+  # only `at_most`, denied: 111 and everything below.
+  - rule: nothing-under-112
+    operations: [Create, Create Key Pair, Register, Derive Key]
+    field: Cryptographic Length
+    deny: {at_most: 111}
+    reason: under 112 bits nothing is secure
+
+  # A symmetric key says its length. Without this rule, a Create with no
+  # Cryptographic Length would pass the next one: `allow` looks only at
+  # the values a request has.
+  - rule: say-the-length
+    operations: [Create]             # one operation
+    object_types: [Symmetric Key]    # and only when it makes this
+    field: Cryptographic Length
+    require: true
+
+  # Symmetric keys have 256 bits or more. A range with only `at_least`.
+  - rule: symmetric-256
+    operations: [Create, Register, Derive Key]
+    object_types: [Symmetric Key]
+    field: Cryptographic Length
+    allow: {at_least: 256}
+    reason: 128-bit keys are retired
+
+  # RSA, and only RSA: `when` limits the rule to requests whose
+  # Cryptographic Algorithm is RSA. A range with both ends; the upper one
+  # stops a typing mistake (30720) that would take minutes to make.
+  - rule: rsa-3072-to-8192
+    operations: [Create Key Pair, Register]
+    when:
+      Cryptographic Algorithm: RSA
+    field: Cryptographic Length
+    allow: {at_least: 3072, at_most: 8192}
+
+  # Elliptic curve keys: a list of numbers, since only these sizes exist
+  # among the curves allowed. `when` takes a list too: either algorithm.
+  - rule: ec-sizes
+    operations: [Create Key Pair, Register]
+    when:
+      Cryptographic Algorithm: [ECDSA, ECDH]
+    field: Cryptographic Length
+    allow: [256, 384, 521]

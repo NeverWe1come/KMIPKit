@@ -1,0 +1,95 @@
+# One key, one job: what each key may be used for.
+#
+# Shows: recipes (a symmetric key and a key pair with attributes of each
+# key), the bits of a mask in `allow`, `deny` and `when`, and rules for one
+# key of a pair (`object_types: [Private Key]`).
+#
+# Refuses: a symmetric key with no usage mask (say-the-usage); one that
+#   signs (symmetric-usage); one that wraps keys and also encrypts data
+#   (wrapping-keys-only-wrap); a pair whose private key verifies
+#   (private-key-usage) or whose public key signs (public-key-usage); any
+#   key that signs certificates (not-a-ca).
+# Lets pass: the keys of the three recipes; a pair whose private key signs
+#   and whose public key verifies.
+format: 1
+name: usage-separation
+
+recipes:
+  # The key that encrypts data. A program asks for "storage-dek".
+  storage-dek:
+    object_type: Symmetric Key       # made with Create
+    attributes:
+      Cryptographic Algorithm: AES
+      Cryptographic Length: 256
+      Cryptographic Usage Mask: [Encrypt, Decrypt]   # a list of bits
+
+  # The key that wraps the keys above, and does nothing else.
+  storage-kek:
+    object_type: Symmetric Key
+    attributes:
+      Cryptographic Algorithm: AES
+      Cryptographic Length: 256
+      Cryptographic Usage Mask: [Wrap Key, Unwrap Key]
+
+  # A pair: the private key signs, the public key verifies.
+  receipts-signing:
+    object_type: Key Pair            # made with Create Key Pair
+    attributes:                      # of both keys
+      Cryptographic Algorithm: RSA
+      Cryptographic Length: 3072
+    private_key_attributes:          # of the private key only
+      Cryptographic Usage Mask: Sign # one bit needs no list
+    public_key_attributes:           # of the public key only
+      Cryptographic Usage Mask: Verify
+
+rules:
+  # No key made here signs certificates or revocation lists. For a mask,
+  # `deny` refuses a request that sets any of the bits listed.
+  - rule: not-a-ca
+    operations: [Create, Create Key Pair, Register]
+    field: Cryptographic Usage Mask
+    deny: [Certificate Sign, CRL Sign]
+    reason: certificates are signed by the company's authority
+
+  # A symmetric key says what it is for.
+  - rule: say-the-usage
+    operations: [Create, Register]
+    object_types: [Symmetric Key]
+    field: Cryptographic Usage Mask
+    require: true
+
+  # A symmetric key encrypts, wraps or authenticates. For a mask, `allow`
+  # lets a request pass if every bit it sets is listed.
+  - rule: symmetric-usage
+    operations: [Create, Register]
+    object_types: [Symmetric Key]
+    field: Cryptographic Usage Mask
+    allow: [Encrypt, Decrypt, Wrap Key, Unwrap Key, MAC Generate, MAC Verify]
+
+  # A key that wraps keys does not encrypt data. `when` with a mask: the
+  # rule applies if the request sets any of these bits; then the mask may
+  # have no other.
+  - rule: wrapping-keys-only-wrap
+    operations: [Create, Register]
+    object_types: [Symmetric Key]
+    when:
+      Cryptographic Usage Mask: [Wrap Key, Unwrap Key]
+    field: Cryptographic Usage Mask
+    allow: [Wrap Key, Unwrap Key]
+    reason: a key that wraps keys does not encrypt data
+
+  # In a Create Key Pair, a rule that names only Private Key looks at the
+  # attributes of both keys and at the private key's own, not at the
+  # public key's.
+  - rule: private-key-usage
+    operations: [Create Key Pair]
+    object_types: [Private Key]
+    field: Cryptographic Usage Mask
+    allow: [Sign, Decrypt, Unwrap Key, Key Agreement]
+
+  # And the same for the public key.
+  - rule: public-key-usage
+    operations: [Create Key Pair]
+    object_types: [Public Key]
+    field: Cryptographic Usage Mask
+    allow: [Verify, Encrypt, Wrap Key, Key Agreement]

@@ -1,6 +1,15 @@
 # A policy that moves signatures to post-quantum algorithms: new signing
 # keys are ML-DSA, and a signature request that names a classical
-# algorithm (in its Cryptographic Parameters) is reported. ML-DSA exists in KMIP 3.0 and on servers that have it.
+# algorithm (in its Cryptographic Parameters) is reported. ML-DSA exists
+# in KMIP 3.0 and on servers that have it.
+#
+# Refuses: a new key pair that is not ML-DSA or SLH-DSA, ML-KEM included
+#   (post-quantum-key-pairs), or that names no algorithm
+#   (say-the-algorithm); an RSA key under 3072 bits, made or stored
+#   (rsa-3072).
+# Reports, and sends: a Sign or a Signature Verify that names RSA, ECDSA
+#   or DSA (classical-signatures).
+# Lets pass: an ML-DSA-65 pair; a Sign that names no algorithm.
 format: 1
 name: post-quantum
 

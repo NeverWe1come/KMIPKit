@@ -1,0 +1,52 @@
+# The policy of the pilot program, cards-07 (clients.yaml), in place of
+# cards.yaml: the same recipe names, another signature algorithm. The
+# program asks for "cards-signing" as before and gets an ML-DSA pair: no
+# line of it changes. It connects over KMIP 3.0, which has ML-DSA.
+#
+# No program is given cards and cards-pqc together: two policies with a
+# recipe of the same name do not go together, and the central server's
+# `validate` command reports a line that names both.
+#
+# Refuses: as cards.yaml, a key whose name does not start with "cards-"
+#   (cards-names) and an Encrypt or a Decrypt in ECB or CBC
+#   (no-ecb-no-cbc); and a new key pair that is not ML-DSA (pqc-key-pairs).
+# Lets pass: the keys of its two recipes.
+format: 1
+name: cards-pqc
+serial: 1
+
+recipes:
+  cards-dek:
+    object_type: Symmetric Key
+    rotate_every: 90 days
+    attributes:
+      Cryptographic Algorithm: AES
+      Cryptographic Length: 256
+      Cryptographic Usage Mask: [Encrypt, Decrypt]
+
+  cards-signing:
+    object_type: Key Pair
+    attributes:
+      Cryptographic Algorithm: ML-DSA-65
+    private_key_attributes:
+      Cryptographic Usage Mask: Sign
+    public_key_attributes:
+      Cryptographic Usage Mask: Verify
+
+rules:
+  - rule: cards-names
+    operations: [Create, Create Key Pair, Register]
+    field: Name
+    allow: cards-*
+
+  - rule: no-ecb-no-cbc
+    operations: [Encrypt, Decrypt]
+    field: Block Cipher Mode
+    deny: [ECB, CBC]
+    reason: use GCM
+
+  - rule: pqc-key-pairs
+    operations: [Create Key Pair]
+    field: Cryptographic Algorithm
+    allow: [ML-DSA-44, ML-DSA-65, ML-DSA-87]
+    reason: the pilot makes post-quantum pairs only

@@ -1,0 +1,35 @@
+# The policy every program is given (clients.yaml): what holds for the
+# whole company. It has no recipe: each service's policy says how its keys
+# are made.
+#
+# Refuses: making or storing a DES, 3DES or RC4 key (no-broken-algorithms),
+#   or a symmetric key under 256 bits (symmetric-256); a key with no Name
+#   (named).
+# Reports, and sends: SHA-1, wherever a request names it (sha1).
+# Lets pass: an AES key of 256 bits with a name.
+format: 1
+name: base
+serial: 7
+
+rules:
+  - rule: no-broken-algorithms
+    operations: [Create, Create Key Pair, Register, Derive Key]
+    field: Cryptographic Algorithm
+    deny: [DES, 3DES, RC4]
+    reason: broken algorithms are not used for new keys
+
+  - rule: symmetric-256
+    operations: [Create, Register, Derive Key]
+    object_types: [Symmetric Key]
+    field: Cryptographic Length
+    allow: {at_least: 256}
+
+  - rule: named
+    operations: [Create, Create Key Pair, Register]
+    field: Name
+    require: true
+
+  - rule: sha1
+    field: Hashing Algorithm
+    warn: SHA-1
+    reason: being replaced by SHA-256

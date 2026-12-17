@@ -1,0 +1,28 @@
+# Warn first, enforce later, then retire the policy: three versions of one
+# policy, "hashes". This is the first.
+#
+# A store keeps one file for each policy: these three are what that file
+# says on three days, each with a higher `serial`. Do not put two of them
+# in one folder: two files that say the same `name` are an error.
+#
+# Version 1 reports. A guard in Enforce mode sends the request and gives
+# the warning to the log and to the program's function.
+#
+# Reports, and sends: a Sign, a Hash or a MAC with SHA-1 or MD5
+#   (old-hashes).
+# Refuses: nothing.
+# Lets pass: everything; SHA-256 without a warning.
+#
+# The other way to try a policy is the guard's Warn mode: a policy written
+# with `deny` from the start, applied in Warn mode, reports what it would
+# refuse and refuses nothing. That is a setting of each program; `warn` in
+# the rule is the same for every program that has the policy.
+format: 1
+name: hashes
+serial: 1
+
+rules:
+  - rule: old-hashes
+    field: Hashing Algorithm
+    warn: [SHA-1, MD5]
+    reason: refused from the next version; use SHA-256
