@@ -1,7 +1,8 @@
 name: Release
 
 # The tags and GitHub releases of the fifteen packages: the Rust crate, the C
-# library, Java, C#, C++, Python, Go and the profile probe, and crypto-agility
+# library, Java, C#, C++, Python, Go, the profile probe and the command line
+# `kmipkit` (package cli), and crypto-agility
 # in each of the seven languages (`<package>-agility`), each with its own
 # version (docs/releases.md; decisions 0021, 0033 and 0036). A package of
 # crypto-agility is built by the job of the package of the core it runs on,
@@ -31,8 +32,8 @@ name: Release
 # GitHub release of a package is made, and only then (never in a dry run),
 # one job per registry publishes the files this run built for it:
 #
-#   crates-io      the crates kmipkit, kmipkit-probe and
-#                  kmipkit-agility, to crates.io; the first
+#   crates-io      the crates kmipkit, kmipkit-probe,
+#                  kmipkit-agility and kmipkit-cli, to crates.io; the first
 #                  publish of a crate is made by hand         environment crates-io
 #   pypi           the sdists and the wheels, to PyPI         environment pypi
 #   maven-central  the jars, signed, to Maven Central         environment maven-central
@@ -63,9 +64,9 @@ on:
   workflow_dispatch:
     inputs:
       package:
-        description: "The package to build (and release, with publish). crates: kmipkit, kmipkit-probe and kmipkit-agility to crates.io again, once tagged"
+        description: "The package to build (and release, with publish). crates: kmipkit, kmipkit-probe, kmipkit-agility and kmipkit-cli to crates.io again, once tagged"
         type: choice
-        options: [all, rust, c, java, csharp, cpp, python, go, probe, rust-agility, c-agility, java-agility, csharp-agility, cpp-agility, python-agility, go-agility, crates]
+        options: [all, rust, c, java, csharp, cpp, python, go, probe, rust-agility, c-agility, java-agility, csharp-agility, cpp-agility, python-agility, go-agility, cli, crates]
         default: all
       publish:
         description: Make the tags and the GitHub releases (off, a dry run that only builds)
@@ -252,10 +253,13 @@ jobs:
             # Crypto-agility comes after the package of the core it runs on,
             # and asks for the version of it at this commit (`release
             # versions` checks it): released already, or in this run. So does
-            # the probe, with the crate.
+            # the probe, with the crate, and the command line, with the crate
+            # of crypto-agility (which comes after the crate).
             core="${package%-agility}"
             if [ "$package" = probe ]; then
               core=rust
+            elif [ "$package" = cli ]; then
+              core=rust-agility
             fi
             if [ "$core" != "$package" ] && [ -z "$order" ] \
               && ! git rev-parse -q --verify "refs/tags/${tags[$core]:-}" > /dev/null \
@@ -268,7 +272,7 @@ jobs:
             elif [ -n "$only" ] && [ "$version" != "$only_version" ] && [ "$dry_run" != true ]; then
               what="not at $only_version yet: the branch is being stabilised"
             elif [ "$EVENT" = workflow_dispatch ]; then
-              if [ "$CHOSEN" = crates ] && [[ "$package" =~ ^(rust|probe|rust-agility)$ ]]; then
+              if [ "$CHOSEN" = crates ] && [[ "$package" =~ ^(rust|probe|rust-agility|cli)$ ]]; then
                 # crates.io's trusted publishing refuses a run started by
                 # another workflow (workflow_run), as releases from main
                 # are: their crates are published by this run, started by
@@ -321,7 +325,8 @@ jobs:
             echo "| $package | $version | \`$tag\` | ${last:-none} | $what |" >> "$GITHUB_STEP_SUMMARY"
           done < versions.txt
           # The wheels, the jars and the NuGet packages carry the C library,
-          # and the jobs that build it build the probe's program and the
+          # and the jobs that build it build the programs of the probe and of
+          # the command line, and the
           # library of crypto-agility too, on the same platforms. The wheels
           # of crypto-agility are tried with the core's; the jars and the
           # NuGet packages are tried core and crypto-agility together, so
@@ -332,7 +337,7 @@ jobs:
             builds c-agility || build+=(c-agility)
           fi
           if builds 'java|csharp|java-agility|csharp-agility' && ! builds c-agility; then build+=(c-agility); fi
-          if builds 'python|probe|c-agility' && ! builds c; then build+=(c); fi
+          if builds 'python|probe|cli|c-agility' && ! builds c; then build+=(c); fi
           json() { if [ "$#" -eq 0 ]; then echo '[]'; else printf '"%s"\n' "$@" | paste -sd, - | sed 's/^/[/;s/$/]/'; fi; }
           {
             echo "build=$(json "${build[@]}")"
@@ -409,7 +414,7 @@ jobs:
           agility_release="$(release_of c-agility docs/c/agility.md)"
           # The packages released in this run, as `rust,c,...`.
           releasing="$(printf '%s' "$RELEASE" | tr -d '[]" ')"
-          for package in rust c java csharp cpp python go probe rust-agility c-agility java-agility csharp-agility cpp-agility python-agility go-agility; do
+          for package in rust c java csharp cpp python go probe rust-agility c-agility java-agility csharp-agility cpp-agility python-agility go-agility cli; do
             printf '%s' "$BUILD" | grep -q "\"$package\"" || continue
             # First how to install it and where the other languages are,
             # then its changelog section.
@@ -434,7 +439,7 @@ jobs:
                 java-agility|csharp-agility) echo "Carries \`kmipkit_agility_c\` $agility_version (ABI $agility_abi), built from this commit, for the platforms the core's package has; it runs with the core's package of ABI $abi." ;;
                 cpp-agility|go-agility) echo "Needs \`kmipkit_agility_c\` of ABI $agility_abi, $agility_version ($agility_release) or newer, and \`kmipkit_c\` of ABI $abi, $c_version ($c_release) or newer." ;;
                 python-agility) echo "The wheels carry \`kmipkit_agility_c\` $agility_version (ABI $agility_abi), built from this commit; the sdist needs one of that ABI: $agility_release." ;;
-                probe) echo "OpenSSL: the system's on Linux; built in (vendored) on macOS and Windows. How to check a download: docs/releases.md." ;;
+                probe|cli) echo "OpenSSL: the system's on Linux; built in (vendored) on macOS and Windows. How to check a download: docs/releases.md." ;;
               esac
             } >> "notes/$package.md"
           done
@@ -925,6 +930,51 @@ jobs:
             tar -C dist -czf "out/probe/$name.tar.gz" "$name"
           fi
           ls -l out/probe
+      # The program of the command line, built as the probe's.
+      - name: "Linux, macOS: build the command line"
+        if: runner.os != 'Windows' && contains(fromJSON(needs.plan.outputs.build), 'cli')
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
+          options=()
+          if [ "$RUNNER_OS" = macOS ]; then options+=(--features vendored-openssl); fi
+          if [ -n "$RUST_TARGET" ]; then options+=(--target "$RUST_TARGET"); fi
+          cargo build --release --locked -p kmipkit-cli "${options[@]}"
+      - name: "Windows: build the command line"
+        if: runner.os == 'Windows' && contains(fromJSON(needs.plan.outputs.build), 'cli')
+        shell: pwsh
+        env:
+          OPENSSL_SRC_PERL: C:\Strawberry\perl\bin\perl.exe
+        run: cargo build --release --locked -p kmipkit-cli --features vendored-openssl
+      # Tried before it is packed, without a server: its help, a policy of
+      # the samples validated, and a completion script.
+      - name: "The command line: try it and pack it"
+        if: contains(fromJSON(needs.plan.outputs.build), 'cli')
+        shell: bash
+        env:
+          CLI_VERSION: ${{ fromJSON(needs.plan.outputs.versions).cli }}
+        run: |
+          set -euo pipefail
+          name="kmipkit-cli-$CLI_VERSION-$PLATFORM"
+          program=kmipkit
+          if [ "$RUNNER_OS" = Windows ]; then program=kmipkit.exe; fi
+          mkdir -p "dist/$name" out/cli
+          cp "target/${RUST_TARGET:+$RUST_TARGET/}release/$program" "dist/$name/"
+          cp LICENSE crates/kmipkit-cli/README.md crates/kmipkit-cli/CHANGELOG.md "dist/$name/"
+          if [ "$RUST_TARGET" = x86_64-apple-darwin ] && ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+            echo "No Rosetta on this runner: the x86-64 program is built, not run."
+          else
+            "dist/$name/$program" --help > /dev/null
+            "dist/$name/$program" policy validate docs/agility/samples/payments.yaml --json | grep -q '"valid": true'
+            "dist/$name/$program" completions bash | grep -q 'complete -F _kmipkit kmipkit'
+          fi
+          if [ "$RUNNER_OS" = Windows ]; then
+            (cd dist && 7z a -tzip "../out/cli/$name.zip" "$name" > /dev/null)
+          else
+            tar -C dist -czf "out/cli/$name.tar.gz" "$name"
+          fi
+          ls -l out/cli
       - name: The platform of the wheels
         if: contains(fromJSON(needs.plan.outputs.build), 'python')
         shell: bash
@@ -1043,6 +1093,55 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-probe
+          path: out/
+          if-no-files-found: error
+
+  # The crate of the command line and its SBOMs. Its programs are built by
+  # the jobs of the C library, which have the same platforms.
+  cli:
+    name: Command line
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.build), 'cli')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ fromJSON(needs.plan.outputs.versions).cli }}
+      RELEASE: ${{ needs.plan.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+      # As the probe's: released without `kmipkit` or `kmipkit-agility`, it
+      # is compiled against theirs of crates.io, which its users get.
+      - name: Package the crate
+        run: |
+          set -euo pipefail
+          crates=(-p kmipkit-cli)
+          releasing() { printf '%s' "$RELEASE" | grep -q "\"$1\""; }
+          if ! releasing cli || releasing rust; then crates+=(-p kmipkit); fi
+          if ! releasing cli || releasing rust-agility; then crates+=(-p kmipkit-agility); fi
+          cargo package "${crates[@]}" --locked
+      - name: SBOM
+        run: |
+          cargo install cargo-cyclonedx --version 0.5.10 --locked
+          mkdir -p out/cli
+          cp "target/package/kmipkit-cli-$VERSION.crate" out/cli/
+          for kind in system-openssl vendored-openssl; do
+            options=()
+            if [ "$kind" = vendored-openssl ]; then options=(--features vendored-openssl); fi
+            cargo cyclonedx --manifest-path crates/kmipkit-cli/Cargo.toml --format json --spec-version 1.5 \
+              "${options[@]}" --target all --override-filename "kmipkit-cli-$VERSION-$kind.cdx"
+            cp "crates/kmipkit-cli/kmipkit-cli-$VERSION-$kind.cdx.json" out/cli/
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-cli
           path: out/
           if-no-files-found: error
 
@@ -1432,7 +1531,7 @@ jobs:
 
   publish:
     name: tag and release
-    needs: [plan, rust, c, c-sbom, java, csharp, try-packages, cpp, python, probe]
+    needs: [plan, rust, c, c-sbom, java, csharp, try-packages, cpp, python, probe, cli]
     if: >-
       !cancelled() && needs.plan.outputs.publish == 'true' &&
       !contains(needs.*.result, 'failure')
@@ -1463,7 +1562,7 @@ jobs:
           RELEASE: ${{ needs.plan.outputs.release }}
         run: |
           set -euo pipefail
-          for package in rust c java csharp cpp python go probe rust-agility c-agility java-agility csharp-agility cpp-agility python-agility go-agility; do
+          for package in rust c java csharp cpp python go probe rust-agility c-agility java-agility csharp-agility cpp-agility python-agility go-agility cli; do
             printf '%s' "$RELEASE" | grep -q "\"$package\"" || continue
             # A Go module has no files: its tag is its release.
             case "$package" in go | go-agility) continue ;; esac
@@ -1500,11 +1599,11 @@ jobs:
         run: |
           set -euo pipefail
           declare -A prefix=([rust]=rust-v [c]=c-v [java]=java-v [csharp]=csharp-v [cpp]=cpp-v [python]=python-v [go]=bindings/go/v [probe]=probe-v
-            [rust-agility]=rust-agility-v [c-agility]=c-agility-v [java-agility]=java-agility-v [csharp-agility]=csharp-agility-v [cpp-agility]=cpp-agility-v [python-agility]=python-agility-v [go-agility]=bindings/go-agility/v)
+            [rust-agility]=rust-agility-v [c-agility]=c-agility-v [java-agility]=java-agility-v [csharp-agility]=csharp-agility-v [cpp-agility]=cpp-agility-v [python-agility]=python-agility-v [go-agility]=bindings/go-agility/v [cli]=cli-v)
           declare -A title=([rust]="Rust crate kmipkit" [c]="C library kmipkit_c" [java]="Java" [csharp]="C#" [cpp]="C++20 binding kmipkit-cpp" [python]="Python" [go]="Go module" [probe]="Profile probe kmipkit-probe"
-            [rust-agility]="Rust crate kmipkit-agility" [c-agility]="C library kmipkit_agility_c" [java-agility]="Java, crypto-agility" [csharp-agility]="C#, crypto-agility" [cpp-agility]="C++20 binding kmipkit-agility-cpp" [python-agility]="Python, crypto-agility" [go-agility]="Go module, crypto-agility")
+            [rust-agility]="Rust crate kmipkit-agility" [c-agility]="C library kmipkit_agility_c" [java-agility]="Java, crypto-agility" [csharp-agility]="C#, crypto-agility" [cpp-agility]="C++20 binding kmipkit-agility-cpp" [python-agility]="Python, crypto-agility" [go-agility]="Go module, crypto-agility" [cli]="Command line kmipkit")
           released=() failed=()
-          for package in rust c java csharp cpp python go probe rust-agility c-agility java-agility csharp-agility cpp-agility python-agility go-agility; do
+          for package in rust c java csharp cpp python go probe rust-agility c-agility java-agility csharp-agility cpp-agility python-agility go-agility cli; do
             printf '%s' "$RELEASE" | grep -q "\"$package\"" || continue
             version="$(printf '%s' "$VERSIONS" | jq -r --arg p "$package" '.[$p]')"
             tag="${prefix[$package]}$version"
@@ -1563,8 +1662,8 @@ jobs:
   # nothing of the other registries. None runs in a dry run: `publish`
   # does not run then, and `released` is empty.
 
-  # crates.io: the crates `kmipkit`, `kmipkit-probe` and `kmipkit-agility`, in
-  # that order (the others need the first), those this run released. cargo
+  # crates.io: the crates `kmipkit`, `kmipkit-probe`, `kmipkit-agility` and
+  # `kmipkit-cli`, in that order (each needs those before it), those this run released. cargo
   # cannot upload a .crate made elsewhere: the job packages the commit of
   # each crate's tag again, whatever commit the run is on, and checks that
   # what it packages is the file attached to the GitHub release (cargo's
@@ -1584,11 +1683,12 @@ jobs:
       !cancelled() && needs.plan.outputs.publish == 'true' &&
       (contains(fromJSON(needs.publish.outputs.released || '[]'), 'rust') ||
        contains(fromJSON(needs.publish.outputs.released || '[]'), 'probe') ||
-       contains(fromJSON(needs.publish.outputs.released || '[]'), 'rust-agility'))
+       contains(fromJSON(needs.publish.outputs.released || '[]'), 'rust-agility') ||
+       contains(fromJSON(needs.publish.outputs.released || '[]'), 'cli'))
     runs-on: ubuntu-latest
     environment:
       name: crates-io
-      url: https://crates.io/crates/${{ contains(fromJSON(needs.publish.outputs.released || '[]'), 'rust') && 'kmipkit' || contains(fromJSON(needs.publish.outputs.released || '[]'), 'probe') && 'kmipkit-probe' || 'kmipkit-agility' }}
+      url: https://crates.io/crates/${{ contains(fromJSON(needs.publish.outputs.released || '[]'), 'rust') && 'kmipkit' || contains(fromJSON(needs.publish.outputs.released || '[]'), 'probe') && 'kmipkit-probe' || contains(fromJSON(needs.publish.outputs.released || '[]'), 'rust-agility') && 'kmipkit-agility' || 'kmipkit-cli' }}
     permissions:
       contents: read
       # Trusted publishing: the token of GitHub's OIDC that crates.io
@@ -1598,6 +1698,7 @@ jobs:
       KMIPKIT: ${{ fromJSON(needs.plan.outputs.versions).rust }}
       PROBE: ${{ fromJSON(needs.plan.outputs.versions).probe }}
       AGILITY: ${{ fromJSON(needs.plan.outputs.versions)['rust-agility'] }}
+      CLI: ${{ fromJSON(needs.plan.outputs.versions).cli }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1624,6 +1725,7 @@ jobs:
           if printf '%s' "$RELEASED" | grep -q '"rust"'; then crates+=("kmipkit $KMIPKIT"); fi
           if printf '%s' "$RELEASED" | grep -q '"probe"'; then crates+=("kmipkit-probe $PROBE"); fi
           if printf '%s' "$RELEASED" | grep -q '"rust-agility"'; then crates+=("kmipkit-agility $AGILITY"); fi
+          if printf '%s' "$RELEASED" | grep -q '"cli"'; then crates+=("kmipkit-cli $CLI"); fi
           : > "$RUNNER_TEMP/publish.txt"
           for each in "${crates[@]}"; do
             read -r crate version <<< "$each"
@@ -1682,6 +1784,7 @@ jobs:
               kmipkit) tag="rust-v$version" ;;
               kmipkit-probe) tag="probe-v$version" ;;
               kmipkit-agility) tag="rust-agility-v$version" ;;
+              kmipkit-cli) tag="cli-v$version" ;;
             esac
             file="$crate-$version.crate"
             git -c advice.detachedHead=false checkout --quiet "refs/tags/$tag"
