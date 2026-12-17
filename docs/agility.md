@@ -11,7 +11,8 @@ dependency, and KMIPKit sends exactly what it sends without it.
 
 ## What a policy says
 
-A policy is a YAML file ([its format](agility/policy-format.md)) with two
+A policy is a YAML file ([its format](agility/policy-format.md); an editor
+completes and checks it with [its schema](editors.md)) with two
 sections:
 
 - **Recipes say how each kind of key is made.** The program asks for a

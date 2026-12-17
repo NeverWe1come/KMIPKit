@@ -1,0 +1,459 @@
+# The snippets of the editors: one source for the VS Code extension
+# (ides/vscode/snippets/) and the JetBrains plugin (its live templates).
+# `cargo xtask codegen` writes both; `--check` fails when they are stale.
+#
+# A snippet is `=== <language> <prefix> | <description>`, a line
+# `from: <file>[, <file>...]` naming the compiled examples it is taken from,
+# and its body. `${1:text}` is a place to type over, `$0` where the cursor
+# ends; any other `$` is a `$`. Every word of a body (a name: letters,
+# digits, `_`), with the text of its places, must be in one of its files:
+# an example that renames a call makes the snippet fail, not lie.
+
+=== rust kmip-connect | KMIPKit: connect to a KMIP server over TLS
+from: crates/kmipkit/examples/quickstart.rs
+let mut tls = TlsConfig::new();
+tls = tls.ca_file(${1:ca});
+tls = tls.identity_files(${2:certificate}, ${3:key});
+let mut builder = Client::builder(${4:host}).port(${5:port}).tls(tls);
+let mut client = builder.connect()?;
+$0
+
+=== rust kmip-create-key | KMIPKit: create a 256-bit AES key
+from: crates/kmipkit/examples/quickstart.rs
+let created = client
+    .create_aes_key(256)
+    .usage(CryptographicUsageMask::ENCRYPT | CryptographicUsageMask::DECRYPT)
+    .send()?;
+let id = created.unique_identifier;
+$0
+
+=== rust kmip-encrypt | KMIPKit: encrypt and decrypt with AES-GCM on the server
+from: crates/kmipkit/examples/encrypt.rs
+let gcm = || CryptographicParameters {
+    cryptographic_algorithm: Some(CryptographicAlgorithm::Aes.into()),
+    block_cipher_mode: Some(BlockCipherMode::Gcm.into()),
+    ..CryptographicParameters::default()
+};
+let encrypted = client
+    .encrypt(${1:key}, &${2:plaintext}[..])
+    .parameters(gcm())
+    .additional_data(&${3:context}[..])
+    .send()?;
+let ciphertext = encrypted.data.expect("the server returns the ciphertext");
+let iv = encrypted.iv_counter_nonce.expect("the server chose an IV");
+let tag = encrypted
+    .authenticated_encryption_tag
+    .expect("GCM gives an authentication tag");
+let decrypted = client
+    .decrypt(${1:key}, ciphertext.to_vec())
+    .parameters(gcm())
+    .iv(iv.clone())
+    .tag(tag.clone())
+    .additional_data(&${3:context}[..])
+    .send()?;
+$0
+
+=== rust kmip-envelope | KMIPKit: envelope encryption, seal and open
+from: crates/kmipkit/examples/envelope.rs
+let envelope = Envelope::new(${1:key});
+let sealed = envelope.seal(client, ${2:data}, ${3:context})?;
+let opened = envelope.open(client, &sealed, ${3:context})?;
+$0
+
+=== rust kmip-guard | KMIPKit: a client whose requests follow a crypto-agility policy
+from: crates/kmipkit-agility/examples/policy.rs, crates/kmipkit/examples/quickstart.rs
+let policy = match Policy::from_file(${1:POLICY}) {
+    Ok(policy) => policy,
+    Err(error) => {
+        eprintln!("error: {error}");
+        return ExitCode::FAILURE;
+    }
+};
+let guard = Guard::new(policy, Mode::Enforce);
+let mut client = Client::builder(${2:host})
+    .request_hook(guard.hook())
+    .connect()?;
+let key = guard.create_key(client, "${3:payments-dek}", &${4:name})?;
+$0
+
+=== c kmip-connect | KMIPKit: connect to a KMIP server over TLS
+from: crates/kmipkit-ffi/examples/quickstart.c
+kmip_options options = KMIP_OPTIONS_INIT;
+options.host = ${1:host};
+options.ca_file = ${2:ca};
+options.certificate_file = ${3:certificate};
+options.key_file = ${4:key};
+kmip_client *client = NULL;
+kmip_error *error = NULL;
+kmip_status status = kmip_connect(&options, &client, &error);
+$0
+
+=== c kmip-create-key | KMIPKit: create a 256-bit AES key
+from: crates/kmipkit-ffi/examples/quickstart.c
+kmip_attributes *attributes = kmip_attributes_new();
+kmip_create_request create = KMIP_CREATE_REQUEST_INIT;
+kmip_status status = kmip_create_request_set_aes_key(&create, attributes, 256, error);
+kmip_attributes_add_usage(attributes, KMIP_CRYPTOGRAPHIC_USAGE_MASK_ENCRYPT |
+                                          KMIP_CRYPTOGRAPHIC_USAGE_MASK_DECRYPT);
+kmip_create_response created = KMIP_CREATE_RESPONSE_INIT;
+if (status == KMIP_STATUS_OK) {
+    status = kmip_create(client, &create, &created, error);
+}
+kmip_attributes_free(attributes);
+$0
+
+=== c kmip-encrypt | KMIPKit: encrypt and decrypt with AES-GCM on the server
+from: crates/kmipkit-ffi/examples/encrypt.c
+kmip_cryptographic_parameters fields = KMIP_CRYPTOGRAPHIC_PARAMETERS_INIT;
+fields.block_cipher_mode = KMIP_BLOCK_CIPHER_MODE_GCM;
+fields.cryptographic_algorithm = KMIP_CRYPTOGRAPHIC_ALGORITHM_AES;
+kmip_item *parameters = kmip_item_cryptographic_parameters(&fields);
+kmip_encrypt_response encrypted = KMIP_ENCRYPT_RESPONSE_INIT;
+kmip_decrypt_response decrypted = KMIP_DECRYPT_RESPONSE_INIT;
+kmip_encrypt_request encrypt = KMIP_ENCRYPT_REQUEST_INIT;
+encrypt.unique_identifier.text = ${1:key};
+encrypt.cryptographic_parameters = parameters;
+encrypt.data.data = (const uint8_t *)${2:plaintext};
+encrypt.data.len = ${3:plaintext_len};
+kmip_status status = kmip_encrypt(client, &encrypt, &encrypted, error);
+kmip_decrypt_request decrypt = KMIP_DECRYPT_REQUEST_INIT;
+decrypt.unique_identifier.text = ${1:key};
+decrypt.cryptographic_parameters = parameters;
+decrypt.data.data = encrypted.data.data;
+decrypt.data.len = encrypted.data.len;
+decrypt.iv_counter_nonce = encrypted.iv_counter_nonce;
+decrypt.authenticated_encryption_tag = encrypted.authenticated_encryption_tag;
+status = kmip_decrypt(client, &decrypt, &decrypted, error);
+kmip_response_free(&decrypted);
+kmip_response_free(&encrypted);
+kmip_item_free(parameters);
+$0
+
+=== c kmip-envelope | KMIPKit: envelope encryption, seal and open
+from: crates/kmipkit-ffi/examples/envelope.c
+kmip_envelope *envelope = NULL;
+kmip_buffer sealed = KMIP_BUFFER_INIT;
+kmip_buffer opened = KMIP_BUFFER_INIT;
+kmip_status status = kmip_envelope_new(${1:key}, &envelope, error);
+status = kmip_envelope_seal(envelope, client, (const uint8_t *)${2:iban}, sizeof ${2:iban} - 1,
+                            (const uint8_t *)${3:context}, sizeof ${3:context} - 1, &sealed, error);
+status = kmip_envelope_open(envelope, client, sealed.data, sealed.len,
+                            (const uint8_t *)${3:context}, sizeof ${3:context} - 1, &opened, error);
+kmip_buffer_free(&opened);
+kmip_buffer_free(&sealed);
+kmip_envelope_free(envelope);
+$0
+
+=== c kmip-guard | KMIPKit: a client whose requests follow a crypto-agility policy
+from: crates/kmipkit-agility-ffi/examples/policy.c
+kmip_agility_policy *policy = NULL;
+kmip_agility_error *problem = NULL;
+if (kmip_agility_policy_from_file(${1:path}, &policy, &problem) != KMIP_STATUS_OK) {
+    fprintf(stderr, "error: %s\n", kmip_agility_error_message(problem));
+    kmip_agility_error_free(problem);
+    return EXIT_FAILURE;
+}
+kmip_agility_guard *guard = NULL;
+kmip_status made = kmip_agility_guard_new(policy, KMIP_AGILITY_MODE_ENFORCE, &guard, &problem);
+kmip_agility_policy_free(policy); /* the guard has its own copy */
+options.request_hook = kmip_agility_hook;
+options.request_hook_user = guard;
+$0
+
+=== cpp kmip-connect | KMIPKit: connect to a KMIP server over TLS
+from: bindings/cpp/examples/common.hpp, bindings/cpp/examples/connect.cpp
+kmipkit::ClientOptions opts{};
+opts.host = ${1:host};
+opts.ca_file = ${2:ca};
+opts.certificate_file = ${3:cert};
+opts.key_file = ${4:key};
+auto client = Client::connect(opts);
+$0
+
+=== cpp kmip-create-key | KMIPKit: create a 256-bit AES key
+from: bindings/cpp/examples/encrypt.cpp
+auto created = client.create_aes_key(256)
+    .usage(spec::CryptographicUsageMask::Encrypt | spec::CryptographicUsageMask::Decrypt)
+    .send();
+$0
+
+=== cpp kmip-encrypt | KMIPKit: encrypt and decrypt with AES-GCM on the server
+from: bindings/cpp/examples/encrypt.cpp
+CryptographicParameters gcm{};
+gcm.block_cipher_mode = spec::BlockCipherMode::GCM;
+gcm.random_iv = true;
+gcm.iv_length = 96;   // bits
+gcm.tag_length = 16;  // bytes
+auto enc = client.encrypt(${1:key_id}, ${2:plain})
+    .cryptographic_parameters(gcm)
+    .authenticated_encryption_additional_data(${3:aad})
+    .send();
+auto dec_call = client.decrypt(${1:key_id}, enc.data.value().span())
+    .cryptographic_parameters(gcm)
+    .authenticated_encryption_additional_data(${3:aad});
+if (enc.iv_counter_nonce) dec_call.iv(*enc.iv_counter_nonce);
+auto dec = dec_call.send();
+$0
+
+=== cpp kmip-envelope | KMIPKit: envelope encryption, seal and open
+from: bindings/cpp/examples/envelope.cpp
+const Envelope envelope{${1:key}};
+const std::vector<std::uint8_t> sealed = envelope.seal(client, ${2:iban}, "${3:table=users;column=iban}");
+const Secret opened = envelope.open(client, sealed, "${3:table=users;column=iban}");
+$0
+
+=== cpp kmip-guard | KMIPKit: a client whose requests follow a crypto-agility policy
+from: bindings/cpp-agility/examples/policy.cpp
+const auto policy = agility::Policy::from_file(${1:path});
+const agility::Guard guard(policy, agility::Mode::Enforce);
+auto options = examples::options();
+options.request_hook = guard.hook();
+auto client = Client::connect(options);
+const auto key = guard.create_key(client, "${2:payments-dek}", ${3:examples::unique_name("dek")});
+$0
+
+=== java kmip-connect | KMIPKit: connect to a KMIP server over TLS
+from: bindings/java/examples/Quickstart.java
+ClientOptions options = new ClientOptions().host(${1:host}).port(${2:port});
+options.caFile(Path.of(${3:ca}));
+options.certificateFile(Path.of(${4:certificate})).keyFile(Path.of(${5:key}));
+try (Client client = Client.connect(options)) {
+    $0
+}
+
+=== java kmip-create-key | KMIPKit: create a 256-bit AES key
+from: bindings/java/examples/Quickstart.java
+Id id = client.createAesKey(256)
+    .usage(CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT)
+    .send()
+    .uniqueIdentifier();
+$0
+
+=== java kmip-encrypt | KMIPKit: encrypt and decrypt with AES-GCM on the server
+from: bindings/java/examples/Encrypt.java
+Item parameters = new CryptographicParameters()
+    .blockCipherMode(BlockCipherMode.GCM)
+    .cryptographicAlgorithm(CryptographicAlgorithm.AES)
+    .item();
+EncryptResponse encrypted = client.encrypt(${1:key}, ${2:plaintext})
+    .parameters(parameters)
+    .additionalData(${3:context})
+    .send();
+byte[] ciphertext = encrypted.data();
+byte[] iv = encrypted.ivCounterNonce();
+byte[] tag = encrypted.authenticatedEncryptionTag();
+DecryptCall<DecryptResponse> decrypt = client.decrypt(${1:key}, ciphertext)
+    .parameters(parameters)
+    .iv(iv)
+    .tag(tag)
+    .additionalData(${3:context});
+DecryptResponse decrypted = decrypt.send();
+$0
+
+=== java kmip-envelope | KMIPKit: envelope encryption, seal and open
+from: bindings/java/examples/EnvelopeExample.java
+try (Envelope envelope = new Envelope(${1:key})) {
+    byte[] sealed = envelope.seal(client, ${2:iban}, ${3:context});
+    byte[] opened = envelope.open(client, sealed, ${3:context});
+    $0
+}
+
+=== java kmip-guard | KMIPKit: a client whose requests follow a crypto-agility policy
+from: bindings/java-agility/examples/PolicyExample.java
+try (Policy policy = Policy.fromFile(${1:path});
+     Guard guard = Guard.of(policy, Mode.ENFORCE);
+     Client client = Client.connect(${2:Common.options()}.requestHook(guard.hook()))) {
+    Created key = guard.createKey(client, "${3:payments-dek}", ${4:Common.uniqueName("dek")});
+    $0
+}
+
+=== csharp kmip-connect | KMIPKit: connect to a KMIP server over TLS
+from: bindings/csharp/examples/Quickstart.cs
+var opts = new ClientOptions(${1:Environment.GetEnvironmentVariable("KMIP_HOST") ?? "localhost"});
+opts.WithCaFile(${2:ca});
+opts.WithCertificateFile(${3:cert}).WithKeyFile(${4:key});
+using var client = Client.Connect(opts);
+$0
+
+=== csharp kmip-create-key | KMIPKit: create a 256-bit AES key
+from: bindings/csharp/examples/Quickstart.cs
+CreateResponse created = client.CreateAesKey(256)
+    .WithUsage(CryptographicUsageMask.Encrypt | CryptographicUsageMask.Decrypt)
+    .Send();
+$0
+
+=== csharp kmip-encrypt | KMIPKit: encrypt and decrypt with AES-GCM on the server
+from: bindings/csharp/examples/Encrypt.cs
+var gcm = new CryptographicParameters()
+    .WithBlockCipherMode(BlockCipherMode.Gcm)
+    .WithTagLength(16)
+    .WithIvLength(96)
+    .WithRandomIv(true);
+EncryptResponse enc = client.Encrypt(${1:keyId!}, ${2:plaintext})
+    .WithParameters(gcm)
+    .WithAdditionalData(${3:aad})
+    .Send();
+DecryptCall<DecryptResponse> decCall = client.Decrypt(${1:keyId!}, enc.Data!)
+    .WithParameters(gcm)
+    .WithAdditionalData(${3:aad});
+if (enc.IvCounterNonce is not null) decCall.WithIv(enc.IvCounterNonce);
+if (enc.AuthenticatedEncryptionTag is not null) decCall.WithTag(enc.AuthenticatedEncryptionTag);
+DecryptResponse dec = decCall.Send();
+$0
+
+=== csharp kmip-envelope | KMIPKit: envelope encryption, seal and open
+from: bindings/csharp/examples/EnvelopeExample.cs
+using var envelope = new Envelope(${1:key});
+byte[] sealedData = envelope.Seal(client, ${2:iban}, "${3:table=users;column=iban}"u8);
+byte[] opened = envelope.Open(client, sealedData, "${3:table=users;column=iban}"u8);
+$0
+
+=== csharp kmip-guard | KMIPKit: a client whose requests follow a crypto-agility policy
+from: bindings/csharp-agility/examples/PolicyExample.cs
+using Policy policy = Policy.FromFile(${1:args.Length > 0 ? args[0] : "docs/agility/samples/payments.yaml"});
+using var guard = new Guard(policy, Mode.Enforce);
+using Client client = Client.Connect(${2:Common.Options()}.WithRequestHook(guard.Hook));
+Created key = guard.CreateKey(client, "${3:payments-dek}", ${4:Common.UniqueName("dek")});
+$0
+
+=== python kmip-connect | KMIPKit: connect to a KMIP server over TLS
+from: bindings/python/examples/quickstart.py
+options = Options(host=${1:os.environ.get("KMIP_HOST", "localhost")})
+options.ca_file = ${2:os.environ.get("KMIP_CA")}
+options.certificate_file = ${3:os.environ["KMIP_CERT"]}
+options.key_file = ${4:os.environ["KMIP_KEY"]}
+with Client(options) as client:
+    $0
+
+=== python kmip-create-key | KMIPKit: create a 256-bit AES key
+from: bindings/python/examples/quickstart.py
+created = client.create_aes_key(
+    256, usage=CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT
+)
+$0
+
+=== python kmip-encrypt | KMIPKit: encrypt and decrypt with AES-GCM on the server
+from: bindings/python/examples/encrypt.py
+parameters = CryptographicParameters(
+    block_cipher_mode=BlockCipherMode.GCM,
+    cryptographic_algorithm=CryptographicAlgorithm.AES,
+).to_item()
+encrypted = client.encrypt(
+    ${1:key},
+    ${2:plaintext},
+    cryptographic_parameters=parameters,
+    authenticated_encryption_additional_data=${3:context},
+)
+decrypted = client.decrypt(
+    ${1:key},
+    encrypted.data,
+    cryptographic_parameters=parameters,
+    iv_counter_nonce=encrypted.iv_counter_nonce,
+    authenticated_encryption_tag=encrypted.authenticated_encryption_tag,
+    authenticated_encryption_additional_data=${3:context},
+)
+$0
+
+=== python kmip-envelope | KMIPKit: envelope encryption, seal and open
+from: bindings/python/examples/envelope.py
+with Envelope(${1:key}) as envelope:
+    sealed = envelope.seal(client, ${2:iban}, ${3:context})
+    opened = envelope.open(client, sealed, ${3:context})
+    $0
+
+=== python kmip-guard | KMIPKit: a client whose requests follow a crypto-agility policy
+from: bindings/python-agility/examples/policy.py
+with (
+    Policy.from_file(${1:path}) as policy,
+    Guard(policy, Mode.ENFORCE) as guard,
+    Client(${2:options}(guard.hook)) as client,
+):
+    key = guard.create_key(client, "${3:payments-dek}", ${4:unique_name("dek")})
+    $0
+
+=== go kmip-connect | KMIPKit: connect to a KMIP server over TLS
+from: bindings/go/examples/quickstart/main.go
+options := &kmipkit.Options{Host: ${1:os.Getenv("KMIP_HOST")}}
+options.CAFile = ${2:os.Getenv("KMIP_CA")}
+options.CertificateFile = ${3:os.Getenv("KMIP_CERT")}
+options.KeyFile = ${4:os.Getenv("KMIP_KEY")}
+client, err := kmipkit.Connect(options)
+defer client.Close()
+$0
+
+=== go kmip-create-key | KMIPKit: create a 256-bit AES key
+from: bindings/go/examples/quickstart/main.go
+created, err := client.CreateAESKey(ctx, 256,
+	kmipkit.WithUsage(kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt))
+id := created.UniqueIdentifier
+$0
+
+=== go kmip-encrypt | KMIPKit: encrypt and decrypt with AES-GCM on the server
+from: bindings/go/examples/encrypt/main.go
+var gcm = kmipkit.WithParameters(kmipkit.CryptographicParameters{
+	BlockCipherMode:        kmipkit.BlockCipherModeGCM,
+	CryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,
+}.Item())
+encrypted, err := client.Encrypt(ctx, kmipkit.NewEncryptRequest(${1:id}, ${2:plaintext}, gcm,
+	kmipkit.WithAdditionalData(${3:context42})))
+decrypt := kmipkit.NewDecryptRequest(${1:id}, encrypted.Data, gcm,
+	kmipkit.WithIV(encrypted.IVCounterNonce),
+	kmipkit.WithTag(encrypted.AuthenticatedEncryptionTag),
+	kmipkit.WithAdditionalData(${3:context42}))
+decrypted, err := client.Decrypt(ctx, decrypt)
+$0
+
+=== go kmip-envelope | KMIPKit: envelope encryption, seal and open
+from: bindings/go/examples/envelope/main.go
+envelope, err := kmipkit.NewEnvelope(${1:key})
+sealed, err := envelope.Seal(client, ${2:iban}, ${3:context})
+opened, err := envelope.Open(client, sealed, ${3:context})
+$0
+
+=== go kmip-guard | KMIPKit: a client whose requests follow a crypto-agility policy
+from: bindings/go-agility/examples/policy/main.go
+policy, err := agility.PolicyFromFile(${1:path})
+defer policy.Close()
+guard, err := agility.NewGuard(policy, agility.ModeEnforce)
+defer guard.Close()
+client, err := kmipkit.Connect(${2:common.Options}(guard.Hook()))
+defer client.Close()
+key, err := guard.CreateKey(ctx, client, "${3:payments-dek}", ${4:common.UniqueName("dek")})
+$0
+
+=== yaml kmip-policy | KMIPKit: a crypto-agility policy with one rule
+from: docs/agility/samples/01-first-policy.yaml, docs/agility/policy-format.md
+# yaml-language-server: $schema=https://garaguv.github.io/KMIPKit/docs/schemas/kmip-policy.schema.json
+format: 1
+name: ${1:first}
+rules:
+  - rule: ${2:no-des}
+    field: ${3:Cryptographic Algorithm}
+    deny: [${4:DES, 3DES}]
+$0
+
+=== yaml kmip-policy-full | KMIPKit: a crypto-agility policy with a recipe and rules
+from: docs/agility/policy-format.md
+# yaml-language-server: $schema=https://garaguv.github.io/KMIPKit/docs/schemas/kmip-policy.schema.json
+format: 1
+name: ${1:payments}
+recipes:
+  ${2:payments-dek}:
+    object_type: Symmetric Key
+    rotate_every: 90 days
+    attributes:
+      Cryptographic Algorithm: AES
+      Cryptographic Length: 256
+      Cryptographic Usage Mask: [Encrypt, Decrypt]
+rules:
+  - rule: no-des
+    operations: [Create, Create Key Pair, Register, Derive Key]
+    field: Cryptographic Algorithm
+    deny: [DES, 3DES, RC4]
+    reason: broken algorithms are not used for new keys
+  - rule: aes-256
+    operations: [Create]
+    object_types: [Symmetric Key]
+    field: Cryptographic Length
+    allow: {at_least: 256}
+$0

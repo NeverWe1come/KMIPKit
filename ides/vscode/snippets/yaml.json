@@ -1,0 +1,45 @@
+{
+  "KMIPKit: a crypto-agility policy with one rule": {
+    "prefix": "kmip-policy",
+    "description": "KMIPKit: a crypto-agility policy with one rule",
+    "body": [
+      "# yaml-language-server: \\$schema=https://garaguv.github.io/KMIPKit/docs/schemas/kmip-policy.schema.json",
+      "format: 1",
+      "name: ${1:first}",
+      "rules:",
+      "  - rule: ${2:no-des}",
+      "    field: ${3:Cryptographic Algorithm}",
+      "    deny: [${4:DES, 3DES}]",
+      "$0"
+    ]
+  },
+  "KMIPKit: a crypto-agility policy with a recipe and rules": {
+    "prefix": "kmip-policy-full",
+    "description": "KMIPKit: a crypto-agility policy with a recipe and rules",
+    "body": [
+      "# yaml-language-server: \\$schema=https://garaguv.github.io/KMIPKit/docs/schemas/kmip-policy.schema.json",
+      "format: 1",
+      "name: ${1:payments}",
+      "recipes:",
+      "  ${2:payments-dek}:",
+      "    object_type: Symmetric Key",
+      "    rotate_every: 90 days",
+      "    attributes:",
+      "      Cryptographic Algorithm: AES",
+      "      Cryptographic Length: 256",
+      "      Cryptographic Usage Mask: [Encrypt, Decrypt]",
+      "rules:",
+      "  - rule: no-des",
+      "    operations: [Create, Create Key Pair, Register, Derive Key]",
+      "    field: Cryptographic Algorithm",
+      "    deny: [DES, 3DES, RC4]",
+      "    reason: broken algorithms are not used for new keys",
+      "  - rule: aes-256",
+      "    operations: [Create]",
+      "    object_types: [Symmetric Key]",
+      "    field: Cryptographic Length",
+      "    allow: {at_least: 256}",
+      "$0"
+    ]
+  }
+}

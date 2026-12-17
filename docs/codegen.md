@@ -169,13 +169,25 @@ format, the checks and how to add a vendor are in [vendors.md](vendors.md).
 The same command generates `crates/kmipkit/src/profiles/generated.rs`, a
 function and a static table per directory of `profiles/`, from its
 `profile.yaml`, and the JSON Schema of the format,
-`docs/profiles/profile.schema.json`, from the table of settings. It reads
+`docs/schemas/kmip-profile.schema.json`, from the table of settings. It reads
 each file with the module the library loads profiles with at run time
 (`crates/kmipkit/src/profiles/format.rs`, included by `#[path]`), so a
 built-in profile obeys the same rules as a loaded one, and fails on what
 that module refuses, with the line and the key. The format is
 [profiles/format.md](profiles/format.md); how to add a profile,
 [profiles.md](profiles.md#adding-a-profile).
+
+## What editors are given
+
+It also writes, from `crates/xtask/src/editors.rs`, the JSON Schema of a
+policy of crypto-agility, `docs/schemas/kmip-policy.schema.json`, whose
+fields, operations, object types and values of each enumeration and mask
+come from the tables of `spec/`; a copy of the four schemas of
+`docs/schemas/` in each plugin of `ides/`; and the snippets of VS Code and
+the live templates of JetBrains, from one file, `ides/snippets.txt`, each of
+whose words must be in the compiled example it names. A test of
+`kmipkit-agility` (`src/schemas.rs`) checks that the readers and the
+schemas agree. [editors.md](editors.md) says what the plugins do.
 
 ## Rules
 

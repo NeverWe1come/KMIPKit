@@ -565,7 +565,9 @@ fn every_example_of_the_reference_of_the_format_is_valid() {
     for block in text.split("```yaml\n").skip(1) {
         let block = block.split("```").next().unwrap();
         let header = "format: 1\nname: example\n";
-        let whole = if block.starts_with("format:") {
+        // A whole policy that names its schema first (docs/editors.md).
+        let whole = if block.starts_with("format:") || block.starts_with("# yaml-language-server:")
+        {
             block.to_string()
         } else if block.starts_with("recipes:") || block.starts_with("rules:") {
             format!("{header}{block}")

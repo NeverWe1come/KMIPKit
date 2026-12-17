@@ -1,8 +1,9 @@
 name: Release
 
-# The tags and GitHub releases of the fifteen packages: the Rust crate, the C
+# The tags and GitHub releases of the twenty packages: the Rust crate, the C
 # library, Java, C#, C++, Python, Go, the profile probe and the command line
-# `kmipkit` (package cli), and crypto-agility
+# `kmipkit` (package cli), the plugins of the editors (vscode, jetbrains),
+# the integrations with frameworks, and crypto-agility
 # in each of the seven languages (`<package>-agility`), each with its own
 # version (docs/releases.md; decisions 0021, 0033 and 0036). A package of
 # crypto-agility is built by the job of the package of the core it runs on,
@@ -40,6 +41,9 @@ name: Release
 #   nuget          the NuGet packages, to NuGet               environment nuget
 #   go-proxy       nothing to publish: asks proxy.golang.org for the new
 #                  tag, so that pkg.go.dev lists it           no environment
+#   marketplaces   the plugins of the editors, to the VS Code Marketplace,
+#                  Open VSX and the JetBrains Marketplace, only with the
+#                  tokens of its environment                  environment marketplaces
 #
 # The C libraries and the C++ sources are published only as their GitHub
 # releases. Each registry job
@@ -66,7 +70,7 @@ on:
       package:
         description: "The package to build (and release, with publish). crates: kmipkit, kmipkit-probe, kmipkit-agility and kmipkit-cli to crates.io again, once tagged"
         type: choice
-        options: [all, rust, c, java, csharp, cpp, python, go, probe, rust-agility, c-agility, java-agility, csharp-agility, cpp-agility, python-agility, go-agility, cli, java-spring-boot, csharp-aspnetcore, crates]
+        options: [all, rust, c, java, csharp, cpp, python, go, probe, rust-agility, c-agility, java-agility, csharp-agility, cpp-agility, python-agility, go-agility, cli, java-spring-boot, csharp-aspnetcore, vscode, jetbrains, crates]
         default: all
       publish:
         description: Make the tags and the GitHub releases (off, a dry run that only builds)
@@ -414,7 +418,7 @@ jobs:
           agility_release="$(release_of c-agility docs/c/agility.md)"
           # The packages released in this run, as `rust,c,...`.
           releasing="$(printf '%s' "$RELEASE" | tr -d '[]" ')"
-          for package in rust c java csharp cpp python go probe rust-agility c-agility java-agility csharp-agility cpp-agility python-agility go-agility cli java-spring-boot csharp-aspnetcore; do
+          for package in rust c java csharp cpp python go probe rust-agility c-agility java-agility csharp-agility cpp-agility python-agility go-agility cli java-spring-boot csharp-aspnetcore vscode jetbrains; do
             printf '%s' "$BUILD" | grep -q "\"$package\"" || continue
             # First how to install it and where the other languages are,
             # then its changelog section.
@@ -439,6 +443,7 @@ jobs:
                 java-agility|csharp-agility) echo "Carries \`kmipkit_agility_c\` $agility_version (ABI $agility_abi), built from this commit, for the platforms the core's package has; it runs with the core's package of ABI $abi." ;;
                 cpp-agility|go-agility) echo "Needs \`kmipkit_agility_c\` of ABI $agility_abi, $agility_version ($agility_release) or newer, and \`kmipkit_c\` of ABI $abi, $c_version ($c_release) or newer." ;;
                 python-agility) echo "The wheels carry \`kmipkit_agility_c\` $agility_version (ABI $agility_abi), built from this commit; the sdist needs one of that ABI: $agility_release." ;;
+                vscode|jetbrains) echo "Its commands run the command line \`kmipkit\` (docs/cli.md#install); its schemas and snippets work without it." ;;
                 java-spring-boot|csharp-aspnetcore) echo "No C library of its own: it runs on the core's package, which carries \`kmipkit_c\`." ;;
                 probe|cli) echo "OpenSSL: the system's on Linux; built in (vendored) on macOS and Windows. How to check a download: docs/releases.md." ;;
               esac
@@ -1544,9 +1549,52 @@ jobs:
           cp "$RUNNER_TEMP"/csharp/*/*.nupkg "$RUNNER_TEMP/nupkg/"
           bash tests/packages/try.sh csharp "$RUNNER_TEMP/nupkg" "$RUNNER_TEMP/try-csharp"
 
+  # The plugins of the editors: the .vsix of VS Code and the .zip of
+  # JetBrains, attached to their GitHub releases; the job marketplaces
+  # publishes them when its environment has the tokens.
+  editors:
+    name: Editors
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.build), 'vscode') || contains(fromJSON(needs.plan.outputs.build), 'jetbrains')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      BUILD: ${{ needs.plan.outputs.build }}
+      VSCODE_VERSION: ${{ fromJSON(needs.plan.outputs.versions).vscode }}
+      JETBRAINS_VERSION: ${{ fromJSON(needs.plan.outputs.versions).jetbrains }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Build, test, pack
+        run: |
+          set -euo pipefail
+          if printf '%s' "$BUILD" | grep -q '"vscode"'; then
+            mkdir -p out/vscode
+            (cd ides/vscode && npm ci --ignore-scripts --no-audit --no-fund && node --test \
+              && node_modules/.bin/vsce package --out "../../out/vscode/kmipkit-$VSCODE_VERSION.vsix")
+          fi
+          if printf '%s' "$BUILD" | grep -q '"jetbrains"'; then
+            mkdir -p out/jetbrains
+            (cd ides/jetbrains && ./gradlew --no-daemon buildPlugin test)
+            cp "ides/jetbrains/build/distributions/kmipkit-jetbrains-$JETBRAINS_VERSION.zip" out/jetbrains/
+          fi
+          ls -l out/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-editors
+          path: out/
+          if-no-files-found: error
+
   publish:
     name: tag and release
-    needs: [plan, rust, c, c-sbom, java, csharp, try-packages, cpp, python, probe, cli]
+    needs: [plan, rust, c, c-sbom, java, csharp, try-packages, cpp, python, probe, cli, editors]
     if: >-
       !cancelled() && needs.plan.outputs.publish == 'true' &&
       !contains(needs.*.result, 'failure')
@@ -1577,7 +1625,7 @@ jobs:
           RELEASE: ${{ needs.plan.outputs.release }}
         run: |
           set -euo pipefail
-          for package in rust c java csharp cpp python go probe rust-agility c-agility java-agility csharp-agility cpp-agility python-agility go-agility cli java-spring-boot csharp-aspnetcore; do
+          for package in rust c java csharp cpp python go probe rust-agility c-agility java-agility csharp-agility cpp-agility python-agility go-agility cli java-spring-boot csharp-aspnetcore vscode jetbrains; do
             printf '%s' "$RELEASE" | grep -q "\"$package\"" || continue
             # A Go module has no files: its tag is its release.
             case "$package" in go | go-agility) continue ;; esac
@@ -1615,12 +1663,14 @@ jobs:
           set -euo pipefail
           declare -A prefix=([rust]=rust-v [c]=c-v [java]=java-v [csharp]=csharp-v [cpp]=cpp-v [python]=python-v [go]=bindings/go/v [probe]=probe-v
             [rust-agility]=rust-agility-v [c-agility]=c-agility-v [java-agility]=java-agility-v [csharp-agility]=csharp-agility-v [cpp-agility]=cpp-agility-v [python-agility]=python-agility-v [go-agility]=bindings/go-agility/v [cli]=cli-v
-            [java-spring-boot]=java-spring-boot-v [csharp-aspnetcore]=csharp-aspnetcore-v)
+            [java-spring-boot]=java-spring-boot-v [csharp-aspnetcore]=csharp-aspnetcore-v
+            [vscode]=vscode-v [jetbrains]=jetbrains-v)
           declare -A title=([rust]="Rust crate kmipkit" [c]="C library kmipkit_c" [java]="Java" [csharp]="C#" [cpp]="C++20 binding kmipkit-cpp" [python]="Python" [go]="Go module" [probe]="Profile probe kmipkit-probe"
             [rust-agility]="Rust crate kmipkit-agility" [c-agility]="C library kmipkit_agility_c" [java-agility]="Java, crypto-agility" [csharp-agility]="C#, crypto-agility" [cpp-agility]="C++20 binding kmipkit-agility-cpp" [python-agility]="Python, crypto-agility" [go-agility]="Go module, crypto-agility" [cli]="Command line kmipkit"
-            [java-spring-boot]="Java, Spring Boot starter" [csharp-aspnetcore]="C#, ASP.NET Core")
+            [java-spring-boot]="Java, Spring Boot starter" [csharp-aspnetcore]="C#, ASP.NET Core"
+            [vscode]="VS Code extension" [jetbrains]="JetBrains plugin")
           released=() failed=()
-          for package in rust c java csharp cpp python go probe rust-agility c-agility java-agility csharp-agility cpp-agility python-agility go-agility cli java-spring-boot csharp-aspnetcore; do
+          for package in rust c java csharp cpp python go probe rust-agility c-agility java-agility csharp-agility cpp-agility python-agility go-agility cli java-spring-boot csharp-aspnetcore vscode jetbrains; do
             printf '%s' "$RELEASE" | grep -q "\"$package\"" || continue
             version="$(printf '%s' "$VERSIONS" | jq -r --arg p "$package" '.[$p]')"
             tag="${prefix[$package]}$version"
@@ -2145,3 +2195,69 @@ jobs:
               echo
             } >> "$GITHUB_STEP_SUMMARY"
           done < "$RUNNER_TEMP/publish.txt"
+
+  # The plugins to the VS Code Marketplace, Open VSX and the JetBrains
+  # Marketplace, the files of their GitHub releases as they are: only with
+  # the tokens of the environment marketplaces (docs/releases.md); without
+  # one, the summary says how to install from the release's file.
+  marketplaces:
+    name: Editors' marketplaces
+    needs: [plan, publish]
+    if: >-
+      !cancelled() && needs.plan.outputs.publish == 'true' &&
+      (contains(fromJSON(needs.publish.outputs.released || '[]'), 'vscode') ||
+       contains(fromJSON(needs.publish.outputs.released || '[]'), 'jetbrains'))
+    runs-on: ubuntu-latest
+    environment:
+      name: marketplaces
+    permissions:
+      contents: read
+    env:
+      RELEASED: ${{ needs.publish.outputs.released }}
+      VERSIONS: ${{ needs.plan.outputs.versions }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-editors
+          path: editors
+      - name: Publish
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+          JETBRAINS_MARKETPLACE_TOKEN: ${{ secrets.JETBRAINS_MARKETPLACE_TOKEN }}
+        run: |
+          set -euo pipefail
+          released() { printf '%s' "$RELEASED" | grep -q "\"$1\""; }
+          summary() { echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          if released vscode; then
+            file="$PWD/editors/vscode/kmipkit-$(printf '%s' "$VERSIONS" | jq -r .vscode).vsix"
+            (cd ides/vscode && npm ci --ignore-scripts --no-audit --no-fund)
+            if [ -n "$VSCE_PAT" ]; then
+              (cd ides/vscode && node_modules/.bin/vsce publish --packagePath "$file")
+              summary "VS Code Marketplace: published."
+            else
+              summary "VS Code Marketplace: no VSCE_PAT in the environment marketplaces; install the .vsix of the release: code --install-extension $(basename "$file")"
+            fi
+            if [ -n "$OVSX_PAT" ]; then
+              (cd ides/vscode && node_modules/.bin/ovsx publish "$file" --pat "$OVSX_PAT")
+              summary "Open VSX: published."
+            else
+              summary "Open VSX: no OVSX_PAT in the environment marketplaces; the .vsix of the release installs in any editor that takes it."
+            fi
+          fi
+          if released jetbrains; then
+            file="editors/jetbrains/kmipkit-jetbrains-$(printf '%s' "$VERSIONS" | jq -r .jetbrains).zip"
+            if [ -n "$JETBRAINS_MARKETPLACE_TOKEN" ]; then
+              # The plugin must exist there: its first upload is by hand (docs/releases.md).
+              curl -fsS --header "Authorization: Bearer $JETBRAINS_MARKETPLACE_TOKEN" \
+                --form-string xmlId=io.github.kmipkit --form "file=@$file" \
+                https://plugins.jetbrains.com/plugin/uploadPlugin
+              summary "JetBrains Marketplace: uploaded (it shows once JetBrains approves the version)."
+            else
+              summary "JetBrains Marketplace: no JETBRAINS_MARKETPLACE_TOKEN in the environment marketplaces; install the .zip of the release: Settings | Plugins | Install Plugin from Disk."
+            fi
+          fi

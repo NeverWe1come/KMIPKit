@@ -53,3 +53,11 @@ verifications/cpp/build/
 bindings/csharp-aspnetcore/**/bin/
 bindings/csharp-aspnetcore/**/obj/
 bindings/csharp-aspnetcore/nupkg/
+
+# The npm packages of the VS Code extension and what it packs (ides/vscode).
+ides/vscode/node_modules/
+ides/vscode/*.vsix
+# What Gradle builds of the JetBrains plugin (ides/jetbrains).
+ides/jetbrains/.gradle/
+ides/jetbrains/build/
+ides/jetbrains/.intellijPlatform/

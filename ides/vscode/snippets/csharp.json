@@ -1,0 +1,66 @@
+{
+  "KMIPKit: connect to a KMIP server over TLS": {
+    "prefix": "kmip-connect",
+    "description": "KMIPKit: connect to a KMIP server over TLS",
+    "body": [
+      "var opts = new ClientOptions(${1:Environment.GetEnvironmentVariable(\"KMIP_HOST\") ?? \"localhost\"});",
+      "opts.WithCaFile(${2:ca});",
+      "opts.WithCertificateFile(${3:cert}).WithKeyFile(${4:key});",
+      "using var client = Client.Connect(opts);",
+      "$0"
+    ]
+  },
+  "KMIPKit: create a 256-bit AES key": {
+    "prefix": "kmip-create-key",
+    "description": "KMIPKit: create a 256-bit AES key",
+    "body": [
+      "CreateResponse created = client.CreateAesKey(256)",
+      "    .WithUsage(CryptographicUsageMask.Encrypt | CryptographicUsageMask.Decrypt)",
+      "    .Send();",
+      "$0"
+    ]
+  },
+  "KMIPKit: encrypt and decrypt with AES-GCM on the server": {
+    "prefix": "kmip-encrypt",
+    "description": "KMIPKit: encrypt and decrypt with AES-GCM on the server",
+    "body": [
+      "var gcm = new CryptographicParameters()",
+      "    .WithBlockCipherMode(BlockCipherMode.Gcm)",
+      "    .WithTagLength(16)",
+      "    .WithIvLength(96)",
+      "    .WithRandomIv(true);",
+      "EncryptResponse enc = client.Encrypt(${1:keyId!}, ${2:plaintext})",
+      "    .WithParameters(gcm)",
+      "    .WithAdditionalData(${3:aad})",
+      "    .Send();",
+      "DecryptCall<DecryptResponse> decCall = client.Decrypt(${1:keyId!}, enc.Data!)",
+      "    .WithParameters(gcm)",
+      "    .WithAdditionalData(${3:aad});",
+      "if (enc.IvCounterNonce is not null) decCall.WithIv(enc.IvCounterNonce);",
+      "if (enc.AuthenticatedEncryptionTag is not null) decCall.WithTag(enc.AuthenticatedEncryptionTag);",
+      "DecryptResponse dec = decCall.Send();",
+      "$0"
+    ]
+  },
+  "KMIPKit: envelope encryption, seal and open": {
+    "prefix": "kmip-envelope",
+    "description": "KMIPKit: envelope encryption, seal and open",
+    "body": [
+      "using var envelope = new Envelope(${1:key});",
+      "byte[] sealedData = envelope.Seal(client, ${2:iban}, \"${3:table=users;column=iban}\"u8);",
+      "byte[] opened = envelope.Open(client, sealedData, \"${3:table=users;column=iban}\"u8);",
+      "$0"
+    ]
+  },
+  "KMIPKit: a client whose requests follow a crypto-agility policy": {
+    "prefix": "kmip-guard",
+    "description": "KMIPKit: a client whose requests follow a crypto-agility policy",
+    "body": [
+      "using Policy policy = Policy.FromFile(${1:args.Length > 0 ? args[0] : \"docs/agility/samples/payments.yaml\"});",
+      "using var guard = new Guard(policy, Mode.Enforce);",
+      "using Client client = Client.Connect(${2:Common.Options()}.WithRequestHook(guard.Hook));",
+      "Created key = guard.CreateKey(client, \"${3:payments-dek}\", ${4:Common.UniqueName(\"dek\")});",
+      "$0"
+    ]
+  }
+}

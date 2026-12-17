@@ -1,0 +1,176 @@
+{
+  "name": "kmipkit",
+  "displayName": "KMIPKit",
+  "publisher": "kmipkit",
+  "version": "1.1.0",
+  "description": "KMIP and crypto-agility in the editor: schemas of policies and profiles, snippets for Rust, C, C++, Java, C#, Python and Go, and the kmipkit tool's checks.",
+  "license": "Apache-2.0",
+  "icon": "icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/garaguv/KMIPKit",
+    "directory": "ides/vscode"
+  },
+  "homepage": "https://garaguv.github.io/KMIPKit/docs/editors.html",
+  "bugs": {
+    "url": "https://github.com/garaguv/KMIPKit/issues"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Snippets",
+    "Linters",
+    "Other"
+  ],
+  "keywords": [
+    "kmip",
+    "kms",
+    "crypto-agility",
+    "key management",
+    "yaml"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:yaml"
+  ],
+  "extensionPack": [
+    "redhat.vscode-yaml"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In a workspace that is not trusted, KMIPKit runs nothing and does not take the tool's path or files from the workspace; the schemas and snippets work.",
+      "restrictedConfigurations": [
+        "kmipkit.path",
+        "kmipkit.config",
+        "kmipkit.server"
+      ]
+    }
+  },
+  "scripts": {
+    "test": "node --test",
+    "package": "vsce package"
+  },
+  "contributes": {
+    "yamlValidation": [
+      {
+        "fileMatch": [
+          "*.kmip-policy.yaml",
+          "*.kmip-policy.yml"
+        ],
+        "url": "./schemas/kmip-policy.schema.json"
+      },
+      {
+        "fileMatch": [
+          "*.kmip-profile.yaml",
+          "*.kmip-profile.yml"
+        ],
+        "url": "./schemas/kmip-profile.schema.json"
+      },
+      {
+        "fileMatch": [
+          "**/kmipkit/config.yaml"
+        ],
+        "url": "./schemas/kmipkit-cli.schema.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "rust",
+        "path": "./snippets/rust.json"
+      },
+      {
+        "language": "c",
+        "path": "./snippets/c.json"
+      },
+      {
+        "language": "cpp",
+        "path": "./snippets/cpp.json"
+      },
+      {
+        "language": "java",
+        "path": "./snippets/java.json"
+      },
+      {
+        "language": "csharp",
+        "path": "./snippets/csharp.json"
+      },
+      {
+        "language": "python",
+        "path": "./snippets/python.json"
+      },
+      {
+        "language": "go",
+        "path": "./snippets/go.json"
+      },
+      {
+        "language": "yaml",
+        "path": "./snippets/yaml.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "kmipkit.validatePolicy",
+        "title": "Validate this policy",
+        "category": "KMIPKit"
+      },
+      {
+        "command": "kmipkit.checkPolicy",
+        "title": "Check this policy against the server",
+        "category": "KMIPKit"
+      },
+      {
+        "command": "kmipkit.inventory",
+        "title": "Inventory of the server's keys against this policy",
+        "category": "KMIPKit"
+      },
+      {
+        "command": "kmipkit.seal",
+        "title": "Seal a file (envelope encryption)",
+        "category": "KMIPKit"
+      },
+      {
+        "command": "kmipkit.open",
+        "title": "Open a sealed file",
+        "category": "KMIPKit"
+      },
+      {
+        "command": "kmipkit.testConnection",
+        "title": "Test the connection to the server",
+        "category": "KMIPKit"
+      }
+    ],
+    "configuration": {
+      "title": "KMIPKit",
+      "properties": {
+        "kmipkit.path": {
+          "type": "string",
+          "default": "kmipkit",
+          "scope": "machine-overridable",
+          "description": "The tool kmipkit: its name on the PATH, or its full path."
+        },
+        "kmipkit.server": {
+          "type": "string",
+          "default": "",
+          "description": "The server of the configuration file the commands use (--server). Empty: its default."
+        },
+        "kmipkit.config": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "The full path of the configuration file of kmipkit (--config). Empty: ~/.config/kmipkit/config.yaml."
+        },
+        "kmipkit.validateOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Validate a policy when it is saved (kmipkit policy validate, without a server)."
+        }
+      }
+    }
+  },
+  "devDependencies": {
+    "@vscode/vsce": "4.1.1",
+    "ovsx": "1.5.0"
+  }
+}

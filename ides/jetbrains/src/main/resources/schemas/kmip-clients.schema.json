@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://garaguv.github.io/KMIPKit/docs/schemas/kmip-clients.schema.json",
+  "$comment": "Written by hand. The format is docs/agility/clients-format.md; the reader of kmipkit-agility is what decides.",
+  "title": "KMIPKit central server: who is given which policy, format 1",
+  "description": "clients.yaml of a central server of crypto-agility: from the top, the first line whose cn matches a program's certificate decides its policies.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "clients"],
+  "properties": {
+    "format": { "description": "1: the version of this format.", "enum": [1, "1"] },
+    "clients": {
+      "description": "The lines, in order: the first whose cn matches decides.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["cn", "policies"],
+        "properties": {
+          "cn": {
+            "description": "A Common Name, or a list of them; * is any text (pay-*, \"*\"). Quote \"*\" alone.",
+            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }]
+          },
+          "policies": {
+            "description": "The names of the policies given (the name: inside each), one or a list, each once; [] for none.",
+            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "array", "items": { "type": "string", "minLength": 1 } }]
+          }
+        }
+      }
+    }
+  }
+}

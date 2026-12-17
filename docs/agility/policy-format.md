@@ -32,6 +32,24 @@ how to talk to one server, a policy says what cryptography is allowed and
 how keys are made. They are different files, read by different code; they
 share only the YAML.
 
+## In an editor
+
+The JSON Schema of this format, [`kmip-policy.schema.json`](../schemas/kmip-policy.schema.json),
+gives an editor completion of every key and of the names below, the
+documentation of each key, and a mark on a key the format does not have.
+The [plugins](../editors.md) apply it to files named `*.kmip-policy.yaml`;
+in any editor with the YAML language server, a first line names it:
+
+```yaml
+# yaml-language-server: $schema=https://garaguv.github.io/KMIPKit/docs/schemas/kmip-policy.schema.json
+format: 1
+name: payments
+```
+
+The schema cannot see everything the reader checks (the type of a number
+field, a recipe its own rules refuse): `kmipkit policy validate` is what
+decides.
+
 ## Names are the specification's
 
 Every field, operation, object type and value is written as the KMIP

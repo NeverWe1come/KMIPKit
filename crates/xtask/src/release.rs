@@ -59,7 +59,7 @@ enum Source {
 }
 
 /// The published packages, in the order they are released.
-pub const PACKAGES: [Package; 18] = [
+pub const PACKAGES: [Package; 20] = [
     Package {
         name: "rust",
         tag_prefix: "rust-v",
@@ -181,6 +181,19 @@ pub const PACKAGES: [Package; 18] = [
         source: Source::Csproj(
             "bindings/csharp-aspnetcore/src/KmipKit.AspNetCore/KmipKit.AspNetCore.csproj",
         ),
+    },
+    // The plugins of the editors: they need no package of the repository.
+    Package {
+        name: "vscode",
+        tag_prefix: "vscode-v",
+        changelog: "ides/vscode/CHANGELOG.md",
+        source: Source::Line("ides/vscode/package.json", "\"version\": "),
+    },
+    Package {
+        name: "jetbrains",
+        tag_prefix: "jetbrains-v",
+        changelog: "ides/jetbrains/CHANGELOG.md",
+        source: Source::Line("ides/jetbrains/build.gradle.kts", "version = "),
     },
 ];
 
@@ -601,6 +614,22 @@ fn install(package: &str, version: &str, repo: &str) -> Install {
             )),
             guide: "docs/probe.md#installing-it",
         },
+        "vscode" => Install {
+            language: "VS Code",
+            registry: Some((
+                "the Visual Studio Marketplace",
+                "https://marketplace.visualstudio.com/items?itemName=kmipkit.kmipkit".to_string(),
+            )),
+            guide: "docs/editors.md#vs-code",
+        },
+        "jetbrains" => Install {
+            language: "JetBrains IDEs",
+            registry: Some((
+                "the JetBrains Marketplace",
+                "https://plugins.jetbrains.com/plugin/io.github.kmipkit".to_string(),
+            )),
+            guide: "docs/editors.md#jetbrains-ides",
+        },
         "cli" => Install {
             language: "The command line",
             registry: Some((
@@ -828,6 +857,16 @@ fn head(
              headers:\n\n```bash\ncargo install --locked kmipkit-probe@{version}\n```\n\n\
              The same command comes with KMIPKit in Python, Java and Go.\n"
         )),
+        "vscode" => out.push_str(&format!(
+            "Download `kmipkit-{version}.vsix` below and install it: `code --install-extension \
+             kmipkit-{version}.vsix` (or *Extensions: Install from VSIX...*). Also on the \
+             Visual Studio Marketplace and Open VSX as `kmipkit.kmipkit`, when published there.\n"
+        )),
+        "jetbrains" => out.push_str(&format!(
+            "Download `kmipkit-jetbrains-{version}.zip` below and install it: *Settings | Plugins | \
+             Install Plugin from Disk...*. For IntelliJ IDEA, PyCharm, GoLand, Rider, CLion and \
+             RustRover 2025.3 and later. Also on the JetBrains Marketplace, when published there.\n"
+        )),
         "cli" => out.push_str(&format!(
             "Download the program `kmipkit` of your platform below, \
              `kmipkit-cli-{version}-<platform>.tar.gz` (`linux-x86_64`, `linux-aarch64`, \
@@ -953,7 +992,7 @@ fn tagged(root: &Path, package: &Package) -> Result<Vec<String>, String> {
 /// The copies of the repository's LICENSE that go in what is published: a
 /// package is only what is under its own directory. (The jar takes the
 /// repository's, and the archive of the C library too.)
-const LICENSES: [&str; 10] = [
+const LICENSES: [&str; 12] = [
     "crates/kmipkit/LICENSE",
     "crates/kmipkit-probe/LICENSE",
     "crates/kmipkit-cli/LICENSE",
@@ -964,6 +1003,8 @@ const LICENSES: [&str; 10] = [
     "bindings/cpp-agility/LICENSE",
     "bindings/python-agility/LICENSE",
     "bindings/go-agility/LICENSE",
+    "ides/vscode/LICENSE",
+    "ides/jetbrains/LICENSE",
 ];
 
 /// What is wrong with the copies of the licence, one line each.

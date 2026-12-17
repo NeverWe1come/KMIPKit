@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 /// The directories where the texts are written: those of the library and
 /// the bindings, and the logger of the programs, which the C library shares.
-const SOURCES: [&str; 19] = [
+const SOURCES: [&str; 20] = [
     "crates/kmipkit/src",
     "crates/kmipkit-agility/src",
     "crates/kmipkit-agility-ffi/src",
@@ -36,6 +36,7 @@ const SOURCES: [&str; 19] = [
     "bindings/csharp-agility/src/KmipKit.Agility",
     "bindings/java-spring-boot/src/main/java",
     "bindings/csharp-aspnetcore/src/KmipKit.AspNetCore",
+    "ides/jetbrains/src/main/java",
     "bindings/cpp-agility/include",
     "bindings/cpp-agility/src",
     "bindings/python-agility/src/kmipkit_agility",

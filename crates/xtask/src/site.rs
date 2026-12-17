@@ -29,6 +29,9 @@ use std::process::Command;
 
 use sha2::{Digest, Sha256};
 
+/// The JSON Schemas the site serves.
+const SCHEMAS: &str = "docs/schemas";
+
 /// The mdBook the site is built with; `.github/workflows/docs.yml`
 /// installs the same.
 const MDBOOK_VERSION: &str = "0.5.4";
@@ -73,6 +76,21 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result<(), String> {
         fs::copy(root.join(page), &to).map_err(|e| format!("cannot copy {page}: {e}"))?;
     }
     write(&out.join("src/SUMMARY.md"), &summary)?;
+    // The JSON Schemas, which editors read at a stable address
+    // (docs/editors.md): mdBook copies what is not a page as it is.
+    let schemas = out.join("src/docs/schemas");
+    fs::create_dir_all(&schemas)
+        .map_err(|e| format!("cannot create {}: {e}", schemas.display()))?;
+    for entry in fs::read_dir(root.join(SCHEMAS)).map_err(|e| format!("{SCHEMAS}: {e}"))? {
+        let path = entry.map_err(|e| e.to_string())?.path();
+        if let Some(name) = path
+            .file_name()
+            .filter(|_| path.extension().is_some_and(|e| e == "json"))
+        {
+            fs::copy(&path, schemas.join(name))
+                .map_err(|e| format!("cannot copy {}: {e}", path.display()))?;
+        }
+    }
     for file in ["book.toml", "mermaid-init.js"] {
         fs::copy(root.join(WEBSITE).join(file), out.join(file))
             .map_err(|e| format!("cannot copy {WEBSITE}/{file}: {e}"))?;

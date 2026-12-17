@@ -84,6 +84,8 @@ mod names;
 mod policy;
 mod reencryption;
 mod rotation;
+#[cfg(test)]
+mod schemas;
 mod signature;
 mod steps;
 mod store;

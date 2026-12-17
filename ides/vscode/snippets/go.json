@@ -1,0 +1,67 @@
+{
+  "KMIPKit: connect to a KMIP server over TLS": {
+    "prefix": "kmip-connect",
+    "description": "KMIPKit: connect to a KMIP server over TLS",
+    "body": [
+      "options := &kmipkit.Options{Host: ${1:os.Getenv(\"KMIP_HOST\")}}",
+      "options.CAFile = ${2:os.Getenv(\"KMIP_CA\")}",
+      "options.CertificateFile = ${3:os.Getenv(\"KMIP_CERT\")}",
+      "options.KeyFile = ${4:os.Getenv(\"KMIP_KEY\")}",
+      "client, err := kmipkit.Connect(options)",
+      "defer client.Close()",
+      "$0"
+    ]
+  },
+  "KMIPKit: create a 256-bit AES key": {
+    "prefix": "kmip-create-key",
+    "description": "KMIPKit: create a 256-bit AES key",
+    "body": [
+      "created, err := client.CreateAESKey(ctx, 256,",
+      "\tkmipkit.WithUsage(kmipkit.CryptographicUsageMaskEncrypt|kmipkit.CryptographicUsageMaskDecrypt))",
+      "id := created.UniqueIdentifier",
+      "$0"
+    ]
+  },
+  "KMIPKit: encrypt and decrypt with AES-GCM on the server": {
+    "prefix": "kmip-encrypt",
+    "description": "KMIPKit: encrypt and decrypt with AES-GCM on the server",
+    "body": [
+      "var gcm = kmipkit.WithParameters(kmipkit.CryptographicParameters{",
+      "\tBlockCipherMode:        kmipkit.BlockCipherModeGCM,",
+      "\tCryptographicAlgorithm: kmipkit.CryptographicAlgorithmAES,",
+      "}.Item())",
+      "encrypted, err := client.Encrypt(ctx, kmipkit.NewEncryptRequest(${1:id}, ${2:plaintext}, gcm,",
+      "\tkmipkit.WithAdditionalData(${3:context42})))",
+      "decrypt := kmipkit.NewDecryptRequest(${1:id}, encrypted.Data, gcm,",
+      "\tkmipkit.WithIV(encrypted.IVCounterNonce),",
+      "\tkmipkit.WithTag(encrypted.AuthenticatedEncryptionTag),",
+      "\tkmipkit.WithAdditionalData(${3:context42}))",
+      "decrypted, err := client.Decrypt(ctx, decrypt)",
+      "$0"
+    ]
+  },
+  "KMIPKit: envelope encryption, seal and open": {
+    "prefix": "kmip-envelope",
+    "description": "KMIPKit: envelope encryption, seal and open",
+    "body": [
+      "envelope, err := kmipkit.NewEnvelope(${1:key})",
+      "sealed, err := envelope.Seal(client, ${2:iban}, ${3:context})",
+      "opened, err := envelope.Open(client, sealed, ${3:context})",
+      "$0"
+    ]
+  },
+  "KMIPKit: a client whose requests follow a crypto-agility policy": {
+    "prefix": "kmip-guard",
+    "description": "KMIPKit: a client whose requests follow a crypto-agility policy",
+    "body": [
+      "policy, err := agility.PolicyFromFile(${1:path})",
+      "defer policy.Close()",
+      "guard, err := agility.NewGuard(policy, agility.ModeEnforce)",
+      "defer guard.Close()",
+      "client, err := kmipkit.Connect(${2:common.Options}(guard.Hook()))",
+      "defer client.Close()",
+      "key, err := guard.CreateKey(ctx, client, \"${3:payments-dek}\", ${4:common.UniqueName(\"dek\")})",
+      "$0"
+    ]
+  }
+}

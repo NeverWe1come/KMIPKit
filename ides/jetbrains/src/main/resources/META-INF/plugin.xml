@@ -1,0 +1,44 @@
+<idea-plugin>
+  <id>io.github.kmipkit</id>
+  <name>KMIPKit</name>
+  <vendor url="https://github.com/garaguv/KMIPKit">KMIPKit</vendor>
+  <description><![CDATA[
+    <p>Help for <a href="https://github.com/garaguv/KMIPKit">KMIPKit</a>, a KMIP client, in the editor:</p>
+    <ul>
+      <li>The JSON Schemas of policies of crypto-agility (<code>*.kmip-policy.yaml</code>), server
+        profiles (<code>*.kmip-profile.yaml</code>) and the configuration file of the tool
+        <code>kmipkit</code>: completion of every key and every name of KMIP, and a mark on a key
+        the format does not have.</li>
+      <li>Live templates for Rust, C, C++, Java, Python, Go and YAML (<code>kmip-connect</code>,
+        <code>kmip-encrypt</code>, <code>kmip-guard</code>...), from the project's compiled examples.</li>
+      <li>Tools | KMIPKit: Validate This Policy, and the problems of a policy in the editor, by the
+        tool <code>kmipkit policy validate</code>; its path in Settings | Tools | KMIPKit. Only in a
+        trusted project.</li>
+    </ul>
+    <p>The guide: <a href="https://garaguv.github.io/KMIPKit/docs/editors.html">Editors</a>.</p>
+  ]]></description>
+  <depends>com.intellij.modules.platform</depends>
+  <depends optional="true" config-file="kmipkit-yaml.xml">org.jetbrains.plugins.yaml</depends>
+  <depends optional="true" config-file="kmipkit-json.xml">com.intellij.modules.json</depends>
+
+  <extensions defaultExtensionNs="com.intellij">
+    <applicationConfigurable parentId="tools" id="io.github.kmipkit" displayName="KMIPKit"
+                             instance="io.github.kmipkit.jetbrains.KmipkitConfigurable"/>
+    <notificationGroup id="KMIPKit" displayType="BALLOON"/>
+    <defaultLiveTemplates file="/liveTemplates/KMIPKit-rust.xml"/>
+    <defaultLiveTemplates file="/liveTemplates/KMIPKit-c.xml"/>
+    <defaultLiveTemplates file="/liveTemplates/KMIPKit-cpp.xml"/>
+    <defaultLiveTemplates file="/liveTemplates/KMIPKit-java.xml"/>
+    <defaultLiveTemplates file="/liveTemplates/KMIPKit-python.xml"/>
+    <defaultLiveTemplates file="/liveTemplates/KMIPKit-go.xml"/>
+    <defaultLiveTemplates file="/liveTemplates/KMIPKit-yaml.xml"/>
+  </extensions>
+
+  <actions>
+    <action id="io.github.kmipkit.ValidatePolicy" class="io.github.kmipkit.jetbrains.ValidatePolicyAction"
+            text="KMIPKit: Validate This Policy" description="Runs kmipkit policy validate on this file, without a server">
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+      <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+    </action>
+  </actions>
+</idea-plugin>

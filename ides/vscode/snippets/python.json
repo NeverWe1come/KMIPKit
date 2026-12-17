@@ -1,0 +1,72 @@
+{
+  "KMIPKit: connect to a KMIP server over TLS": {
+    "prefix": "kmip-connect",
+    "description": "KMIPKit: connect to a KMIP server over TLS",
+    "body": [
+      "options = Options(host=${1:os.environ.get(\"KMIP_HOST\", \"localhost\")})",
+      "options.ca_file = ${2:os.environ.get(\"KMIP_CA\")}",
+      "options.certificate_file = ${3:os.environ[\"KMIP_CERT\"]}",
+      "options.key_file = ${4:os.environ[\"KMIP_KEY\"]}",
+      "with Client(options) as client:",
+      "    $0"
+    ]
+  },
+  "KMIPKit: create a 256-bit AES key": {
+    "prefix": "kmip-create-key",
+    "description": "KMIPKit: create a 256-bit AES key",
+    "body": [
+      "created = client.create_aes_key(",
+      "    256, usage=CryptographicUsageMask.ENCRYPT | CryptographicUsageMask.DECRYPT",
+      ")",
+      "$0"
+    ]
+  },
+  "KMIPKit: encrypt and decrypt with AES-GCM on the server": {
+    "prefix": "kmip-encrypt",
+    "description": "KMIPKit: encrypt and decrypt with AES-GCM on the server",
+    "body": [
+      "parameters = CryptographicParameters(",
+      "    block_cipher_mode=BlockCipherMode.GCM,",
+      "    cryptographic_algorithm=CryptographicAlgorithm.AES,",
+      ").to_item()",
+      "encrypted = client.encrypt(",
+      "    ${1:key},",
+      "    ${2:plaintext},",
+      "    cryptographic_parameters=parameters,",
+      "    authenticated_encryption_additional_data=${3:context},",
+      ")",
+      "decrypted = client.decrypt(",
+      "    ${1:key},",
+      "    encrypted.data,",
+      "    cryptographic_parameters=parameters,",
+      "    iv_counter_nonce=encrypted.iv_counter_nonce,",
+      "    authenticated_encryption_tag=encrypted.authenticated_encryption_tag,",
+      "    authenticated_encryption_additional_data=${3:context},",
+      ")",
+      "$0"
+    ]
+  },
+  "KMIPKit: envelope encryption, seal and open": {
+    "prefix": "kmip-envelope",
+    "description": "KMIPKit: envelope encryption, seal and open",
+    "body": [
+      "with Envelope(${1:key}) as envelope:",
+      "    sealed = envelope.seal(client, ${2:iban}, ${3:context})",
+      "    opened = envelope.open(client, sealed, ${3:context})",
+      "    $0"
+    ]
+  },
+  "KMIPKit: a client whose requests follow a crypto-agility policy": {
+    "prefix": "kmip-guard",
+    "description": "KMIPKit: a client whose requests follow a crypto-agility policy",
+    "body": [
+      "with (",
+      "    Policy.from_file(${1:path}) as policy,",
+      "    Guard(policy, Mode.ENFORCE) as guard,",
+      "    Client(${2:options}(guard.hook)) as client,",
+      "):",
+      "    key = guard.create_key(client, \"${3:payments-dek}\", ${4:unique_name(\"dek\")})",
+      "    $0"
+    ]
+  }
+}
