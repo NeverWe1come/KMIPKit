@@ -648,7 +648,8 @@ class Options:
             when `https` is True.
         encoding: `Encoding.TTLV`, `JSON` or `XML`. 0: TTLV.
         versions: The KMIP versions to accept (`Version`). One: that one,
-            without asking the server. None: the newest both have.
+            without asking the server. None: the first of the
+            server's list that this client has.
         timeout_ms: How long to wait for an answer, in milliseconds. 0: the
             default (30 s); negative: for ever.
         connect_timeout_ms: How long to wait for the connection. 0: the

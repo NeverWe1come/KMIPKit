@@ -55,6 +55,7 @@ of the package (docs/releases.md).
 
 ### Fixed
 
+- The documentation of `Options.versions` said that the newest version both have is used: it is the first of the server's list that the client has.
 - With this version of the native library, a request that is not repeated (*Create*, *Encrypt*, *Sign*...) no longer
   fails because the server closed the connection while it was idle: that is
   seen before it is written, and it goes on a new connection
