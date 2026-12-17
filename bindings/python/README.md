@@ -93,6 +93,10 @@ that is not released, from a clone or from Git:
   for a server the library has no profile for, the command `kmipkit-probe`,
   or `kmipkit.probe.run`, measures what it needs and writes its profile. It
   is in every release from 0.3.0 on.
+- [Envelope encryption](https://github.com/garaguv/KMIPKit/blob/main/docs/python/envelope.md):
+  from 1.1.0 on, `kmipkit.Envelope` seals data in the program with a key of
+  its own that a KMS key protects, and rotates the KMS key without
+  encrypting the data again.
 - [The examples](https://github.com/garaguv/KMIPKit/blob/python-v1.0.0/bindings/python/examples/README.md): one complete program per task.
 - `help(kmipkit)` and the docstrings: every request and response class says
   what each field is.

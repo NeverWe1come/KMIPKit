@@ -66,6 +66,10 @@ For a server the library has no profile for, `Probe.run`, or the command in
 the jar (`java -jar`), measures what it needs and writes its profile
 ([the probe](../../docs/java/probe.md)). It is in every release from 0.3.0 on.
 
+From 1.1.0 on, `Envelope` seals data in the program with a key of its own
+that a KMS key protects, and rotates the KMS key without encrypting the
+data again ([envelope encryption](../../docs/java/envelope.md)).
+
 ## Building
 
 From a clone of the repository, with Rust, OpenSSL 3 and its headers, a

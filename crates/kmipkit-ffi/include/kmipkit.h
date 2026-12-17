@@ -215,10 +215,9 @@ extern "C" {
 #define KMIP_STATUS_REFUSED 14u
 
 /**
- * Sealed data of an envelope (`crate::envelope`) does not open: it
- * was changed, or the context or the key is not the one it was sealed
- * with, or it is not sealed data of a format this library reads. From
- * 1.1.0 on.
+ * Sealed data of envelope encryption does not open: it was changed, or
+ * the context or the key is not the one it was sealed with, or it is
+ * not sealed data of a format this library reads. From 1.1.0 on.
  */
 #define KMIP_STATUS_INTEGRITY 15u
 

@@ -1313,8 +1313,14 @@ fn generate_c_names_cpp(
         ("kmip_envelope_accept", "Envelope::accept"),
         ("kmip_envelope_accept_any_key", "Envelope::accept_any_key"),
         ("kmip_envelope_set_segment_size", "Envelope::segment_size"),
-        ("kmip_envelope_set_reuse_data_key", "Envelope::reuse_data_key"),
-        ("kmip_envelope_set_cache_data_keys", "Envelope::cache_data_keys"),
+        (
+            "kmip_envelope_set_reuse_data_key",
+            "Envelope::reuse_data_key",
+        ),
+        (
+            "kmip_envelope_set_cache_data_keys",
+            "Envelope::cache_data_keys",
+        ),
         ("kmip_envelope_seal", "Envelope::seal"),
         ("kmip_envelope_open", "Envelope::open"),
         ("kmip_envelope_rewrap", "Envelope::rewrap"),

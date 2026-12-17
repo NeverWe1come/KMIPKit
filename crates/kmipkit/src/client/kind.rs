@@ -358,13 +358,14 @@ mod tests {
                 (12, "HTTP"),
                 (13, "LISTENER_CLOSED"),
                 (14, "REFUSED"),
+                (15, "INTEGRITY"),
             ]
         );
         for kind in ErrorKind::ALL {
             assert_eq!(ErrorKind::from_code(kind.code()), Some(kind));
         }
         assert_eq!(ErrorKind::from_code(0), None);
-        assert_eq!(ErrorKind::from_code(15), None);
+        assert_eq!(ErrorKind::from_code(16), None);
     }
 
     /// The origin of every kind: what ADR 0032 decides. The C ABI and every

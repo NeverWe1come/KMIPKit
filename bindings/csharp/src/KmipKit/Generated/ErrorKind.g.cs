@@ -107,10 +107,9 @@ public enum ErrorKind : uint
     Refused = 14u,
 
     /// <summary>
-    /// Sealed data of an envelope (<c>crate::envelope</c>) does not open: it
-    /// was changed, or the context or the key is not the one it was sealed
-    /// with, or it is not sealed data of a format this library reads. From
-    /// 1.1.0 on.
+    /// Sealed data of envelope encryption does not open: it was changed, or
+    /// the context or the key is not the one it was sealed with, or it is
+    /// not sealed data of a format this library reads. From 1.1.0 on.
     /// </summary>
     Integrity = 15u,
 
