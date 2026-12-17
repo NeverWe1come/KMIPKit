@@ -222,7 +222,9 @@ says a function is missing.
 The native library is built by cargo and links to the system's OpenSSL,
 which it needs with its headers. The cure for each system is in the
 [Rust troubleshooting](../rust/troubleshooting.md#the-build-does-not-find-openssl),
-since it is the same build.
+since it is the same build. The archive of a C release needs no build; those
+for macOS and Windows have OpenSSL inside
+([from a release archive](install.md#from-a-release-archive)).
 
 ## The server's certificate is not trusted
 

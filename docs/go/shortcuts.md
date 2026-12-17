@@ -48,8 +48,8 @@ Go has no overloading, and the methods named after the operations
   answer. `Client`, `Pool` and `AsyncPool` have both.
 - **`Retire` is a method too**, and has no request: it is not a shortcut
   of one operation but several requests in a row (*Get Attributes*,
-  *Revoke* if the object is Active, *Destroy*), Rust's `client.retire(id,
-  reason)` ([retiring an object](../shortcuts.md#retiring-an-object)).
+  *Revoke* if the object is Active, or in KMIP 3.0 *Deactivate* unless the
+  reason is a compromise, *Destroy*), Rust's `client.retire(id, reason)` ([retiring an object](../shortcuts.md#retiring-an-object)).
   `Client`, `Pool` and `AsyncPool` have it:
   `client.Retire(ctx, kmipkit.TextID(key), reason.Item())`, with
   `kmipkit.WithState(state)`, a `RetireOption`, for a state the program
@@ -364,10 +364,10 @@ repository: every start with every option, compared with the request form
 both as a Go value and as the message each would send; each sent to the
 server, with a round trip for each it carries out (*Create*, *Register*,
 *Get*, *Get Attributes*, *Locate* by name, *Activate*, *Revoke*,
-*Destroy*, *Add*, *Set*, *Modify* and *Delete Attribute*, *Encrypt* and
-*Decrypt*), and the others (*Create Key Pair*, *Re-key*, *Re-key Key
-Pair*, *Certify*, *Sign*, *Signature Verify*, *MAC*, *MAC Verify*) read
-and refused as not supported; a batch, a `Pool` (with its
+*Destroy*, *Add*, *Set*, *Modify* and *Delete Attribute*, *Re-key*,
+*Encrypt* and *Decrypt*), *Re-key Key Pair* refused for a key that is of
+no pair, and the others (*Create Key Pair*, *Certify*, *Sign*, *Signature
+Verify*, *MAC*, *MAC Verify*) read and refused as not supported; a batch, a `Pool` (with its
 `ValidateRequest` and `PreviewRequest`) and an `AsyncPool`
 (`shortcuts_async_test.go`); that every start of
 [shortcuts.md](../shortcuts.md) marked "all" is in the package, with its
