@@ -5,11 +5,15 @@
 // through a shell, and never in a workspace that is not trusted.
 const vscode = require('vscode');
 const { execFile } = require('node:child_process');
-const path = require('node:path');
+const os = require('node:os');
 const lib = require('./lib.js');
 
 let diagnostics;
 let warnedMissing = false;
+
+// Where the tool runs: never the folder of the file, because Windows looks for a
+// program there before the PATH, and a repository could carry its own kmipkit.exe.
+const cwd = os.homedir();
 
 function settings() {
   const c = vscode.workspace.getConfiguration('kmipkit');
@@ -35,7 +39,7 @@ function validate(document, asked) {
   }
   const file = document.uri.fsPath;
   const args = lib.commandArgs('validate', { file }, settings());
-  execFile(settings().path, args, { cwd: path.dirname(file), timeout: 30000 }, (error, stdout, stderr) => {
+  execFile(settings().path, args, { cwd, timeout: 30000 }, (error, stdout, stderr) => {
     if (error && error.code === 'ENOENT') {
       if (asked || !warnedMissing) {
         warnedMissing = true;
@@ -66,7 +70,7 @@ function validate(document, asked) {
 }
 
 /** Runs the tool in a terminal of its own: it may ask for a password or a confirmation. */
-function inTerminal(title, args, cwd) {
+function inTerminal(title, args) {
   const terminal = vscode.window.createTerminal({ name: `KMIPKit: ${title}`, shellPath: settings().path, shellArgs: args, cwd });
   terminal.show();
 }
@@ -80,7 +84,7 @@ function policyCommand(what, title) {
       return;
     }
     const file = document.uri.fsPath;
-    inTerminal(title, lib.commandArgs(what, { file }, settings()), path.dirname(file));
+    inTerminal(title, lib.commandArgs(what, { file }, settings()));
   };
 }
 
@@ -99,7 +103,7 @@ async function seal() {
   if (!keyId) return;
   const out = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(`${file}.sealed`), title: 'The sealed file' });
   if (!out) return;
-  inTerminal('seal', lib.commandArgs('seal', { file, keyId, out: out.fsPath }, settings()), path.dirname(file));
+  inTerminal('seal', lib.commandArgs('seal', { file, keyId, out: out.fsPath }, settings()));
 }
 
 async function open() {
@@ -108,7 +112,7 @@ async function open() {
   if (!file) return;
   const out = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(lib.openedName(file)), title: 'The opened file' });
   if (!out) return;
-  inTerminal('open', lib.commandArgs('open', { file, out: out.fsPath }, settings()), path.dirname(file));
+  inTerminal('open', lib.commandArgs('open', { file, out: out.fsPath }, settings()));
 }
 
 function activate(context) {

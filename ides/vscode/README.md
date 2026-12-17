@@ -45,7 +45,7 @@ Open VSX (VSCodium, Cursor, Gitpod, Eclipse Theia).
 |---|---|---|
 | `kmipkit.path` | `kmipkit` | The tool: its name on the `PATH`, or its full path. |
 | `kmipkit.server` | empty | The server of the configuration file (`--server`). |
-| `kmipkit.config` | empty | The configuration file (`--config`). |
+| `kmipkit.config` | empty | The full path of the configuration file (`--config`). |
 | `kmipkit.validateOnSave` | `true` | Validate a policy when it is saved. |
 
 ## Safety

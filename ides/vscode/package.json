@@ -159,7 +159,7 @@
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
-          "description": "The configuration file of kmipkit (--config). Empty: ~/.config/kmipkit/config.yaml."
+          "description": "The full path of the configuration file of kmipkit (--config). Empty: ~/.config/kmipkit/config.yaml."
         },
         "kmipkit.validateOnSave": {
           "type": "boolean",

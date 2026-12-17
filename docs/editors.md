@@ -96,7 +96,7 @@ configuration file, its variables (`KMIP_HOST`...), a password from
 |---|---|---|
 | `kmipkit.path` | `kmipkit` | The tool: its name on the `PATH`, or its full path. |
 | `kmipkit.server` | empty | The server of the configuration file the commands use (`--server`). Empty: its `default:`. |
-| `kmipkit.config` | empty | The configuration file (`--config`). Empty: the tool's own. |
+| `kmipkit.config` | empty | The full path of the configuration file (`--config`). Empty: the tool's own. |
 | `kmipkit.validateOnSave` | `true` | Validate a policy when it is saved. |
 
 ## JetBrains IDEs

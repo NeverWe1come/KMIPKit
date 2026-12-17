@@ -5,7 +5,6 @@ import com.intellij.execution.process.CapturingProcessHandler;
 import com.intellij.execution.process.ProcessOutput;
 import com.intellij.ide.trustedProjects.TrustedProjects;
 import com.intellij.openapi.project.Project;
-import java.io.File;
 import java.util.List;
 
 /** Runs {@code kmipkit policy validate FILE --json}, only in a trusted project. */
@@ -24,7 +23,8 @@ final class Validation {
      */
     static List<Tool.Problem> run(String path) {
         GeneralCommandLine command = new GeneralCommandLine(Tool.validate(KmipkitSettings.get().toolPath(), path))
-            .withWorkDirectory(new File(path).getParentFile());
+            // Never the folder of the file: Windows may look there for the program before the PATH.
+            .withWorkDirectory(System.getProperty("user.home"));
         ProcessOutput output;
         try {
             output = new CapturingProcessHandler(command).runProcess(30_000);
