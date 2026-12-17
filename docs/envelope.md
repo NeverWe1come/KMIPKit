@@ -241,6 +241,10 @@ either ([the interop reports](interop.md)). AES Key Wrap is not offered:
 no server measured needs it. Each language's example is the check to run
 against a server.
 
+Sealing, opening and the refusal of another context were tried on Cosmian KMS
+5.30.0 (KMIP 2.1), Utimaco ESKM 8.54.9 (2.1 and 3.0) and PQCToday KMIP 0.17.0
+(3.0).
+
 ## Limits
 
 - The format is version 1, suite 1 (AES-256-GCM, HKDF-SHA-256). Another

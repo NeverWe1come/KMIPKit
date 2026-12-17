@@ -12,7 +12,7 @@ use kmipkit::spec::{
     CryptographicAlgorithm, CryptographicUsageMask, Enumeration, Mask, QueryFunction,
     RevocationReasonCode, State, Tag,
 };
-use kmipkit::{Client, profiles};
+use kmipkit::{Client, Version, profiles};
 use kmipkit_agility::{
     Capability, Guard, InventoryOptions, MadeUnder, Policy, RotateOptions, RulesToday,
 };
@@ -260,10 +260,18 @@ const SHOWN: [Tag; 7] = [
     Tag::ObjectGroup,
 ];
 
+/// What a key is listed with in `version`: KMIP 3.0 has no Object Group.
+fn shown(version: Version) -> impl Iterator<Item = Tag> {
+    SHOWN
+        .into_iter()
+        .filter(move |tag| *tag != Tag::ObjectGroup || version < Version::V3_0)
+}
+
 /// A key as `--json` gives it: never its material.
 fn describe(client: &mut Client, id: &Identifier) -> Result<Value, Failure> {
+    let version = client.version();
     let mut call = client.get_attributes(id);
-    for tag in SHOWN {
+    for tag in shown(version) {
         call = call.attribute(tag);
     }
     let read = call.send()?;
@@ -899,5 +907,16 @@ fn config_check(args: &Args, settings: &Settings) -> Result<Done, Failure> {
                 code: crate::FAILED,
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_is_listed_without_what_its_version_lacks() {
+        assert!(shown(Version::V2_1).any(|tag| tag == Tag::ObjectGroup));
+        assert!(shown(Version::V3_0).all(|tag| tag != Tag::ObjectGroup));
     }
 }
