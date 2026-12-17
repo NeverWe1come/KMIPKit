@@ -336,7 +336,18 @@ class AgilityTest {
     static void write(Path folder, String text) throws Exception {
         Path temporary = folder.resolve(".payments.yaml.new");
         Files.writeString(temporary, text);
-        Files.move(temporary, folder.resolve("payments.yaml"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        // Windows refuses to replace a file while the store reads it.
+        for (int tries = 0; ; tries++) {
+            try {
+                Files.move(temporary, folder.resolve("payments.yaml"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                return;
+            } catch (java.nio.file.FileSystemException e) {
+                if (tries == 100) {
+                    throw e;
+                }
+                Thread.sleep(10);
+            }
+        }
     }
 
     @Test
