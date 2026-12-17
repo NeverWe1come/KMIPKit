@@ -17,6 +17,12 @@ A change to the package adds a line under **Unreleased** in the same commit.
   a release, as the core's jar carries its own, and takes the OpenSSL the
   core's took.
 
+### Fixed
+
+- A push of the central server that comes late, after a refresh already read
+  a newer version of the policy, no longer brings the older version back
+  until the next push: the store asks the server again.
+
 ## [1.0.0] - 2026-12-17
 
 The first release of crypto-agility for Java: policies kept outside the
