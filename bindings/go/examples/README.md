@@ -80,12 +80,14 @@ Without a server of your own, the test server of the repository answers
 `quickstart`, `batch`, `reencrypt`, `pool`, `async_pool`, `diagnostics`,
 `request_hook` and `profiles` (its HTTPS port as the second server of `profiles`). It carries out
 *Create*, *Register*, *Get*, *Get Attributes*, *Locate*, *Activate*,
-*Revoke*, *Destroy*, *Add*, *Set*, *Modify* and *Delete Attribute*,
-*Encrypt* and *Decrypt* (a XOR with the key, not a cipher), *Discover
-Versions* and *Query* (without saying which product it is)
-([how](../../../docs/testing.md#the-fake-server)); the other examples
-need what it does not have (*Re-key*, key pairs, *Sign*, AES-GCM, key
-wrapping, certificates).
+*Revoke*, *Deactivate*, *Destroy*, *Add*, *Set*, *Modify* and *Delete
+Attribute*, *Re-key*, *Re-key Key Pair*, *Encrypt* and *Decrypt* (a XOR
+with the key, not a cipher), *Discover Versions* and *Query* (without
+saying which product it is)
+([how](../../../docs/testing.md#the-fake-server)). `sign`, `certificate`,
+`encrypt` and `wrap_export` need what it does not have (key pairs, *Sign*,
+AES-GCM, key wrapping, certificates); `connect` and `key_lifecycle` have
+not been run against it.
 [The first request](../../../docs/go.md#the-first-request) says how to
 start it, and shows what the quickstart prints.
 

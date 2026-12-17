@@ -310,8 +310,8 @@ Reason* (`error.result_reason`) and quotes the server's own message
 (`error.result_message`). A server implements a
 part of KMIP. The test server of the repository has *Create*, *Register*,
 *Get*, *Activate*, *Revoke*, *Destroy*, the operations on attributes,
-*Locate*, *Encrypt* and *Decrypt* ([which](../testing.md#the-fake-server)),
-and no *Sign*:
+*Locate*, *Re-key*, *Encrypt*, *Decrypt* and a few more
+([which](../testing.md#the-fake-server)), and no *Sign*:
 
 <!-- python-output: guide#not-supported -->
 ```text

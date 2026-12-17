@@ -314,7 +314,9 @@ place and send it in another, or add it to a batch with `batch.add`
 `client.retire(unique_identifier, reason, state=None)` is Rust's
 `client.retire`: not the shortcut of one request but three, each in a
 message of its own (*Get Attributes* of the *State*, *Revoke* only if the
-object is Active, *Destroy*), and it returns the `DestroyResponse`.
+object is Active, *Destroy*), and it returns the `DestroyResponse`. In KMIP
+3.0, where *Revoke* always makes the object Compromised, it sends
+*Deactivate* in its place unless the reason is a compromise.
 `reason` is an `Item`, as `RevocationReason(code).to_item()` makes it;
 a `RevocationReason` itself raises `TypeError`. `state=State.DEACTIVATED`
 gives the state the program knows and saves the first. An `AsyncPool` has it too, as a coroutine with the same arguments:
@@ -337,4 +339,4 @@ and *Delete Attribute*, *Encrypt* and *Decrypt*, a batch, the asynchronous
 pool), and, for *Create Key Pair*, *Sign*, *Signature Verify*, *MAC* and
 *MAC Verify*, which that server does not have, with a server in memory
 behind `Client.over`. *Re-key*, *Re-key Key Pair* and *Certify* are checked
-by the preview only: no server of the tests carries them out.
+by the preview only.

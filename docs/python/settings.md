@@ -374,7 +374,12 @@ dataclass; every flag is `False` by default, the standard's form.
 ## Environment variables
 
 The package reads one: `KMIPKIT_LIBRARY`, the path of the native library
-([install](install.md#how-the-library-is-found)). The examples read their
+([install](install.md#how-the-library-is-found)). The native library reads
+two, once, when it is first used: `KMIPKIT_LOG`, the level of its logs, and
+`KMIPKIT_LOG_FILE`, the file they go to instead of the standard error
+([the library's logs](diagnostics.md#the-librarys-logs)). The command
+`kmipkit-probe` reads its options from `KMIPKIT_PROBE_...` too
+([the probe](probe.md#the-command)). The examples read their
 own (`KMIP_HOST`, `KMIP_PORT`, `KMIP_CA`, `KMIP_CERT`, `KMIP_KEY`, ...;
 [examples](../../bindings/python/examples/README.md)), and the tests read
 `KMIPKIT_TEST_SERVER` ([internals](internals.md#the-tests)). OpenSSL reads
