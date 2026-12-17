@@ -38,6 +38,8 @@ library handles the versions *of KMIP* is another page:
 | `python-agility` | The package `kmipkit-agility` | [`bindings/python-agility/pyproject.toml`](../bindings/python-agility/pyproject.toml) | `python-agility-vX.Y.Z` | [CHANGELOG](../bindings/python-agility/CHANGELOG.md) |
 | `go-agility` | The module `github.com/garaguv/KMIPKit/bindings/go-agility` | [`bindings/go-agility/version.go`](../bindings/go-agility/version.go) (`ModuleVersion`) | `bindings/go-agility/vX.Y.Z` | [CHANGELOG](../bindings/go-agility/CHANGELOG.md) |
 | `cli` | The [command line](cli.md): the crate `kmipkit-cli` and the program `kmipkit` (from 1.1.0 on; not released yet) | [`crates/kmipkit-cli/Cargo.toml`](../crates/kmipkit-cli/Cargo.toml) | `cli-vX.Y.Z` | [CHANGELOG](../crates/kmipkit-cli/CHANGELOG.md) |
+| `java-spring-boot` | The [Spring Boot starter](java/spring-boot.md), the jar `io.github.kmipkit:kmipkit-spring-boot-starter` (from 1.1.0 on; not released yet) | [`bindings/java-spring-boot/pom.xml`](../bindings/java-spring-boot/pom.xml) | `java-spring-boot-vX.Y.Z` | [CHANGELOG](../bindings/java-spring-boot/CHANGELOG.md) |
+| `csharp-aspnetcore` | The [package for ASP.NET Core](csharp/aspnetcore.md), `KmipKit.AspNetCore` (from 1.1.0 on; not released yet) | [`bindings/csharp-aspnetcore/src/KmipKit.AspNetCore/KmipKit.AspNetCore.csproj`](../bindings/csharp-aspnetcore/src/KmipKit.AspNetCore/KmipKit.AspNetCore.csproj) | `csharp-aspnetcore-vX.Y.Z` | [CHANGELOG](../bindings/csharp-aspnetcore/CHANGELOG.md) |
 
 The Go tag has the module's directory in front because Go requires it of a
 module that is not at the root of its repository:
@@ -65,6 +67,8 @@ ask for the version next to it.
 | `probe`, `rust-agility` | `kmipkit`, that version or a newer compatible one | `kmipkit = { ..., version = "X.Y.Z"` in its `Cargo.toml` |
 | `cli` | `kmipkit` and `kmipkit-agility`, those versions or newer compatible ones | `kmipkit = { ..., version = "X.Y.Z"` and `kmipkit-agility = { ..., version = "X.Y.Z"` in its `Cargo.toml` |
 | `java-agility` | `io.github.kmipkit:kmipkit` X.Y.Z | Its `pom.xml` (and `verifications/java/pom.xml`) |
+| `java-spring-boot` | `io.github.kmipkit:kmipkit` X.Y.Z, and `kmipkit-agility` X.Y.Z as an optional dependency | Its `pom.xml`. The starter needs the core that has the envelope, 1.1.0: until that release the pom asks for the version in this repository, which a local build installs (`mvn install` of `bindings/java` and `bindings/java-agility` first), and the release of `java` 1.1.0 moves it |
+| `csharp-aspnetcore` | `KmipKit`, that version or a newer one | Nothing to write: `dotnet pack` takes it from the project of `KmipKit`, which must be the release that has the envelope (1.1.0) |
 | `csharp-agility` | `KmipKit`, exactly that version, whose internals it uses | Nothing to write: `dotnet pack` takes it from the project of `KmipKit` |
 | `cpp-agility` | `kmipkit-cpp`, that version or a newer compatible one | `KMIPKIT_CPP_NEEDED` in its `CMakeLists.txt` |
 | `python-agility` | `kmipkit>=X.Y.Z` | `dependencies` in its `pyproject.toml` |
@@ -75,6 +79,8 @@ ask for the version next to it.
 the release workflow does not release a package of crypto-agility, or the
 probe, before that version of the package of the core has its tag, or in the same run, where the
 core's goes first; nor `cli` before `rust-agility` (which comes after `rust`).
+`java-spring-boot` and `csharp-aspnetcore` come after the packages of their
+language in the same run, and their jobs install those first.
 
 ## What a version number says
 
@@ -253,6 +259,8 @@ SHA-256, as are `wheel` and `auditwheel`
 | `java-agility`, `csharp-agility`, `cpp-agility` | As `java`, `csharp` and `cpp`: `kmipkit-agility-X.Y.Z.jar` and the rest, `KmipKit.Agility.X.Y.Z.nupkg`, `kmipkit-agility-cpp-X.Y.Z.tar.gz`. From 1.1.0 on the jar and the nupkg carry `kmipkit_agility_c` as those of the core carry `kmipkit_c`, with the SBOMs of `c-agility`; the C++ sources need both C libraries. |
 | `python-agility` | The sdist and the five wheels, `kmipkit_agility-X.Y.Z...`, each with `kmipkit_agility_c` in `kmipkit_agility/_lib/`; the SBOM of that library. The `kmipkit` it brings has the other. |
 | `go-agility` | The tag and the notes, as `go`. |
+| `java-spring-boot` | `kmipkit-spring-boot-starter-X.Y.Z.jar`, `-sources.jar`, `-javadoc.jar` and the pom, as `java`, without a C library: the jar of the core it brings has it. |
+| `csharp-aspnetcore` | `KmipKit.AspNetCore.X.Y.Z.nupkg`, without a C library: the package `KmipKit` it brings has it. |
 | `cli` | As `probe`: one archive per platform with the program `kmipkit`, `kmipkit-cli-X.Y.Z-<platform>.tar.gz` (`.zip` on Windows), its `README.md`, `CHANGELOG.md` and `LICENSE`; `kmipkit-cli-X.Y.Z.crate`; two SBOMs. Each program is tried before it is packed: `--help`, `policy validate` of a sample, `completions bash`. |
 
 The platforms of the C libraries, of the wheels and of the programs
@@ -563,6 +571,23 @@ come first, or in the same run:
 
 From then on `cli` is released as the others are.
 
+### The first release of the integrations with frameworks
+
+The Spring Boot starter and `KmipKit.AspNetCore` 1.1.0 need the core of
+their language that has the envelope, 1.1.0 of `java` and of `csharp`:
+
+1. The release commit of `java` 1.1.0 moves the version the starter's
+   `pom.xml` asks for (`cargo xtask check` holds it, and the one of
+   `kmipkit-agility` with `java-agility`); `KmipKit.AspNetCore` takes that of
+   `KmipKit` by itself. Each changelog gets `## [1.1.0] - YYYY-MM-DD`.
+2. They are released in the same run as their core, or after it:
+   `gh workflow run release.yml --ref main -f package=java-spring-boot -f publish=true`
+   (and `csharp-aspnetcore`). The jobs `maven-central` and `nuget` publish
+   them as the others, after their core: nothing new on Maven Central (the
+   namespace `io.github.kmipkit` has it); on nuget.org the trusted
+   publishing policy must cover the new package `KmipKit.AspNetCore` (its
+   owner is the one of `KmipKit`).
+
 ## Registries
 
 When a package is released, the release workflow publishes it to its
@@ -582,6 +607,8 @@ described below ([what is set up](#what-is-set-up)). The reasons are in [decisio
 | `python-agility` | PyPI | `kmipkit-agility` | `pypi` | `pypi` | As `python` |
 | `java-agility` | Maven Central | `io.github.kmipkit:kmipkit-agility` | `maven-central` | `maven-central` | As `java` |
 | `csharp-agility` | NuGet | `KmipKit.Agility` | `nuget` | `nuget` | As `csharp` |
+| `java-spring-boot` | Maven Central | `io.github.kmipkit:kmipkit-spring-boot-starter` | `maven-central` | `maven-central` | As `java` |
+| `csharp-aspnetcore` | NuGet | `KmipKit.AspNetCore` | `nuget` | `nuget` | As `csharp`; the trusted publishing policy must allow the new package name |
 | `go`, `go-agility` | none: proxy.golang.org reads the tag | `github.com/garaguv/KMIPKit/bindings/go`, `.../bindings/go-agility` | `go-proxy` | none | None ([Go](#go)) |
 | `cpp`, `cpp-agility` | none | | | | The GitHub release is the publication |
 | `c`, `c-agility` | none | | | | The GitHub release is the publication ([C](#c)) |

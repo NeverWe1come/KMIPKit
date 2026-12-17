@@ -50,3 +50,6 @@ verifications/csharp/**/obj/
 bindings/cpp/build/
 bindings/cpp-agility/build/
 verifications/cpp/build/
+bindings/csharp-aspnetcore/**/bin/
+bindings/csharp-aspnetcore/**/obj/
+bindings/csharp-aspnetcore/nupkg/

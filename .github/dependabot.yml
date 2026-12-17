@@ -44,9 +44,10 @@ updates:
         patterns: ['*']
     labels: [dependencies, 'area: ci']
 
-  # The Java binding (Maven plugins, JUnit) and its battery.
+  # The Java binding (Maven plugins, JUnit), the Spring Boot starter and its
+  # example, and the battery.
   - package-ecosystem: maven
-    directories: [/bindings/java, /bindings/java-agility, /verifications/java]
+    directories: [/bindings/java, /bindings/java-agility, /bindings/java-spring-boot, /bindings/java-spring-boot/examples, /verifications/java]
     schedule:
       interval: weekly
       day: monday
@@ -78,7 +79,7 @@ updates:
 
   # The C# binding tests (xUnit). The library and battery have zero NuGet dependencies.
   - package-ecosystem: nuget
-    directories: [/bindings/csharp/tests/KmipKit.Tests]
+    directories: [/bindings/csharp/tests/KmipKit.Tests, /bindings/csharp-aspnetcore/tests/KmipKit.AspNetCore.Tests]
     schedule:
       interval: weekly
       day: monday

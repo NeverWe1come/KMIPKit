@@ -1,0 +1,17 @@
+# The settings of the starter (docs/java/spring-boot.md has them all). Each
+# can be given in the environment too (KMIPKIT_HOST, KMIPKIT_ENVELOPE_KEY) or
+# on the command line (--kmipkit.host=...).
+spring:
+  main:
+    banner-mode: off
+kmipkit:
+  pool:
+    size: 2
+#  host: kms.example.com
+#  port: 5696
+#  ca: /etc/kmip/ca.pem
+#  cert: /etc/kmip/client.pem
+#  key: /etc/kmip/client.key
+#  profile: Cosmian KMS 5.30.0
+#  envelope:
+#    key: 0f3c...

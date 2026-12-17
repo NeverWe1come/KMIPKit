@@ -1,6 +1,8 @@
 name: Java
 
-# The Java binding (bindings/java) and the battery written with it
+# The Java binding (bindings/java), its package of crypto-agility
+# (bindings/java-agility), its Spring Boot starter (bindings/java-spring-boot)
+# and the battery written with it
 # (verifications/java). docs/java.md says how they are made and tested.
 
 on:
@@ -95,6 +97,9 @@ jobs:
       - name: Lint, test, package (crypto-agility)
         shell: bash
         run: mvn -B -ntp -f bindings/java-agility/pom.xml install
+      - name: Lint, test, package (Spring Boot)
+        shell: bash
+        run: mvn -B -ntp -f bindings/java-spring-boot/pom.xml install
       # Where a JVM that died was, and in whose code: it writes it in a file,
       # and Maven only says that it died.
       - name: What a JVM that crashed left
@@ -102,7 +107,7 @@ jobs:
         shell: bash
         run: |
           shopt -s nullglob
-          for file in bindings/java/hs_err_pid*.log bindings/java/target/surefire-reports/*.dump* bindings/java-agility/hs_err_pid*.log bindings/java-agility/target/surefire-reports/*.dump*; do
+          for file in bindings/java/hs_err_pid*.log bindings/java/target/surefire-reports/*.dump* bindings/java-agility/hs_err_pid*.log bindings/java-agility/target/surefire-reports/*.dump* bindings/java-spring-boot/hs_err_pid*.log bindings/java-spring-boot/target/surefire-reports/*.dump*; do
             echo "== $file"
             head -n 250 "$file"
           done

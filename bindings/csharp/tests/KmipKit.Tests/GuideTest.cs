@@ -61,8 +61,8 @@ public sealed class GuideTest
         IEnumerable<string> guide = Directory
             .EnumerateFiles(Path.Combine(root, "docs", "csharp"), "*.md", SearchOption.AllDirectories)
             .Select(file => Path.GetRelativePath(root, file).Replace('\\', '/'))
-            // The page of another package, KmipKit.Agility: its own tests read it.
-            .Where(page => page != "docs/csharp/agility.md")
+            // The pages of other packages, KmipKit.Agility and KmipKit.AspNetCore: their own tests read them.
+            .Where(page => page is not ("docs/csharp/agility.md" or "docs/csharp/aspnetcore.md"))
             .Order(StringComparer.Ordinal);
         return ["docs/csharp.md", .. guide, "bindings/csharp/README.md"];
     }

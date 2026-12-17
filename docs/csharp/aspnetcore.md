@@ -1,0 +1,178 @@
+# ASP.NET Core
+
+From 1.1.0 on, the package `KmipKit.AspNetCore`
+([`bindings/csharp-aspnetcore`](../../bindings/csharp-aspnetcore/README.md))
+sets KmipKit up in an ASP.NET Core application, or any program of the .NET
+generic host:
+
+- `services.AddKmipKit(configuration.GetSection("KmipKit"))`: the
+  [`ClientOptions`](settings.md) of the section, with the same names as the
+  [command line](../cli.md), checked when the host starts; a
+  [`Pool`](concurrency.md) of connections, which connects at its first use
+  and is disposed with the host; the [`Envelope`](envelope.md) of
+  `KmipKit:Envelope:Key`;
+- `AddHealthChecks().AddKmip()`: a health check of the server;
+- `AddDataProtection().ProtectKeysWithKmip()`: the key ring of Data
+  Protection sealed with a KMS key.
+
+Each service is added only when the program has not added its own before.
+The package is thin: it uses the public API of `KmipKit`, and the rest is in
+the shared framework `Microsoft.AspNetCore.App` (no other package). It
+targets **.NET 8** (ASP.NET Core 8.0 and later).
+
+## Install
+
+```sh
+dotnet add package KmipKit.AspNetCore --version 1.1.0
+```
+
+It brings `KmipKit`, which carries the C library ([install](install.md)).
+From a clone of the repository, before 1.1.0 is released, reference the
+project `bindings/csharp-aspnetcore/src/KmipKit.AspNetCore/KmipKit.AspNetCore.csproj`
+and build the C library (`cargo build -p kmipkit-ffi`, then
+`KMIPKIT_LIBRARY=target/debug/libkmipkit_c.so`).
+
+## The smallest application
+
+```json
+{
+  "KmipKit": {
+    "Host": "kms.example.com",
+    "Ca": "/etc/kmip/ca.pem",
+    "Cert": "/etc/kmip/client.pem",
+    "Key": "/etc/kmip/client.key"
+  }
+}
+```
+
+```csharp
+WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+builder.Services.AddKmipKit(builder.Configuration.GetSection("KmipKit"));
+builder.Services.AddHealthChecks().AddKmip();
+WebApplication app = builder.Build();
+app.MapHealthChecks("/health");
+app.MapGet("/versions", (Pool pool) =>
+{
+    using Client client = pool.Get();
+    return string.Join(", ", (client.DiscoverVersions(new DiscoverVersionsRequest()).ProtocolVersions ?? [])
+        .Select(version => version.ProtocolVersionValue()));
+});
+app.Run();
+```
+
+A connection taken from the pool goes back with `Dispose()`. The example
+application, [`examples/Program.cs`](../../bindings/csharp-aspnetcore/examples/Program.cs),
+runs the health check and, with an envelope key, protects and unprotects a
+word with Data Protection, its key ring in a folder. From the root of the
+repository, against a server of yours:
+
+```sh
+cargo build -p kmipkit-ffi
+KMIPKIT_LIBRARY=$PWD/target/debug/libkmipkit_c.so dotnet run --project bindings/csharp-aspnetcore/examples -- \
+  --KmipKit:Host=localhost --KmipKit:Ca=ca.pem --KmipKit:Cert=client.pem --KmipKit:Key=client.key \
+  --KmipKit:Envelope:Key=<id of an AES key>
+```
+
+The settings come from the environment too: `KmipKit__Host`.
+
+## Every setting
+
+| Setting | Default | What it is |
+|---|---|---|
+| `KmipKit:Host` | none: required | The server. |
+| `KmipKit:Port` | 5696, or 9998 over HTTPS | Its port. |
+| `KmipKit:Ca` | the system's | The CA certificates (PEM) the server is verified with. |
+| `KmipKit:Cert`, `KmipKit:Key` | none | The client certificate and its key (PEM), together. |
+| `KmipKit:ServerName` | the host | The name the server's certificate is checked against. |
+| `KmipKit:KmipVersion` | negotiated | `2.0`, `2.1` or `3.0`. |
+| `KmipKit:Profile` | standard KMIP | The server's [profile](../profiles.md), product and version: `Cosmian KMS 5.30.0`. |
+| `KmipKit:ProfileFile` | none | A [profile file](../profiles/format.md) to load first; `Profile` then names it. |
+| `KmipKit:Transport` | `ttlv-tls` | `ttlv-tls`, `ttlv-https`, `json-https` or `xml-https`. |
+| `KmipKit:Timeout` | the library's | The time a request may take, connecting included: `00:00:10`. |
+| `KmipKit:ConnectTimeout` | the library's | The time connecting may take. |
+| `KmipKit:Username`, `KmipKit:Password` | none | A user name and password sent with every request, together. |
+| `KmipKit:PoolSize` | 4 | The most connections at once. |
+| `KmipKit:ConnectAtStart` | `false` | Connect when the host starts, and fail the start if that fails. |
+| `KmipKit:Envelope:Key` | none | The KMS key of the `Envelope` and of Data Protection. |
+| `KmipKit:Envelope:Accept` | none | Other KMS keys whose sealed data is opened too: the former keys (`Accept:0`, `Accept:1`). |
+
+The overload with a delegate gives them in code, and `Client` changes any
+other setting of [`ClientOptions`](settings.md):
+
+```csharp
+builder.Services.AddKmipKit(builder.Configuration.GetSection("KmipKit"), settings =>
+{
+    settings.PoolSize = 8;
+    settings.Client = options => options.Trace = e => logger.LogDebug("{Event}", e);
+});
+// Or only in code: services.AddKmipKit(settings => settings.Host = "kms.example.com");
+```
+
+A program that adds its own `ClientOptions`, `Pool` or `Envelope` before
+`AddKmipKit` gets it instead. `KmipKitOptions.ToString()` never shows the
+password.
+
+## Health
+
+`AddHealthChecks().AddKmip(name: "kmip", timeout: ..., failureStatus: ..., tags: ...)`
+takes a connection of the pool and asks the server a Discover Versions:
+healthy, with the versions in its data, when the answer comes within the
+timeout (5 seconds by default); the failure status otherwise, with the error
+as its description. It never shows the password or a key.
+
+## Envelope and Data Protection
+
+With `KmipKit:Envelope:Key`, inject `Envelope` and use it with a client of
+the pool ([envelope encryption](envelope.md)). Without it, asking for the
+`Envelope` throws `KmipKit:Envelope:Key: not set`.
+
+`AddDataProtection().ProtectKeysWithKmip()` seals each key of the key ring
+with that envelope, whatever store keeps the ring
+(`PersistKeysToFileSystem`, a database): the file holds an `encryptedKey`
+element with the sealed key, never the key. The seal is bound to a context
+of its own, so a value the envelope sealed for something else is not taken
+as a key of the ring. Data Protection makes the decryptor with the services,
+so it opens with the same pool and envelope. To change the KMS key, set the
+new one in `Envelope:Key` and the former in `Envelope:Accept`: the keys
+sealed before still open, and new keys are sealed with the new one.
+
+```csharp
+builder.Services.AddDataProtection()
+    .PersistKeysToFileSystem(new DirectoryInfo("/var/lib/app/keys"))
+    .ProtectKeysWithKmip();
+```
+
+## Agility
+
+`KmipKit.AspNetCore` does not depend on `KmipKit.Agility`, so that a program
+without policies does not carry its library. With it, give the guard's hook
+in the delegate:
+
+```csharp
+Guard guard = new(Policy.FromFile("payments.yaml"), Mode.Enforce);
+builder.Services.AddSingleton(guard);
+builder.Services.AddKmipKit(builder.Configuration.GetSection("KmipKit"),
+    settings => settings.Client = options => options.RequestHook = guard.Hook);
+```
+
+([Crypto-agility in C#](agility.md).)
+
+## Tests of your application
+
+Add your own `Pool` or `ClientOptions` before `AddKmipKit` to replace them,
+or leave `ConnectAtStart` off: nothing connects until a connection is taken,
+though the settings are still checked at the start. The package's own tests
+build hosts against the repository's test server, and restart one with the
+key ring on disk
+([`bindings/csharp-aspnetcore/tests`](../../bindings/csharp-aspnetcore/tests/KmipKit.AspNetCore.Tests/AspNetCoreTest.cs)).
+
+## What can go wrong
+
+| What you see | Why |
+|---|---|
+| The host does not start: `KmipKit:Host: not set` (or another setting) | That setting is missing or wrong: the message names it and says why. |
+| `KmipKit:ConnectAtStart: cannot connect to ...` | The server cannot be reached, or the TLS settings are wrong, and you asked to know at the start. |
+| `KmipKit:Envelope:Key: not set` | The envelope, or Data Protection with `ProtectKeysWithKmip`, without a key. |
+| Data Protection cannot read a key after a change of the KMS key | The former key is not in `KmipKit:Envelope:Accept`. |
+| Unhealthy: a timeout | The server is slow or does not answer; the pool may also be busy (`PoolSize`). |
+| `DllNotFoundException` | No C library: a package before 1.1.0, or `KMIPKIT_LIBRARY` pointing nowhere ([install](install.md)). |

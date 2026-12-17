@@ -59,7 +59,7 @@ enum Source {
 }
 
 /// The published packages, in the order they are released.
-pub const PACKAGES: [Package; 16] = [
+pub const PACKAGES: [Package; 18] = [
     Package {
         name: "rust",
         tag_prefix: "rust-v",
@@ -163,6 +163,25 @@ pub const PACKAGES: [Package; 16] = [
         changelog: "crates/kmipkit-cli/CHANGELOG.md",
         source: Source::Toml("crates/kmipkit-cli/Cargo.toml", "[package]"),
     },
+    // The integrations with frameworks: after the jars and the NuGet
+    // packages they need.
+    Package {
+        name: "java-spring-boot",
+        tag_prefix: "java-spring-boot-v",
+        changelog: "bindings/java-spring-boot/CHANGELOG.md",
+        source: Source::Pom(
+            "bindings/java-spring-boot/pom.xml",
+            "kmipkit-spring-boot-starter",
+        ),
+    },
+    Package {
+        name: "csharp-aspnetcore",
+        tag_prefix: "csharp-aspnetcore-v",
+        changelog: "bindings/csharp-aspnetcore/CHANGELOG.md",
+        source: Source::Csproj(
+            "bindings/csharp-aspnetcore/src/KmipKit.AspNetCore/KmipKit.AspNetCore.csproj",
+        ),
+    },
 ];
 
 /// What the manifest of a crate says before the version of `kmipkit` it
@@ -232,11 +251,18 @@ const ALSO: [(&str, &str, &str); 15] = [
     ),
 ];
 
-/// The poms that need the Java binding of this repository: with another
-/// version, Maven would take a released jar instead of the one just built.
-const NEED_JAVA: [&str; 2] = [
-    "bindings/java-agility/pom.xml",
-    "verifications/java/pom.xml",
+/// The poms that need a jar of this repository, the package and the
+/// artifact: with another version, Maven would take a released jar instead
+/// of the one just built.
+const NEED_JAR: [(&str, &str, &str); 4] = [
+    ("java", "bindings/java-agility/pom.xml", "kmipkit"),
+    ("java", "verifications/java/pom.xml", "kmipkit"),
+    ("java", "bindings/java-spring-boot/pom.xml", "kmipkit"),
+    (
+        "java-agility",
+        "bindings/java-spring-boot/pom.xml",
+        "kmipkit-agility",
+    ),
 ];
 
 fn read(root: &Path, file: &str) -> Result<String, String> {
@@ -606,6 +632,24 @@ fn install(package: &str, version: &str, repo: &str) -> Install {
             )),
             guide: "docs/java/agility.md",
         },
+        "java-spring-boot" => Install {
+            language: "Java, Spring Boot",
+            registry: Some((
+                "Maven Central",
+                format!(
+                    "https://central.sonatype.com/artifact/io.github.kmipkit/kmipkit-spring-boot-starter/{version}"
+                ),
+            )),
+            guide: "docs/java/spring-boot.md",
+        },
+        "csharp-aspnetcore" => Install {
+            language: "C#, ASP.NET Core",
+            registry: Some((
+                "NuGet",
+                format!("https://www.nuget.org/packages/KmipKit.AspNetCore/{version}"),
+            )),
+            guide: "docs/csharp/aspnetcore.md",
+        },
         "csharp-agility" => Install {
             language: "C#, crypto-agility",
             registry: Some((
@@ -810,6 +854,16 @@ fn head(
              </dependency>\n```\n\nIt brings the jar `kmipkit`. Neither holds a native \
              library: they also need {both_libraries}.\n"
         )),
+        "java-spring-boot" => out.push_str(&format!(
+            "```xml\n<dependency>\n  <groupId>io.github.kmipkit</groupId>\n  \
+             <artifactId>kmipkit-spring-boot-starter</artifactId>\n  <version>{version}</version>\n\
+             </dependency>\n```\n\nFor Spring Boot 4.0 and later. It brings the jar `kmipkit`, \
+             and uses `kmipkit-agility` when the program has it.\n"
+        )),
+        "csharp-aspnetcore" => out.push_str(&format!(
+            "```bash\ndotnet add package KmipKit.AspNetCore --version {version}\n```\n\n\
+             For ASP.NET Core 8.0 and later. It brings `KmipKit`.\n"
+        )),
         "csharp-agility" => out.push_str(&format!(
             "```bash\ndotnet add package KmipKit.Agility --version {version}\n```\n\n\
              It brings `KmipKit`, at exactly the version it was built with. Neither holds a \
@@ -943,14 +997,17 @@ pub fn problems(root: &Path) -> Vec<String> {
             .filter(|(name, ..)| *name == package.name)
             .map(|(_, file, prefix)| (file, read(root, file).map(|text| from_line(&text, prefix))))
             .collect();
-        if package.name == "java" {
-            stated.extend(NEED_JAVA.iter().map(|file| {
-                (
-                    file,
-                    read(root, file).map(|text| pom_version(&text, "kmipkit")),
-                )
-            }));
-        }
+        stated.extend(
+            NEED_JAR
+                .iter()
+                .filter(|(name, ..)| *name == package.name)
+                .map(|(_, file, artifact)| {
+                    (
+                        file,
+                        read(root, file).map(|text| pom_version(&text, artifact)),
+                    )
+                }),
+        );
         for (file, also) in stated {
             match also {
                 Ok(Some(also)) if also == version => {}

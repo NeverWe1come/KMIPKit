@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Linq;
 using KmipKit;
 using KmipKit.Spec;
 
@@ -19,7 +20,7 @@ internal static class Connect
         }
 
         DiscoverVersionsResponse versions = client.DiscoverVersions(new DiscoverVersionsRequest());
-        Console.WriteLine("versions: " + string.Join(", ", versions.ProtocolVersions ?? []));
+        Console.WriteLine("versions: " + string.Join(", ", (versions.ProtocolVersions ?? []).Select(version => version.ProtocolVersionValue())));
 
         QueryResponse info = client.Query(new QueryRequest().WithQueryFunctions([
             QueryFunction.QueryOperations,
