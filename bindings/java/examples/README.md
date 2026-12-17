@@ -96,11 +96,11 @@ not an example. `Quickstart.java` and `ListenerExample.java` do not use it.
 
 The server the tests of this repository use carries out *Create*,
 *Register*, *Get*, *Get Attributes*, *Locate*, *Activate*, *Revoke*,
-*Destroy*, *Add*, *Set*, *Modify* and *Delete Attribute*, *Encrypt* and
-*Decrypt* (a XOR, not a cipher), *Discover Versions* and *Query* (without
-saying which product it is)
-([the fake server](../../../docs/testing.md#the-fake-server)); not *Create
-Key Pair*, *Re-key*, *Sign* or *Certify*. That is enough for
+*Deactivate*, *Destroy*, *Add*, *Set*, *Modify* and *Delete Attribute*,
+*Re-key* and *Re-key Key Pair*, *Encrypt* and *Decrypt* (a XOR, not a
+cipher), *Discover Versions* and *Query* (without saying which product it
+is) ([the fake server](../../../docs/testing.md#the-fake-server)); not
+*Create Key Pair*, *Sign* or *Certify*. That is enough for
 `Quickstart`, `BatchExample`, `ReencryptExample`, `RequestHookExample` and `Profiles` (its
 HTTPS port as the second server); the others are written for a real server. From the root of the repository:
 
@@ -121,9 +121,12 @@ java --enable-native-access=ALL-UNNAMED -Dkmipkit.library.path=../../target/debu
      -cp target/kmipkit-0.4.0.jar examples/Quickstart.java
 ```
 
-What `Quickstart`, `BatchExample` and `Profiles` print there is in the
-guide ([the first request](../../../docs/java.md#the-first-request),
+What `Quickstart`, `BatchExample`, `ReencryptExample`, `RequestHookExample`
+and `Profiles` print there is in the guide
+([the first request](../../../docs/java.md#the-first-request),
 [batches](../../../docs/java/batches.md#several-requests-in-one-message),
+[keeping an output on the server](../../../docs/java/batches.md#keeping-an-output-on-the-server-ephemeral),
+[checking requests](../../../docs/java/request-hook.md#a-whole-program),
 [a server's profile](../../../docs/java/connecting.md#a-servers-profile)).
 For `Profiles`, the second server is the HTTPS port of the same test server:
 

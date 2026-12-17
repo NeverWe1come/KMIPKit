@@ -80,7 +80,7 @@ In `src/main/java/io/github/kmipkit/verify`:
 | `Options.java` | The command line and its environment variables | `options.rs` |
 | `Claims.java` | The claims file of a server | `claims.rs` |
 | `Catalogue.java` | The tables of the report and their rows | `catalogue.rs` |
-| `Session.java`, `Outcome.java`, `Fail.java`, `Record.java`, `Transport.java`, `Config.java`, `Way.java`, `Area.java` | Connections, the standard and the flexible way, outcomes, clean-up | `harness.rs` |
+| `Session.java`, `Outcome.java`, `Fail.java`, `Record.java`, `Transport.java`, `Config.java`, `Way.java`, `Area.java`, `Reach.java` | Connections, the standard and the flexible way, outcomes, clean-up | `harness.rs` |
 | `Kit.java` | Steps many checks share: create, register, read, compare | `kit.rs` |
 | `Local.java`, `Ec.java`, `Der.java` | Cryptography on this side | `local.rs` |
 | `Report.java` | The report | `report.rs` |

@@ -47,3 +47,7 @@ Run without arguments to list all available examples.
 | `KMIP_PROFILE_PORT`, `KMIP_PROFILE_HTTPS` | Second server port and HTTPS toggle for `Profiles` | `KMIP_PORT`, TLS |
 | `KMIP_PROFILE_FILE` | External profile YAML file to load for `Profiles` | none |
 | `KMIP_LISTEN` | Bind address for `ListenerExample` | `127.0.0.1:5696` |
+| `KMIP_HTTPS_PORT` | HTTPS port of the server, for `ProbeExample` | `9998` |
+| `KMIP_PROBE_READ_ONLY` | Set to any non-empty value for `ProbeExample` to send only requests that change nothing | off |
+| `KMIP_PROBE_VENDOR` | Vendor table for `ProbeExample` to try (`cosmian`) | none |
+| `KMIP_LOG_TO_CSHARP` | Set to any non-empty value for `Diagnostics` to receive the library's logs in a `LogSink` | off |

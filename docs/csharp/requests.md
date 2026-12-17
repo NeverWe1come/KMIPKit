@@ -57,7 +57,7 @@ read-only properties, value equality (`IEquatable<T>`), and non-mutating
 | *Data* | `OperationData?` (implicit conversion from `byte[]`) | `byte[]?` |
 | *Attributes* | `Attributes?` | `Attributes?` |
 | A structure (*Cryptographic Parameters*...), managed object | `Item?` | `Item?` |
-| Repeated fields | `IReadOnlyList<T>?` | `IReadOnlyList<T>` (empty if absent) |
+| Repeated fields | `IReadOnlyList<T>?` | `IReadOnlyList<T>?` (a server that sends none gives an empty list; `null` only for an optional list it left out) |
 
 ```csharp
 Item parameters = new CryptographicParameters()
