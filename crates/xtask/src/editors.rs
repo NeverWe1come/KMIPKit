@@ -27,7 +27,10 @@ const HAND_WRITTEN: [&str; 2] = [
     "docs/schemas/kmip-clients.schema.json",
     "docs/schemas/kmipkit-cli.schema.json",
 ];
-const COPIES: [&str; 2] = ["ides/vscode/schemas", "ides/jetbrains/src/main/resources/schemas"];
+const COPIES: [&str; 2] = [
+    "ides/vscode/schemas",
+    "ides/jetbrains/src/main/resources/schemas",
+];
 const SNIPPETS: &str = "ides/snippets.txt";
 const VSCODE_SNIPPETS: &str = "ides/vscode/snippets";
 const LIVE_TEMPLATES: &str = "ides/jetbrains/src/main/resources/liveTemplates";
@@ -116,7 +119,11 @@ fn named_values(spec: &Spec) -> Vec<(String, Vec<String>)> {
         }
         let names: Vec<String> = if table == "Tag" {
             tag_names.clone()
-        } else if let Some(t) = spec.enumerations.get(table).or_else(|| spec.masks.get(table)) {
+        } else if let Some(t) = spec
+            .enumerations
+            .get(table)
+            .or_else(|| spec.masks.get(table))
+        {
             t.entries.values().map(|e| e.name.clone()).collect()
         } else {
             continue;
@@ -280,12 +287,19 @@ pub fn parse(text: &str) -> Result<Vec<Snippet>, String> {
     for (number, line) in text.lines().enumerate() {
         let at = |what: &str| format!("{SNIPPETS}:{}: {what}", number + 1);
         if let Some(head) = line.strip_prefix("=== ") {
-            let (names, description) = head.split_once(" | ").ok_or_else(|| at("`=== <language> <prefix> | <description>`"))?;
-            let (language, prefix) = names.split_once(' ').ok_or_else(|| at("a language and a prefix"))?;
+            let (names, description) = head
+                .split_once(" | ")
+                .ok_or_else(|| at("`=== <language> <prefix> | <description>`"))?;
+            let (language, prefix) = names
+                .split_once(' ')
+                .ok_or_else(|| at("a language and a prefix"))?;
             if !LANGUAGES.iter().any(|(name, _)| *name == language) {
                 return Err(at(&format!("unknown language {language}")));
             }
-            if out.iter().any(|s| s.language == language && s.prefix == prefix) {
+            if out
+                .iter()
+                .any(|s| s.language == language && s.prefix == prefix)
+            {
                 return Err(at(&format!("{language} {prefix} twice")));
             }
             out.push(Snippet {
@@ -297,7 +311,9 @@ pub fn parse(text: &str) -> Result<Vec<Snippet>, String> {
             });
         } else if let Some(snippet) = out.last_mut() {
             if snippet.from.is_empty() {
-                let files = line.strip_prefix("from: ").ok_or_else(|| at("`from: <file>` after the head"))?;
+                let files = line
+                    .strip_prefix("from: ")
+                    .ok_or_else(|| at("`from: <file>` after the head"))?;
                 snippet.from = files.split(", ").map(String::from).collect();
             } else {
                 snippet.body.push(line.to_string());
@@ -307,7 +323,11 @@ pub fn parse(text: &str) -> Result<Vec<Snippet>, String> {
         }
     }
     for snippet in &mut out {
-        while snippet.body.last().is_some_and(|line| line.trim().is_empty()) {
+        while snippet
+            .body
+            .last()
+            .is_some_and(|line| line.trim().is_empty())
+        {
             snippet.body.pop();
         }
     }
@@ -364,7 +384,10 @@ impl Snippet {
         let mut known = BTreeSet::new();
         let mut texts = Vec::new();
         for file in &self.from {
-            texts.push(fs::read_to_string(root.join(file)).map_err(|e| format!("{SNIPPETS}: {file}: {e}"))?);
+            texts.push(
+                fs::read_to_string(root.join(file))
+                    .map_err(|e| format!("{SNIPPETS}: {file}: {e}"))?,
+            );
         }
         for text in &texts {
             known.extend(words(text));
@@ -404,7 +427,11 @@ fn vscode_line(line: &str) -> String {
 fn vscode(snippets: &[&Snippet]) -> String {
     let mut out = String::from("{\n");
     for (index, snippet) in snippets.iter().enumerate() {
-        let body: Vec<String> = snippet.body.iter().map(|line| json(&vscode_line(line))).collect();
+        let body: Vec<String> = snippet
+            .body
+            .iter()
+            .map(|line| json(&vscode_line(line)))
+            .collect();
         let _ = write!(
             out,
             "  {}: {{\n    \"prefix\": {},\n    \"description\": {},\n    \"body\": [\n      {}\n    ]\n  }}{}\n",
@@ -503,7 +530,10 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let snippets = parse(&fs::read_to_string(root.join(SNIPPETS)).unwrap()).unwrap();
         for (language, _) in LANGUAGES {
-            assert!(snippets.iter().any(|s| s.language == language), "{language}");
+            assert!(
+                snippets.iter().any(|s| s.language == language),
+                "{language}"
+            );
         }
         for snippet in &snippets {
             snippet.check(&root).unwrap();

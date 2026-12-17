@@ -53,65 +53,99 @@ fn valid(root: &Value, schema: &Value, value: &Value) -> bool {
     let Some(keywords) = schema.as_object() else {
         return schema.as_bool().unwrap_or(false);
     };
-    keywords.iter().all(|(keyword, arg)| match keyword.as_str() {
-        // Annotations, and what this validator does not check: the
-        // schemas are looser than the readers here, never stricter.
-        "$schema" | "$id" | "$comment" | "$defs" | "title" | "description" | "pattern"
-        | "uniqueItems" => true,
-        "$ref" => {
-            let pointer = arg.as_str().unwrap().strip_prefix('#').unwrap();
-            valid(root, root.pointer(&pointer).expect(&pointer), value)
-        }
-        "type" => {
-            let one = |name: &str| match name {
-                "object" => value.is_object(),
-                "array" => value.is_array(),
-                "string" => value.is_string(),
-                "boolean" => value.is_boolean(),
-                "number" => value.is_number(),
-                "integer" => value.is_i64() || value.is_u64(),
-                other => panic!("type {other}"),
-            };
-            match arg {
-                Value::String(name) => one(name),
-                Value::Array(names) => names.iter().any(|name| one(name.as_str().unwrap())),
-                _ => panic!("type {arg}"),
+    keywords
+        .iter()
+        .all(|(keyword, arg)| match keyword.as_str() {
+            // Annotations, and what this validator does not check: the
+            // schemas are looser than the readers here, never stricter.
+            "$schema" | "$id" | "$comment" | "$defs" | "title" | "description" | "pattern"
+            | "uniqueItems" => true,
+            "$ref" => {
+                let pointer = arg.as_str().unwrap().strip_prefix('#').unwrap();
+                valid(root, root.pointer(&pointer).expect(&pointer), value)
             }
-        }
-        "enum" => arg.as_array().unwrap().contains(value),
-        "const" => arg == value,
-        "minLength" => value.as_str().is_none_or(|t| t.chars().count() as u64 >= arg.as_u64().unwrap()),
-        "maxLength" => value.as_str().is_none_or(|t| t.len() as u64 <= arg.as_u64().unwrap()),
-        "minimum" => value.as_f64().is_none_or(|n| n >= arg.as_f64().unwrap()),
-        "minItems" => value.as_array().is_none_or(|a| a.len() as u64 >= arg.as_u64().unwrap()),
-        "maxItems" => value.as_array().is_none_or(|a| a.len() as u64 <= arg.as_u64().unwrap()),
-        "items" => value.as_array().is_none_or(|a| a.iter().all(|item| valid(root, arg, item))),
-        "minProperties" => value.as_object().is_none_or(|o| o.len() as u64 >= arg.as_u64().unwrap()),
-        "required" => value.as_object().is_none_or(|o| {
-            arg.as_array().unwrap().iter().all(|key| o.contains_key(key.as_str().unwrap()))
-        }),
-        "properties" => value.as_object().is_none_or(|o| {
-            o.iter().all(|(key, item)| arg.get(key).is_none_or(|s| valid(root, s, item)))
-        }),
-        "additionalProperties" => value.as_object().is_none_or(|o| {
-            let declared = keywords.get("properties");
-            o.iter()
-                .filter(|(key, _)| declared.and_then(|d| d.get(key.as_str())).is_none())
-                .all(|(_, item)| valid(root, arg, item))
-        }),
-        "propertyNames" => value
-            .as_object()
-            .is_none_or(|o| o.keys().all(|key| valid(root, arg, &Value::String(key.clone())))),
-        "anyOf" => arg.as_array().unwrap().iter().any(|s| valid(root, s, value)),
-        "oneOf" => arg.as_array().unwrap().iter().filter(|s| valid(root, s, value)).count() == 1,
-        "allOf" => arg.as_array().unwrap().iter().all(|s| valid(root, s, value)),
-        "if" => {
-            let then = keywords.get("then").unwrap_or(&Value::Bool(true));
-            !valid(root, arg, value) || valid(root, then, value)
-        }
-        "then" => true,
-        other => panic!("the validator does not know the keyword {other}"),
-    })
+            "type" => {
+                let one = |name: &str| match name {
+                    "object" => value.is_object(),
+                    "array" => value.is_array(),
+                    "string" => value.is_string(),
+                    "boolean" => value.is_boolean(),
+                    "number" => value.is_number(),
+                    "integer" => value.is_i64() || value.is_u64(),
+                    other => panic!("type {other}"),
+                };
+                match arg {
+                    Value::String(name) => one(name),
+                    Value::Array(names) => names.iter().any(|name| one(name.as_str().unwrap())),
+                    _ => panic!("type {arg}"),
+                }
+            }
+            "enum" => arg.as_array().unwrap().contains(value),
+            "const" => arg == value,
+            "minLength" => value
+                .as_str()
+                .is_none_or(|t| t.chars().count() as u64 >= arg.as_u64().unwrap()),
+            "maxLength" => value
+                .as_str()
+                .is_none_or(|t| t.len() as u64 <= arg.as_u64().unwrap()),
+            "minimum" => value.as_f64().is_none_or(|n| n >= arg.as_f64().unwrap()),
+            "minItems" => value
+                .as_array()
+                .is_none_or(|a| a.len() as u64 >= arg.as_u64().unwrap()),
+            "maxItems" => value
+                .as_array()
+                .is_none_or(|a| a.len() as u64 <= arg.as_u64().unwrap()),
+            "items" => value
+                .as_array()
+                .is_none_or(|a| a.iter().all(|item| valid(root, arg, item))),
+            "minProperties" => value
+                .as_object()
+                .is_none_or(|o| o.len() as u64 >= arg.as_u64().unwrap()),
+            "required" => value.as_object().is_none_or(|o| {
+                arg.as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|key| o.contains_key(key.as_str().unwrap()))
+            }),
+            "properties" => value.as_object().is_none_or(|o| {
+                o.iter()
+                    .all(|(key, item)| arg.get(key).is_none_or(|s| valid(root, s, item)))
+            }),
+            "additionalProperties" => value.as_object().is_none_or(|o| {
+                let declared = keywords.get("properties");
+                o.iter()
+                    .filter(|(key, _)| declared.and_then(|d| d.get(key.as_str())).is_none())
+                    .all(|(_, item)| valid(root, arg, item))
+            }),
+            "propertyNames" => value.as_object().is_none_or(|o| {
+                o.keys()
+                    .all(|key| valid(root, arg, &Value::String(key.clone())))
+            }),
+            "anyOf" => arg
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| valid(root, s, value)),
+            "oneOf" => {
+                arg.as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|s| valid(root, s, value))
+                    .count()
+                    == 1
+            }
+            "allOf" => arg
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|s| valid(root, s, value)),
+            "if" => {
+                let then = keywords.get("then").unwrap_or(&Value::Bool(true));
+                !valid(root, arg, value) || valid(root, then, value)
+            }
+            "then" => true,
+            other => panic!("the validator does not know the keyword {other}"),
+        })
 }
 
 fn yaml_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -133,7 +167,10 @@ fn every_sample_is_valid_for_its_schema() {
     let profile = schema("kmip-profile.schema.json");
     let mut files = Vec::new();
     yaml_files(&root.join("docs/agility/samples"), &mut files);
-    yaml_files(&root.join("crates/kmipkit-agility/tests/fixtures"), &mut files);
+    yaml_files(
+        &root.join("crates/kmipkit-agility/tests/fixtures"),
+        &mut files,
+    );
     let mut seen = (0, 0);
     for file in &files {
         let text = fs::read_to_string(file).unwrap();
@@ -151,7 +188,10 @@ fn every_sample_is_valid_for_its_schema() {
     assert!(seen.0 >= 15 && seen.1 >= 1, "{seen:?}");
     let mut profiles = Vec::new();
     yaml_files(&root.join("profiles"), &mut profiles);
-    yaml_files(&root.join("crates/kmipkit/tests/profile-files"), &mut profiles);
+    yaml_files(
+        &root.join("crates/kmipkit/tests/profile-files"),
+        &mut profiles,
+    );
     assert!(profiles.len() >= 3);
     for file in &profiles {
         let value = yaml_json(&fs::read_to_string(file).unwrap());
@@ -188,13 +228,23 @@ fn a_wrong_policy_is_refused_by_both() {
         rule("    operations: [Craete]\n    field: Name\n    require: true\n"),
         rule("    field: Cryptographic Length\n    allow: {at_least: 256, more: 1}\n"),
         recipe("    object_type: Private Key\n"),
-        recipe("    object_type: Symmetric Key\n    attributes:\n      Cryptographic Algorithm: AEZ\n"),
+        recipe(
+            "    object_type: Symmetric Key\n    attributes:\n      Cryptographic Algorithm: AEZ\n",
+        ),
         recipe("    object_type: Symmetric Key\n    rotate: 90 days\n"),
-        recipe("    object_type: Symmetric Key\n    attributes:\n      Cryptographic Usage Mask: [Encrypt, Decrypts]\n"),
+        recipe(
+            "    object_type: Symmetric Key\n    attributes:\n      Cryptographic Usage Mask: [Encrypt, Decrypts]\n",
+        ),
     ];
     for text in &wrong {
-        assert!(Policy::from_yaml(text).is_err(), "the reader takes:\n{text}");
-        assert!(!valid(&schema, &schema, &yaml_json(text)), "the schema takes:\n{text}");
+        assert!(
+            Policy::from_yaml(text).is_err(),
+            "the reader takes:\n{text}"
+        );
+        assert!(
+            !valid(&schema, &schema, &yaml_json(text)),
+            "the schema takes:\n{text}"
+        );
     }
 }
 
@@ -208,15 +258,23 @@ fn a_wrong_clients_file_is_refused_by_both() {
         "format: 1\nclients:\n  - cn: []\n    policies: [p]\n",
     ];
     for text in wrong {
-        assert!(Clients::from_yaml(text).is_err(), "the reader takes:\n{text}");
-        assert!(!valid(&schema, &schema, &yaml_json(text)), "the schema takes:\n{text}");
+        assert!(
+            Clients::from_yaml(text).is_err(),
+            "the reader takes:\n{text}"
+        );
+        assert!(
+            !valid(&schema, &schema, &yaml_json(text)),
+            "the schema takes:\n{text}"
+        );
     }
 }
 
 #[test]
 fn a_wrong_profile_is_refused_by_both() {
     let schema = schema("kmip-profile.schema.json");
-    let good = fs::read_to_string(root().join("crates/kmipkit/tests/profile-files/example-kms.yaml")).unwrap();
+    let good =
+        fs::read_to_string(root().join("crates/kmipkit/tests/profile-files/example-kms.yaml"))
+            .unwrap();
     let wrong = [
         good.replacen("source:", "sorce:", 1),
         good.replacen("format: 1", "format: 2", 1),
@@ -225,8 +283,14 @@ fn a_wrong_profile_is_refused_by_both() {
     ];
     for text in &wrong {
         assert_ne!(*text, good);
-        assert!(kmipkit::profiles::load_str(text).is_err(), "the loader takes:\n{text}");
-        assert!(!valid(&schema, &schema, &yaml_json(text)), "the schema takes:\n{text}");
+        assert!(
+            kmipkit::profiles::load_str(text).is_err(),
+            "the loader takes:\n{text}"
+        );
+        assert!(
+            !valid(&schema, &schema, &yaml_json(text)),
+            "the schema takes:\n{text}"
+        );
     }
 }
 
@@ -235,12 +299,19 @@ fn a_wrong_profile_is_refused_by_both() {
 fn the_names_of_the_schema_are_those_of_the_crate() {
     let schema = schema("kmip-policy.schema.json");
     let strings = |value: &Value| -> BTreeSet<String> {
-        value.as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect()
+        value
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect()
     };
     let fields = strings(&schema["$defs"]["field"]["enum"]);
     let tags: BTreeSet<String> = Tag::ENTRIES.iter().map(|e| e.name.to_string()).collect();
     assert_eq!(fields, tags);
-    let by_field = schema["$defs"]["by_field"]["properties"].as_object().unwrap();
+    let by_field = schema["$defs"]["by_field"]["properties"]
+        .as_object()
+        .unwrap();
     for entry in Tag::ENTRIES {
         let tag = Tag::from_name(entry.name).unwrap();
         let given = by_field.get(entry.name);
@@ -250,8 +321,16 @@ fn the_names_of_the_schema_are_those_of_the_crate() {
                 let given = given.unwrap_or_else(|| panic!("{} is not in the schema", entry.name));
                 let pointer = given["$ref"].as_str().unwrap().strip_prefix('#').unwrap();
                 let given = schema.pointer(pointer).unwrap();
-                let expected: BTreeSet<String> = names::value_names(tag).into_iter().map(String::from).collect();
-                assert_eq!(strings(&given["anyOf"][0]["enum"]), expected, "{}", entry.name);
+                let expected: BTreeSet<String> = names::value_names(tag)
+                    .into_iter()
+                    .map(String::from)
+                    .collect();
+                assert_eq!(
+                    strings(&given["anyOf"][0]["enum"]),
+                    expected,
+                    "{}",
+                    entry.name
+                );
             }
         }
     }

@@ -105,3 +105,29 @@ updates:
       go:
         patterns: ['*']
     labels: [dependencies, 'pkg: go']
+
+  # The VS Code extension: vsce, to pack it (it has no dependency at run time).
+  - package-ecosystem: npm
+    directory: /ides/vscode
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      vscode:
+        patterns: ['*']
+    labels: [dependencies, 'area: ci']
+
+  # The JetBrains plugin: Gradle, the IntelliJ Platform Gradle Plugin, JUnit.
+  - package-ecosystem: gradle
+    directory: /ides/jetbrains
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      jetbrains:
+        patterns: ['*']
+    labels: [dependencies, 'area: ci']

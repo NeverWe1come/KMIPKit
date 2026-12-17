@@ -88,6 +88,18 @@ const PACKAGES: &[Package] = &[
         ships: |path| path.starts_with("bindings/java-spring-boot/src/main/"),
     },
     Package {
+        changelog: "ides/vscode/CHANGELOG.md",
+        ships: |path| {
+            path.starts_with("ides/vscode/")
+                && !path.starts_with("ides/vscode/test/")
+                && path != "ides/vscode/package-lock.json"
+        },
+    },
+    Package {
+        changelog: "ides/jetbrains/CHANGELOG.md",
+        ships: |path| path.starts_with("ides/jetbrains/src/main/"),
+    },
+    Package {
         changelog: "bindings/csharp-aspnetcore/CHANGELOG.md",
         ships: |path| path.starts_with("bindings/csharp-aspnetcore/src/"),
     },

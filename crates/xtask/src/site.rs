@@ -79,11 +79,16 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result<(), String> {
     // The JSON Schemas, which editors read at a stable address
     // (docs/editors.md): mdBook copies what is not a page as it is.
     let schemas = out.join("src/docs/schemas");
-    fs::create_dir_all(&schemas).map_err(|e| format!("cannot create {}: {e}", schemas.display()))?;
+    fs::create_dir_all(&schemas)
+        .map_err(|e| format!("cannot create {}: {e}", schemas.display()))?;
     for entry in fs::read_dir(root.join(SCHEMAS)).map_err(|e| format!("{SCHEMAS}: {e}"))? {
         let path = entry.map_err(|e| e.to_string())?.path();
-        if let Some(name) = path.file_name().filter(|_| path.extension().is_some_and(|e| e == "json")) {
-            fs::copy(&path, schemas.join(name)).map_err(|e| format!("cannot copy {}: {e}", path.display()))?;
+        if let Some(name) = path
+            .file_name()
+            .filter(|_| path.extension().is_some_and(|e| e == "json"))
+        {
+            fs::copy(&path, schemas.join(name))
+                .map_err(|e| format!("cannot copy {}: {e}", path.display()))?;
         }
     }
     for file in ["book.toml", "mermaid-init.js"] {

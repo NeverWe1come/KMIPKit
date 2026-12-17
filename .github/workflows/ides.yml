@@ -1,0 +1,66 @@
+name: Editors
+
+# The plugins of the editors (ides/, docs/editors.md): the VS Code
+# extension, tested with `node --test` and packed with vsce; the JetBrains
+# plugin, built and tested with its Gradle wrapper. The schemas and the
+# snippets they carry are checked by `cargo xtask codegen --check` (ci.yml).
+
+on:
+  push:
+    branches: [main, 'release/**', 'hotfix/**']
+    paths: ['ides/**', 'docs/schemas/**', '.github/workflows/ides.yml']
+  pull_request:
+    paths: ['ides/**', 'docs/schemas/**', '.github/workflows/ides.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  vscode:
+    name: VS Code extension
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ides/vscode
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The Node of the runner; vsce from the lock file, without its scripts.
+      - name: Test and pack
+        run: |
+          set -euo pipefail
+          node --version
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --test test/
+          npx vsce package --out kmipkit.vsix
+          ls -l kmipkit.vsix
+
+  jetbrains:
+    name: JetBrains plugin
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ides/jetbrains
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      # The wrapper downloads the Gradle whose SHA-256 its properties name.
+      - name: Build, test, verify
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon buildPlugin test verifyPluginProjectConfiguration
+          ls -l build/distributions

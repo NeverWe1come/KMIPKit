@@ -170,6 +170,7 @@
     }
   },
   "devDependencies": {
-    "@vscode/vsce": "4.1.1"
+    "@vscode/vsce": "4.1.1",
+    "ovsx": "1.5.0"
   }
 }
