@@ -50,8 +50,9 @@ unchanged in `tests/vectors/oasis/` (provenance in its README).
 
 `oasis_messages.rs` then reads every message into the typed model
 (`RequestMessage`, `ResponseMessage`) and writes it back; the result must be the
-same tree, field for field and in the same order. Payloads are still compared
-as raw fields; each operation will add its own typed check.
+same tree, field for field and in the same order. Here a payload is compared
+as raw fields; `oasis_operations.rs`, below, reads each into the type of its
+operation.
 
 Values that depend on the server are placeholders. Text placeholders
 (`$UNIQUE_IDENTIFIER_0`) are valid as they are; `$NOW`, `$NOW±N` and Byte String
@@ -101,8 +102,8 @@ or response type of its operation and writes it back: 8,389 payloads of
 Usage Allocation*, *Obtain Lease*, *Re-Provision*, *Set Endpoint Role*,
 *Validate*, which no vector has, and *PKCS#11*, whose vectors are
 among the deviations above) and *Notify* and *Put* are tested only by the unit
-tests and by `client_calls.rs` and `s2c.rs`. It would print how many payloads belong to operations that are not
-implemented; there are none. It has one known deviation:
+tests and by `client_calls.rs` and `s2c.rs`. No payload of the vectors
+belongs to an operation the library does not have. It has one known deviation:
 
 | Error | Files | Why |
 |---|---|---|
@@ -121,7 +122,7 @@ the version (except *Notify* and *Put*, which only servers send).
 
 ## The fake server
 
-`tests/fake/mod.rs` is a KMIP server in about seven hundred lines: it decodes
+`tests/fake/mod.rs` is a small KMIP server: it decodes
 requests and encodes responses with `protocol`, and keeps objects in memory
 with their attributes and state. It is
 not an independent implementation, so it proves nothing about encoding (the
@@ -151,10 +152,11 @@ second), and answers each line it reads on its standard input with
 `stored <n>`, the number of objects it holds, so that a test can tell it
 cleaned up. It ends when its input is closed. It answers *Create* (of
 symmetric keys), *Register*, *Get*, *Get Attributes*, *Locate*,
-*Activate*, *Revoke*, *Destroy*, *Add*, *Set*, *Modify* and *Delete
-Attribute*, *Encrypt*, *Decrypt*, *Discover Versions* and *Query*, and
+*Activate*, *Revoke*, *Deactivate*, *Destroy*, *Add*, *Set*, *Modify* and
+*Delete Attribute*, *Re-key*, *Re-key Key Pair*, *Encrypt*, *Decrypt*,
+*Discover Versions* and *Query*, and
 refuses everything else with *Operation Not Supported*. Its answer to
-*Query* lists those operations and says nothing of who it is. It keeps its objects in
+*Query* lists those operations, but *Deactivate*, and says nothing of who it is. It keeps its objects in
 memory, checks no permission and, of the rules of the states, only that
 *Encrypt* and *Decrypt* need an Active key; its *Encrypt*
 and *Decrypt* are the same XOR of the data with the key: enough to see a
@@ -405,13 +407,15 @@ generate: after `cargo xtask ffi`, run all five.
 
 ## Continuous integration
 
-Twelve workflows in [`.github/workflows/`](../.github/workflows), all on
+Thirteen workflows in [`.github/workflows/`](../.github/workflows) check
+the repository. Ten of them run on
 every push to `main` and to the branches releases are made from
 (`release/*`, `hotfix/*`: [branching](branching.md#what-runs-where)), on
 every pull request and on a schedule (what
-breaks without a commit: a new Rust, a new OpenSSL, a new advisory). A
-ninth, `branches.yml`, runs on pull requests only; a tenth, `docs.yml`, on
-every change but on no schedule, and it also publishes the website. The
+breaks without a commit: a new Rust, a new OpenSSL, a new advisory). Of the
+other three, `docs.yml` runs on every change but on no schedule, and it also
+publishes the website; `branches.yml`, on pull requests only; and
+`interop.yml`, every night and by hand, never on a change. The
 systems are GitHub's hosted runners for Linux, macOS and Windows
 ([platforms.md](platforms.md#where-it-is-tested)).
 

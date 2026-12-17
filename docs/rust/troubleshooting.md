@@ -45,6 +45,7 @@ again with `RUST_LOG=kmipkit=debug`
 | `... does not exist in KMIP 2.1` | [The request is not of the connection's version](#the-request-is-not-of-the-connections-version) |
 | `Operation Not Supported`, `Item Not Found`, `Permission Denied` | [The server refuses](#the-server-refuses) |
 | A response that cannot be read (`InvalidResponse`, `UnreadableAttributes`, `the server's answer is not KMIP in JSON`) | [The server answers something the library does not read](#the-server-answers-something-the-library-does-not-read) |
+| `the server's answer is about the object ..., not the one the request named` | [The response is about another object](#the-response-is-about-another-object) |
 | `no server connected to the listener in time` from `listener.accept()` | Not a failure: [accept again](server-requests.md#stopping) |
 | `the listener was closed` from `listener.accept()` | The listener was closed: [stop accepting](server-requests.md#stopping) |
 | `no connection of the pool was free` | [The pool has no free connection](#the-pool-has-no-free-connection) |
@@ -65,8 +66,10 @@ system's OpenSSL and needs its headers ([platforms.md](../platforms.md)).
 
 The variables are the `openssl` crate's, and
 [its documentation](https://docs.rs/openssl/latest/openssl/#building) has
-them all. Building OpenSSL from source with the crate's `vendored` feature
-is not something this project turns on or tests.
+them all. Its `vendored` feature builds OpenSSL from source and puts it
+inside the program ([installation](install.md#requirements)). No test of
+this project runs with it: only the release workflow builds with it, for
+the prebuilt C libraries of macOS and Windows and the Python wheels.
 
 ## The server's certificate is not trusted
 

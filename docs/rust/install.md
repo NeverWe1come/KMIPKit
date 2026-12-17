@@ -12,6 +12,7 @@ feature of the asynchronous client.
 | Use what is on `main` and not released yet | [From Git](#from-git), [from a clone](#from-a-clone) |
 | Use the `.crate` file of a release | [From a release's files](#from-a-releases-files) |
 | Use the asynchronous client | [The `tokio` feature](#the-tokio-feature) |
+| Load server profiles from files at run time | [The `profile-files` feature](#the-profile-files-feature) |
 | Know which version a project has | [Which version a project has](#which-version-a-project-has) |
 
 ## Requirements
