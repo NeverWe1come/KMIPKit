@@ -205,6 +205,13 @@ public:
     using Error::Error;
 };
 
+/// Sealed data of an `Envelope` does not open: it was changed, or the context or the key is not
+/// the one it was sealed with, or it is not sealed data. One message for all. From 1.1.0 on.
+class IntegrityError : public Error {
+public:
+    using Error::Error;
+};
+
 class InvalidArgumentError : public Error {
 public:
     using Error::Error;

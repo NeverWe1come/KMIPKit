@@ -81,8 +81,8 @@ C++ ([`envelope.cpp`](../bindings/cpp/examples/envelope.cpp)):
 
 ```cpp
 kmipkit::Envelope envelope{key};
-auto sealed = envelope.seal(client, data, kmipkit::as_bytes("users.iban"));
-auto opened = envelope.open(client, sealed, kmipkit::as_bytes("users.iban"));
+auto sealed = envelope.seal(client, data, "users.iban");
+auto opened = envelope.open(client, sealed, "users.iban");
 ```
 
 Python ([`envelope.py`](../bindings/python/examples/envelope.py)):

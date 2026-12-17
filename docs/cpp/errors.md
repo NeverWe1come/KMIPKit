@@ -21,6 +21,7 @@ Every failure in `kmipkit::cpp` throws `kmipkit::Error` (which derives from
 | `NoCommonVersionError` | Client and server share no compatible KMIP version. |
 | `ListenerClosedError` | `Listener::accept()` returned because `close()` was called. |
 | `RefusedError` | The request hook (`ClientOptions::request_hook`) refused the request, or gave back one that changes what the program wrote: nothing was sent, and its reason is in the message ([checking requests](request-hook.md)). |
+| `IntegrityError` | Sealed data of [envelope encryption](envelope.md) does not open: it was changed, or the context or the KMS key is not the one it was sealed with, or it is not sealed data. One message for all, which does not say which (`ErrorKind::Integrity`, from 1.1.0 on). |
 | `InvalidArgumentError` | Invalid argument passed to the binding: nothing was sent. |
 | `InternalError` | Unexpected internal error. |
 | `LibraryError` | Binding-level error such as ABI version mismatch or using a closed handle. |
