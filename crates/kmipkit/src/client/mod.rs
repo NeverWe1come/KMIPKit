@@ -1077,8 +1077,9 @@ fn certify_hint(message: &str, sent: Option<&Sent>) -> Option<String> {
 /// how long it waits before each, and which requests it may send again
 /// ([`ClientBuilder::retry`]).
 ///
-/// The default is once, at once: enough for the usual case, a connection
-/// the server closed while it was idle. Everything else is said here:
+/// The default is once, at once. It is about a connection that fails during
+/// an exchange: one the server closed while it was idle is seen before the
+/// request is written, and any request goes on a new one, whatever this says.
 ///
 /// ```
 /// use std::time::Duration;
@@ -1829,7 +1830,12 @@ impl Client {
         naming: Option<&Naming>,
         limit: Option<Option<Duration>>,
     ) -> Result<transport::Received, (transport::Error, bool)> {
-        let mut transport = match self.transport.take() {
+        // A connection that was closed, or is out of step, is seen before
+        // anything is written: opening another repeats nothing.
+        let kept = self.transport.take().and_then(|mut kept| {
+            (self.connector.is_none() || kept.can_be_reused()).then_some(kept)
+        });
+        let mut transport = match kept {
             Some(transport) => transport,
             None => {
                 // A client over a transport somebody else opened closed it

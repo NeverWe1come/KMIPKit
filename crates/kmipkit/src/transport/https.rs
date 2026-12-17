@@ -29,7 +29,7 @@ use openssl::ssl::SslStream;
 use zeroize::Zeroizing;
 
 use super::lines::without_query;
-use super::tls::{TlsConfig, TlsDetails};
+use super::tls::{TlsConfig, TlsDetails, still_open};
 use super::{Encoding, Error, Received, Transport};
 use crate::codec::Naming;
 use crate::ttlv::Limits;
@@ -207,7 +207,12 @@ impl HttpsTransport {
         let limits = self.config.response_limits();
         let body = self.encoding.write(request, names)?;
         let head = self.head(body.len())?;
-        let mut stream = match self.stream.take() {
+        // Nothing follows a body: no encoding says otherwise.
+        let kept = self
+            .stream
+            .take()
+            .and_then(|mut kept| still_open(&mut kept, Encoding::Ttlv).then_some(kept));
+        let mut stream = match kept {
             Some(stream) => stream,
             None => {
                 let stream = self.config.open(&self.host, self.port)?;
@@ -272,8 +277,8 @@ impl Response {
     /// a client (RFC 9110 §15.2). `101 Switching Protocols` is a response,
     /// and not a KMIP message.
     pub(super) fn read(stream: &mut impl Read, limits: &Limits) -> Result<Response, Error> {
-        // Nothing follows a response until the next request is sent, so the
-        // reader's buffer never holds bytes that belong to anything else.
+        // Nothing follows a response until the next request is sent: a
+        // connection on which something does is not used again.
         let mut reader = BufReader::new(stream);
         let mut interim = 0;
         let (status, reason, version) = loop {
@@ -299,7 +304,8 @@ impl Response {
             status,
             reason,
             body: rest.body,
-            keep_alive: rest.keep_alive,
+            // What came after it is lost with the reader.
+            keep_alive: rest.keep_alive && reader.buffer().is_empty(),
             cut: rest.cut,
         })
     }
@@ -681,7 +687,8 @@ mod tests {
             read("HTTP/1.1 200 OK\r\ncontent-LENGTH: 4\r\nX: y\r\n\r\nbodyextra").unwrap();
         assert_eq!((response.status, response.reason.as_str()), (200, "OK"));
         assert_eq!(*response.body, b"body");
-        assert!(response.keep_alive);
+        // What follows it belongs to nothing: the connection is not kept.
+        assert!(!response.keep_alive);
 
         let closing = read("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
         assert!(!closing.unwrap().keep_alive);

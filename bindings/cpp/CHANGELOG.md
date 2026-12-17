@@ -21,6 +21,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- With this version of the native library, a request that is not repeated (*Create*, *Encrypt*, *Sign*...) no longer
+  fails because the server closed the connection while it was idle: that is
+  seen before it is written, and it goes on a new connection
+  ([connections](../../docs/connections.md#a-lost-connection-is-opened-again)).
 - A shortcut that is kept is sent where its client was open when it was made,
   or throws: it used freed memory if the client had been destroyed, and went to
   the other server if another had taken its place.

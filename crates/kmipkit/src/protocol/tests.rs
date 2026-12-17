@@ -590,6 +590,52 @@ fn debug_output_hides_secrets() {
     assert!(!debug.contains("187"), "ticket bytes: {debug}"); // 0xBB
 }
 
+/// A request hook and a handler of server-to-client requests are given whole
+/// messages, which they may log.
+#[test]
+fn debug_output_of_a_message_hides_what_its_payloads_hold() {
+    let key = || {
+        let material = Ttlv::new(Tag::KeyMaterial, Value::ByteString(vec![0xAB; 16]));
+        let value = Ttlv::structure(Tag::KeyValue, vec![material]);
+        let block = Ttlv::structure(Tag::KeyBlock, vec![value]);
+        vec![
+            Ttlv::new(Tag::UniqueIdentifier, Value::TextString("key-1".into())),
+            Ttlv::structure(Tag::SymmetricKey, vec![block]),
+            Ttlv::new(Tag::Password, Value::TextString("secret".into())),
+        ]
+    };
+    let extensions = vec![MessageExtension {
+        vendor_identification: "acme".into(),
+        criticality_indicator: false,
+        vendor_extension: key(),
+    }];
+    let request = RequestMessage::new(
+        Version::V2_1,
+        vec![RequestBatchItem {
+            message_extensions: extensions.clone(),
+            ..RequestBatchItem::new(Operation::Register, key())
+        }],
+    );
+    let response = ResponseMessage {
+        header: ResponseHeader::new(Version::V2_1, 0),
+        batch_items: vec![ResponseBatchItem {
+            message_extensions: extensions,
+            ..ResponseBatchItem::success(Operation::Get, key())
+        }],
+    };
+    let filled = crate::client::Verdict::Fill(request.clone());
+    for debug in [
+        format!("{request:?}"),
+        format!("{response:?}"),
+        format!("{filled:#?}"),
+    ] {
+        assert!(debug.contains("key-1"), "{debug}");
+        assert!(debug.contains("KeyMaterial: (16 bytes, hidden)"), "{debug}");
+        assert!(!debug.contains("ABAB"), "{debug}");
+        assert!(!debug.contains("secret"), "{debug}");
+    }
+}
+
 #[test]
 fn errors_read_well() {
     let error = Error::NotInVersion {

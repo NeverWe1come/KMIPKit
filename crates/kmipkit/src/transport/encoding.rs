@@ -233,6 +233,12 @@ impl Encoding {
         }
     }
 
+    /// Whether `bytes`, which came after a message, can: the line break that
+    /// may end a text, and nothing after TTLV.
+    pub(super) fn may_follow(self, bytes: &[u8]) -> bool {
+        bytes.is_empty() || self != Encoding::Ttlv && bytes.trim_ascii().is_empty()
+    }
+
     /// Whether `message` is a whole one, by what it says itself of where it
     /// ends, with nothing but white space after a document: for what was
     /// read until a connection that may have been cut.
@@ -267,6 +273,11 @@ pub(super) struct Ahead {
 const CHUNK: usize = 8192;
 
 impl Ahead {
+    /// What was read ahead.
+    pub(super) fn bytes(&self) -> &[u8] {
+        &self.buffer[self.at..]
+    }
+
     /// Reads from `stream`, the connection, after what was read of it ahead.
     pub(super) fn over<'a, S: Read>(&'a mut self, stream: &'a mut S) -> Buffered<'a, S> {
         Buffered {

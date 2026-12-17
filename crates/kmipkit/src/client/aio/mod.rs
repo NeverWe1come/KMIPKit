@@ -427,7 +427,16 @@ impl Client {
         // connection is dropped with it, half-written or half-read, and
         // closed: the client opens another for its next call. Left in the
         // client, its next call would read this call's answer.
-        let mut transport = match self.transport.take() {
+        //
+        // A connection that was closed, or is out of step, is seen before
+        // anything is written: opening another repeats nothing.
+        let kept = match self.transport.take() {
+            Some(mut kept) => {
+                (self.connector.is_none() || kept.can_be_reused().await).then_some(kept)
+            }
+            None => None,
+        };
+        let mut transport = match kept {
             Some(transport) => transport,
             None => {
                 // A client over a transport somebody else opened closed it

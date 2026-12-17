@@ -20,7 +20,7 @@ use kmipkit::protocol::Identifier;
 use kmipkit::protocol::credential::Credential;
 use kmipkit::transport::Encoding;
 use kmipkit::{Error, ErrorKind, Version};
-use servers::{Reply, Server, serve, serve_https, serve_text};
+use servers::{Reply, Server, serve, serve_https, serve_talkative, serve_text};
 
 fn builder(certificates: &Certificates, server: &Server) -> ClientBuilder {
     Client::builder("localhost")
@@ -156,8 +156,7 @@ async fn an_ephemeral_request_keeps_its_data_on_the_server() {
 #[tokio::test]
 async fn a_lost_connection_is_opened_again_and_reads_are_repeated() {
     let certificates = Certificates::new();
-    // Every connection serves one request and is closed.
-    let server = serve(&certificates, 1);
+    let server = serve(&certificates, 0);
     let mut client = builder(&certificates, &server)
         .connect_async()
         .await
@@ -167,6 +166,7 @@ async fn a_lost_connection_is_opened_again_and_reads_are_repeated() {
     assert_eq!(server.connections.load(Ordering::SeqCst), 1);
     // A Get only reads: it is sent again on a new connection.
     for _ in 0..3 {
+        server.lose(1);
         let key = client.get(&created.unique_identifier).send().await.unwrap();
         assert_eq!(key.object.key_bytes().map(<[u8]>::len), Some(32));
     }
@@ -176,26 +176,31 @@ async fn a_lost_connection_is_opened_again_and_reads_are_repeated() {
 #[tokio::test]
 async fn a_request_that_changes_the_server_is_not_repeated() {
     let certificates = Certificates::new();
-    let server = serve(&certificates, 1);
+    let server = serve(&certificates, 0);
     let mut client = builder(&certificates, &server)
         .connect_async()
         .await
         .unwrap();
     client.create_aes_key(256).send().await.unwrap();
 
-    // The server may have performed a Create whose answer was lost.
+    // The server performs the Create and its answer is lost.
+    server.lose(1);
     let lost = client.create_aes_key(256).send().await.unwrap_err();
     assert!(lost.is_connection_failure(), "{lost:?}");
+    assert!(!lost.nothing_was_sent(), "{lost:?}");
     assert!(lost.hint().is_some());
-    assert_eq!(server.state.lock().unwrap().stored(), 1);
+    assert_eq!(server.state.lock().unwrap().stored(), 2);
 
     // It is not left unusable: the next call opens a connection.
     client.create_aes_key(256).send().await.unwrap();
-    assert_eq!(server.state.lock().unwrap().stored(), 2);
+    assert_eq!(server.state.lock().unwrap().stored(), 3);
 }
 
+/// What the tests of the same names check of the synchronous client. The
+/// server closes while the only thread of the runtime is blocked, so that
+/// the runtime has not been told either.
 #[tokio::test]
-async fn retries_can_be_turned_off_and_a_client_over_a_transport_never_retries() {
+async fn a_connection_closed_while_idle_costs_no_request() {
     let certificates = Certificates::new();
     let server = serve(&certificates, 1);
     let mut client = builder(&certificates, &server)
@@ -203,8 +208,100 @@ async fn retries_can_be_turned_off_and_a_client_over_a_transport_never_retries()
         .connect_async()
         .await
         .unwrap();
+    for calls in 1..=3 {
+        client.create_aes_key(256).send().await.unwrap();
+        assert_eq!(server.state.lock().unwrap().stored(), calls);
+        assert_eq!(server.connections.load(Ordering::SeqCst), calls);
+        server.wait_closed(calls);
+    }
+
+    let server = serve(&certificates, 1);
+    let pool = builder(&certificates, &server)
+        .retry(Retry::never())
+        .pool_async(1);
+    for calls in 1..=3 {
+        let mut client = pool.get().await.unwrap();
+        client.create_aes_key(256).send().await.unwrap();
+        assert_eq!(server.connections.load(Ordering::SeqCst), calls);
+        server.wait_closed(calls);
+    }
+
+    let (port, seen) = serve_https(&certificates, Reply::Idle);
+    let mut client = Client::builder("localhost")
+        .port(port)
+        .tls(certificates.config())
+        .version(Version::V3_0)
+        .https()
+        .retry(Retry::never())
+        .connect_async()
+        .await
+        .unwrap();
+    for calls in 1..=3 {
+        client.create_aes_key(256).send().await.unwrap();
+        servers::wait_closed(&seen, calls);
+    }
+}
+
+#[tokio::test]
+async fn a_connection_with_bytes_nobody_asked_for_is_not_used_again() {
+    let certificates = Certificates::new();
+    let server = serve_talkative(&certificates);
+    let mut client = builder(&certificates, &server)
+        .retry(Retry::never())
+        .connect_async()
+        .await
+        .unwrap();
+    for calls in 1..=2 {
+        client.create_aes_key(256).send().await.unwrap();
+        assert_eq!(server.connections.load(Ordering::SeqCst), calls);
+    }
+}
+
+#[tokio::test]
+async fn a_connection_where_session_tickets_wait_is_used() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 0);
+    let mut client = builder(&certificates, &server)
+        .connect_async()
+        .await
+        .unwrap();
+    assert_eq!(client.tls_details().unwrap().version, "TLSv1.3");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    for _ in 0..2 {
+        client.create_aes_key(256).send().await.unwrap();
+    }
+    assert_eq!(server.connections.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_request_whose_answer_is_lost_over_https_is_not_repeated() {
+    let certificates = Certificates::new();
+    let (port, seen) = serve_https(&certificates, Reply::Lost);
+    let mut client = Client::builder("localhost")
+        .port(port)
+        .tls(certificates.config())
+        .version(Version::V3_0)
+        .https()
+        .connect_async()
+        .await
+        .unwrap();
+    let lost = client.create_aes_key(256).send().await.unwrap_err();
+    assert!(lost.is_connection_failure(), "{lost:?}");
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn retries_can_be_turned_off_and_a_client_over_a_transport_never_retries() {
+    let certificates = Certificates::new();
+    let server = serve(&certificates, 0);
+    let mut client = builder(&certificates, &server)
+        .retry(Retry::never())
+        .connect_async()
+        .await
+        .unwrap();
     let created = client.create_aes_key(256).send().await.unwrap();
     let id = &created.unique_identifier;
+    server.lose(1);
     let lost = client.get(id).send().await.unwrap_err();
     assert!(lost.is_connection_failure());
     // Reconnecting does not depend on retrying.
@@ -219,6 +316,7 @@ async fn retries_can_be_turned_off_and_a_client_over_a_transport_never_retries()
     assert_eq!(details.version, "TLSv1.3");
     assert!(details.cipher_suite.is_some() && details.group.is_some());
     client.get(id).send().await.unwrap();
+    server.lose(1);
     assert!(client.get(id).send().await.is_err());
     assert!(
         client.get(id).send().await.is_err(),
@@ -229,13 +327,14 @@ async fn retries_can_be_turned_off_and_a_client_over_a_transport_never_retries()
 #[tokio::test]
 async fn retrying_waits_without_blocking() {
     let certificates = Certificates::new();
-    let server = serve(&certificates, 1);
+    let server = serve(&certificates, 0);
     let mut client = builder(&certificates, &server)
         .retry(Retry::times(1).delay(Duration::from_millis(150)))
         .connect_async()
         .await
         .unwrap();
     let created = client.create_aes_key(256).send().await.unwrap();
+    server.lose(1);
 
     // While the Get waits to be repeated, the only thread of this runtime
     // runs another task.
@@ -408,7 +507,7 @@ async fn a_pool_that_cannot_connect_says_so_and_recovers() {
 #[tokio::test]
 async fn a_trace_shows_every_exchange_without_its_secrets() {
     let certificates = Certificates::new();
-    let server = serve(&certificates, 2);
+    let server = serve(&certificates, 0);
     let events = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&events);
     let mut client = builder(&certificates, &server)
@@ -429,7 +528,7 @@ async fn a_trace_shows_every_exchange_without_its_secrets() {
         .unwrap();
     let id: &Identifier = &created.unique_identifier;
     client.get(id).send().await.unwrap();
-    // The server closed the connection after two requests.
+    server.lose(1);
     client.get(id).send().await.unwrap();
     client.get("no such object").send().await.unwrap_err();
 

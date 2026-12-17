@@ -71,6 +71,13 @@ says so, and the heading of the release gives the new number.
 
 ### Fixed
 
+- A request that is not repeated (*Create*, *Encrypt*, *Sign*...) no longer
+  fails because the server closed the connection while it was idle: that is
+  seen before it is written, and it goes on a new connection
+  ([connections](../../docs/connections.md#a-lost-connection-is-opened-again)).
+- A request of the server that cannot be read is answered in the KMIP version
+  its header says (`kmip_respond`, `kmip_client_serve`, `kmip_connection_serve`):
+  always in 3.0, a server of 2.x could not read why.
 - In KMIP 3.0 a link to another object (*Public Key Link*, *Replacement Object
   Link*, *Group Link*...) is sent as a Reference, as the specification says, and
   no longer as an Identifier, which a server may refuse (`kmip_item_link` and the links of

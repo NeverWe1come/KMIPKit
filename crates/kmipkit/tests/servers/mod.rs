@@ -29,6 +29,28 @@ pub struct Server {
     pub state: Arc<Mutex<FakeServer>>,
     /// How many connections it has accepted.
     pub connections: Arc<AtomicUsize>,
+    /// How many of them it has closed.
+    closed: Arc<AtomicUsize>,
+    /// How many more answers it will lose.
+    losing: Arc<AtomicUsize>,
+}
+
+impl Server {
+    /// The next `answers` requests are performed, and their connections
+    /// closed without an answer: what a client cannot tell from a request
+    /// that never arrived.
+    pub fn lose(&self, answers: usize) {
+        self.losing.store(answers, Ordering::SeqCst);
+    }
+
+    /// Waits until the server has closed `connections` in all.
+    pub fn wait_closed(&self, connections: usize) {
+        let started = std::time::Instant::now();
+        while self.closed.load(Ordering::SeqCst) < connections {
+            assert!(started.elapsed().as_secs() < 10, "it closes nothing");
+            thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
 }
 
 /// Starts a server that serves every connection on a thread of its own and
@@ -47,6 +69,15 @@ pub fn serve_other_identifier(certificates: &Certificates) -> Server {
     serve_rewriting(certificates, 0, crate::fake::about_another_object)
 }
 
+/// A server as [`serve`] makes, that sends eight bytes nobody asked for
+/// after each answer.
+pub fn serve_talkative(certificates: &Certificates) -> Server {
+    serve_rewriting(certificates, 0, |_, mut response| {
+        response.extend([0; 8]);
+        response
+    })
+}
+
 /// A server as [`serve`] makes, whose every answer `rewrite` changes, given
 /// the request it answers.
 fn serve_rewriting(
@@ -60,6 +91,8 @@ fn serve_rewriting(
     let state = Arc::new(Mutex::new(FakeServer::new(&[Version::V2_1])));
     let connections = Arc::new(AtomicUsize::new(0));
     let (shared, counter) = (Arc::clone(&state), Arc::clone(&connections));
+    let (closed, losing) = <(Arc<AtomicUsize>, Arc<AtomicUsize>)>::default();
+    let (closing, to_lose) = (Arc::clone(&closed), Arc::clone(&losing));
     thread::spawn(move || {
         for connection in listener.incoming() {
             let Ok(connection) = connection else {
@@ -72,10 +105,15 @@ fn serve_rewriting(
                 continue;
             };
             let state = Arc::clone(&shared);
+            let (closing, to_lose) = (Arc::clone(&closing), Arc::clone(&to_lose));
             thread::spawn(move || {
                 let mut served = 0;
                 while let Some(request) = read_message(&mut stream) {
                     let response = rewrite(&request, state.lock().unwrap().handle(&request));
+                    if to_lose.load(Ordering::SeqCst) > 0 {
+                        to_lose.fetch_sub(1, Ordering::SeqCst);
+                        break;
+                    }
                     stream.write_all(&response).unwrap();
                     served += 1;
                     if served == requests_per_connection {
@@ -83,6 +121,8 @@ fn serve_rewriting(
                     }
                 }
                 let _ = stream.shutdown();
+                drop(stream);
+                closing.fetch_add(1, Ordering::SeqCst);
             });
         }
     });
@@ -90,6 +130,8 @@ fn serve_rewriting(
         port,
         state,
         connections,
+        closed,
+        losing,
     }
 }
 
@@ -114,10 +156,29 @@ pub enum Reply {
     Chunked,
     /// Without a length, closing the connection without the TLS notice.
     Abrupt,
+    /// As `KeepAlive`, and then the connection is closed all the same,
+    /// without a word: what a server does with one left idle. `Seen` then
+    /// has `"closed"`.
+    Idle,
+    /// The request is performed and the connection closed, with no answer.
+    Lost,
 }
 
 /// What the server saw: the connection and `Content-Type` of each request.
 pub type Seen = Arc<Mutex<Vec<(usize, String)>>>;
+
+/// Waits until the [`Reply::Idle`] server has closed `connections` in all.
+pub fn wait_closed(seen: &Seen, connections: usize) {
+    let closed = || {
+        let seen = seen.lock().unwrap();
+        seen.iter().filter(|(_, what)| what == "closed").count()
+    };
+    let started = std::time::Instant::now();
+    while closed() < connections {
+        assert!(started.elapsed().as_secs() < 10, "it closes nothing");
+        thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
 
 /// Translates a message between an encoding and TTLV.
 pub fn to_ttlv(encoding: Encoding, message: &[u8]) -> Option<Vec<u8>> {
@@ -176,6 +237,7 @@ pub fn serve_https_as(
                 continue;
             };
             let mut stream = BufReader::new(stream);
+            let mut idle = false;
             while let Some(request) = read_request(&mut stream) {
                 let (status, body) = match answer(&mut server, &request) {
                     Ok(body) => ("200 OK", body),
@@ -184,6 +246,9 @@ pub fn serve_https_as(
                 log.lock()
                     .unwrap()
                     .push((connection, request.content_type.clone()));
+                if matches!(reply, Reply::Lost) {
+                    break;
+                }
                 let head = format!(
                     "HTTP/1.1 {status}\r\nContent-Type: {}\r\nCache-Control: no-cache\r\n",
                     request.content_type
@@ -191,7 +256,7 @@ pub fn serve_https_as(
                 let stream = stream.get_mut();
                 stream.write_all(head.as_bytes()).unwrap();
                 match reply {
-                    Reply::KeepAlive | Reply::Close => {
+                    Reply::KeepAlive | Reply::Close | Reply::Idle => {
                         let close = matches!(reply, Reply::Close);
                         let connection = if close { "Connection: close\r\n" } else { "" };
                         let head = format!("Content-Length: {}\r\n{connection}\r\n", body.len());
@@ -213,10 +278,16 @@ pub fn serve_https_as(
                         }
                         stream.write_all(b"0\r\n\r\n").unwrap();
                     }
+                    Reply::Lost => unreachable!("it has no answer"),
                 }
-                if matches!(reply, Reply::Close | Reply::Abrupt) {
+                idle = matches!(reply, Reply::Idle);
+                if idle || matches!(reply, Reply::Close | Reply::Abrupt) {
                     break;
                 }
+            }
+            drop(stream);
+            if idle {
+                log.lock().unwrap().push((connection, "closed".into()));
             }
         }
     });

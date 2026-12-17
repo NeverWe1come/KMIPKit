@@ -71,6 +71,10 @@ the binary interface it was generated for (`Abi.AbiVersion`).
 
 ### Fixed
 
+- With this version of the native library, a request that is not repeated (*Create*, *Encrypt*, *Sign*...) no longer
+  fails because the server closed the connection while it was idle: that is
+  seen before it is written, and it goes on a new connection
+  ([connections](../../docs/connections.md#a-lost-connection-is-opened-again)).
 - `RequestHook` and `Groups` fail with a native library from before them
   (`c-v0.4.0`), which ignored them: a request the program forbids was sent.
 - The documentation said that connecting agrees on the newest version both ends

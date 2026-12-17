@@ -38,7 +38,11 @@ server performed once already.
 ## Consequences
 
 - A program gets correct behaviour for an idle-closed connection without
-  writing anything.
+  writing anything. Since 2026-12-17 the client looks at a kept connection
+  before it writes, and opens another if the server closed it: before, only
+  the requests that may be repeated survived it, and a *Create* or an
+  *Encrypt* failed. A close in the moment between the look and the write is
+  still the error of those.
 - A transport that is not `Send` (one built on `Rc`) no longer compiles;
   the test doubles were changed to `Arc<Mutex<...>>`.
 - The list of repeatable operations is one function, `is_repeatable`

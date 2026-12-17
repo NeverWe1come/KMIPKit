@@ -948,6 +948,30 @@ pub(super) fn say_goodbye(stream: &mut SslStream<Socket>) {
     let _ = stream.shutdown();
 }
 
+/// What `still_open` reads at once, and how many times: the line break that
+/// may end a text, if any, and then that there is nothing more.
+pub(super) const LOOK: usize = 64;
+pub(super) const LOOKS: usize = 2;
+
+/// Whether the connection can carry another request, as far as can be seen
+/// without waiting: it was not closed, and no bytes but those that
+/// `encoding` lets follow a message wait on it. OpenSSL takes for itself
+/// what is not data, such as the session tickets of TLS 1.3.
+pub(super) fn still_open(stream: &mut SslStream<Socket>, encoding: Encoding) -> bool {
+    if stream.get_ref().set_nonblocking(true).is_err() {
+        return false;
+    }
+    let mut bytes = Zeroizing::new([0; LOOK]);
+    let quiet = (0..LOOKS)
+        .find_map(|_| match stream.read(&mut bytes[..]) {
+            Err(error) => Some(error.kind() == io::ErrorKind::WouldBlock),
+            Ok(read) if read > 0 && encoding.may_follow(&bytes[..read]) => None,
+            Ok(_) => Some(false),
+        })
+        .unwrap_or(false);
+    stream.get_ref().set_nonblocking(false).is_ok() && quiet
+}
+
 /// OpenSSL's number for its own part that speaks TLS (`ERR_LIB_SSL`), and
 /// its reason for a connection that ended without the alert that says so
 /// (`SSL_R_UNEXPECTED_EOF_WHILE_READING`).
@@ -1486,6 +1510,10 @@ impl Transport for TlsTransport {
     fn limit_next_exchange(&mut self, limit: Option<Duration>) -> bool {
         self.next_limit = Some(limit);
         true
+    }
+
+    fn can_be_reused(&mut self) -> bool {
+        self.encoding.may_follow(self.ahead.bytes()) && still_open(&mut self.stream, self.encoding)
     }
 }
 

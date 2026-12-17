@@ -108,6 +108,41 @@ fn the_connection_is_reopened_when_the_server_closes_it() {
     assert!(details.group.is_some());
 }
 
+#[test]
+fn a_request_whose_answer_is_lost_is_not_repeated() {
+    let certificates = Certificates::new();
+    let (port, seen) = serve_https(&certificates, Reply::Lost);
+    let mut client = Client::builder("localhost")
+        .port(port)
+        .tls(certificates.config())
+        .version(Version::V3_0)
+        .https()
+        .connect()
+        .unwrap();
+    let lost = client.create_aes_key(256).send().unwrap_err();
+    assert!(lost.is_connection_failure(), "{lost:?}");
+    assert!(!lost.nothing_was_sent(), "{lost:?}");
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_connection_closed_while_idle_costs_no_request() {
+    let certificates = Certificates::new();
+    let (port, seen) = serve_https(&certificates, Reply::Idle);
+    let mut client = Client::builder("localhost")
+        .port(port)
+        .tls(certificates.config())
+        .version(Version::V3_0)
+        .https()
+        .retry(kmipkit::client::Retry::never())
+        .connect()
+        .unwrap();
+    for calls in 1..=3 {
+        client.create_aes_key(256).send().unwrap();
+        servers::wait_closed(&seen, calls);
+    }
+}
+
 /// A message says itself where it ends: a server that closes without the TLS
 /// notice after it has answered.
 #[test]

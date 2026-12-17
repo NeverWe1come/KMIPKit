@@ -42,6 +42,10 @@ its shared library: the notes of each release say which release of
 
 ### Fixed
 
+- With this version of the native library, a request that is not repeated (*Create*, *Encrypt*, *Sign*...) no longer
+  fails because the server closed the connection while it was idle: that is
+  seen before it is written, and it goes on a new connection
+  ([connections](../../docs/connections.md#a-lost-connection-is-opened-again)).
 - The documentation said that connecting agrees on the newest version both ends
   speak: it is the one the server prefers.
 - A response could be given as a request, and a request as the response to

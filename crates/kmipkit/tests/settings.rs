@@ -74,10 +74,10 @@ fn the_defaults_are_the_documented_ones() {
 }
 
 /// How long a client that retries `retry` waits in all, measured on a
-/// server that closes every connection after one request.
+/// server that loses the first answer to a Get.
 fn time_retrying(retry: Retry) -> (Duration, u32) {
     let certificates = Certificates::new();
-    let server = serve(&certificates, 1);
+    let server = serve(&certificates, 0);
     let retries = Arc::new(Mutex::new(0));
     let count = Arc::clone(&retries);
     let mut client = builder(&certificates, &server)
@@ -90,7 +90,8 @@ fn time_retrying(retry: Retry) -> (Duration, u32) {
         .connect()
         .unwrap();
     let created = client.create_aes_key(256).send().unwrap();
-    // The connection is gone: this Get is sent again, after the wait.
+    // The connection is lost: this Get is sent again, after the wait.
+    server.lose(1);
     let started = Instant::now();
     client.get(&created.unique_identifier).send().unwrap();
     let retries = *retries.lock().unwrap();
@@ -119,11 +120,11 @@ fn how_long_a_retry_waits_is_the_callers_to_say() {
 #[test]
 fn more_operations_can_be_sent_again_if_the_caller_says_so() {
     let certificates = Certificates::new();
-    let server = serve(&certificates, 1);
+    let server = serve(&certificates, 0);
 
     // By default a Create that may have reached the server is not repeated.
     let mut client = builder(&certificates, &server).connect().unwrap();
-    client.create_aes_key(256).send().unwrap();
+    server.lose(1);
     let lost = client.create_aes_key(256).send().unwrap_err();
     assert!(lost.is_connection_failure(), "{lost:?}");
 
@@ -132,10 +133,10 @@ fn more_operations_can_be_sent_again_if_the_caller_says_so() {
         .retry(Retry::times(2).also([Operation::Create]))
         .connect()
         .unwrap();
-    client.create_aes_key(256).send().unwrap();
-    client.create_aes_key(256).send().unwrap();
-    // What it did not name is still not repeated.
+    server.lose(1);
     let created = client.create_aes_key(256).send().unwrap();
+    // What it did not name is still not repeated.
+    server.lose(1);
     let lost = client
         .destroy(&created.unique_identifier)
         .send()
@@ -370,13 +371,13 @@ mod asynchronous {
         assert!(started.elapsed() < Duration::from_secs(5));
 
         // Operations added to those sent again, and the largest response.
-        let server = serve(&certificates, 1);
+        let server = serve(&certificates, 0);
         let mut client = builder(&certificates, &server)
             .retry(Retry::times(2).also([Operation::Create]))
             .connect_async()
             .await
             .unwrap();
-        client.create_aes_key(256).send().await.unwrap();
+        server.lose(1);
         client.create_aes_key(256).send().await.unwrap();
         let mut small = Limits::default();
         small.max_message_size = 64;
