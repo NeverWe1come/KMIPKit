@@ -200,7 +200,8 @@ python quickstart.py
 ```
 
 A server that follows KMIP needs nothing more. One the library has a
-**profile** for, Cosmian KMS, reads only some of the forms KMIP allows: the
+**profile** for (Cosmian KMS 5.30.0, Utimaco ESKM 8.50.0 and 8.54.9) reads
+only some of the forms KMIP allows, or writes some of its own: the
 program says which server it is (`Options(profile=Profile.find("Cosmian
 KMS", "5.30.0"))`, what `KMIP_PROFILE` sets above) and the library writes
 what that server reads
@@ -221,9 +222,10 @@ server of this repository answers.
 
 The repository has the one its tests use. It answers *Create*, *Get*,
 *Destroy* and *Discover Versions*, which is what this program needs, and
-*Register*, *Activate*, *Revoke*, *Locate*, *Get Attributes*, the four that
-change attributes, *Encrypt* and *Decrypt* (a XOR with the key, not a
-cipher), keeping its objects in memory
+*Register*, *Get Attributes*, *Locate*, *Activate*, *Revoke*, *Deactivate*,
+the four that change attributes, *Re-key*, *Re-key Key Pair*, *Query*,
+*Encrypt* and *Decrypt* (a XOR with the key, not a cipher), keeping its
+objects in memory
 ([which](testing.md#the-fake-server)). In the clone:
 
 ```bash

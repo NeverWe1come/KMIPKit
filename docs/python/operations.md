@@ -153,9 +153,11 @@ The client answers these ([how](server-requests.md)).
   (`CreateRequest` and `CreateResponse` for *Create*), whose docstrings say
   what each field is. `client.send(request)` sends a request built beforehand
   ([requests](requests.md#requests-as-objects)).
-- **A function of `kmipkit.operations`**, with the same name and arguments as
-  the method, that returns the request without sending it:
-  `operations.get_request(key)`.
+- **A function of `kmipkit.operations`**, for the 24 methods of the
+  shortcuts ([below](#arguments)): named after the method with
+  `_request`, with the same arguments, it returns the request without
+  sending it (`operations.get_request(key)`). For the others, the request
+  class is that.
 
 ## Arguments
 
