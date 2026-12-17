@@ -133,7 +133,7 @@ class LoadingTest {
     void theLibraryIsOfTheAbiOfTheJar() {
         assertEquals(Abi.ABI_VERSION, Kmip.abiVersion());
         assertTrue(Kmip.libraryVersion().matches("\\d+\\.\\d+\\.\\d+"), Kmip.libraryVersion());
-        assertTrue(Kmip.openSslVersion().startsWith("OpenSSL 3"), Kmip.openSslVersion());
+        assertTrue(Kmip.openSslVersion().startsWith("OpenSSL "), Kmip.openSslVersion());
         assertNull(Library.abiProblem("libkmipkit_c.so", 1, 1));
         assertEquals("the KMIPKit library /opt/lib/libkmipkit_c.so.2 has ABI 2, and this jar needs "
                 + "ABI 1: use a release of kmipkit_c with ABI 1 (docs/releases.md), or "

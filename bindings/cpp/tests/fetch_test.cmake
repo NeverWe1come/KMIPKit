@@ -6,6 +6,9 @@
 # since a refusal is a FATAL_ERROR.
 cmake_minimum_required(VERSION 3.21)
 set(CMAKE_SYSTEM_NAME Linux)
+# The release of the test is of Linux x86-64, on every system.
+set(APPLE FALSE)
+set(WIN32 FALSE)
 set(CMAKE_SYSTEM_PROCESSOR x86_64)
 set(top kmipkit_c-9.9.9-linux-x86_64)
 

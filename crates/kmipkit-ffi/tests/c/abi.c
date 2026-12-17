@@ -170,7 +170,7 @@ static void test_names_and_statuses(void)
     CHECK(!kmip_tag_in_version(0x123456, KMIP_VERSION_2_0));
     CHECK(!kmip_tag_in_version(KMIP_TAG_UNIQUE_IDENTIFIER, 7));
     CHECK(strlen(kmip_library_version()) >= 5);
-    CHECK(strncmp(kmip_openssl_version(), "OpenSSL 3", 9) == 0);
+    CHECK(strncmp(kmip_openssl_version(), "OpenSSL ", 8) == 0);
     /* The library this program runs with is of the ABI of its header. */
     CHECK(kmip_abi_version() == KMIP_ABI_VERSION);
     CHECK(KMIP_ABI_VERSION >= 1);

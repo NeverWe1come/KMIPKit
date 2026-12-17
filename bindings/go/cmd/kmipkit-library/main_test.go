@@ -96,8 +96,8 @@ func TestAReleaseIsCheckedAndUnpacked(t *testing.T) {
 		t.Fatal(again, err)
 	}
 	env := environment("linux-x86_64", []string{where})
-	if !strings.Contains(env, "export PKG_CONFIG_PATH='"+where+"/lib/pkgconfig'") ||
-		!strings.Contains(env, "-Wl,-rpath,"+where+"/lib") {
+	if !strings.Contains(env, "export PKG_CONFIG_PATH='"+filepath.Join(where, "lib", "pkgconfig")+"'") ||
+		!strings.Contains(env, "-Wl,-rpath,"+filepath.Join(where, "lib")) {
 		t.Fatal(env)
 	}
 }

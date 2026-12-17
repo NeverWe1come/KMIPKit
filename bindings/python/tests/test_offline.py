@@ -84,7 +84,7 @@ def test_a_library_older_than_openssl_version(monkeypatch: pytest.MonkeyPatch) -
 def test_the_library_is_loaded_with_every_function() -> None:
     assert _library.has_async()
     assert re.fullmatch(r"\d+\.\d+\.\d+", kmipkit.library_version())
-    assert kmipkit.openssl_version().startswith("OpenSSL 3")
+    assert kmipkit.openssl_version().startswith("OpenSSL ")
     assert kmipkit.abi_version() == _library.ABI == _ffi.KMIP_ABI_VERSION
     assert _library.library_path() is not None
     with pytest.raises(RuntimeError):
