@@ -1,0 +1,41 @@
+[package]
+name = "kmipkit-cli"
+description = "kmipkit: the command line of KMIPKit, for administrators and scripts: keys, envelope encryption of files and crypto-agility policies against any KMIP server."
+readme = "README.md"
+keywords = ["kmip", "key-management", "kms", "cli"]
+categories = ["cryptography", "command-line-utilities"]
+# Its own version, and the `kmipkit` it needs is the one next to it
+# (docs/releases.md; `cargo xtask check` holds it). Not released yet: its
+# first release, 1.1.0, publishes it to crates.io.
+version = "1.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# `profile-files`: `--profile-file`, a profile of a server read at run time.
+kmipkit = { path = "../kmipkit", version = "1.0.1", features = ["profile-files"] }
+# The policies: `--policy` and `kmipkit policy`.
+kmipkit-agility = { path = "../kmipkit-agility", version = "1.0.1" }
+# `--json`.
+serde_json = "1"
+# The OpenSSL of `kmipkit`, the same crate: for `vendored-openssl`, and for
+# the certificates of the fake server of the tests.
+openssl = "0.10"
+
+[target.'cfg(unix)'.dependencies]
+# The password asked for without echo (src/connection.rs).
+nix = { version = "0.32", default-features = false, features = ["term"] }
+
+[features]
+# OpenSSL compiled in from source, for a program that runs without the
+# system's (the released programs of macOS and Windows).
+vendored-openssl = ["openssl/vendored"]
+
+[[bin]]
+name = "kmipkit"
+path = "src/main.rs"
+
+[lints]
+workspace = true
