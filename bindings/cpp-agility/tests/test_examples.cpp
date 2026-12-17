@@ -23,11 +23,14 @@ void set_variable(const char* name, const std::string& value) {
 
 /// Runs the example `name` with the server at `port`: the lines it printed.
 std::vector<std::string> run(
-    const std::string& name, std::uint16_t port, const std::string& argument = "") {
+    const std::string& name, std::uint16_t port, const std::string& argument = "",
+    const std::string& second = "") {
     set_variable("KMIP_PORT", std::to_string(port));
     std::string command = "\"" + (programs / ("agility_example_" + name)).string() + "\"";
-    if (!argument.empty()) {
-        command += " \"" + argument + "\"";
+    for (const auto* given : {&argument, &second}) {
+        if (!given->empty()) {
+            command += " \"" + *given + "\"";
+        }
     }
 #ifdef _WIN32
     // cmd takes off the first and the last quote.
@@ -86,6 +89,21 @@ void the_rollout() {
         lines[4],
         "policy relaxed, rule aes-128-reported: warned: Cryptographic Length 128 is discouraged");
     KMIP_CHECK(lines[5].starts_with("policy relaxed: made "));
+}
+
+void the_signed_policies() {
+    const Folder keys;
+    std::ofstream(keys.in("signing.pem"), std::ios::binary) << kPrivate;
+    std::ofstream(keys.in("trusted.pem"), std::ios::binary) << kPublic;
+    const auto lines =
+        run("policy_signed", server().port, keys.in("signing.pem"), keys.in("trusted.pem"));
+    KMIP_CHECK_EQ(lines.size(), 5u);
+    KMIP_CHECK(lines[0].starts_with("made "));
+    KMIP_CHECK(between(lines[1], "the store says: ", "signature"));
+    KMIP_CHECK_EQ(lines[2], "AES-128 is still refused");
+    KMIP_CHECK_EQ(lines[3], "the store put the new signed version in force");
+    KMIP_CHECK(between(
+        lines[4], "the store says of the older signed version: ", "serial 1 is not above 2"));
 }
 
 void the_store() {
@@ -189,6 +207,7 @@ int main(int argc, char** argv) {
         "examples",
         {{"the_policy", the_policy},
          {"the_rollout", the_rollout},
+         {"the_signed_policies", the_signed_policies},
          {"the_store", the_store},
          {"the_central_server", the_central_server},
          {"the_check", the_check},

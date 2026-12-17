@@ -15,6 +15,13 @@ It has what the C library has: policies, signatures, the guard, keys by
 recipe, keys by name with their rotation and the inventory, the store, and
 the central server with its commands.
 
+It also has migration, re-encryption, two signatures and the check of what
+a KMS can make. As the C library, it does not have a recipe's contents, a
+policy put under another (`Policy::under` in Rust) nor a signer other than
+a PEM key. What crypto-agility does not do, in any language (it reads no
+calendar, rotates nothing by itself, destroys no key):
+[what it is not](../agility.md#what-it-is-not).
+
 ## Installing
 
 ```sh

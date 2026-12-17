@@ -112,6 +112,26 @@ func TestTheExampleOfAMigration(t *testing.T) {
 	}
 }
 
+func TestTheExampleOfSignedPolicies(t *testing.T) {
+	private, public := keyPair(t)
+	folder := t.TempDir()
+	signing, trusted := filepath.Join(folder, "signing.pem"), filepath.Join(folder, "trusted.pem")
+	if err := os.WriteFile(signing, private, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(trusted, public, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lines := run(t, "policy_signed", signing, trusted)
+	if len(lines) != 5 || !strings.HasPrefix(lines[0], "made ") ||
+		!strings.HasPrefix(lines[1], "the store says: ") || !strings.Contains(lines[1], "signature") ||
+		lines[2] != "AES-128 is still refused" || lines[3] != "the store put the new signed version in force" ||
+		!strings.HasPrefix(lines[4], "the store says of the older signed version: ") ||
+		!strings.Contains(lines[4], "serial 1 is not above 2") {
+		t.Fatalf("printed %q", lines)
+	}
+}
+
 func TestTheExampleOfAStore(t *testing.T) {
 	lines := run(t, "store")
 	applied := "the store put a new version of payments in force"

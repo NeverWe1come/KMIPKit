@@ -13,7 +13,9 @@ A change to the package adds a line under **Unreleased** in the same commit.
 ### Added
 
 - The example `PolicyRolloutExample`: a stricter policy tried in warn mode, then
-  enforced, then replaced while the program runs.
+  enforced, then replaced while the program runs. The example
+  `PolicySignedExample`: a store that takes only signed policies, and no older
+  version.
 - When the library `kmipkit_agility_c` is loaded, the package checks its
   binary interface (`KMIP_AGILITY_ABI_VERSION`): one of another is refused, and
   the error has both numbers.

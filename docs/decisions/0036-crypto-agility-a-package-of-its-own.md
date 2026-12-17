@@ -102,7 +102,9 @@ policy whose recipes break its own rules does not load.
 
 Rules about the request cost nothing. Rules about the object a request
 uses (*Encrypt* names a key, not its algorithm) need that object's
-attributes, at the cost of a *Get Attributes*; they are a setting. In a
+attributes, at the cost of a *Get Attributes*; they are a setting
+(2026-12-17: not written yet; only two signatures and re-encrypting read
+the key, [the scope](../agility/policy-format.md#the-scope)). In a
 batch, an object made earlier in the same batch is known only by its ID
 placeholder, so only rules about the request apply to it.
 

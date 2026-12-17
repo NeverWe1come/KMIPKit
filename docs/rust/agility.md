@@ -4,7 +4,9 @@ Part of the [Rust guide](../rust.md). The crate `kmipkit-agility` applies a
 policy kept outside the program to every request a client sends, and makes
 keys as the policy's recipes say. What a policy says and how it is applied,
 in every language: [Crypto-agility](../agility.md). The format of a policy:
-[its reference](../agility/policy-format.md).
+[its reference](../agility/policy-format.md). What crypto-agility does not
+do, in any language (it reads no calendar, rotates nothing by itself,
+destroys no key): [what it is not](../agility.md#what-it-is-not).
 
 ```sh
 cargo add kmipkit kmipkit-agility

@@ -11,6 +11,7 @@ internal static class Program
     {
         ["PolicyExample"] = PolicyExample.Run,
         ["PolicyRolloutExample"] = PolicyRolloutExample.Run,
+        ["PolicySignedExample"] = PolicySignedExample.Run,
         ["StoreExample"] = StoreExample.Run,
         ["CentralExample"] = CentralExample.Run,
         ["PolicyCheckExample"] = PolicyCheckExample.Run,

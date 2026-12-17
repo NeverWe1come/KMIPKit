@@ -54,6 +54,19 @@ inline Connection connection(std::uint16_t port) {
     };
 }
 
+// Two keys made for these tests alone: they protect nothing.
+inline constexpr const char* kPrivate = R"(-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgZdpW6PLwffPgfoiR
+2PanIMI5HApDHxFr1+5extNNizChRANCAASCzq3guG4pimhDyayvb7ExV/zdW2qr
+zKiYIx8RyBo3ED7TrBg7HhK0HUgRMxvX4pbPgh+zm+Q3ziOnoM9tK/uU
+-----END PRIVATE KEY-----
+)";
+inline constexpr const char* kPublic = R"(-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEgs6t4LhuKYpoQ8msr2+xMVf83Vtq
+q8yomCMfEcgaNxA+06wYOx4StB1IETMb1+KWz4Ifs5vkN84jp6DPbSv7lA==
+-----END PUBLIC KEY-----
+)";
+
 /// A new folder, removed at the end.
 class Folder {
 public:

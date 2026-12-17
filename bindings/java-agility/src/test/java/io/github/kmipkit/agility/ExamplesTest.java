@@ -111,6 +111,26 @@ class ExamplesTest {
     }
 
     @Test
+    void theSignedPolicies(@TempDir Path keys) throws Exception {
+        java.security.KeyPairGenerator generator = java.security.KeyPairGenerator.getInstance("EC");
+        generator.initialize(256);
+        java.security.KeyPair pair = generator.generateKeyPair();
+        Path signing = Files.writeString(
+            keys.resolve("signing.pem"), AgilityTest.pem("PRIVATE KEY", pair.getPrivate().getEncoded()));
+        Path trusted = Files.writeString(
+            keys.resolve("trusted.pem"), AgilityTest.pem("PUBLIC KEY", pair.getPublic().getEncoded()));
+        List<String> lines = run("PolicySignedExample", signing.toString(), trusted.toString());
+        assertEquals(5, lines.size(), lines.toString());
+        assertTrue(lines.get(0).startsWith("made "), lines.toString());
+        assertTrue(lines.get(1).startsWith("the store says: ") && lines.get(1).contains("signature"),
+            lines.toString());
+        assertEquals("AES-128 is still refused", lines.get(2));
+        assertEquals("the store says of the new signed version: APPLIED", lines.get(3));
+        assertTrue(lines.get(4).startsWith("the store says of the older signed version: ")
+            && lines.get(4).contains("serial 1 is not above 2"), lines.toString());
+    }
+
+    @Test
     void theStore() throws Exception {
         List<String> lines = run("StoreExample");
         assertEquals(6, lines.size(), lines.toString());

@@ -15,6 +15,13 @@ It has what the C library has: policies, signatures, the guard, keys by
 recipe, keys by name with their rotation and the inventory, the store, and
 the central server with its commands.
 
+It also has migration, re-encryption, two signatures and the check of what
+a KMS can make. As the C library, it does not have a recipe's contents, a
+policy put under another (`Policy::under` in Rust) nor a signer other than
+a PEM key. What crypto-agility does not do, in any language (it reads no
+calendar, rotates nothing by itself, destroys no key):
+[what it is not](../agility.md#what-it-is-not).
+
 ## Installing
 
 ```sh
@@ -80,7 +87,7 @@ replace github.com/garaguv/KMIPKit/bindings/go-agility => ../KMIPKit/bindings/go
 | `StartCentral`, `CentralServer`, `CentralOptions`, `Validate`, `Deprecate`, `Restore`, `CheckWithServer` | The central server, and its commands. |
 | `KMSReport`, `CheckAnswer` | [Whether a KMS can make the keys](#whether-a-kms-can-make-the-keys) of a policy, and what each program of a central server answered. |
 | `LoadProfileFile`, `LoadProfileText` | Load a [server profile](../profiles/format.md) into the agility library, for `Connection.ProfileProduct`. Each library has its own: one loaded with the core's `kmipkit.LoadProfileFile` is not seen here, so a program that needs one in both loads it in both. |
-| `Error`, `Status`, `ErrClosed` | What went wrong: its `Kind` (`StatusInvalidPolicy`, `StatusIO`, `StatusSignature`, `StatusUnavailable`, `StatusFailed`, `StatusRefused`, `StatusConfiguration`, `StatusInvalidArgument`, `StatusInvalidRequest`, `StatusInternal`, and [those of a rotation](#keys-by-name-rotation-and-the-inventory)), and for a policy that cannot be read, its `Line`, `Column` and `Key`; `ErrClosed`, an object used after `Close`. What the server or the connection says is the core's `*kmipkit.Error`. |
+| `Error`, `Status`, `ErrClosed` | What went wrong: its `Kind` (`StatusInvalidPolicy`, `StatusIO`, `StatusSignature`, `StatusUnavailable`, `StatusFailed`, `StatusRefused`, `StatusConfiguration`, `StatusInvalidArgument`, `StatusInvalidRequest`, `StatusInternal`, [those of a rotation](#keys-by-name-rotation-and-the-inventory), [those of a migration](#migration-re-encryption-and-two-signatures)), and for a policy that cannot be read, its `Line`, `Column` and `Key`; `ErrClosed`, an object used after `Close`. What the server or the connection says is the core's `*kmipkit.Error`. |
 
 Each value that holds something of the library (`Policy`, `Guard`,
 `Store`...) has a `Close`: call it when done, or the library frees it once
@@ -659,6 +666,121 @@ connection to a central server, maybe two at once. It may use its store
 listener nor close the store (an `*Error` of
 `StatusInvalidArgument`). Closing the store stops its goroutine; its guards keep the policies
 they have.
+
+## Signed policies
+
+A store given trusted keys (`SignedBy`) takes only policies signed with one of
+their private keys, and a new version only if its `serial` is higher than
+the one in force
+([signed policies](../agility/policy-format.md#signed-policies)). The
+example signs the sample policy, sees a change made without the key
+refused, a later signed version put in force, and the first version, put
+back with its good signature, refused for its serial
+([`examples/policy_signed`](../../bindings/go-agility/examples/policy_signed/main.go)):
+
+<!-- go-example: bindings/go-agility/examples/policy_signed/main.go#signed -->
+```go
+// 1. The policy, signed: its last line is the signature.
+signed, err := publish(folder, signing, first)
+if err != nil {
+	return err
+}
+
+// 2. A store that takes only what the trusted key signed.
+source, err := agility.SourceFolder(folder)
+if err != nil {
+	return err
+}
+store, err := agility.NewStore(source, &agility.StoreOptions{SignedBy: []*agility.TrustedKey{trusted}})
+if err != nil {
+	return err
+}
+defer store.Close()
+guard, err := store.Guard(agility.ModeEnforce)
+if err != nil {
+	return err
+}
+defer guard.Close()
+client, err := kmipkit.Connect(common.Options(guard.Hook()))
+if err != nil {
+	return err
+}
+defer client.Close()
+key, err := guard.CreateKey(ctx, client, "payments-dek", common.UniqueName("dek"))
+if err != nil {
+	return err
+}
+fmt.Println("made", key.UniqueIdentifier, "as the signed recipe says")
+common.Retire(ctx, client, key.UniqueIdentifier)
+
+// 3. Someone changes the file without the private key, to let 128-bit
+//    AES keys in: refused, and the signed version stays.
+if err := write(folder, strings.Replace(signed, "at_least: 256", "at_least: 128", 1)); err != nil {
+	return err
+}
+changes, err := store.Refresh()
+if err != nil {
+	return err
+}
+if len(changes) != 1 || changes[0].Kind != agility.ChangeInvalid {
+	return fmt.Errorf("an unsigned change was put in force")
+}
+fmt.Println("the store says:", changes[0].Message)
+var made kmipkit.CreateResponse
+err = client.Send(ctx, common.SymmetricKey(kmipkit.CryptographicAlgorithmAES, 128), &made)
+if err == nil {
+	common.Retire(ctx, client, made.UniqueIdentifier.Text)
+	return fmt.Errorf("an unsigned change was put in force")
+}
+if common.Refused(err) == "" {
+	return err
+}
+fmt.Println("AES-128 is still refused")
+
+// 4. A new version, with a higher serial, signed with the private key:
+//    put in force. A signed version is replaced only by a later one.
+following := strings.Replace(first, "serial: 1", "serial: 2", 1)
+following = strings.Replace(following, "[DES, 3DES, RC4]", "[DES, 3DES, RC4, ChaCha20]", 1)
+if _, err := publish(folder, signing, following); err != nil {
+	return err
+}
+if changes, err = store.Refresh(); err != nil {
+	return err
+}
+for _, change := range changes {
+	if change.Kind == agility.ChangeApplied {
+		fmt.Println("the store put the new signed version in force")
+	}
+}
+
+// 5. The first version again, as whoever took the folder over would
+//    put it back: its signature is good, its serial is not higher.
+//    Refused.
+if _, err := publish(folder, signing, first); err != nil {
+	return err
+}
+if changes, err = store.Refresh(); err != nil {
+	return err
+}
+for _, change := range changes {
+	fmt.Println("the store says of the older signed version:", change.Message)
+}
+```
+
+What it prints against the fake server of the tests:
+
+```text
+made fake-1 as the signed recipe says
+the store says: not a valid policy: the signature is not one of a trusted key, or the policy changed after it was signed; the previous one stays in force
+AES-128 is still refused
+the store put the new signed version in force
+the store says of the older signed version: not a valid policy: serial: serial 1 is not above 2, the serial of the version in force: a signed policy is replaced only by a later one; the previous one stays in force
+```
+
+The keys are two PEM files, made as
+[the page of the format](../agility/policy-format.md#signed-policies) says.
+After a restart the store takes the signed version it finds, unless it
+keeps its serials in a file (`RememberSerials`).
 
 ## A central server
 
