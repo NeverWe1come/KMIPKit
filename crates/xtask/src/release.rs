@@ -169,7 +169,7 @@ const GO_NEEDS: &str = "github.com/garaguv/KMIPKit/bindings/go v";
 /// own, and what the packages written against it ask for. With an older
 /// number, what is published would accept a core that lacks what the
 /// package uses. (C# and the C library take it from the core's own file.)
-const ALSO: [(&str, &str, &str); 8] = [
+const ALSO: [(&str, &str, &str); 9] = [
     ("rust", "crates/kmipkit-probe/Cargo.toml", CRATE_NEEDS),
     ("rust", "crates/kmipkit-agility/Cargo.toml", CRATE_NEEDS),
     (
@@ -187,6 +187,11 @@ const ALSO: [(&str, &str, &str); 8] = [
     (
         "python",
         "bindings/python/src/kmipkit/__init__.py",
+        "__version__ = ",
+    ),
+    (
+        "python-agility",
+        "bindings/python-agility/src/kmipkit_agility/__init__.py",
         "__version__ = ",
     ),
     (
@@ -1432,6 +1437,31 @@ mod tests {
         assert!(found.contains("\nrelease=[\"probe\"]\n"), "{found}");
     }
 
+    /// The probe needs the crate at the version beside it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_workflow_releases_the_probe_after_the_crate() {
+        let lines = "rust 1.0.0 rust-v1.0.0 ready\nprobe 1.0.0 probe-v1.0.0 ready\n";
+        let alone = [
+            ("EVENT", "workflow_dispatch"),
+            ("PUBLISH", "true"),
+            ("CHOSEN", "probe"),
+        ];
+        let error = decide(lines, &["rust-v0.4.0"], &alone).unwrap_err();
+        assert!(
+            error.contains("it needs rust-v1.0.0, which is not released"),
+            "{error}"
+        );
+        let found = decide(lines, &["rust-v1.0.0"], &alone).unwrap();
+        assert!(found.contains("\nrelease=[\"probe\"]\n"), "{found}");
+        let all = [&alone[..2], &[("CHOSEN", "all")]].concat();
+        let found = decide(lines, &[], &all).unwrap();
+        assert!(
+            found.contains("\nrelease=[\"rust\",\"probe\"]\n"),
+            "{found}"
+        );
+    }
+
     /// A package of crypto-agility is not released before the version of the
     /// core it asks for, and its wheels are built with all they need.
     #[cfg(target_os = "linux")]
@@ -1550,6 +1580,16 @@ mod tests {
                 let wrong = problems(&dir).iter().any(|p| p.starts_with(&said));
                 assert_eq!(wrong, needed == "0.2.0", "{file}");
             }
+        }
+        // What the Python package of crypto-agility says its version is.
+        let file = "bindings/python-agility/src/kmipkit_agility/__init__.py";
+        fs::create_dir_all(dir.join(file).parent().unwrap()).unwrap();
+        let manifest = dir.join("bindings/python-agility/pyproject.toml");
+        fs::write(manifest, "[project]\nversion = \"0.3.0\"\n").unwrap();
+        for (says, wrong) in [("0.2.0", true), ("0.3.0", false)] {
+            fs::write(dir.join(file), format!("__version__ = \"{says}\"\n")).unwrap();
+            let said = format!("{file}: the version of python-agility is 0.2.0");
+            assert_eq!(problems(&dir).iter().any(|p| p.starts_with(&said)), wrong);
         }
         fs::remove_dir_all(dir).unwrap();
         for (line, prefix) in [
