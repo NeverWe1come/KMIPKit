@@ -33,7 +33,7 @@ auto res = client.encapsulate(req);
 
 ## Advanced example
 
-Encapsulate with ML-KEM-768 parameters and name the server-stored shared secret:
+Encapsulate with ML-KEM parameters (the key decides the parameter set) and name the server-stored shared secret:
 
 ```cpp
 kmipkit::EncapsulateRequest req{};

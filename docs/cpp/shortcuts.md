@@ -3,12 +3,14 @@
 Part of the [C++ guide](../cpp.md). See also [the shortcuts, language by
 language](../shortcuts.md).
 
-The 24 operations used most often have fluent builder methods directly on
-`kmipkit::Client` and `kmipkit::AsyncPool`. Each builder fills the underlying
+The 22 operations used most often have fluent builder methods directly on
+`kmipkit::Client` and `kmipkit::AsyncPool`: 24 shortcuts, since *Create* has
+three. Each builder fills the underlying
 request struct, lets you refine fields with chained methods, and sends the
 request with `.send()` (returning `Response` on `Client` or
 `std::future<Response>` on `AsyncPool`). Before sending, inspect or check any
-shortcut with `.validate()`, `.preview()`, and `.request()`.
+shortcut with `.validate()`, `.preview()`, and `.request()`. The identifier may be a text
+or an `Id`, such as `Batch::id_placeholder()`.
 
 A shortcut that is kept is sent where its client was open when it was made,
 also if the client has moved since; if that was closed or destroyed, it throws

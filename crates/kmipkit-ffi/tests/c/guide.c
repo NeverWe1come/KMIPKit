@@ -163,7 +163,7 @@ static void over_https_in_json(void)
     client = NULL;
 
     /* [versions] */
-    /* Only these, the newest of them the server also has: KMIP 3.0 is still a draft. */
+    /* Only these, the one of them the server prefers: KMIP 3.0 is still a draft. */
     static const uint32_t versions[] = {KMIP_VERSION_2_1, KMIP_VERSION_2_0};
     options.versions.items = versions;
     options.versions.count = 2;

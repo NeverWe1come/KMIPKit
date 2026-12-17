@@ -50,7 +50,7 @@ client.delete_attribute(
 You can also query vendor tables dynamically through the metadata helpers in
 `kmipkit/version.hpp`:
 
-- `kmipkit::vendor_products()` — lists all built-in vendor table keys.
-- `kmipkit::vendor_product(key)` — returns the display name of a vendor table.
-- `kmipkit::vendor_tag(vendor, name)` — looks up a vendor tag number by name.
-- `kmipkit::vendor_value(vendor, tag, name)` — looks up a vendor enumeration value.
+- `kmipkit::vendor_products()`: lists all built-in vendor table keys.
+- `kmipkit::vendor_product(key)`: returns the display name of a vendor table.
+- `kmipkit::vendor_tag(vendor, name)`: looks up a vendor tag number by name.
+- `kmipkit::vendor_value(vendor, tag, name)`: looks up a vendor enumeration value.

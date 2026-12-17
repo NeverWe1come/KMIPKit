@@ -16,7 +16,8 @@ cmake --build bindings/cpp/build
 
 Every example reads connection settings from environment variables (`KMIP_HOST`, `KMIP_PORT`,
 `KMIP_CA`, `KMIP_CERT`, `KMIP_KEY`, `KMIP_SERVER_NAME`, `KMIP_HTTPS`, `KMIP_ENCODING`,
-`KMIP_INSECURE`).
+`KMIP_INSECURE`). `listener.cpp` reads only `KMIP_CA`, `KMIP_CERT`, `KMIP_KEY` and
+`KMIP_LISTEN`, the address it listens on (`127.0.0.1:5697` if not set).
 
 ## Programs
 

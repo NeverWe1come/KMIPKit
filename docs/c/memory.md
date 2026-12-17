@@ -27,7 +27,7 @@ Each rule has its exceptions, and there are few:
 | Rule | Exception |
 |---|---|
 | 1 | `kmip_item_add`, `kmip_attributes_add_item` and `kmip_attributes_add_raw` take the item they are given, and `kmip_item_symmetric_key`, `kmip_item_private_key`, `kmip_item_public_key` and `kmip_item_secret_data` the key block: it is theirs, even when they fail. |
-| 1 | A function you give (a trace, a completion, a transport, a handler) and the `user` pointer given with it are kept, and must stay valid as long as what uses them ([callbacks](safety.md#callbacks-and-how-long-they-must-live)). |
+| 1 | A function you give (a trace, a request hook, a log function, a completion, a transport, a handler) and the `user` pointer given with it are kept, and must stay valid as long as what uses them ([callbacks](safety.md#callbacks-and-how-long-they-must-live)). |
 | 2 | `kmip_status_name`, `kmip_tag_name`, `kmip_value_name`, `kmip_library_version`, `kmip_vendor_product` and `kmip_vendor_product_at` return text that belongs to the library and lives as long as the program: it is never freed. So do the profiles (`kmip_profile_at`, `kmip_profile_find`, `kmip_profile_load_file`, `kmip_detected_profile_at`), loaded ones included, their texts (`kmip_profile_product`...) and their entries (`kmip_profile_entry_at`). The texts of a `kmip_detected` live as long as it. |
 
 ## What you give
@@ -59,7 +59,8 @@ by the asynchronous pool (`kmip_async_send` copies it before it returns).
 
 The same holds for `kmip_options`: `kmip_connect`, `kmip_pool_new` and
 `kmip_async_pool_new` copy the host, the paths and the PEM bytes. The
-exception is in the table above: `trace` and `trace_user`.
+exception is in the table above: `trace` and `trace_user`, and
+`request_hook` and `request_hook_user`.
 
 ### The functions that take what they are given
 

@@ -39,6 +39,10 @@ Each `results.get(receipt)` returns the typed response or rethrows the specific
 `kmipkit::Error` for that batch item if it failed while earlier or later items
 succeeded under `BatchErrorContinuationOption::Continue`.
 
+`Batch::id_placeholder()` names the object the request before made or found
+(the *ID Placeholder*), and `Batch::id_at(index)` the nth identifier of the
+batch ([identifiers](requests.md#identifiers-id)).
+
 `batch.settings(...)`, `batch.call_options(...)` and `batch.asynchronous(...)`
 add up: each keeps what the others said. Sending a batch empties it. One whose
 client or pool is closed throws, and keeps its requests.

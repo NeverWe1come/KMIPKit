@@ -27,7 +27,7 @@ auto res = client.modify_attribute(
 
 ## Advanced example
 
-Replace one specific value of a multi-valued attribute by supplying both `current_attribute` and `new_attribute`:
+Replace one value with another by supplying both `current_attribute` and `new_attribute`, which an attribute with several values needs:
 
 ```cpp
 kmipkit::ModifyAttributeRequest req{};

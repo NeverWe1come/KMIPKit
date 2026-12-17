@@ -1,6 +1,9 @@
 # Troubleshooting
 
-Part of the [C++ guide](../cpp.md).
+Part of the [C++ guide](../cpp.md). The messages of the errors are those of
+the C library, with the names of C++ in their hints:
+[the C page](../c/troubleshooting.md) lists them by message, with the cause of
+each.
 
 ## `kmipkit_c` not found at configure or link time
 
@@ -10,9 +13,9 @@ building inside the KMIPKit repository.
 
 ## Shared library not found at runtime
 
-- **Linux**: `error while loading shared libraries: libkmipkit_c.so: cannot open shared object file` — set `LD_LIBRARY_PATH` to the directory containing `libkmipkit_c.so`, install it under `/usr/local/lib` and run `ldconfig`, or link with `-Wl,-rpath,<dir>`.
-- **macOS**: `dyld: Library not loaded` — set `DYLD_LIBRARY_PATH` or embed `@rpath`.
-- **Windows**: exit code `0xc0000135` — ensure `kmipkit_c.dll` and OpenSSL DLLs are in the executable directory or on `PATH`.
+- **Linux**: `error while loading shared libraries: libkmipkit_c.so: cannot open shared object file`: set `LD_LIBRARY_PATH` to the directory containing `libkmipkit_c.so`, install it under `/usr/local/lib` and run `ldconfig`, or link with `-Wl,-rpath,<dir>`.
+- **macOS**: `dyld: Library not loaded`: set `DYLD_LIBRARY_PATH` or embed `@rpath`.
+- **Windows**: exit code `0xc0000135`: ensure `kmipkit_c.dll` and OpenSSL DLLs are in the executable directory or on `PATH`.
 
 ## ABI version mismatch
 

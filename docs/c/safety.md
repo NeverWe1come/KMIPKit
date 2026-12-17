@@ -36,9 +36,9 @@ not a `SIGPIPE` (checked on Linux).
 
 ## Callbacks, and how long they must live
 
-Five kinds of function of the program are called by the library. For each
+Eight kinds of function of the program are called by the library. For each
 of them: the function, and the `user` pointer given with it, must stay
-valid for as long as the object they were given to; what the function is
+valid for as long as the table says; what the function is
 called with is lent, and lives only during the call
 ([what is lent](memory.md#what-is-lent)).
 
@@ -50,6 +50,8 @@ called with is lent, and lives only during the call
 | A transport (`kmip_transport`: `exchange`, `close`) | `kmip_client_over` | The thread that uses the client. | `close` has been called: it is the last call. |
 | An asynchronous transport (`kmip_async_transport`: `exchange`, `close`) | `kmip_async_pool_over` | The thread of the asynchronous pool; `close` also on the thread that frees or makes the pool. | `close` has been called: it is the last call. |
 | A handler (`kmip_handler`: `on_put`, `on_notify`, `on_query`, `on_message`) | `kmip_connection_serve`, `kmip_respond`, `kmip_client_serve` | The thread that is inside that function. | That function returns. The structure itself is read only during the call. |
+| A log function (`kmip_log_function`) | `kmip_log_set` | Any thread, perhaps several at once. | A later `kmip_log_set`, called from outside the function, returns: it waits for the calls in progress ([the library's logs](diagnostics.md#the-librarys-logs)). |
+| The progress of a probe (`kmip_probe_progress`) | `kmip_probe_options.progress` | The thread that called `kmip_probe_run`, before each request of the measuring. | `kmip_probe_run` returns ([the probe](probe.md)). |
 
 What every one of them must respect:
 

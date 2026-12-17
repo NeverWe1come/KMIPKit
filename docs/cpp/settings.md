@@ -5,45 +5,92 @@ language and when to change it, see [configuration.md](../configuration.md).
 
 ## `ClientOptions`
 
+Given to `Client::connect`, `Pool::open` and `AsyncPool::open`. Only `host` is
+required. With the host and the certificates set, a program gets: port 5696,
+TTLV straight over TLS 1.2 or later, the KMIP version the server prefers of
+those both speak, a connection that stays open and is opened again when lost, a
+30-second timeout, and one retry of the requests that only read.
+
+A field that is an empty `std::optional`, an empty vector or 0 is "not set":
+the default of the table holds.
+
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `host` | `std::string` | `""` | Server hostname or IP address. |
-| `port` | `std::uint16_t` | `5696` | TCP port (`5696` for TLS, or server HTTPS port). |
-| `ca_file` / `ca_pem` | `std::optional<std::string>` / `std::vector<std::uint8_t>` | empty | CA bundle authenticating the server certificate. |
-| `certificate_file` / `certificate_pem` | `std::optional<std::string>` / `std::vector<std::uint8_t>` | empty | Client certificate for mTLS. |
-| `key_file` / `key_pem` | `std::optional<std::string>` / `Secret` | empty | Client private key for mTLS. |
-| `key_passphrase` | `std::optional<Secret>` | `std::nullopt` | Passphrase for an encrypted PEM private key. |
-| `pkcs12` / `pkcs12_password` | `Secret` / `std::optional<Secret>` | empty | PKCS#12 identity bundle and passphrase. |
-| `server_name` | `std::optional<std::string>` | `std::nullopt` | TLS SNI and hostname verification override. |
-| `insecure_skip_verification` | `bool` | `false` | Skip TLS server certificate verification (testing only). |
-| `minimum_tls_version` / `maximum_tls_version` | `std::optional<TlsVersion>` | library default | Allowed TLS protocol version range. |
-| `cipher_list` / `cipher_suites` | `std::optional<std::string>` | library default | TLS 1.2 cipher list and TLS 1.3 cipher suites. |
+| `host` | `std::string` | none: required | A name, an IPv4 address or an IPv6 address without brackets, never with a port (`ConfigurationError` otherwise). |
+| `port` | `std::uint16_t` | `5696` | The port of KMIP over TLS; a server's HTTPS port is usually another. |
+| `ca_file` / `ca_pem` | `std::optional<std::string>` / `std::vector<std::uint8_t>` | the system's authorities | The authorities that may have signed the server's certificate, in PEM. |
+| `certificate_file` and `key_file` | `std::optional<std::string>` | no client certificate | The client's certificate and its private key, as PEM files. The two go together. |
+| `certificate_pem` and `key_pem` | `std::vector<std::uint8_t>` / `Secret` | | The same two, in memory. |
+| `key_passphrase` | `std::optional<Secret>` | none: an encrypted PEM key is a `ConfigurationError` | The passphrase of the private key. Nothing asks for it on the terminal. |
+| `pkcs12` and `pkcs12_password` | `Secret` / `std::optional<Secret>` | | The certificate and key as a PKCS#12 archive, and its password. |
+| `server_name` | `std::optional<std::string>` | `host` | The name the server's certificate must have, when it is not the host. |
+| `insecure_skip_verification` | `bool` | `false` | Do not verify the server's certificate. For a test with throwaway certificates only. |
+| `minimum_tls_version` / `maximum_tls_version` | `std::optional<TlsVersion>` | TLS 1.2 / the newest OpenSSL has | `TlsVersion::Tls1_2` or `Tls1_3`. |
+| `cipher_list` / `cipher_suites` | `std::optional<std::string>` | OpenSSL's | The cipher suites of TLS 1.2 and of TLS 1.3, in OpenSSL's syntax. |
 | `groups` | `std::optional<std::string>` | OpenSSL's | The key exchange groups to offer, in OpenSSL's format (`"X25519MLKEM768:x25519"`); `Client::tls_details` says which one was agreed on ([post-quantum TLS](connecting.md#key-exchange-groups-and-post-quantum-tls)). |
-| `https` / `https_path` | `bool` / `std::optional<std::string>` | `false` / `"/kmip"` | Use HTTPS transport and request path. |
-| `encoding` | `Encoding` | `Encoding::Ttlv` | Wire encoding (`Ttlv`, `Json`, `Xml`). |
-| `versions` | `std::vector<Version>` | `{}` (all) | Allowed KMIP protocol versions ; the server's preference decides among them. |
-| `timeout` / `connect_timeout` / `exchange_timeout` | `std::optional<std::chrono::milliseconds>` | library default | Overall, connect, and per-exchange timeouts. Negative: no limit. Zero is refused. |
-| `pool_wait` | `std::optional<std::chrono::milliseconds>` | library default | Maximum wait in `Pool::get()`. Negative: for ever. Zero: one millisecond, the shortest wait; `Pool::try_get()` does not wait. |
-| `max_message_size` / `max_depth` | `std::size_t` | `0` (library default) | Incoming message size and TTLV nesting limits. |
-| `username` / `password` | `std::optional<std::string>` / `std::optional<Secret>` | `std::nullopt` | Username/password KMIP credential. |
-| `vendors` | `std::vector<Vendor>` | `{}` | Vendor extension tables enabled on the connection. |
-| `connection` | `std::optional<ConnectionMode>` | library default | Connection reuse / reconnect mode. |
-| `retry` / `connect_retry` | `std::optional<RetryPolicy>` | library default | Retry policies for requests and initial connect. A negative delay is refused. |
-| `trace` | `TraceCallback` | empty | Per-connection trace event callback. |
-| `request_hook` | `RequestHook` | empty | A function asked about every request before it leaves: send it, refuse it, or send it with fields added ([checking requests](request-hook.md)). `set_request_hook` of a `Client` or an `AsyncPool` changes it later. |
-| `profile_product` / `profile_version` | `std::optional<std::string>` | `std::nullopt` | Server profile (`with_profile(Profile)` sets both). |
+| `https` / `https_path` | `bool` / `std::optional<std::string>` | `false` / `"/kmip"` | Send each message as an HTTPS `POST` request to that path, instead of straight over TLS. The path is ignored without `https`. |
+| `encoding` | `Encoding` | `Encoding::Ttlv` | `Ttlv`, `Json` or `Xml`. |
+| `versions` | `std::vector<Version>` | 2.0, 2.1 and 3.0 | The KMIP versions accepted; the server's preference decides among them. With one, that one is spoken without asking the server. |
+| `timeout` | `std::optional<std::chrono::milliseconds>` | 30 seconds | The wait for each read and each write, not for a whole call. Negative: no limit. Zero is refused (`InvalidArgumentError`). |
+| `connect_timeout` | the same | as `timeout` | The wait for the connection to open. |
+| `exchange_timeout` | the same | 120 seconds | The wait for a whole exchange: writing a request and reading all of its response. Negative: no bound beyond `timeout`. |
+| `pool_wait` | the same | for as long as it takes | The longest `Pool::get()` waits for a free connection. Negative: for ever. Zero: one millisecond, the shortest wait; `Pool::try_get()` does not wait. |
+| `max_message_size` / `max_depth` | `std::size_t` | 16 MiB / 64 levels | The largest and the most deeply nested response read. The depth is at most 128. |
+| `username` / `password` | `std::optional<std::string>` / `std::optional<Secret>` | no credential | A *Username and Password* credential sent with every request. |
+| `vendors` | `std::vector<Vendor>` | none, or the profile's product | The products the server is: `Vendor::of("cosmian")`, or with a version, `Vendor::of("cosmian", 5, 30, 0)` ([vendors](vendors.md)). |
+| `connection` | `std::optional<ConnectionMode>` | `ConnectionMode::Persistent` | Or `PerRequest`: a connection opened and closed for each request. |
+| `retry` | `std::optional<RetryPolicy>` | once, for the operations that only read | When a request is sent again after the connection failed ([below](#retrypolicy)). |
+| `connect_retry` | `std::optional<RetryPolicy>` | one attempt | How connecting is tried again: for a server that is starting. Its `also` means nothing. |
+| `trace` | `TraceCallback` | empty: nothing | A function told every request, response, retry and failure ([diagnostics](diagnostics.md#tracing-exchanges)). |
+| `request_hook` | `RequestHook` | empty: nothing | A function asked about every request before it leaves: send it, refuse it, or send it with fields added ([checking requests](request-hook.md)). `set_request_hook` of a `Client` or an `AsyncPool` changes it later. |
+| `profile_product` / `profile_version` | `std::optional<std::string>` | no profile | The server's profile (`with_profile(Profile)` sets both). |
+
+`opts.wipe()` overwrites the secrets of the options with zeros. What is sent
+again and what is not: [connections.md](../connections.md#what-is-sent-again-and-what-is-not).
+
+### `RetryPolicy`
+
+| Field | Default | Meaning |
+|---|---|---|
+| `attempts` | 0: never | How many times more, at most. |
+| `delay` | 0: no wait | The wait before the first. A negative delay is refused. |
+| `backoff` | 0: the default, 2 | By how much the wait is multiplied each time. |
+| `max_delay` | 0: the default, 30 seconds | The longest wait. |
+| `also` | none | Operations to repeat besides the ones that only read (`spec::Operation`). |
+
+A `RetryPolicy` with every field 0 means "never try again", which is not the
+default: the default is an empty `retry`.
 
 ## Server compatibility
 
-Both `ClientOptions` and `CallOptions` (and the reusable `Settings` bundle)
-expose all 12 server-compatibility settings: `tag_names`, `enumeration_names`,
-`mask_names`, `extension_names`, `json_numbers`, `json_date_times`,
-`structure_types`, `xml_namespace`, `text_reading`, `unreadable_attributes`,
-`keep_unread_answer`, and `identifier_check` (plus `negotiation` on
-`ClientOptions`). `set_settings` changes them on a connected `Client` or an
-`AsyncPool` ([changing the pool](concurrency.md#changing-the-asynchronous-pool));
-a `Pool` has nothing to change once made. Precedence is `CallOptions` > `ClientOptions` > `Profile` >
-standard KMIP defaults.
+The default is what KMIP says. A server that reads only some of the forms KMIP
+allows is told so with its [profile](connecting.md#a-servers-profile), or with
+these settings, which `ClientOptions`, `CallOptions` and `Settings` all have.
+An empty one leaves it to the next in line: the call, then the options of the
+connection, then its profile, then the standard
+([what each decides](../configuration.md#server-compatibility)).
+
+| Field | Standard | The other value |
+|---|---|---|
+| `tag_names` | `TagNames::ByName` | `Hexadecimal` |
+| `enumeration_names` | `EnumerationNames::ByName` | `Hexadecimal` |
+| `mask_names` | `MaskNames::ByName` | `Number` |
+| `extension_names` | `ExtensionNames::Hexadecimal` | `ByName` |
+| `json_numbers` | `JsonNumbers::Number` | `Hexadecimal` |
+| `json_date_times` | `JsonDateTimes::Text` | `Hexadecimal` |
+| `structure_types` | `StructureTypes::Omitted` | `Written` |
+| `xml_namespace` | `XmlNamespace::Omitted` | `Written` |
+| `text_reading` | `TextReading::Lenient` | `Strict` |
+| `unreadable_attributes` | `UnreadableAttributes::Fail` | `Keep`: they are in `info.unread_attributes` of the response |
+| `identifier_check` | `IdentifierCheck::Match`: a response about another object than the request named throws `InvalidResponseError` | `Off` |
+| `keep_unread_answer` | nothing is kept | A number of bytes, at most `UnreadAnswer::kMaxBytes` (1 MiB): the start of an answer that cannot be read is kept in the error ([diagnostics](diagnostics.md#keeping-unreadable-responses)). Negative: nothing, to turn it off for one call. It can hold secrets. |
+| `negotiation` (`ClientOptions` only) | `Negotiation::UnreadableIsRefusal` | `OnlyRefusals` |
+
+`set_settings` changes them on a connected `Client` or an `AsyncPool`
+([changing the pool](concurrency.md#changing-the-asynchronous-pool)), and
+`settings()` reads back what one uses; a `Pool` has nothing to change once
+made. `opts.with_settings(s)` and `call.with_settings(s)` copy the fields a
+`Settings` has set.
 
 ## `CallOptions`
 
@@ -51,8 +98,44 @@ Per-request overrides passed to `client.send(req, call)`,
 `client.send_raw(req, call)`, `batch.call_options(call)`, or
 `.call(call)` on any shortcut:
 
-- `asynchronous` (`std::optional<spec::AsynchronousIndicator>`) — whether the server may answer later: `Optional`, `Mandatory` or `Prohibited`.
-- `extensions` (`std::vector<Item>`) — vendor extension items appended to the payload.
-- `values_as_given` (`bool`) — preserve supplied enum/mask integers verbatim.
-- `exchange_timeout` (`std::optional<std::chrono::milliseconds>`) — per-call timeout; zero is refused. `Client::over` refuses it, since its transport cannot limit one exchange; `AsyncPool::over` does limit it.
+- `asynchronous` (`std::optional<spec::AsynchronousIndicator>`): whether the server may answer later: `Optional`, `Mandatory` or `Prohibited`.
+- `extensions` (`std::vector<Item>`): vendor extension items appended to the payload.
+- `values_as_given` (`bool`): send enumeration values and masks as given, without checking that the KMIP version of the connection has them.
+- `exchange_timeout` (`std::optional<std::chrono::milliseconds>`): the longest the exchange of this call may take, instead of the connection's; negative: no limit; zero is refused. `Client::over` refuses it, since its transport cannot limit one exchange; `AsyncPool::over` does limit it.
 - All 12 `Settings` fields (or apply a bundle via `call.with_settings(s)`).
+
+## `ListenerOptions`
+
+Given to `Listener::bind` ([answering the server](server-requests.md)).
+
+| Field | Default | Meaning |
+|---|---|---|
+| `address` | `"127.0.0.1:0"` | Where to listen. Port 0 lets the system choose: `listener.port()` says which. |
+| `certificate_file` and `key_file`, or `certificate_pem` and `key_pem`, or `pkcs12` and `pkcs12_password` | none: one of the three is required | The certificate and private key this end presents. |
+| `key_passphrase` | none | The passphrase of an encrypted PEM key. |
+| `ca_file` / `ca_pem` | none: required, unless `insecure_accept_anyone` | The authorities whose servers are accepted. |
+| `insecure_accept_anyone` | `false` | Accepts any peer, with or without a certificate. Only for tests. |
+| `encoding` | `Encoding::Ttlv` | The encoding of the messages. |
+| `https` / `https_path` | `false` / `"/kmip"` | Messages arrive as HTTPS `POST` requests to that path. |
+| `timeout` | 30 seconds | How long to wait for a server to speak. Negative: for ever. |
+| `accept_timeout` | 5 minutes | How long `accept()` waits for a server to connect before it throws `TimeoutError`. Negative: for ever. |
+| `handshake_timeout` | `timeout` | How long the whole TLS handshake may take. Negative: no bound beyond `timeout` for each read and write. |
+| `max_message_size` / `max_depth` | 16 MiB / 64 levels | The largest and the most deeply nested request read. |
+| `naming` | none: the forms of the standard | In JSON and XML, a `Naming`: how the answers are written and the requests read. |
+
+## `Naming`
+
+Given to `Item::encode` and `Item::decode`, and to a listener: the forms of
+JSON and XML outside a connection. Every field is `false` by default, which is
+the standard.
+
+| Field | When `true` |
+|---|---|
+| `vendors` (a list of names) | The names of those products are understood when reading. |
+| `vendor_names` | Their items are written by name, not in hexadecimal. |
+| `hexadecimal_enumerations` / `hexadecimal_tags` | The enumeration values and the tags of KMIP are written as numbers. |
+| `mask_numbers` | Masks are written as numbers, not as the names of their bits. |
+| `hexadecimal_numbers` / `hexadecimal_date_times` | JSON only: numbers and dates are hexadecimal strings. |
+| `structure_types` | Structures are written with their type. |
+| `xml_namespace` | XML only: the root element is in KMIP's namespace. |
+| `strict_reading` | Only the forms of the Profiles are read. |
