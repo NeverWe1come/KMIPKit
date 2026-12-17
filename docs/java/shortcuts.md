@@ -293,9 +293,10 @@ A variable of a shortcut is written with its class, as above
 ## Retiring an object
 
 `client.retire(id, reason)` is Rust's `client.retire`: not the shortcut of
-one request but a `RetireCall` that sends three, each in a message of its
-own (*Get Attributes* of the *State*, *Revoke* only if the object is
-Active, *Destroy*), and returns the *Destroy* response.
+one request but a `RetireCall` that sends up to three, each in a message of
+its own (*Get Attributes* of the *State*; *Revoke* only if the object is
+Active, or in KMIP 3.0 *Deactivate* unless the reason is a compromise;
+*Destroy*), and returns the *Destroy* response.
 `.state(State.DEACTIVATED)` gives the state the program knows and saves
 the first. An `AsyncPool` has it too: `pool.retire(id, reason).send()`
 returns at once with a `CompletableFuture<DestroyResponse>`, and the pool
@@ -314,9 +315,11 @@ a `Client` and from an `AsyncPool`. It makes a round trip with each
 shortcut the test server carries out (*Create*, *Register*, *Get*, *Get
 Attributes*, *Locate* by name, *Activate*, *Revoke*, *Destroy*, *Add*,
 *Set*, *Modify* and *Delete Attribute*, *Encrypt* and *Decrypt*), alone
-and in a batch, sends the others (*Create Key Pair*, *Re-key*, *Re-key
-Key Pair*, *Certify*, *Sign*, *Signature Verify*, *MAC*, *MAC Verify*) to
-be refused as not supported, which shows the message went through, checks that a `null` literal does not
+and in a batch, and with *Re-key*; sends *Re-key Key Pair* for a symmetric
+key, which the server refuses as the wrong type of object, and the others
+(*Create Key Pair*, *Certify*, *Sign*, *Signature Verify*, *MAC*, *MAC
+Verify*) to be refused as not supported, which shows the message went
+through, checks that a `null` literal does not
 compile where a start and the request form share a name, and checks
 that the 24 starts and the refinements of
 [the Rust shortcuts](../rust/shortcuts.md#starting-calls) are
