@@ -1404,13 +1404,15 @@ jobs:
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
           rustup default "$RUST_TOOLCHAIN"
-      # Which to publish, as `<crate> <version>` lines: those this run
-      # released, without a version already there (a run started again) and
-      # without a crate crates.io does not know.
+      # Which to publish, as `<crate> <version> <how>` lines: those this run
+      # released, without a version already there (a run started again) and,
+      # unless the environment has a token, without a crate crates.io does
+      # not know: trusted publishing cannot create one.
       - name: What crates.io has already
         id: there
         env:
           RELEASED: ${{ needs.publish.outputs.released }}
+          HAS_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
         run: |
           set -euo pipefail
           crates=()
@@ -1426,34 +1428,34 @@ jobs:
                 if jq -e --arg v "$version" 'select(.vers == $v)' "$RUNNER_TEMP/index" > /dev/null; then
                   echo "$crate $version is on crates.io already: nothing to publish." | tee -a "$GITHUB_STEP_SUMMARY"
                 else
-                  echo "$each" >> "$RUNNER_TEMP/publish.txt"
+                  echo "$each trusted" >> "$RUNNER_TEMP/publish.txt"
                 fi ;;
               404)
-                echo "::warning::crates.io has no crate $crate yet: its first publish is made by hand (docs/releases.md, crates.io)"
-                echo "**$crate $version was not published**: crates.io has no such crate yet, and its first publish is made by hand (docs/releases.md, \"crates.io\")." >> "$GITHUB_STEP_SUMMARY" ;;
+                if [ "$HAS_TOKEN" = true ]; then echo "$each token" >> "$RUNNER_TEMP/publish.txt"; continue; fi
+                echo "::warning::crates.io has no crate $crate yet: its first publish needs a token (docs/releases.md, crates.io)"
+                echo "**$crate $version was not published**: crates.io has no such crate yet, and its first publish needs a token (docs/releases.md, \"crates.io\")." >> "$GITHUB_STEP_SUMMARY" ;;
               *) echo "::error::crates.io's index answered $code for $crate"; exit 1 ;;
             esac
           done
           if [ -s "$RUNNER_TEMP/publish.txt" ]; then echo "publish=true" >> "$GITHUB_OUTPUT"; else echo "publish=false" >> "$GITHUB_OUTPUT"; fi
+      # A crate crates.io has goes by trusted publishing; a new one, with the
+      # token of the environment.
       - name: How to authenticate
         id: auth
         if: steps.there.outputs.publish == 'true'
         env:
-          TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
           EVENT: ${{ github.event_name }}
         run: |
-          if [ -n "$TOKEN" ]; then
-            echo "Authentication: the secret CARGO_REGISTRY_TOKEN of the environment crates-io."
-            echo "with=token" >> "$GITHUB_OUTPUT"
-          elif [ "$EVENT" = workflow_run ]; then
+          if [ "$EVENT" = workflow_run ]; then
             # crates.io's trusted publishing refuses a run started by another
             # workflow: the crates go in a run started by hand.
             echo "::warning::crates.io's trusted publishing does not accept a run started by another workflow: publish the crates with gh workflow run release.yml --ref main -f package=crates -f publish=true"
             echo "**Not published to crates.io yet**: start \`gh workflow run release.yml --ref main -f package=crates -f publish=true\` (docs/releases.md, crates.io)." >> "$GITHUB_STEP_SUMMARY"
             echo "with=later" >> "$GITHUB_OUTPUT"
-          else
-            echo "Authentication: crates.io's trusted publishing."
+          elif grep -q ' trusted$' "$RUNNER_TEMP/publish.txt"; then
             echo "with=trusted" >> "$GITHUB_OUTPUT"
+          else
+            echo "with=token" >> "$GITHUB_OUTPUT"
           fi
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: trusted
@@ -1463,13 +1465,14 @@ jobs:
       - name: Publish the crates that are the ones released
         if: steps.there.outputs.publish == 'true' && steps.auth.outputs.with != 'later'
         env:
-          CARGO_REGISTRY_TOKEN: ${{ steps.trusted.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
+          TRUSTED: ${{ steps.trusted.outputs.token }}
+          TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/released" "$RUNNER_TEMP/here" "$RUNNER_TEMP/there"
-          while read -r crate version; do
+          while read -r crate version how; do
             case "$crate" in
               kmipkit) tag="rust-v$version" ;;
               kmipkit-probe) tag="probe-v$version" ;;
@@ -1489,25 +1492,21 @@ jobs:
               diff -r "$RUNNER_TEMP/here/$crate-$version" "$RUNNER_TEMP/there/$crate-$version"
               echo "::warning::$file: the same files as the release's, in an archive that is not byte for byte the same"
             fi
-            cargo publish -p "$crate" --locked < /dev/null
+            if [ "$how" = token ]; then key="$TOKEN"; else key="$TRUSTED"; fi
+            CARGO_REGISTRY_TOKEN="$key" cargo publish -p "$crate" --locked < /dev/null
           done < "$RUNNER_TEMP/publish.txt"
       # What crates.io serves is what the release has.
       - name: What crates.io has
         if: steps.there.outputs.publish == 'true' && steps.auth.outputs.with != 'later'
-        env:
-          WITH: ${{ steps.auth.outputs.with }}
         run: |
           set -euo pipefail
-          case "$WITH" in token) how="the token of the environment" ;; *) how="trusted publishing" ;; esac
           {
             echo "## crates.io"
             echo
-            echo "Published with $how:"
-            echo
-            echo "| Crate | SHA-256, served by crates.io | SHA-256, attached to the release |"
-            echo "|---|---|---|"
+            echo "| Crate | Published with | SHA-256, served by crates.io | SHA-256, attached to the release |"
+            echo "|---|---|---|---|"
           } >> "$GITHUB_STEP_SUMMARY"
-          while read -r crate version; do
+          while read -r crate version how; do
             file="$crate-$version.crate"
             for attempt in 1 2 3 4 5 6; do
               if curl --proto '=https' --tlsv1.2 -sSfL -o "$RUNNER_TEMP/$file" "https://static.crates.io/crates/$crate/$file"; then break; fi
@@ -1516,7 +1515,7 @@ jobs:
             done
             served="$(sha256sum "$RUNNER_TEMP/$file" | cut -d ' ' -f 1)"
             released="$(sha256sum "$RUNNER_TEMP/released/$file" | cut -d ' ' -f 1)"
-            echo "| [$crate $version](https://crates.io/crates/$crate/$version) | \`$served\` | \`$released\` |" >> "$GITHUB_STEP_SUMMARY"
+            echo "| [$crate $version](https://crates.io/crates/$crate/$version) | $how | \`$served\` | \`$released\` |" >> "$GITHUB_STEP_SUMMARY"
             if [ "$served" != "$released" ]; then
               echo "::warning::$crate on crates.io is not byte for byte the file of the release (the files inside were checked equal before publishing)"
             fi
