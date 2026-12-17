@@ -1,0 +1,24 @@
+# Changelog: KMIPKit for VS Code
+
+All notable changes to the extension `kmipkit.kmipkit` (`ides/vscode`) are
+written here. The format is
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version
+follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) by
+compatibility: of its settings and its commands.
+
+A change to the extension adds a line under **Unreleased** in the same commit.
+
+## [Unreleased]
+
+The first release will be 1.1.0.
+
+### Added
+
+- The extension (docs/editors.md): the JSON Schemas of policies, server
+  profiles and the configuration file of `kmipkit`, for the YAML extension
+  of Red Hat; snippets for Rust, C, C++, Java, C#, Python, Go and YAML;
+  commands that validate a policy (also on save, its problems in the file),
+  check it against the server, take the inventory of the keys, seal and open
+  a file and test the connection, with the tool `kmipkit`; the settings
+  `kmipkit.path`, `kmipkit.server`, `kmipkit.config` and
+  `kmipkit.validateOnSave`. Nothing runs in a workspace that is not trusted.
