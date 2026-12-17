@@ -960,6 +960,30 @@ fn the_abi_works_from_a_c_program() {
     );
 }
 
+/// Envelope encryption from C (`tests/c/envelope.c`), and its example,
+/// against a server whose Encrypt and Decrypt authenticate their additional
+/// data.
+#[test]
+fn envelope_encryption_works_from_c() {
+    let ground = Ground::new("c-envelope");
+    ground.server.state.lock().unwrap().authenticates = true;
+    let vectors = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/envelope/vectors");
+    let printed = ground.run_test_program_with(
+        "envelope",
+        &[("KMIP_TEST_VECTORS", vectors.display().to_string())],
+    );
+    assert_eq!(printed, "ok\n");
+    let example = ground.run_example("envelope");
+    assert!(
+        example.contains("opened: ES91 2100 0418 4502 0005 1332"),
+        "{example}"
+    );
+    assert!(
+        example.contains("with another context: INTEGRITY"),
+        "{example}"
+    );
+}
+
 /// The library's logs from C: what the environment turns on, where it
 /// says, with a value it refuses in one line; and what a program sets with
 /// `kmip_log_set`, which wins (`tests/c/logs.c`).

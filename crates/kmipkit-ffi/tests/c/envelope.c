@@ -1,0 +1,411 @@
+/*
+ * Envelope encryption through the C ABI (kmip_envelope_*), against the
+ * fake server of tests/c.rs with Encrypt and Decrypt that authenticate
+ * their additional data. The environment is that of abi.c, and
+ * KMIP_TEST_VECTORS, the directory of the test vectors
+ * (docs/envelope/vectors).
+ */
+
+/* strdup */
+#define _POSIX_C_SOURCE 200809L
+
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "kmipkit.h"
+
+static _Atomic int failures = 0;
+
+#define CHECK(condition)                                                      \
+    do {                                                                      \
+        if (!(condition)) {                                                   \
+            fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__,  \
+                    #condition);                                              \
+            failures++;                                                       \
+        }                                                                     \
+    } while (0)
+
+#define OK(call)                                                              \
+    do {                                                                      \
+        kmip_error *error = NULL;                                             \
+        kmip_status status = (call);                                          \
+        if (status != KMIP_STATUS_OK) {                                       \
+            fprintf(stderr, "%s:%d: %s -> %s: %s\n", __FILE__, __LINE__,      \
+                    #call, kmip_status_name(status),                          \
+                    error ? kmip_error_message(error) : "(no details)");      \
+            failures++;                                                       \
+        }                                                                     \
+        kmip_error_free(error);                                               \
+    } while (0)
+
+/* The status of a call whose last argument is `&error`, a `kmip_error *`
+ * of the caller's that is freed and emptied after it. */
+static kmip_status settled(kmip_status status, kmip_error **error)
+{
+    kmip_error_free(*error);
+    *error = NULL;
+    return status;
+}
+
+#define STATUS(call) settled((call), &error)
+
+static const char *env(const char *name)
+{
+    const char *value = getenv(name);
+    if (value == NULL) {
+        fprintf(stderr, "%s is not set: run this through `cargo test -p kmipkit-ffi`\n", name);
+        exit(2);
+    }
+    return value;
+}
+
+static kmip_options options(void)
+{
+    kmip_options options = KMIP_OPTIONS_INIT;
+    options.host = "localhost";
+    options.port = (uint16_t)atoi(env("KMIP_TEST_PORT"));
+    options.ca_file = env("KMIP_TEST_CA");
+    options.certificate_file = env("KMIP_TEST_CERT");
+    options.key_file = env("KMIP_TEST_KEY");
+    options.timeout_ms = 10000;
+    return options;
+}
+
+/* An Active AES key; the caller frees the identifier. */
+static char *kms_key(kmip_client *client)
+{
+    kmip_attributes *attributes = kmip_attributes_new();
+    CHECK(kmip_attributes_add_enumeration(attributes, KMIP_TAG_CRYPTOGRAPHIC_ALGORITHM,
+                                          KMIP_CRYPTOGRAPHIC_ALGORITHM_AES));
+    CHECK(kmip_attributes_add_integer(attributes, KMIP_TAG_CRYPTOGRAPHIC_LENGTH, 256));
+    kmip_create_request request = KMIP_CREATE_REQUEST_INIT;
+    request.object_type = KMIP_OBJECT_TYPE_SYMMETRIC_KEY;
+    request.attributes = attributes;
+    kmip_create_response response = KMIP_CREATE_RESPONSE_INIT;
+    OK(kmip_create(client, &request, &response, &error));
+    char *id = response.unique_identifier.text ? strdup(response.unique_identifier.text) : NULL;
+    kmip_response_free(&response);
+    kmip_attributes_free(attributes);
+    kmip_activate_request activate = KMIP_ACTIVATE_REQUEST_INIT;
+    activate.unique_identifier.text = id;
+    kmip_activate_response activated = KMIP_ACTIVATE_RESPONSE_INIT;
+    OK(kmip_activate(client, &activate, &activated, &error));
+    kmip_response_free(&activated);
+    return id;
+}
+
+static const uint8_t CONTEXT[] = "table=users;column=iban";
+#define CONTEXT_LEN (sizeof CONTEXT - 1)
+
+static void test_bytes(kmip_client *client, const char *key, const char *other)
+{
+    kmip_error *error = NULL;
+    kmip_envelope *envelope = NULL;
+    OK(kmip_envelope_new(key, &envelope, &error));
+    OK(kmip_envelope_set_segment_size(envelope, 16, &error));
+    uint8_t data[100];
+    for (size_t i = 0; i < sizeof data; i++) {
+        data[i] = (uint8_t)i;
+    }
+    const size_t sizes[] = {0, 1, 15, 16, 17, 33, 100};
+    for (size_t s = 0; s < sizeof sizes / sizeof sizes[0]; s++) {
+        kmip_buffer sealed = KMIP_BUFFER_INIT, opened = KMIP_BUFFER_INIT;
+        OK(kmip_envelope_seal(envelope, client, data, sizes[s], CONTEXT, CONTEXT_LEN, &sealed,
+                              &error));
+        OK(kmip_envelope_open(envelope, client, sealed.data, sealed.len, CONTEXT, CONTEXT_LEN,
+                              &opened, &error));
+        CHECK(opened.len == sizes[s]);
+        CHECK(sizes[s] == 0 || memcmp(opened.data, data, sizes[s]) == 0);
+        kmip_sealed_info *info = NULL;
+        OK(kmip_envelope_info(sealed.data, sealed.len, &info, &error));
+        CHECK(info != NULL && info->plaintext_size == sizes[s] && info->segment_size == 16 &&
+              info->sealed_size == sealed.len && strcmp(info->key, key) == 0);
+        kmip_sealed_info_free(info);
+        if (sizes[s] == 17) {
+            /* Every bit changed is refused. */
+            for (size_t bit = 0; bit < sealed.len * 8; bit++) {
+                sealed.data[bit / 8] ^= (uint8_t)(1u << (bit % 8));
+                kmip_buffer none = KMIP_BUFFER_INIT;
+                kmip_status status = STATUS(kmip_envelope_open(
+                    envelope, client, sealed.data, sealed.len, CONTEXT, CONTEXT_LEN, &none,
+                    &error));
+                CHECK(status == KMIP_STATUS_INTEGRITY || status == KMIP_STATUS_CONFIGURATION);
+                kmip_buffer_free(&none);
+                sealed.data[bit / 8] ^= (uint8_t)(1u << (bit % 8));
+            }
+            /* Another context; a byte less. */
+            kmip_buffer none = KMIP_BUFFER_INIT;
+            CHECK(STATUS(kmip_envelope_open(envelope, client, sealed.data, sealed.len,
+                                            (const uint8_t *)"x", 1, &none, &error)) ==
+                  KMIP_STATUS_INTEGRITY);
+            CHECK(STATUS(kmip_envelope_open(envelope, client, sealed.data, sealed.len - 1,
+                                            CONTEXT, CONTEXT_LEN, &none, &error)) ==
+                  KMIP_STATUS_INTEGRITY);
+            /* Rewrapped for the other key: opens with an envelope of it. */
+            kmip_buffer rewrapped = KMIP_BUFFER_INIT;
+            OK(kmip_envelope_rewrap(envelope, client, sealed.data, sealed.len, other, &rewrapped,
+                                    &error));
+            CHECK(STATUS(kmip_envelope_open(envelope, client, rewrapped.data, rewrapped.len,
+                                            CONTEXT, CONTEXT_LEN, &none, &error)) ==
+                  KMIP_STATUS_CONFIGURATION);
+            kmip_envelope *of_other = NULL;
+            OK(kmip_envelope_new(other, &of_other, &error));
+            OK(kmip_envelope_open(of_other, client, rewrapped.data, rewrapped.len, CONTEXT,
+                                  CONTEXT_LEN, &none, &error));
+            CHECK(none.len == 17 && memcmp(none.data, data, 17) == 0);
+            kmip_buffer_free(&none);
+            kmip_buffer_free(&rewrapped);
+            kmip_envelope_free(of_other);
+        }
+        kmip_buffer_free(&opened);
+        kmip_buffer_free(&sealed);
+    }
+    /* What the caller must give. */
+    kmip_buffer none = KMIP_BUFFER_INIT;
+    CHECK(STATUS(kmip_envelope_seal(NULL, client, data, 1, NULL, 0, &none, &error)) ==
+          KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(STATUS(kmip_envelope_seal(envelope, client, NULL, 1, NULL, 0, &none, &error)) ==
+          KMIP_STATUS_INVALID_ARGUMENT);
+    CHECK(STATUS(kmip_envelope_new(NULL, &envelope, &error)) == KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_envelope_free(envelope);
+}
+
+/* A stream in memory. */
+struct memory {
+    uint8_t bytes[4096];
+    size_t len;
+    size_t at;
+};
+
+static int32_t read_memory(void *context, uint8_t *buffer, size_t capacity, size_t *read)
+{
+    struct memory *memory = context;
+    size_t left = memory->len - memory->at;
+    *read = left < capacity ? left : capacity;
+    memcpy(buffer, memory->bytes + memory->at, *read);
+    memory->at += *read;
+    return 0;
+}
+
+static int32_t write_memory(void *context, const uint8_t *bytes, size_t length)
+{
+    struct memory *memory = context;
+    if (memory->len + length > sizeof memory->bytes) {
+        return 1;
+    }
+    memcpy(memory->bytes + memory->len, bytes, length);
+    memory->len += length;
+    return 0;
+}
+
+static int32_t failing_write(void *context, const uint8_t *bytes, size_t length)
+{
+    (void)context, (void)bytes, (void)length;
+    return 7;
+}
+
+static void test_streams(kmip_client *client, const char *key)
+{
+    kmip_error *error = NULL;
+    kmip_envelope *envelope = NULL;
+    OK(kmip_envelope_new(key, &envelope, &error));
+    OK(kmip_envelope_set_segment_size(envelope, 64, &error));
+    static struct memory plain, sealed, opened;
+    for (size_t i = 0; i < 1000; i++) {
+        plain.bytes[i] = (uint8_t)(i * 7);
+    }
+    plain.len = 1000;
+    OK(kmip_envelope_seal_stream(envelope, client, read_memory, &plain, write_memory, &sealed,
+                                 CONTEXT, CONTEXT_LEN, &error));
+    OK(kmip_envelope_open_stream(envelope, client, read_memory, &sealed, write_memory, &opened,
+                                 CONTEXT, CONTEXT_LEN, &error));
+    CHECK(opened.len == 1000 && memcmp(opened.bytes, plain.bytes, 1000) == 0);
+    /* A failing function fails the call, as a stream that cannot be written. */
+    sealed.at = 0;
+    CHECK(STATUS(kmip_envelope_open_stream(envelope, client, read_memory, &sealed, failing_write,
+                                           NULL, CONTEXT, CONTEXT_LEN, &error)) ==
+          KMIP_STATUS_CONFIGURATION);
+    CHECK(STATUS(kmip_envelope_open_stream(envelope, client, NULL, &sealed, write_memory,
+                                           &opened, CONTEXT, CONTEXT_LEN, &error)) ==
+          KMIP_STATUS_INVALID_ARGUMENT);
+    kmip_envelope_free(envelope);
+}
+
+static void write_file(const char *path, const char *text)
+{
+    FILE *file = fopen(path, "wb");
+    CHECK(file != NULL);
+    if (file != NULL) {
+        fputs(text, file);
+        fclose(file);
+    }
+}
+
+static int file_is(const char *path, const char *text)
+{
+    char buffer[256] = {0};
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) {
+        return 0;
+    }
+    size_t read = fread(buffer, 1, sizeof buffer - 1, file);
+    fclose(file);
+    return read == strlen(text) && memcmp(buffer, text, read) == 0;
+}
+
+static void test_files(kmip_client *client, const char *key, const char *other)
+{
+    kmip_error *error = NULL;
+    char directory[] = "/tmp/kmipkit-envelope-XXXXXX";
+    CHECK(mkdtemp(directory) != NULL);
+    char plain[96], sealed[96], opened[96], broken[96];
+    snprintf(plain, sizeof plain, "%s/plain", directory);
+    snprintf(sealed, sizeof sealed, "%s/sealed", directory);
+    snprintf(opened, sizeof opened, "%s/opened", directory);
+    snprintf(broken, sizeof broken, "%s/broken", directory);
+    write_file(plain, "the invoice of March, sealed in a file");
+
+    kmip_envelope *envelope = NULL;
+    OK(kmip_envelope_new(key, &envelope, &error));
+    OK(kmip_envelope_accept(envelope, other, &error));
+    OK(kmip_envelope_seal_file(envelope, client, plain, sealed, CONTEXT, CONTEXT_LEN, &error));
+    OK(kmip_envelope_open_file(envelope, client, sealed, opened, CONTEXT, CONTEXT_LEN, &error));
+    CHECK(file_is(opened, "the invoice of March, sealed in a file"));
+    struct stat status;
+    CHECK(stat(opened, &status) == 0 && (status.st_mode & 077) == 0);
+    kmip_sealed_info *info = NULL;
+    OK(kmip_envelope_info_file(sealed, &info, &error));
+    CHECK(info != NULL && info->plaintext_size == 38);
+    kmip_sealed_info_free(info);
+
+    /* Another context: the target keeps what it had. */
+    write_file(opened, "before");
+    CHECK(STATUS(kmip_envelope_open_file(envelope, client, sealed, opened, (const uint8_t *)"x",
+                                         1, &error)) == KMIP_STATUS_INTEGRITY);
+    CHECK(file_is(opened, "before"));
+    CHECK(STATUS(kmip_envelope_open_file(envelope, client, broken, opened, CONTEXT, CONTEXT_LEN,
+                                         &error)) == KMIP_STATUS_CONFIGURATION);
+
+    /* Rewrapped in place. */
+    OK(kmip_envelope_rewrap_file(envelope, client, sealed, sealed, other, &error));
+    OK(kmip_envelope_info_file(sealed, &info, &error));
+    CHECK(info != NULL && strcmp(info->key, other) == 0);
+    kmip_sealed_info_free(info);
+    OK(kmip_envelope_open_file(envelope, client, sealed, opened, CONTEXT, CONTEXT_LEN, &error));
+    CHECK(file_is(opened, "the invoice of March, sealed in a file"));
+    kmip_envelope_free(envelope);
+    unlink(plain), unlink(sealed), unlink(opened);
+    CHECK(rmdir(directory) == 0); /* nothing else was left there */
+}
+
+/* The test vectors: what each says of itself, or that it is refused. */
+static void test_vectors(void)
+{
+    kmip_error *error = NULL;
+    const char *directory = env("KMIP_TEST_VECTORS");
+    char path[512];
+    snprintf(path, sizeof path, "%s/vectors.txt", directory);
+    FILE *list = fopen(path, "r");
+    CHECK(list != NULL);
+    if (list == NULL) {
+        return;
+    }
+    char line[1024];
+    int checked = 0;
+    while (fgets(line, sizeof line, list) != NULL) {
+        char kind[16], file[128], segment[16], plaintext[512] = "";
+        if (line[0] == '#' ||
+            sscanf(line, "%15s %127s %15s %*s %*s %*s %511s", kind, file, segment, plaintext) < 2) {
+            continue;
+        }
+        snprintf(path, sizeof path, "%s/%s", directory, file);
+        kmip_sealed_info *info = NULL;
+        kmip_status status = STATUS(kmip_envelope_info_file(path, &info, &error));
+        if (strcmp(kind, "invalid") == 0) {
+            CHECK(status == KMIP_STATUS_INTEGRITY);
+        } else {
+            size_t size = strcmp(plaintext, "-") == 0 ? 0 : strlen(plaintext) / 2;
+            CHECK(status == KMIP_STATUS_OK && info != NULL &&
+                  strcmp(info->key, "vector-kms-key") == 0 &&
+                  info->segment_size == (uint32_t)atoi(segment) && info->plaintext_size == size);
+        }
+        kmip_sealed_info_free(info);
+        checked++;
+    }
+    fclose(list);
+    CHECK(checked >= 17);
+}
+
+/* Threads that share an envelope and a pool. */
+struct shared {
+    kmip_pool *pool;
+    kmip_envelope *envelope;
+};
+
+static void *seal_and_open(void *argument)
+{
+    struct shared *shared = argument;
+    for (int i = 0; i < 10; i++) {
+        kmip_client *client = NULL;
+        OK(kmip_pool_get(shared->pool, &client, &error));
+        kmip_buffer sealed = KMIP_BUFFER_INIT, opened = KMIP_BUFFER_INIT;
+        OK(kmip_envelope_seal(shared->envelope, client, (const uint8_t *)"row", 3, CONTEXT,
+                              CONTEXT_LEN, &sealed, &error));
+        OK(kmip_envelope_open(shared->envelope, client, sealed.data, sealed.len, CONTEXT,
+                              CONTEXT_LEN, &opened, &error));
+        CHECK(opened.len == 3 && memcmp(opened.data, "row", 3) == 0);
+        kmip_buffer_free(&opened);
+        kmip_buffer_free(&sealed);
+        kmip_client_free(client);
+    }
+    return NULL;
+}
+
+static void test_pool(const char *key)
+{
+    kmip_options opts = options();
+    struct shared shared = {NULL, NULL};
+    OK(kmip_pool_new(&opts, 3, &shared.pool, &error));
+    OK(kmip_envelope_new(key, &shared.envelope, &error));
+    OK(kmip_envelope_set_reuse_data_key(shared.envelope, 4, 60000, &error));
+    OK(kmip_envelope_set_cache_data_keys(shared.envelope, 4, 60000, &error));
+    pthread_t threads[6];
+    for (int i = 0; i < 6; i++) {
+        CHECK(pthread_create(&threads[i], NULL, seal_and_open, &shared) == 0);
+    }
+    for (int i = 0; i < 6; i++) {
+        pthread_join(threads[i], NULL);
+    }
+    kmip_envelope_free(shared.envelope);
+    kmip_pool_free(shared.pool);
+}
+
+int main(void)
+{
+    kmip_options opts = options();
+    kmip_client *client = NULL;
+    OK(kmip_connect(&opts, &client, &error));
+    if (client == NULL) {
+        return 1;
+    }
+    char *key = kms_key(client);
+    char *other = kms_key(client);
+    test_bytes(client, key, other);
+    test_streams(client, key);
+    test_files(client, key, other);
+    test_vectors();
+    test_pool(key);
+    free(key);
+    free(other);
+    kmip_client_free(client);
+    if (failures != 0) {
+        fprintf(stderr, "%d checks failed\n", (int)failures);
+        return 1;
+    }
+    printf("ok\n");
+    return 0;
+}

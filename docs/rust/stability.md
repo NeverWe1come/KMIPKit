@@ -149,6 +149,13 @@ failing in the middle of a build.
 
 ## Upgrading from one version to another
 
+### From 1.0 to 1.1
+
+Nothing to change, unless a program names the type of `ErrorKind::ALL`:
+it has 15 kinds from 1.1.0 on, with `Integrity` (envelope encryption), so
+`[ErrorKind; 14]` becomes `[ErrorKind; 15]`. A `match` on `ErrorKind` or
+on `Error` already has its `_` arm: both are `#[non_exhaustive]`.
+
 ### From 0.4 to 1.0
 
 Change `kmipkit = "0.4"` to `kmipkit = "1"` in `Cargo.toml` and build. What

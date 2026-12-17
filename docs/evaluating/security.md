@@ -121,6 +121,26 @@ fuzzing beyond those minutes, and no coverage figure is published. The
 fuzzers exercise the Rust library; the C ABI's own conversions are tested
 by the C program below, not fuzzed.
 
+## Envelope encryption
+
+[Envelope encryption](../envelope.md) (from 1.1.0 on) encrypts data in the
+program, so for it the program's own host holds plaintext and data keys.
+Its threat model:
+
+| Threat | What it does | What it does not do |
+|---|---|---|
+| **Someone who can read or change the stored data** (a database, a bucket, a backup) | The data is AES-256-GCM with a key of its own per message, in segments whose number, position and end are authenticated (STREAM). A changed, cut, reordered or extended message, or one copied to another place (its context differs), does not open: one error, kind `Integrity`, that does not say which. | It does not hide the size of the data (to a segment and 16 bytes per segment), nor which KMS key protects it: the header says it. It does not stop data from being deleted or replaced by an older copy sealed with the same context. |
+| **Someone who can write sealed data and names a KMS key of their choice** | The identifier in the data is not trusted: an envelope opens only with its own key and those it accepts. A key commitment, checked in constant time before anything is decrypted, ties the data to one data key. | `accept_any_key` gives that choice back, for a program that asks for it. |
+| **Someone who gets one message's keys** | Each message derives its payload key from a fresh 32-byte salt; with no reuse, its data key opens only it. | With `reuse_data_key`, one leaked data key opens every message it sealed; with `cache_data_keys`, opened data keys stay in memory until they expire. Both off by default, both bounded by a count and a time. |
+| **A KMS key that must be rotated or revoked** | `rewrap` moves data to a new KMS key without decrypting it; revoking the old key in the KMS stops every new open of data still under it. | A cached data key opens until it expires; data already opened is the program's. |
+| **Plaintext left behind** | Opened bytes are a `Secret` (Rust) or a buffer erased when freed (C, and what each binding hands over). A file is opened to a new file readable by its owner only (Unix), renamed only once the last segment is verified, and removed on failure. | The copies a program or a language runtime makes (Java's `byte[]`, Python's `bytes`, a C# array) are theirs to erase. `open_stream` writes data before the end is verified: the caller must discard it on an error. A removed file's blocks stay on the disk until overwritten. On Windows the new file gets its directory's permissions. |
+| **The KMS** | It sees 32 random bytes per message and the bound part of the header, never the data or the context. | A KMS that is hostile can keep the data keys it was asked to wrap: the data's confidentiality rests on it, as KMIP's always does. |
+
+The cryptography is OpenSSL's AES-GCM, HKDF and random generator, written
+once in Rust; every language reaches it through the C ABI. The format and
+its test vectors are in [format.md](../envelope/format.md), and its parser
+is fuzzed (`envelope`, [above](#how-it-is-fuzzed)).
+
 ## `unsafe` and the boundary with other languages
 
 **The Rust library has no `unsafe` code**, and cannot gain any by
@@ -295,3 +315,5 @@ request into `main` must pass the check of the branch model
   OpenSSL built into the macOS and Windows libraries and the wheels of a
   release has no FIPS provider.
 - Memory protection beyond erasing: no `mlock`, no guard pages.
+- Envelope encryption has not been reviewed by anyone outside the project,
+  and no other tool reads its format yet.

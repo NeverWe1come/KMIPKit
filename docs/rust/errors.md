@@ -2,7 +2,7 @@
 
 Part of the [Rust guide](../rust.md). Every call returns
 `Result<_, kmipkit::Error>`. This page is how a Rust program reads that
-error. The fourteen kinds, what causes each and what to do about it are the
+error. The fifteen kinds, what causes each and what to do about it are the
 same in every language and live in
 [diagnostics.md](../diagnostics.md#error-kinds); hints, previews
 and traces in Rust are in [diagnostics](diagnostics.md).
@@ -65,7 +65,7 @@ if let Err(error) = client.get(&id).send() {
 }
 ```
 
-`ErrorKind` is the stable part: fourteen kinds, each with a number that never
+`ErrorKind` is the stable part: fifteen kinds, each with a number that never
 changes (`kind.code()`), the same in every language. Decide by the kind
 first; look inside the error only for what the kind does not say.
 
@@ -149,6 +149,8 @@ can be added without breaking programs.
 | `Transport(transport::Error::Http(_))` | `Http` | The HTTPS request was answered with a status other than 200, or with something that is not HTTP. |
 | `Transport(transport::Error::ListenerClosed)` | `ListenerClosed` | A listener was closed (`Listener::close`), perhaps while `accept` waited in another thread. Nothing was sent: stop accepting ([answering the server](server-requests.md#stopping)). |
 | `Refused(String)` | `Refused` | The request hook ([`ClientBuilder::request_hook`](request-hook.md)) refused the request, with this reason, or gave back one that changes what the program wrote. Nothing was sent. |
+| `Integrity(String)` | `Integrity` | Sealed data of [envelope encryption](envelope.md) does not open: it was changed, or the context or the KMS key is another, or it is not sealed data. From 1.1.0 on. |
+| `Envelope(String)` | `Configuration` | An envelope cannot do what was asked: a setting out of its bounds, a KMS key it does not accept, a file or a stream it cannot read or write. From 1.1.0 on. |
 | `InvalidRequest(protocol::Error)` | `InvalidRequest` | The request cannot be written in the connection's KMIP version. `protocol::Error::NotInVersion` says what the version lacks. |
 | `Encode(_)` | `InvalidRequest` | The request is too large or too deeply nested to encode. |
 | `NotInProduct { what, product, version }` | `InvalidRequest` | The request uses something of a vendor that the declared version of its product does not have ([vendors.md](../vendors.md#the-version-of-the-product)). |

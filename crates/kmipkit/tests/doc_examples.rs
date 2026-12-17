@@ -140,6 +140,23 @@ mod crates_kmipkit_readme_3 {
     }
 }
 
+/// `docs/envelope.md`, example 1.
+#[rustfmt::skip]
+mod docs_envelope_1 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        use kmipkit::envelope::Envelope;
+
+        let envelope = Envelope::new(key.to_string());
+        let sealed = envelope.seal(&mut client, b"ES91 2100 0418 4502 0005 1332", b"users.iban")?;
+        let opened = envelope.open(&mut client, &sealed, b"users.iban")?; // a Secret
+        Ok(())
+    }
+}
+
 /// `docs/evaluating/adoption.md`, example 1.
 #[rustfmt::skip]
 mod docs_evaluating_adoption_1 {
@@ -1071,6 +1088,121 @@ mod docs_rust_diagnostics_5 {
             if let Some(answer) = error.unread_answer() {
                 eprintln!("the server answered:\n{}", answer.text().as_str());
             }
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/envelope.md`, example 1.
+#[rustfmt::skip]
+mod docs_rust_envelope_1 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        use kmipkit::envelope::Envelope;
+
+        let envelope = Envelope::new(key.to_string());
+        let sealed: Vec<u8> = envelope.seal(&mut client, b"ES91 2100 0418 4502 0005 1332", b"users.iban.42")?;
+        let opened = envelope.open(&mut client, &sealed, b"users.iban.42")?;
+        assert_eq!(&opened[..], b"ES91 2100 0418 4502 0005 1332");
+        Ok(())
+    }
+}
+
+/// `docs/rust/envelope.md`, example 2.
+#[rustfmt::skip]
+mod docs_rust_envelope_2 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let pool: kmipkit::client::Pool = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        use kmipkit::envelope::Envelope;
+
+        let envelope = Envelope::new(key.to_string());
+        let mut lent = pool.get()?;
+        let sealed = envelope.seal(&mut lent, b"row 7", b"orders.note.7")?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/envelope.md`, example 3.
+#[rustfmt::skip]
+mod docs_rust_envelope_3 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let data: Vec<u8> = todo!();
+        let error: kmipkit::Error = todo!();
+        use kmipkit::envelope::Envelope;
+        use kmipkit::ErrorKind;
+
+        let envelope = Envelope::new(key.to_string());
+        let sealed = envelope.seal(&mut client, b"secret", b"here")?;
+        match envelope.open(&mut client, &sealed, b"elsewhere") {
+            Err(error) if error.kind() == ErrorKind::Integrity => println!("{error}"),
+            other => println!("{:?}", other.map(|data| data.len())),
+        }
+        Ok(())
+    }
+}
+
+/// `docs/rust/envelope.md`, example 4.
+#[rustfmt::skip]
+mod docs_rust_envelope_4 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let old_key: kmipkit::protocol::Identifier = todo!();
+        let new_key: kmipkit::protocol::Identifier = todo!();
+        use std::time::Duration;
+        use kmipkit::envelope::Envelope;
+
+        let envelope = Envelope::new(new_key.to_string())
+            .accept(old_key.to_string())
+            .reuse_data_key(500, Duration::from_secs(300))
+            .cache_data_keys(100, Duration::from_secs(300));
+        Ok(())
+    }
+}
+
+/// `docs/rust/envelope.md`, example 5.
+#[rustfmt::skip]
+mod docs_rust_envelope_5 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        use kmipkit::envelope::Envelope;
+
+        let envelope = Envelope::new(key.to_string());
+        envelope.seal_file(&mut client, "report.pdf", "report.pdf.sealed", b"report")?;
+        envelope.open_file(&mut client, "report.pdf.sealed", "report-copy.pdf", b"report")?;
+        Ok(())
+    }
+}
+
+/// `docs/rust/envelope.md`, example 6.
+#[rustfmt::skip]
+mod docs_rust_envelope_6 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let key: kmipkit::protocol::Identifier = todo!();
+        let old_key: kmipkit::protocol::Identifier = todo!();
+        let new_key: kmipkit::protocol::Identifier = todo!();
+        use kmipkit::envelope::{self, Envelope};
+
+        let envelope = Envelope::new(new_key.to_string()).accept(old_key.to_string());
+        let sealed: Vec<u8> = Vec::new(); // sealed with old_key, as stored
+        if envelope::info(&sealed)?.key == old_key.to_string() {
+            let _rewrapped = envelope.rewrap(&mut client, &sealed, &new_key.to_string())?;
         }
         Ok(())
     }

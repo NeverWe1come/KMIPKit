@@ -268,6 +268,20 @@ Linux archive of a C release, or one built from source; [Python
 install](python/install.md)). Every language says which OpenSSL is in use:
 `openssl_version()` and its like ([releases](releases.md#openssl-in-the-prebuilt-libraries)).
 
+## Envelope encryption
+
+The settings of an [envelope](envelope.md) (from 1.1.0 on), with the Rust
+names; each language's page has its own spelling.
+
+| Setting | Default | What it decides | Change it when |
+|---|---|---|---|
+| `Envelope::new(key)` | required | The KMS key it seals with, and opens with. | |
+| `accept(key)` | only the envelope's key | Other KMS keys whose data it opens and rewraps. | The KMS key was rotated and data sealed with the old one remains. |
+| `accept_any_key()` | off | Whether it opens with whatever key the data names. | Every key the client may use is for this, and the program does not know them in advance. |
+| `segment_size(bytes)` | 64 KiB (16 bytes to 16 MiB) | The size of the segments it seals: memory per stream, and how much is written before a failure is found. | Very large files on a machine with memory to spare, or tiny values where 16 bytes per segment matter. |
+| `reuse_data_key(messages, time)` | off | Whether one data key seals several messages, up to so many and so long. | The KMS cannot take one *Encrypt* per message. [What it costs](envelope.md#reusing-a-data-key-and-caching-opened-ones). |
+| `cache_data_keys(entries, time)` | off | Whether opened data keys are kept, up to so many and so long. | The same data, or data sealed with a reused key, is opened again and again. [What it costs](envelope.md#reusing-a-data-key-and-caching-opened-ones). |
+
 ## Crypto-agility (a package of its own)
 
 The settings of [`kmipkit-agility`](agility.md), for a program that

@@ -111,7 +111,7 @@ use crate::vendors::{Product, ProductVersion};
 ///
 /// - what happened: its `Display` text;
 /// - what may fix it: [`Error::hint`], when the library can tell;
-/// - what a program should do: [`Error::kind`], one of fourteen
+/// - what a program should do: [`Error::kind`], one of fifteen
 ///   [`ErrorKind`]s whose numbers never change.
 ///
 /// An answer of the server that arrived whole and could not be read is not

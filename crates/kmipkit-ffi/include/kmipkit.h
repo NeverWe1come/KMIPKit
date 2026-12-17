@@ -214,6 +214,14 @@ extern "C" {
  */
 #define KMIP_STATUS_REFUSED 14u
 
+/**
+ * Sealed data of an envelope (`crate::envelope`) does not open: it
+ * was changed, or the context or the key is not the one it was sealed
+ * with, or it is not sealed data of a format this library reads. From
+ * 1.1.0 on.
+ */
+#define KMIP_STATUS_INTEGRITY 15u
+
 /* ---- The objects C only sees pointers to ---- */
 
 /**
@@ -331,6 +339,12 @@ typedef struct kmip_connection kmip_connection;
  * `kmip_detected_free`; the profiles it gives live as long as the program.
  */
 typedef struct kmip_detected kmip_detected;
+
+/**
+ * An envelope: the KMS key it seals with and its settings. Freed with
+ * `kmip_envelope_free`.
+ */
+typedef struct kmip_envelope kmip_envelope;
 
 #ifndef KMIP_NO_PROBE
 
@@ -4342,6 +4356,248 @@ const char *kmip_detected_text(const kmip_detected *detected);
  * Frees a detection. Null is accepted. The profiles it gave stay.
  */
 void kmip_detected_free(kmip_detected *detected);
+
+/* ---- envelope ---- */
+
+/**
+ * The function a stream of the caller is read with: it fills `buffer`
+ * with up to `capacity` bytes, says how many in `*read` (0 at the end) and
+ * returns 0; any other number is a failure, and the call fails with
+ * `KMIP_STATUS_CONFIGURATION`. `context` is the one given with it.
+ */
+typedef int32_t (*kmip_read_function)(void *, uint8_t *, size_t, size_t *);
+
+/**
+ * The function a stream of the caller is written with: it takes the
+ * `length` bytes of `bytes`, lent for the call, and returns 0; any other
+ * number is a failure, and the call fails with `KMIP_STATUS_CONFIGURATION`.
+ */
+typedef int32_t (*kmip_write_function)(void *, const uint8_t *, size_t);
+
+/**
+ * An envelope that seals with the KMS key `key` (its *Unique Identifier*)
+ * and opens only what that key sealed. `envelope` receives it.
+ */
+kmip_status kmip_envelope_new(const char *key, kmip_envelope **envelope, kmip_error **error);
+
+/**
+ * Frees an envelope, erasing the data keys it kept. Null is accepted.
+ */
+void kmip_envelope_free(kmip_envelope *envelope);
+
+/**
+ * Also opens (and rewraps) data sealed with the KMS key `key`: an older
+ * key, after a rotation. The identifier written in sealed data is not
+ * trusted: an envelope opens only with the keys it was told.
+ */
+kmip_status kmip_envelope_accept(kmip_envelope *envelope, const char *key, kmip_error **error);
+
+/**
+ * Opens data sealed with any KMS key the client may use. Off by default:
+ * whoever can write sealed data then chooses the key it is opened with.
+ */
+kmip_status kmip_envelope_accept_any_key(kmip_envelope *envelope, kmip_error **error);
+
+/**
+ * The size of the segments of what it seals, from 16 bytes to 16 MiB; 64
+ * KiB by default. A size out of those bounds makes sealing fail.
+ */
+kmip_status kmip_envelope_set_segment_size(
+    kmip_envelope *envelope,
+    uint32_t size,
+    kmip_error **error);
+
+/**
+ * Seals up to `messages` messages with one data key, for at most
+ * `time_ms` milliseconds. Off by default; zero for either turns it off.
+ * docs/envelope.md says what it costs in safety.
+ */
+kmip_status kmip_envelope_set_reuse_data_key(
+    kmip_envelope *envelope,
+    uint64_t messages,
+    uint64_t time_ms,
+    kmip_error **error);
+
+/**
+ * Keeps up to `entries` data keys the KMS opened, each for at most
+ * `time_ms` milliseconds. Off by default; zero for either turns it off.
+ * docs/envelope.md says what it costs in safety.
+ */
+kmip_status kmip_envelope_set_cache_data_keys(
+    kmip_envelope *envelope,
+    size_t entries,
+    uint64_t time_ms,
+    kmip_error **error);
+
+/**
+ * Seals the `data_len` bytes of `data`, bound to the `context_len` bytes
+ * of `context` (not stored; the same are needed to open), with one
+ * *Encrypt* of `client`. `sealed` receives the sealed data.
+ */
+kmip_status kmip_envelope_seal(
+    kmip_envelope *envelope_pointer,
+    kmip_client *client,
+    const uint8_t *data,
+    size_t data_len,
+    const uint8_t *context,
+    size_t context_len,
+    kmip_buffer *sealed,
+    kmip_error **error);
+
+/**
+ * Opens the `sealed_len` bytes of `sealed`, which must have been sealed
+ * with the same context, with one *Decrypt* of `client` (none if the data
+ * key is in the cache). `opened` receives the data, erased when it is
+ * freed. Data that was changed, or a context or key that is another, fail
+ * with `KMIP_STATUS_INTEGRITY`.
+ */
+kmip_status kmip_envelope_open(
+    kmip_envelope *envelope_pointer,
+    kmip_client *client,
+    const uint8_t *sealed,
+    size_t sealed_len,
+    const uint8_t *context,
+    size_t context_len,
+    kmip_buffer *opened,
+    kmip_error **error);
+
+/**
+ * The same sealed data for the KMS key `new_key`: only its key part
+ * changes, the data is copied. Its key must be one the envelope accepts.
+ */
+kmip_status kmip_envelope_rewrap(
+    kmip_envelope *envelope_pointer,
+    kmip_client *client,
+    const uint8_t *sealed,
+    size_t sealed_len,
+    const char *new_key,
+    kmip_buffer *rewrapped,
+    kmip_error **error);
+
+/**
+ * Seals what `read` gives until its end, a segment at a time, and gives
+ * it to `write`. Each function is called on this thread only, with its
+ * context, during this call.
+ */
+kmip_status kmip_envelope_seal_stream(
+    kmip_envelope *envelope_pointer,
+    kmip_client *client,
+    kmip_read_function read,
+    void *reader,
+    kmip_write_function write,
+    void *writer,
+    const uint8_t *context,
+    size_t context_len,
+    kmip_error **error);
+
+/**
+ * Opens what `read` gives, a segment at a time, and gives the data to
+ * `write`. **Bytes are written before the end is verified**: if this
+ * fails, the caller must discard everything `write` was given.
+ * `kmip_envelope_open_file` does it for files.
+ */
+kmip_status kmip_envelope_open_stream(
+    kmip_envelope *envelope_pointer,
+    kmip_client *client,
+    kmip_read_function read,
+    void *reader,
+    kmip_write_function write,
+    void *writer,
+    const uint8_t *context,
+    size_t context_len,
+    kmip_error **error);
+
+/**
+ * Seals the file `source` into the file `target`, written to a new file
+ * beside it and renamed at the end: whole or not at all.
+ */
+kmip_status kmip_envelope_seal_file(
+    kmip_envelope *envelope_pointer,
+    kmip_client *client,
+    const char *source,
+    const char *target,
+    const uint8_t *context,
+    size_t context_len,
+    kmip_error **error);
+
+/**
+ * Opens the file `source` into the file `target`. The data is written to
+ * a new file beside `target` that only its owner may read (on Unix), and
+ * renamed to `target` only once the last segment is verified: a failure
+ * leaves `target` as it was and removes what was written.
+ */
+kmip_status kmip_envelope_open_file(
+    kmip_envelope *envelope_pointer,
+    kmip_client *client,
+    const char *source,
+    const char *target,
+    const uint8_t *context,
+    size_t context_len,
+    kmip_error **error);
+
+/**
+ * `kmip_envelope_rewrap` of the file `source` into the file `target`
+ * (which may be `source`), written whole or not at all.
+ */
+kmip_status kmip_envelope_rewrap_file(
+    kmip_envelope *envelope_pointer,
+    kmip_client *client,
+    const char *source,
+    const char *target,
+    const char *new_key,
+    kmip_error **error);
+
+/**
+ * What sealed data says of itself, read without the KMS
+ * (`kmip_envelope_info`). Freed with `kmip_sealed_info_free`.
+ */
+typedef struct kmip_sealed_info {
+    /**
+     * The *Unique Identifier* of the KMS key it names: not authenticated
+     * until the data is opened.
+     */
+    char *key;
+    /**
+     * The size of its segments.
+     */
+    uint32_t segment_size;
+    /**
+     * The size of its header.
+     */
+    uint64_t header_size;
+    /**
+     * Its size, header included.
+     */
+    uint64_t sealed_size;
+    /**
+     * The size of the data once opened.
+     */
+    uint64_t plaintext_size;
+} kmip_sealed_info;
+
+/**
+ * What the `sealed_len` bytes of `sealed` say of themselves: the KMS key
+ * and the sizes, without the KMS. Data that is not sealed data fails with
+ * `KMIP_STATUS_INTEGRITY`.
+ */
+kmip_status kmip_envelope_info(
+    const uint8_t *sealed,
+    size_t sealed_len,
+    kmip_sealed_info **info,
+    kmip_error **error);
+
+/**
+ * `kmip_envelope_info` of the file `path`.
+ */
+kmip_status kmip_envelope_info_file(
+    const char *path,
+    kmip_sealed_info **info,
+    kmip_error **error);
+
+/**
+ * Frees what `kmip_envelope_info` gave. Null is accepted.
+ */
+void kmip_sealed_info_free(kmip_sealed_info *info);
 
 /* ---- probe ---- */
 
