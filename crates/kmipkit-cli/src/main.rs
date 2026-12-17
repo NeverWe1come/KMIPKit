@@ -72,7 +72,15 @@ pub const COMMANDS: &[Command] = &[
     command(
         "key create",
         "",
-        &["name", "algorithm", "length", "usage", "group", "activate", "recipe"],
+        &[
+            "name",
+            "algorithm",
+            "length",
+            "usage",
+            "group",
+            "activate",
+            "recipe",
+        ],
         "Makes a key on the server: AES 256 by default; RSA, EC, ECDSA, ECDH or DSA make a key pair. With --policy and --recipe, the key the policy's recipe says.",
         "kmipkit key create --name payments --activate",
     ),
@@ -200,40 +208,144 @@ pub const COMMANDS: &[Command] = &[
 /// Every flag: its name, the placeholder of its value (empty for a switch)
 /// and what it is for. The first ones are global.
 pub const FLAGS: &[(&str, &str, &str)] = &[
-    ("config", "FILE", "The configuration file. Default: ~/.config/kmipkit/config.yaml (%APPDATA%\\kmipkit\\config.yaml on Windows). Variable KMIP_CONFIG."),
-    ("server", "NAME", "A server of the configuration file. Default: its `default:`. Variable KMIP_SERVER."),
+    (
+        "config",
+        "FILE",
+        "The configuration file. Default: ~/.config/kmipkit/config.yaml (%APPDATA%\\kmipkit\\config.yaml on Windows). Variable KMIP_CONFIG.",
+    ),
+    (
+        "server",
+        "NAME",
+        "A server of the configuration file. Default: its `default:`. Variable KMIP_SERVER.",
+    ),
     ("host", "HOST", "The server's host. Variable KMIP_HOST."),
-    ("port", "PORT", "Its port. Default: 5696, or 9998 over HTTPS. Variable KMIP_PORT."),
-    ("ca", "FILE", "The CA certificates the server is verified with (PEM). Variable KMIP_CA."),
-    ("cert", "FILE", "The client certificate (PEM), with --key. Variable KMIP_CERT."),
-    ("key", "FILE", "The client private key (PEM), with --cert. Variable KMIP_KEY."),
-    ("server-name", "NAME", "The name the server certificate is checked against. Variable KMIP_SERVER_NAME."),
-    ("kmip-version", "X.Y", "The KMIP version: 2.0, 2.1 or 3.0. Default: negotiated. Variable KMIP_VERSION."),
-    ("profile", "NAME", "The server's profile, product and version: \"Cosmian KMS 5.30.0\". Variable KMIP_PROFILE."),
-    ("profile-file", "FILE", "A profile file to load first, which --profile then names. Variable KMIP_PROFILE_FILE."),
-    ("transport", "NAME", "ttlv-tls (default), ttlv-https, json-https or xml-https. Variable KMIP_TRANSPORT."),
-    ("username", "NAME", "A user name for every request. Its password: KMIP_PASSWORD, --password-file, or asked on a terminal. Variable KMIP_USERNAME."),
-    ("password-file", "FILE", "A file with the password, that only its owner can read. Variable KMIP_PASSWORD_FILE."),
-    ("insecure", "", "Do not verify the server certificate. For tests only."),
-    ("policy", "FILE|DIR", "Crypto-agility policies every request follows (enforced): what the tool makes is what they allow."),
-    ("json", "", "Output as JSON, one document (docs/cli.md says each shape)."),
+    (
+        "port",
+        "PORT",
+        "Its port. Default: 5696, or 9998 over HTTPS. Variable KMIP_PORT.",
+    ),
+    (
+        "ca",
+        "FILE",
+        "The CA certificates the server is verified with (PEM). Variable KMIP_CA.",
+    ),
+    (
+        "cert",
+        "FILE",
+        "The client certificate (PEM), with --key. Variable KMIP_CERT.",
+    ),
+    (
+        "key",
+        "FILE",
+        "The client private key (PEM), with --cert. Variable KMIP_KEY.",
+    ),
+    (
+        "server-name",
+        "NAME",
+        "The name the server certificate is checked against. Variable KMIP_SERVER_NAME.",
+    ),
+    (
+        "kmip-version",
+        "X.Y",
+        "The KMIP version: 2.0, 2.1 or 3.0. Default: negotiated. Variable KMIP_VERSION.",
+    ),
+    (
+        "profile",
+        "NAME",
+        "The server's profile, product and version: \"Cosmian KMS 5.30.0\". Variable KMIP_PROFILE.",
+    ),
+    (
+        "profile-file",
+        "FILE",
+        "A profile file to load first, which --profile then names. Variable KMIP_PROFILE_FILE.",
+    ),
+    (
+        "transport",
+        "NAME",
+        "ttlv-tls (default), ttlv-https, json-https or xml-https. Variable KMIP_TRANSPORT.",
+    ),
+    (
+        "username",
+        "NAME",
+        "A user name for every request. Its password: KMIP_PASSWORD, --password-file, or asked on a terminal. Variable KMIP_USERNAME.",
+    ),
+    (
+        "password-file",
+        "FILE",
+        "A file with the password, that only its owner can read. Variable KMIP_PASSWORD_FILE.",
+    ),
+    (
+        "insecure",
+        "",
+        "Do not verify the server certificate. For tests only.",
+    ),
+    (
+        "policy",
+        "FILE|DIR",
+        "Crypto-agility policies every request follows (enforced): what the tool makes is what they allow.",
+    ),
+    (
+        "json",
+        "",
+        "Output as JSON, one document (docs/cli.md says each shape).",
+    ),
     ("help", "", "This help."),
-    ("name", "NAME", "The key's name (key create, key import); only keys with it (key list)."),
-    ("algorithm", "NAME", "AES (default), RSA, EC... (key create, key import); only keys of it (key list)."),
-    ("length", "BITS", "The key's length. Default: 256 for AES and EC, 3072 for RSA."),
-    ("usage", "LIST", "What the key may do, separated by commas: encrypt, decrypt, sign, verify, wrap, unwrap. Default: encrypt,decrypt; sign for a pair, whose public key gets the other half."),
-    ("group", "NAME", "The key's Object Group; only keys of it (key list)."),
+    (
+        "name",
+        "NAME",
+        "The key's name (key create, key import); only keys with it (key list).",
+    ),
+    (
+        "algorithm",
+        "NAME",
+        "AES (default), RSA, EC... (key create, key import); only keys of it (key list).",
+    ),
+    (
+        "length",
+        "BITS",
+        "The key's length. Default: 256 for AES and EC, 3072 for RSA.",
+    ),
+    (
+        "usage",
+        "LIST",
+        "What the key may do, separated by commas: encrypt, decrypt, sign, verify, wrap, unwrap. Default: encrypt,decrypt; sign for a pair, whose public key gets the other half.",
+    ),
+    (
+        "group",
+        "NAME",
+        "The key's Object Group; only keys of it (key list).",
+    ),
     ("activate", "", "Activate the key once made."),
-    ("recipe", "NAME", "The recipe of --policy to make the key by."),
-    ("state", "NAME", "Only keys in this state: pre-active, active, deactivated, compromised, destroyed."),
+    (
+        "recipe",
+        "NAME",
+        "The recipe of --policy to make the key by.",
+    ),
+    (
+        "state",
+        "NAME",
+        "Only keys in this state: pre-active, active, deactivated, compromised, destroyed.",
+    ),
     ("limit", "N", "At most this many keys. Default: 100."),
     ("reason", "CODE", "Why it is revoked. Required."),
     ("message", "TEXT", "A revocation message."),
-    ("yes", "", "Do it without asking: required when the input is not a terminal."),
+    (
+        "yes",
+        "",
+        "Do it without asking: required when the input is not a terminal.",
+    ),
     ("out", "FILE", "The file to write."),
-    ("show", "", "Print the key or the plaintext on standard output."),
+    (
+        "show",
+        "",
+        "Print the key or the plaintext on standard output.",
+    ),
     ("key-id", "ID", "The KMS key, by its Unique Identifier."),
-    ("context", "TEXT", "The context the data is bound to: the same to open it. Default: none."),
+    (
+        "context",
+        "TEXT",
+        "The context the data is bound to: the same to open it. Default: none.",
+    ),
     ("to", "ID", "The KMS key to encrypt the data key for."),
     ("dry-run", "", "Say what is due, change nothing."),
 ];
@@ -327,7 +439,10 @@ fn usage(command: &Command) -> String {
         line.push_str(command.operands);
     }
     for flag in command.flags {
-        let (_, value, _) = FLAGS.iter().find(|(name, ..)| name == flag).expect("a flag");
+        let (_, value, _) = FLAGS
+            .iter()
+            .find(|(name, ..)| name == flag)
+            .expect("a flag");
         line.push_str(&if value.is_empty() {
             format!(" [--{flag}]")
         } else {
@@ -340,7 +455,10 @@ fn usage(command: &Command) -> String {
 fn flag_lines(names: &mut dyn Iterator<Item = &str>) -> String {
     let mut text = String::new();
     for name in names {
-        let (_, value, help) = FLAGS.iter().find(|(flag, ..)| *flag == name).expect("a flag");
+        let (_, value, help) = FLAGS
+            .iter()
+            .find(|(flag, ..)| *flag == name)
+            .expect("a flag");
         let left = if value.is_empty() {
             format!("--{name}")
         } else {
@@ -362,7 +480,10 @@ fn help(command: Option<&Command>) -> String {
             if command.flags.is_empty() {
                 String::new()
             } else {
-                format!("Options:\n{}\n", flag_lines(&mut command.flags.iter().copied()))
+                format!(
+                    "Options:\n{}\n",
+                    flag_lines(&mut command.flags.iter().copied())
+                )
             },
             command.example,
             global()
@@ -408,7 +529,9 @@ fn parse(arguments: Vec<String>) -> Result<Option<Args>, Failure> {
             None => (if text == "h" { "help" } else { text }.to_string(), None),
         };
         if !FLAGS.iter().any(|(flag, ..)| *flag == name) {
-            return Err(Failure::Usage(format!("{argument}: no such option (kmipkit --help)")));
+            return Err(Failure::Usage(format!(
+                "{argument}: no such option (kmipkit --help)"
+            )));
         }
         if SWITCHES.contains(&name.as_str()) {
             if inline.is_some() {
@@ -459,9 +582,14 @@ fn parse(arguments: Vec<String>) -> Result<Option<Args>, Failure> {
         return Ok(None);
     }
     let allowed = |name: &String| {
-        FLAGS[..GLOBAL].iter().any(|(flag, ..)| flag == name) || command.flags.contains(&name.as_str())
+        FLAGS[..GLOBAL].iter().any(|(flag, ..)| flag == name)
+            || command.flags.contains(&name.as_str())
     };
-    if let Some(name) = values.keys().chain(switches.iter()).find(|name| !allowed(name)) {
+    if let Some(name) = values
+        .keys()
+        .chain(switches.iter())
+        .find(|name| !allowed(name))
+    {
         return Err(Failure::Usage(format!(
             "--{name} is not an option of {} (kmipkit {} --help)",
             command.path, command.path
@@ -490,11 +618,17 @@ pub fn confirm(args: &Args, what: &str) -> Result<(), Failure> {
     eprint!("{what}\nType yes to go on: ");
     let _ = std::io::stderr().flush();
     let mut answer = String::new();
-    std::io::stdin().lock().read_line(&mut answer).map_err(|error| Failure::Other(error.to_string(), None))?;
+    std::io::stdin()
+        .lock()
+        .read_line(&mut answer)
+        .map_err(|error| Failure::Other(error.to_string(), None))?;
     if answer.trim() == "yes" {
         Ok(())
     } else {
-        Err(Failure::Other("not confirmed: nothing was done".into(), None))
+        Err(Failure::Other(
+            "not confirmed: nothing was done".into(),
+            None,
+        ))
     }
 }
 
@@ -512,19 +646,30 @@ fn completions(shell: &str) -> Result<String, Failure> {
             .collect()
     };
     let flags: Vec<String> = FLAGS.iter().map(|(name, ..)| format!("--{name}")).collect();
-    let groups: Vec<&str> = firsts.iter().copied().filter(|first| !seconds(first).is_empty()).collect();
+    let groups: Vec<&str> = firsts
+        .iter()
+        .copied()
+        .filter(|first| !seconds(first).is_empty())
+        .collect();
     Ok(match shell {
         "bash" | "zsh" => {
             let mut cases = String::new();
             for group in &groups {
-                cases.push_str(&format!("        {group}) words=\"{}\" ;;\n", seconds(group).join(" ")));
+                cases.push_str(&format!(
+                    "        {group}) words=\"{}\" ;;\n",
+                    seconds(group).join(" ")
+                ));
             }
             format!(
                 "# kmipkit completion for {shell}\n{}_kmipkit() {{\n    local current=\"${{COMP_WORDS[COMP_CWORD]}}\" words\n    \
                  if [[ \"$current\" == -* ]]; then words=\"{}\"\n    elif [ \"$COMP_CWORD\" -eq 1 ]; then words=\"{}\"\n    \
                  elif [ \"$COMP_CWORD\" -eq 2 ]; then\n      case \"${{COMP_WORDS[1]}}\" in\n{cases}        completions) words=\"bash zsh fish powershell\" ;;\n        *) COMPREPLY=($(compgen -f -- \"$current\")); return ;;\n      esac\n    \
                  else COMPREPLY=($(compgen -f -- \"$current\")); return\n    fi\n    COMPREPLY=($(compgen -W \"$words\" -- \"$current\"))\n}}\ncomplete -F _kmipkit kmipkit\n",
-                if shell == "zsh" { "autoload -U +X bashcompinit && bashcompinit\n" } else { "" },
+                if shell == "zsh" {
+                    "autoload -U +X bashcompinit && bashcompinit\n"
+                } else {
+                    ""
+                },
                 flags.join(" "),
                 firsts.join(" ")
             )
@@ -549,7 +694,10 @@ fn completions(shell: &str) -> Result<String, Failure> {
         "powershell" => {
             let mut cases = String::new();
             for group in &groups {
-                cases.push_str(&format!("        '{group}' {{ '{}' }}\n", seconds(group).join("','")));
+                cases.push_str(&format!(
+                    "        '{group}' {{ '{}' }}\n",
+                    seconds(group).join("','")
+                ));
             }
             format!(
                 "# kmipkit completion for PowerShell\nRegister-ArgumentCompleter -Native -CommandName kmipkit -ScriptBlock {{\n    \
@@ -561,7 +709,11 @@ fn completions(shell: &str) -> Result<String, Failure> {
                 firsts.join("','")
             )
         }
-        _ => return Err(Failure::Usage(format!("completions {shell}: bash, zsh, fish or powershell"))),
+        _ => {
+            return Err(Failure::Usage(format!(
+                "completions {shell}: bash, zsh, fish or powershell"
+            )));
+        }
     })
 }
 
@@ -600,7 +752,10 @@ fn run(arguments: Vec<String>) -> u8 {
                 ),
             };
             if json {
-                eprintln!("{:#}", json!({"error": {"kind": kind, "message": message, "hint": hint}}));
+                eprintln!(
+                    "{:#}",
+                    json!({"error": {"kind": kind, "message": message, "hint": hint}})
+                );
             } else {
                 eprintln!("kmipkit: error ({kind}): {message}");
                 if let Some(hint) = hint {
@@ -625,10 +780,17 @@ mod tests {
     fn the_guide_names_every_command_and_flag() {
         let guide = include_str!("../../../docs/cli.md");
         for command in COMMANDS {
-            assert!(guide.contains(&format!("kmipkit {}", command.path)), "docs/cli.md lacks {}", command.path);
+            assert!(
+                guide.contains(&format!("kmipkit {}", command.path)),
+                "docs/cli.md lacks {}",
+                command.path
+            );
         }
         for (name, ..) in FLAGS {
-            assert!(guide.contains(&format!("--{name}")), "docs/cli.md lacks --{name}");
+            assert!(
+                guide.contains(&format!("--{name}")),
+                "docs/cli.md lacks --{name}"
+            );
         }
     }
 
@@ -637,7 +799,10 @@ mod tests {
         assert_eq!(FLAGS[GLOBAL - 1].0, "help");
         for command in COMMANDS {
             for flag in command.flags {
-                assert!(FLAGS[GLOBAL..].iter().any(|(name, ..)| name == flag), "{flag}");
+                assert!(
+                    FLAGS[GLOBAL..].iter().any(|(name, ..)| name == flag),
+                    "{flag}"
+                );
             }
         }
     }

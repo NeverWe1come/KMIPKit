@@ -178,12 +178,6 @@ const GO_NEEDS: &str = "github.com/garaguv/KMIPKit/bindings/go v";
 /// package uses. (C# and the C library take it from the core's own file.)
 const ALSO: [(&str, &str, &str); 15] = [
     ("rust", "crates/kmipkit-probe/Cargo.toml", CRATE_NEEDS),
-    ("rust", "crates/kmipkit-cli/Cargo.toml", CRATE_NEEDS),
-    (
-        "rust-agility",
-        "crates/kmipkit-cli/Cargo.toml",
-        "kmipkit-agility = { path = \"../kmipkit-agility\", version = ",
-    ),
     ("rust", "crates/kmipkit-agility/Cargo.toml", CRATE_NEEDS),
     (
         "python",
@@ -229,6 +223,12 @@ const ALSO: [(&str, &str, &str); 15] = [
         "c-agility",
         "bindings/cpp-agility/CMakeLists.txt",
         "set(KMIPKIT_AGILITY_C_RELEASE ",
+    ),
+    ("rust", "crates/kmipkit-cli/Cargo.toml", CRATE_NEEDS),
+    (
+        "rust-agility",
+        "crates/kmipkit-cli/Cargo.toml",
+        "kmipkit-agility = { path = \"../kmipkit-agility\", version = ",
     ),
 ];
 

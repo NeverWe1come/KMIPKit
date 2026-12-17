@@ -50,7 +50,8 @@ fn other(message: impl Into<String>, hint: &str) -> Failure {
 /// Where the configuration file is when `--config` does not say.
 fn default_config() -> Option<PathBuf> {
     if cfg!(windows) {
-        return variable("APPDATA").map(|folder| Path::new(&folder).join("kmipkit").join("config.yaml"));
+        return variable("APPDATA")
+            .map(|folder| Path::new(&folder).join("kmipkit").join("config.yaml"));
     }
     variable("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -66,12 +67,15 @@ fn expand(path: &str) -> String {
     }
 }
 
+/// The servers of a configuration file, by name: each its settings.
+type Servers = BTreeMap<String, BTreeMap<String, String>>;
+
 /// Reads the configuration file: `default: NAME` and `servers:`, each server
 /// a map of settings, two spaces deeper each level. The YAML subset the
 /// profiles use: no tabs, no flow, no anchors; a value may be quoted.
-pub fn read_config(text: &str) -> Result<(Option<String>, BTreeMap<String, BTreeMap<String, String>>), String> {
+pub fn read_config(text: &str) -> Result<(Option<String>, Servers), String> {
     let mut default = None;
-    let mut servers: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    let mut servers: Servers = BTreeMap::new();
     let mut in_servers = false;
     let mut server: Option<String> = None;
     for (number, line) in text.lines().enumerate() {
@@ -88,7 +92,10 @@ pub fn read_config(text: &str) -> Result<(Option<String>, BTreeMap<String, BTree
             .trim()
             .split_once(':')
             .ok_or_else(|| at(format!("`{}` is not `key: value`", content.trim())))?;
-        let value = value.trim().trim_matches(|c| c == '"' || c == '\'').to_string();
+        let value = value
+            .trim()
+            .trim_matches(|c| c == '"' || c == '\'')
+            .to_string();
         match (indent, key) {
             (0, "default") if !value.is_empty() => default = Some(value),
             (0, "servers") if value.is_empty() => in_servers = true,
@@ -103,11 +110,20 @@ pub fn read_config(text: &str) -> Result<(Option<String>, BTreeMap<String, BTree
                     "a password is never in this file: KMIP_PASSWORD, or password-file: a file only you can read".into(),
                 ));
             }
-            (4, key) if server.is_some() && (SETTINGS.iter().any(|(name, _)| *name == key) || key == "insecure") => {
-                let settings = servers.get_mut(server.as_deref().unwrap_or_default()).ok_or_else(|| at("outside a server".into()))?;
+            (4, key)
+                if server.is_some()
+                    && (SETTINGS.iter().any(|(name, _)| *name == key) || key == "insecure") =>
+            {
+                let settings = servers
+                    .get_mut(server.as_deref().unwrap_or_default())
+                    .ok_or_else(|| at("outside a server".into()))?;
                 settings.insert(key.to_string(), value);
             }
-            _ => return Err(at(format!("`{key}` is not expected here (docs/cli.md#the-configuration-file)"))),
+            _ => {
+                return Err(at(format!(
+                    "`{key}` is not expected here (docs/cli.md#the-configuration-file)"
+                )));
+            }
         }
     }
     Ok((default, servers))
@@ -116,25 +132,46 @@ pub fn read_config(text: &str) -> Result<(Option<String>, BTreeMap<String, BTree
 impl Settings {
     /// The settings of the command line, the environment and the file.
     pub fn read(args: &Args) -> Result<Settings, Failure> {
-        let named = args.value("config").map(str::to_string).or_else(|| variable("KMIP_CONFIG"));
+        let named = args
+            .value("config")
+            .map(str::to_string)
+            .or_else(|| variable("KMIP_CONFIG"));
         let path = named.clone().map(PathBuf::from).or_else(default_config);
         let mut file_settings = BTreeMap::new();
         let mut file = None;
         if let Some(path) = path.filter(|path| named.is_some() || path.exists()) {
-            let text = std::fs::read_to_string(&path)
-                .map_err(|error| other(format!("{}: {error}", path.display()), "--config names the configuration file"))?;
-            let (default, mut servers) = read_config(&text)
-                .map_err(|error| other(format!("{}: {error}", path.display()), "docs/cli.md#the-configuration-file says its format"))?;
-            let server = args.value("server").map(str::to_string).or_else(|| variable("KMIP_SERVER")).or(default);
+            let text = std::fs::read_to_string(&path).map_err(|error| {
+                other(
+                    format!("{}: {error}", path.display()),
+                    "--config names the configuration file",
+                )
+            })?;
+            let (default, mut servers) = read_config(&text).map_err(|error| {
+                other(
+                    format!("{}: {error}", path.display()),
+                    "docs/cli.md#the-configuration-file says its format",
+                )
+            })?;
+            let server = args
+                .value("server")
+                .map(str::to_string)
+                .or_else(|| variable("KMIP_SERVER"))
+                .or(default);
             if let Some(server) = server {
                 file_settings = servers.remove(&server).ok_or_else(|| {
                     let names: Vec<&String> = servers.keys().collect();
-                    other(format!("{}: no server {server}", path.display()), &format!("its servers: {names:?}"))
+                    other(
+                        format!("{}: no server {server}", path.display()),
+                        &format!("its servers: {names:?}"),
+                    )
                 })?;
                 file = Some((path, server));
             }
         } else if args.value("server").is_some() {
-            return Err(Failure::Usage("--server names a server of a configuration file, and there is none (--config)".into()));
+            return Err(Failure::Usage(
+                "--server names a server of a configuration file, and there is none (--config)"
+                    .into(),
+            ));
         }
         let mut found = BTreeMap::new();
         for (name, variable_name) in SETTINGS {
@@ -142,13 +179,24 @@ impl Settings {
                 .value(name)
                 .map(|value| (value.to_string(), "flag"))
                 .or_else(|| variable(variable_name).map(|value| (value, "variable")))
-                .or_else(|| file_settings.get(*name).map(|value| (expand(value), "file")));
+                .or_else(|| {
+                    file_settings
+                        .get(*name)
+                        .map(|value| (expand(value), "file"))
+                });
             if let Some(value) = value {
                 found.insert(*name, value);
             }
         }
-        let insecure = args.on("insecure") || file_settings.get("insecure").is_some_and(|value| value == "true");
-        Ok(Settings { found, insecure, file })
+        let insecure = args.on("insecure")
+            || file_settings
+                .get("insecure")
+                .is_some_and(|value| value == "true");
+        Ok(Settings {
+            found,
+            insecure,
+            file,
+        })
     }
 
     fn get(&self, name: &str) -> Option<&str> {
@@ -160,7 +208,10 @@ impl Settings {
         let mut json = serde_json::Map::new();
         let mut text = String::new();
         if let Some((path, server)) = &self.file {
-            text.push_str(&format!("configuration: {} (server {server})\n", path.display()));
+            text.push_str(&format!(
+                "configuration: {} (server {server})\n",
+                path.display()
+            ));
         }
         for (name, (value, from)) in &self.found {
             json.insert((*name).into(), json!({"value": value, "from": from}));
@@ -181,7 +232,8 @@ impl Settings {
         }
         if let Some(path) = self.get("password-file") {
             owner_only(Path::new(path))?;
-            let text = std::fs::read_to_string(path).map_err(|error| other(format!("{path}: {error}"), "--password-file"))?;
+            let text = std::fs::read_to_string(path)
+                .map_err(|error| other(format!("{path}: {error}"), "--password-file"))?;
             return Ok(Some(text.trim_end_matches(['\r', '\n']).to_string()));
         }
         if std::io::stdin().is_terminal() {
@@ -234,11 +286,9 @@ impl Settings {
             }
         };
         let port = match self.get("port") {
-            Some(text) => text
-                .parse()
-                .ok()
-                .filter(|port| *port != 0)
-                .ok_or_else(|| Failure::Usage(format!("--port {text}: a number from 1 to 65535")))?,
+            Some(text) => text.parse().ok().filter(|port| *port != 0).ok_or_else(|| {
+                Failure::Usage(format!("--port {text}: a number from 1 to 65535"))
+            })?,
             None if https => 9998,
             None => 5696,
         };
@@ -251,15 +301,26 @@ impl Settings {
             builder = builder.version(version);
         }
         if let Some(path) = self.get("profile-file") {
-            profiles::load_file(path).map_err(|error| other(format!("--profile-file {path}: {error}"), "docs/profiles/format.md"))?;
+            profiles::load_file(path).map_err(|error| {
+                other(
+                    format!("--profile-file {path}: {error}"),
+                    "docs/profiles/format.md",
+                )
+            })?;
         }
         if let Some(named) = self.get("profile") {
             let (product, version) = named.rsplit_once(' ').unwrap_or((named, ""));
-            let profile = profiles::find(product, version)
-                .map_err(|error| other(format!("--profile {named}: {error}"), "kmipkit info suggests the profile of a server"))?;
+            let profile = profiles::find(product, version).map_err(|error| {
+                other(
+                    format!("--profile {named}: {error}"),
+                    "kmipkit info suggests the profile of a server",
+                )
+            })?;
             builder = builder.profile(profile);
         } else if self.get("profile-file").is_some() {
-            return Err(Failure::Usage("--profile-file is named with --profile \"PRODUCT VERSION\"".into()));
+            return Err(Failure::Usage(
+                "--profile-file is named with --profile \"PRODUCT VERSION\"".into(),
+            ));
         }
         if let Some(username) = self.get("username") {
             builder = builder.credential(Credential::UsernameAndPassword {
@@ -281,10 +342,19 @@ pub fn guard(path: &str) -> Result<Guard, Failure> {
         Store::builder(Source::folder(path))
             .build()
             .guard(Mode::Enforce)
-            .map_err(|error| other(format!("{path}: {error}"), "kmipkit policy validate says what is wrong"))
+            .map_err(|error| {
+                other(
+                    format!("{path}: {error}"),
+                    "kmipkit policy validate says what is wrong",
+                )
+            })
     } else {
-        let policy = Policy::from_file(path)
-            .map_err(|error| other(format!("{path}: {error}"), "kmipkit policy validate says what is wrong"))?;
+        let policy = Policy::from_file(path).map_err(|error| {
+            other(
+                format!("{path}: {error}"),
+                "kmipkit policy validate says what is wrong",
+            )
+        })?;
         Ok(Guard::new(policy, Mode::Enforce))
     }
 }
@@ -300,7 +370,11 @@ pub fn owner_only(path: &Path) -> Result<(), Failure> {
             .mode();
         if mode & 0o077 != 0 {
             return Err(other(
-                format!("{}: others can read it (mode {:o})", path.display(), mode & 0o777),
+                format!(
+                    "{}: others can read it (mode {:o})",
+                    path.display(),
+                    mode & 0o777
+                ),
                 &format!("chmod 600 {}", path.display()),
             ));
         }
@@ -333,7 +407,11 @@ fn ask(prompt: &str) -> Result<String, Failure> {
     let read = std::io::stdin().lock().read_line(&mut line);
     #[cfg(unix)]
     if let Some(saved) = saved {
-        let _ = nix::sys::termios::tcsetattr(std::io::stdin(), nix::sys::termios::SetArg::TCSANOW, &saved);
+        let _ = nix::sys::termios::tcsetattr(
+            std::io::stdin(),
+            nix::sys::termios::SetArg::TCSANOW,
+            &saved,
+        );
     }
     eprintln!();
     read.map_err(|error| Failure::Other(error.to_string(), None))?;
@@ -353,8 +431,16 @@ mod tests {
         assert_eq!(default.as_deref(), Some("lab"));
         assert_eq!(servers["lab"]["port"], "5696");
         assert_eq!(servers["prod"]["host"], "kms");
-        assert!(read_config("servers:\n  a:\n    password: x\n").unwrap_err().contains("never"));
-        assert!(read_config("servers:\n  a:\n    colour: x\n").unwrap_err().starts_with("line 3"));
+        assert!(
+            read_config("servers:\n  a:\n    password: x\n")
+                .unwrap_err()
+                .contains("never")
+        );
+        assert!(
+            read_config("servers:\n  a:\n    colour: x\n")
+                .unwrap_err()
+                .starts_with("line 3")
+        );
         assert!(read_config("servers:\n\ta:\n").unwrap_err().contains("tab"));
     }
 }

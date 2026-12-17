@@ -13,7 +13,9 @@ use kmipkit::spec::{
     RevocationReasonCode, State, Tag,
 };
 use kmipkit::{Client, profiles};
-use kmipkit_agility::{Capability, Guard, InventoryOptions, MadeUnder, Policy, RotateOptions, RulesToday};
+use kmipkit_agility::{
+    Capability, Guard, InventoryOptions, MadeUnder, Policy, RotateOptions, RulesToday,
+};
 use serde_json::{Value, json};
 
 use crate::connection::{Settings, guard};
@@ -47,14 +49,26 @@ pub fn run(args: &Args) -> Result<Done, Failure> {
         "key activate" => {
             let id = args.operand()?;
             client.activate(id).send()?;
-            Ok(Done::ok(json!({"id": id, "state": "Active"}), format!("{id}: Active\n")))
+            Ok(Done::ok(
+                json!({"id": id, "state": "Active"}),
+                format!("{id}: Active\n"),
+            ))
         }
         "key revoke" => revoke(args, client),
         "key destroy" => {
             let id = Identifier::from(args.operand()?);
-            confirm(args, &format!("This destroys the key {}", line(&describe(client, &id)?).trim_end()))?;
+            confirm(
+                args,
+                &format!(
+                    "This destroys the key {}",
+                    line(&describe(client, &id)?).trim_end()
+                ),
+            )?;
             client.destroy(&id).send()?;
-            Ok(Done::ok(json!({"id": id.to_string(), "state": "Destroyed"}), format!("{id}: Destroyed\n")))
+            Ok(Done::ok(
+                json!({"id": id.to_string(), "state": "Destroyed"}),
+                format!("{id}: Destroyed\n"),
+            ))
         }
         "key rotate" => rotate(args, client),
         "key export" => export(args, client),
@@ -85,22 +99,61 @@ fn named<T: Enumeration>(what: &str, text: &str) -> Result<T, Failure> {
 
 /// The words of `--usage`, and their halves for the public key of a pair.
 const USAGES: &[(&str, CryptographicUsageMask, CryptographicUsageMask)] = &[
-    ("encrypt", CryptographicUsageMask::ENCRYPT, CryptographicUsageMask::DECRYPT),
-    ("decrypt", CryptographicUsageMask::DECRYPT, CryptographicUsageMask::ENCRYPT),
-    ("sign", CryptographicUsageMask::SIGN, CryptographicUsageMask::VERIFY),
-    ("verify", CryptographicUsageMask::VERIFY, CryptographicUsageMask::SIGN),
-    ("wrap", CryptographicUsageMask::WRAP_KEY, CryptographicUsageMask::UNWRAP_KEY),
-    ("unwrap", CryptographicUsageMask::UNWRAP_KEY, CryptographicUsageMask::WRAP_KEY),
+    (
+        "encrypt",
+        CryptographicUsageMask::ENCRYPT,
+        CryptographicUsageMask::DECRYPT,
+    ),
+    (
+        "decrypt",
+        CryptographicUsageMask::DECRYPT,
+        CryptographicUsageMask::ENCRYPT,
+    ),
+    (
+        "sign",
+        CryptographicUsageMask::SIGN,
+        CryptographicUsageMask::VERIFY,
+    ),
+    (
+        "verify",
+        CryptographicUsageMask::VERIFY,
+        CryptographicUsageMask::SIGN,
+    ),
+    (
+        "wrap",
+        CryptographicUsageMask::WRAP_KEY,
+        CryptographicUsageMask::UNWRAP_KEY,
+    ),
+    (
+        "unwrap",
+        CryptographicUsageMask::UNWRAP_KEY,
+        CryptographicUsageMask::WRAP_KEY,
+    ),
 ];
 
 /// The mask of `--usage`, and for a pair that of its public key.
-fn usage(args: &Args, default: &str) -> Result<(CryptographicUsageMask, CryptographicUsageMask), Failure> {
-    let (mut own, mut other) = (CryptographicUsageMask::empty(), CryptographicUsageMask::empty());
-    for word in args.value("usage").unwrap_or(default).split(',').map(str::trim) {
+fn usage(
+    args: &Args,
+    default: &str,
+) -> Result<(CryptographicUsageMask, CryptographicUsageMask), Failure> {
+    let (mut own, mut other) = (
+        CryptographicUsageMask::empty(),
+        CryptographicUsageMask::empty(),
+    );
+    for word in args
+        .value("usage")
+        .unwrap_or(default)
+        .split(',')
+        .map(str::trim)
+    {
         let (_, mask, half) = USAGES
             .iter()
             .find(|(name, ..)| *name == word)
-            .ok_or_else(|| Failure::Usage(format!("--usage {word}: encrypt, decrypt, sign, verify, wrap or unwrap")))?;
+            .ok_or_else(|| {
+                Failure::Usage(format!(
+                    "--usage {word}: encrypt, decrypt, sign, verify, wrap or unwrap"
+                ))
+            })?;
         own = CryptographicUsageMask::from_bits(own.bits() | mask.bits());
         other = CryptographicUsageMask::from_bits(other.bits() | half.bits());
     }
@@ -115,16 +168,23 @@ fn is_pair(algorithm: CryptographicAlgorithm) -> bool {
 
 fn create(args: &Args, client: &mut Client, guard: Option<&Guard>) -> Result<Done, Failure> {
     let (ids, pair) = if let Some(recipe) = args.value("recipe") {
-        let guard = guard.ok_or_else(|| Failure::Usage("--recipe is of the policies of --policy".into()))?;
-        let name = args.value("name").ok_or_else(|| Failure::Usage("--recipe needs --name".into()))?;
+        let guard = guard
+            .ok_or_else(|| Failure::Usage("--recipe is of the policies of --policy".into()))?;
+        let name = args
+            .value("name")
+            .ok_or_else(|| Failure::Usage("--recipe needs --name".into()))?;
         let created = guard.create_key(client, recipe, name)?;
         let pair = created.public_key.is_some();
         (
-            [Some(created.unique_identifier), created.public_key].into_iter().flatten().collect::<Vec<_>>(),
+            [Some(created.unique_identifier), created.public_key]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>(),
             pair,
         )
     } else {
-        let algorithm: CryptographicAlgorithm = named("algorithm", args.value("algorithm").unwrap_or("AES"))?;
+        let algorithm: CryptographicAlgorithm =
+            named("algorithm", args.value("algorithm").unwrap_or("AES"))?;
         let length = match args.value("length") {
             Some(text) => text
                 .parse()
@@ -138,7 +198,9 @@ fn create(args: &Args, client: &mut Client, guard: Option<&Guard>) -> Result<Don
         let (own, public) = usage(args, if pair { "sign" } else { "encrypt,decrypt" })?;
         let mut common = Vec::new();
         if let Some(name) = args.value("name") {
-            common.push(Attribute::Name(kmipkit::protocol::attributes::Name::new(name)));
+            common.push(Attribute::Name(kmipkit::protocol::attributes::Name::new(
+                name,
+            )));
         }
         if let Some(group) = args.value("group") {
             common.push(Attribute::ObjectGroup(group.into()));
@@ -149,7 +211,13 @@ fn create(args: &Args, client: &mut Client, guard: Option<&Guard>) -> Result<Don
                 call = call.attribute(attribute);
             }
             let made = call.send()?;
-            (vec![made.private_key_unique_identifier, made.public_key_unique_identifier], true)
+            (
+                vec![
+                    made.private_key_unique_identifier,
+                    made.public_key_unique_identifier,
+                ],
+                true,
+            )
         } else {
             let mut call = client.create_symmetric_key(algorithm, length).usage(own);
             for attribute in common {
@@ -168,7 +236,10 @@ fn create(args: &Args, client: &mut Client, guard: Option<&Guard>) -> Result<Don
     Ok(if pair {
         Done::ok(
             json!({"private_key": ids[0].to_string(), "public_key": ids[1].to_string(), "activated": activated}),
-            format!("private key {} and public key {} ({state})\n", ids[0], ids[1]),
+            format!(
+                "private key {} and public key {} ({state})\n",
+                ids[0], ids[1]
+            ),
         )
     } else {
         Done::ok(
@@ -201,9 +272,14 @@ fn describe(client: &mut Client, id: &Identifier) -> Result<Value, Failure> {
     for attribute in read.attributes {
         match attribute {
             Attribute::ObjectType(kind) => key["type"] = json!(kind.to_string()),
-            Attribute::Name(name) => key["names"].as_array_mut().expect("names").push(json!(name.value)),
+            Attribute::Name(name) => key["names"]
+                .as_array_mut()
+                .expect("names")
+                .push(json!(name.value)),
             Attribute::State(state) => key["state"] = json!(state.to_string()),
-            Attribute::CryptographicAlgorithm(algorithm) => key["algorithm"] = json!(algorithm.to_string()),
+            Attribute::CryptographicAlgorithm(algorithm) => {
+                key["algorithm"] = json!(algorithm.to_string())
+            }
             Attribute::CryptographicLength(length) => key["length"] = json!(length),
             Attribute::CryptographicUsageMask(mask) => {
                 key["usage"] = mask.flags().map(|entry| json!(entry.name)).collect();
@@ -218,15 +294,26 @@ fn describe(client: &mut Client, id: &Identifier) -> Result<Value, Failure> {
 /// One line for people of a key from [`describe`].
 fn line(key: &Value) -> String {
     let text = |name: &str| key[name].as_str().unwrap_or("-").to_string();
-    let names: Vec<&str> = key["names"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let names: Vec<&str> = key["names"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
     format!(
         "{}  {}  {} {}  {}  {}\n",
         text("id"),
         text("type"),
         text("algorithm"),
-        key["length"].as_i64().map_or("-".into(), |length| length.to_string()),
+        key["length"]
+            .as_i64()
+            .map_or("-".into(), |length| length.to_string()),
         text("state"),
-        if names.is_empty() { "-".into() } else { names.join(",") }
+        if names.is_empty() {
+            "-".into()
+        } else {
+            names.join(",")
+        }
     )
 }
 
@@ -279,9 +366,9 @@ fn list(args: &Args, client: &mut Client) -> Result<Done, Failure> {
 
 fn revoke(args: &Args, client: &mut Client) -> Result<Done, Failure> {
     let id = Identifier::from(args.operand()?);
-    let reason = args
-        .value("reason")
-        .ok_or_else(|| Failure::Usage("key revoke needs --reason (kmipkit key revoke --help)".into()))?;
+    let reason = args.value("reason").ok_or_else(|| {
+        Failure::Usage("key revoke needs --reason (kmipkit key revoke --help)".into())
+    })?;
     let full = match reason {
         "compromise" => "Key Compromise",
         "cessation" => "Cessation of Operation",
@@ -291,23 +378,40 @@ fn revoke(args: &Args, client: &mut Client) -> Result<Done, Failure> {
     if let Some(message) = args.value("message") {
         why = why.message(message);
     }
-    confirm(args, &format!("This revokes the key {}", line(&describe(client, &id)?).trim_end()))?;
+    confirm(
+        args,
+        &format!(
+            "This revokes the key {}",
+            line(&describe(client, &id)?).trim_end()
+        ),
+    )?;
     client.revoke(&id, why).send()?;
-    Ok(Done::ok(json!({"id": id.to_string(), "revoked": true}), format!("{id}: revoked ({reason})\n")))
+    Ok(Done::ok(
+        json!({"id": id.to_string(), "revoked": true}),
+        format!("{id}: revoked ({reason})\n"),
+    ))
 }
 
 fn rotate(args: &Args, client: &mut Client) -> Result<Done, Failure> {
     let id = Identifier::from(args.operand()?);
-    let kind = describe(client, &id)?["type"].as_str().unwrap_or_default().to_string();
+    let kind = describe(client, &id)?["type"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
     if kind == "Private Key" {
         let made = client.re_key_key_pair(&id).send()?;
-        let (private, public) = (made.private_key_unique_identifier, made.public_key_unique_identifier);
+        let (private, public) = (
+            made.private_key_unique_identifier,
+            made.public_key_unique_identifier,
+        );
         Ok(Done::ok(
             json!({"replaced": id.to_string(), "private_key": private.to_string(), "public_key": public.to_string()}),
             format!("{id} is replaced by the private key {private} and the public key {public}\n"),
         ))
     } else if kind == "Public Key" {
-        Err(Failure::Usage(format!("{id} is a public key: rotate the private key of its pair")))
+        Err(Failure::Usage(format!(
+            "{id} is a public key: rotate the private key of its pair"
+        )))
     } else {
         let new = client.re_key(&id).send()?.unique_identifier;
         Ok(Done::ok(
@@ -324,9 +428,12 @@ fn owner_file(path: &str) -> Result<std::fs::File, Failure> {
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options
-        .open(path)
-        .map_err(|error| Failure::Other(format!("{path}: {error}"), Some("--out names a file that does not exist yet".into())))
+    options.open(path).map_err(|error| {
+        Failure::Other(
+            format!("{path}: {error}"),
+            Some("--out names a file that does not exist yet".into()),
+        )
+    })
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -344,7 +451,10 @@ fn export(args: &Args, client: &mut Client) -> Result<Done, Failure> {
     let file = out.map(owner_file).transpose()?;
     let got = client.get(id).send()?;
     let bytes = got.object.key_bytes().ok_or_else(|| {
-        Failure::Other(format!("{id}: the server gave no key material in the clear"), None)
+        Failure::Other(
+            format!("{id}: the server gave no key material in the clear"),
+            None,
+        )
     })?;
     let mut json = json!({"id": id, "file": out, "bytes": bytes.len()});
     let mut text = String::new();
@@ -352,7 +462,10 @@ fn export(args: &Args, client: &mut Client) -> Result<Done, Failure> {
         file.write_all(bytes)
             .and_then(|()| file.sync_all())
             .map_err(|error| Failure::Other(format!("{path}: {error}"), None))?;
-        text.push_str(&format!("{id}: {} bytes written to {path} (only you can read it)\n", bytes.len()));
+        text.push_str(&format!(
+            "{id}: {} bytes written to {path} (only you can read it)\n",
+            bytes.len()
+        ));
     }
     if show {
         json["key_hex"] = json!(hex(bytes));
@@ -363,15 +476,22 @@ fn export(args: &Args, client: &mut Client) -> Result<Done, Failure> {
 
 fn import(args: &Args, client: &mut Client) -> Result<Done, Failure> {
     let path = args.operand()?;
-    let algorithm: CryptographicAlgorithm = named("algorithm", args.value("algorithm").unwrap_or("AES"))?;
+    let algorithm: CryptographicAlgorithm =
+        named("algorithm", args.value("algorithm").unwrap_or("AES"))?;
     if is_pair(algorithm) {
-        return Err(Failure::Usage("key import takes symmetric keys, as raw bytes".into()));
+        return Err(Failure::Usage(
+            "key import takes symmetric keys, as raw bytes".into(),
+        ));
     }
-    let bytes = std::fs::read(path).map_err(|error| Failure::Other(format!("{path}: {error}"), None))?;
-    let length = i32::try_from(bytes.len() * 8).map_err(|_| Failure::Usage(format!("{path}: too long")))?;
+    let bytes =
+        std::fs::read(path).map_err(|error| Failure::Other(format!("{path}: {error}"), None))?;
+    let length =
+        i32::try_from(bytes.len() * 8).map_err(|_| Failure::Usage(format!("{path}: too long")))?;
     let (mask, _) = usage(args, "encrypt,decrypt")?;
     let mut call = client
-        .register(ManagedObject::SymmetricKey(KeyBlock::raw(bytes, algorithm, length)))
+        .register(ManagedObject::SymmetricKey(KeyBlock::raw(
+            bytes, algorithm, length,
+        )))
         .attribute(Attribute::CryptographicUsageMask(mask));
     if let Some(name) = args.value("name") {
         call = call.name(name);
@@ -390,14 +510,21 @@ fn seal(args: &Args, client: &mut Client) -> Result<Done, Failure> {
     let source = args.operand()?;
     let context = args.value("context").unwrap_or_default().as_bytes();
     let required = |name: &str| {
-        args.value(name)
-            .ok_or_else(|| Failure::Usage(format!("{} needs --{name} (kmipkit {} --help)", args.command.path, args.command.path)))
+        args.value(name).ok_or_else(|| {
+            Failure::Usage(format!(
+                "{} needs --{name} (kmipkit {} --help)",
+                args.command.path, args.command.path
+            ))
+        })
     };
     match args.command.path {
         "encrypt" => {
             let (key, out) = (required("key-id")?, required("out")?);
             Envelope::new(key).seal_file(client, source, out, context)?;
-            Ok(Done::ok(json!({"file": source, "out": out, "key": key}), format!("{source} sealed with {key} into {out}\n")))
+            Ok(Done::ok(
+                json!({"file": source, "out": out, "key": key}),
+                format!("{source} sealed with {key} into {out}\n"),
+            ))
         }
         "decrypt" => {
             let info = envelope::info_file(source)?;
@@ -410,14 +537,19 @@ fn seal(args: &Args, client: &mut Client) -> Result<Done, Failure> {
                     envelope.open_file(client, source, out, context)?;
                     Ok(Done::ok(
                         json!({"file": source, "out": out, "key": info.key}),
-                        format!("{source} opened with {} into {out} (only you can read it)\n", info.key),
+                        format!(
+                            "{source} opened with {} into {out} (only you can read it)\n",
+                            info.key
+                        ),
                     ))
                 }
                 (None, true) => {
-                    let sealed = std::fs::read(source).map_err(|error| Failure::Other(format!("{source}: {error}"), None))?;
+                    let sealed = std::fs::read(source)
+                        .map_err(|error| Failure::Other(format!("{source}: {error}"), None))?;
                     let opened = envelope.open(client, &sealed, context)?;
                     let mut out = std::io::stdout().lock();
-                    out.write_all(&opened).map_err(|error| Failure::Other(error.to_string(), None))?;
+                    out.write_all(&opened)
+                        .map_err(|error| Failure::Other(error.to_string(), None))?;
                     Ok(Done::ok(Value::Null, ""))
                 }
                 (None, false) => Err(Failure::Usage(
@@ -429,10 +561,15 @@ fn seal(args: &Args, client: &mut Client) -> Result<Done, Failure> {
             let to = required("to")?;
             let out = args.value("out").unwrap_or(source);
             let info = envelope::info_file(source)?;
-            Envelope::new(info.key.clone()).accept_any_key().rewrap_file(client, source, out, to)?;
+            Envelope::new(info.key.clone())
+                .accept_any_key()
+                .rewrap_file(client, source, out, to)?;
             Ok(Done::ok(
                 json!({"file": source, "out": out, "from": info.key, "to": to}),
-                format!("{out}: its data key is now encrypted with {to} (was {})\n", info.key),
+                format!(
+                    "{out}: its data key is now encrypted with {to} (was {})\n",
+                    info.key
+                ),
             ))
         }
     }
@@ -463,7 +600,10 @@ fn validate(path: &str) -> Result<Done, Failure> {
         let mut files: Vec<_> = std::fs::read_dir(folder)
             .map_err(|error| Failure::Other(format!("{path}: {error}"), None))?
             .filter_map(|entry| Some(entry.ok()?.path()))
-            .filter(|file| file.extension().is_some_and(|extension| extension == "yaml" || extension == "yml"))
+            .filter(|file| {
+                file.extension()
+                    .is_some_and(|extension| extension == "yaml" || extension == "yml")
+            })
             .collect();
         files.sort();
         let mut problems = Vec::new();
@@ -476,7 +616,10 @@ fn validate(path: &str) -> Result<Done, Failure> {
     };
     let mut text = String::new();
     for problem in &problems {
-        text.push_str(&format!("{}\n", problem["message"].as_str().unwrap_or_default()));
+        text.push_str(&format!(
+            "{}\n",
+            problem["message"].as_str().unwrap_or_default()
+        ));
     }
     let valid = problems.is_empty();
     if valid {
@@ -518,7 +661,10 @@ fn check(args: &Args, client: &mut Client) -> Result<Done, Failure> {
         text.push_str(&format!("policy {} {}:\n", policy.name(), policy.version()));
         for recipe in &report.recipes {
             cannot |= recipe.can != Capability::Yes;
-            text.push_str(&format!("  {}: {} ({})\n", recipe.recipe, recipe.can, recipe.why));
+            text.push_str(&format!(
+                "  {}: {} ({})\n",
+                recipe.recipe, recipe.can, recipe.why
+            ));
         }
         let mut value: Value = serde_json::from_str(&report.to_json()).expect("the crate's JSON");
         value["policy"] = json!(policy.name());
@@ -568,15 +714,29 @@ fn inventory(args: &Args, client: &mut Client) -> Result<Done, Failure> {
     let (keys, broken, complete) = inventory_of(&guard, client)?;
     let mut text = String::new();
     for key in &keys {
-        let names: Vec<&str> = key["names"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        let names: Vec<&str> = key["names"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
         text.push_str(&format!(
             "{}  {}  made under: {}  today: {}{}  due: {}\n",
             key["id"].as_str().unwrap_or_default(),
-            if names.is_empty() { "-".into() } else { names.join(",") },
+            if names.is_empty() {
+                "-".into()
+            } else {
+                names.join(",")
+            },
             key["made_under"].as_str().unwrap_or_default(),
             key["today"].as_str().unwrap_or_default(),
-            key["why"].as_str().map(|why| format!(" ({why})")).unwrap_or_default(),
-            key["due"].as_bool().map_or("unknown", |due| if due { "yes" } else { "no" }),
+            key["why"]
+                .as_str()
+                .map(|why| format!(" ({why})"))
+                .unwrap_or_default(),
+            key["due"]
+                .as_bool()
+                .map_or("unknown", |due| if due { "yes" } else { "no" }),
         ));
     }
     if !complete {
@@ -607,21 +767,30 @@ fn rotate_due(args: &Args, client: &mut Client) -> Result<Done, Failure> {
         .iter()
         .map(|(id, name, recipe)| format!("due: {name} ({id}), recipe {recipe}\n"))
         .collect();
-    let listed: Vec<Value> = due.iter().map(|(id, name, recipe)| json!({"id": id, "name": name, "recipe": recipe})).collect();
+    let listed: Vec<Value> = due
+        .iter()
+        .map(|(id, name, recipe)| json!({"id": id, "name": name, "recipe": recipe}))
+        .collect();
     if due.is_empty() || args.on("dry-run") {
         if due.is_empty() {
             text.push_str("no key is due\n");
         }
         return Ok(Done::ok(json!({"due": listed, "rotated": []}), text));
     }
-    confirm(args, &format!("{text}This rotates the {} keys above.", due.len()))?;
+    confirm(
+        args,
+        &format!("{text}This rotates the {} keys above.", due.len()),
+    )?;
     let mut rotated = Vec::new();
     let mut failed = false;
     for (id, name, recipe) in &due {
         match guard.rotate(client, recipe, name, RotateOptions::default()) {
             Ok(done) => {
                 let problems: Vec<String> = done.problems.iter().map(ToString::to_string).collect();
-                text.push_str(&format!("rotated {name}: {id} -> {}\n", done.created.unique_identifier));
+                text.push_str(&format!(
+                    "rotated {name}: {id} -> {}\n",
+                    done.created.unique_identifier
+                ));
                 for problem in &problems {
                     text.push_str(&format!("  problem: {problem}\n"));
                 }
@@ -658,9 +827,16 @@ fn info(client: &mut Client) -> Result<(Value, String), Failure> {
         ])
         .send()?;
     let detected = profiles::identify(&answer);
-    let profile = detected.profile().or(detected.nearest).map(|profile| profile.to_string());
+    let profile = detected
+        .profile()
+        .or(detected.nearest)
+        .map(|profile| profile.to_string());
     let operations: Vec<String> = answer.operations.iter().map(ToString::to_string).collect();
-    let objects: Vec<String> = answer.object_types.iter().map(ToString::to_string).collect();
+    let objects: Vec<String> = answer
+        .object_types
+        .iter()
+        .map(ToString::to_string)
+        .collect();
     let json = json!({"versions": versions, "version": client.version().to_string(),
         "vendor": detected.vendor_identification, "server_name": detected.server_name,
         "product_name": detected.product_name, "server_version": detected.server_version,
@@ -674,7 +850,8 @@ fn info(client: &mut Client) -> Result<(Value, String), Failure> {
         objects.join(", "),
         match (detected.profile(), &profile) {
             (Some(_), Some(profile)) => format!("{profile} (--profile \"{profile}\")"),
-            (None, Some(profile)) => format!("none for this version; the nearest is {profile}, to try with care"),
+            (None, Some(profile)) =>
+                format!("none for this version; the nearest is {profile}, to try with care"),
             _ => "none: standard KMIP".into(),
         }
     );
@@ -683,11 +860,16 @@ fn info(client: &mut Client) -> Result<(Value, String), Failure> {
 
 fn config_check(args: &Args, settings: &Settings) -> Result<Done, Failure> {
     let (described, mut text) = settings.describe();
-    let found = settings.connect(args).and_then(|(mut client, _)| info(&mut client));
+    let found = settings
+        .connect(args)
+        .and_then(|(mut client, _)| info(&mut client));
     match found {
         Ok((server, about)) => {
             text.push_str(&format!("connected.\n{about}"));
-            Ok(Done::ok(json!({"ok": true, "settings": described, "server": server}), text))
+            Ok(Done::ok(
+                json!({"ok": true, "settings": described, "server": server}),
+                text,
+            ))
         }
         Err(failure) => {
             let (kind, message, hint) = match failure {
