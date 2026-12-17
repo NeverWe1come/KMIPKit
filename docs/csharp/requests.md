@@ -7,7 +7,7 @@ This page covers the request form: a request class per operation, with a
 property and fluent `With...` setter per field, passed to the operation's method
 on `Client` or `AsyncPool`. The [shortcuts](shortcuts.md)
 (`client.CreateAesKey(256).WithName("k").Send()`) build the same request objects
-for the 24 operations programs write most. Use the request form when:
+for the 22 operations programs write most. Use the request form when:
 
 - calling an operation with no shortcut (*Query*, *Export*, *Import*, *Derive
   Key*, *Check*, *Poll*...);
@@ -57,7 +57,7 @@ read-only properties, value equality (`IEquatable<T>`), and non-mutating
 | *Data* | `OperationData?` (implicit conversion from `byte[]`) | `byte[]?` |
 | *Attributes* | `Attributes?` | `Attributes?` |
 | A structure (*Cryptographic Parameters*...), managed object | `Item?` | `Item?` |
-| Repeated fields | `IReadOnlyList<T>?` | `IReadOnlyList<T>` (empty if absent) |
+| Repeated fields | `IReadOnlyList<T>?` | `IReadOnlyList<T>?` (a server that sends none gives an empty list; `null` only for an optional list it left out) |
 
 ```csharp
 Item parameters = new CryptographicParameters()

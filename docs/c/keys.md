@@ -12,14 +12,16 @@ starts null, and `key`, `id`, `public_key` and `wrapping_key` identifiers
 [`crates/kmipkit-ffi/examples`](../../crates/kmipkit-ffi/examples/README.md)
 and run against any KMIP server.
 
-The test server of the repository answers *Create*, *Register*, *Get*,
-*Get Attributes*, *Locate*, *Activate*, *Revoke*, *Destroy*, *Add*, *Set*,
+The test server of the repository answers *Create* (of symmetric keys),
+*Register*, *Get*, *Get Attributes*, *Locate*, *Activate*, *Revoke*,
+*Deactivate*, *Destroy*, *Re-key*, *Re-key Key Pair*, and *Add*, *Set*,
 *Modify* and *Delete Attribute*
-([what it does](../testing.md#the-fake-server)), and the C tests
-(`tests/c/abi.c`) run all of them but *Set* and *Modify Attribute* against
-it. Of the rules of the states it checks only that *Encrypt* and *Decrypt*
-need an Active key, and it has no *Re-key*, *Create Key
-Pair*, *Certify* or wrapping.
+([what it does](../testing.md#the-fake-server)). The C tests
+(`tests/c/abi.c`) run *Create*, *Register*, *Get*, *Get Attributes*,
+*Locate*, *Activate*, *Revoke*, *Destroy*, and *Add* and *Delete Attribute*
+against it. Of the rules of the states it checks only that *Encrypt* and
+*Decrypt* need an Active key, and it has no *Create Key Pair*, *Certify*
+or wrapping.
 The programs this page comes from were run against a real server
 ([which, and when](../../crates/kmipkit-ffi/examples/README.md#tested-against));
 every fragment here is compiled by the tests.

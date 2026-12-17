@@ -215,7 +215,8 @@ names, which works only on a server that looks objects up by name and says
 the *Name* of each. Without either, the objects have to be found with the
 tools of the server: their names start with `kmipkit-probe-`.
 
-The ledger is the only file the library writes, its owner's alone. The run needs a path where
+The ledger is the only file a run writes (`kmip_probe_command` writes the
+files its options name), its owner's alone. The run needs a path where
 there is no file yet: if it cannot make the file, it measures nothing and
 ends with `KMIP_PROBE_EXIT_FAILED`. Once nothing is left the file can be deleted;
 the library does not.

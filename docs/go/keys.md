@@ -81,7 +81,8 @@ func lifeOfAKey(ctx context.Context, client *kmipkit.Client, name string) error 
 operations, not an operation of KMIP: *Get Attributes* of the object's
 *State* (only the state is read: an attribute of the answer the library
 cannot read is set aside, whatever the options say), *Revoke* only if the
-state is *Active*, and *Destroy*, each in a message of its own.
+state is *Active* (in KMIP 3.0, *Deactivate* unless the reason is a
+compromise), and *Destroy*, each in a message of its own.
 `kmipkit.WithState(kmipkit.StateDeactivated)` gives the state the program
 knows and saves the *Get Attributes*. The first request that fails is the
 error, and what was done stays done

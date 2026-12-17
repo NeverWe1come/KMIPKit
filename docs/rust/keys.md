@@ -90,7 +90,8 @@ convenience of this library over standard operations, not an operation of
 KMIP. It sends, each in a message of its own: *Get Attributes* of the
 object's *State* (only the state is read: an attribute of the answer the
 library cannot read is set aside, whatever the options say); *Revoke* with
-the reason, only if the state is *Active*; and *Destroy*, whose response it
+the reason, only if the state is *Active* (in KMIP 3.0, *Deactivate*,
+unless the reason is a compromise); and *Destroy*, whose response it
 returns. `.state(..)` gives the state the program knows and saves the
 *Get Attributes*. The first request that fails ends the call with its
 error, and what was done stays done

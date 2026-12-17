@@ -92,8 +92,8 @@ has the table and which OpenSSL each uses. Every release publishes them
 (`.zip` on Windows) on the GitHub release
 [`c-v0.4.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0),
 and the wheels on [PyPI](https://pypi.org/project/kmipkit/). The program
-[`kmipkit-probe`](probe.md) will have archives for the same five platforms
-from its first release on.
+[`kmipkit-probe`](probe.md) has archives for the same five platforms on
+its own releases.
 
 ## Where it is tested
 

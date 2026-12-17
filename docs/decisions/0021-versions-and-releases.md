@@ -3,7 +3,11 @@
 **Status:** Accepted · 2026-12-09. Since 2026-12-17 what it says of the ABI of
 `kmipkit_c` also holds for `kmipkit_agility_c`, with a number of its own,
 `KMIP_AGILITY_ABI_VERSION`
-([releases](../releases.md#the-abi-of-the-c-library-of-crypto-agility)).
+([releases](../releases.md#the-abi-of-the-c-library-of-crypto-agility)). Since
+2026-12-17 a KMIP version that adds a field to a message is a MAJOR of the
+Rust crate, where a program that writes the whole request has to change;
+in the other packages it stays a MINOR
+([releases](../releases.md#what-a-version-number-says)).
 
 ## Context
 

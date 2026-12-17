@@ -26,7 +26,7 @@ auto res = client.delete_attribute(key, kmipkit::spec::Tag::Comment).send();
 
 ## Advanced example
 
-Remove a specific value of a multi-valued attribute by passing `current_attribute` in `DeleteAttributeRequest`:
+Remove one value of an attribute, the one given in `current_attribute` of `DeleteAttributeRequest`, which an attribute with several values needs:
 
 ```cpp
 kmipkit::DeleteAttributeRequest req{};

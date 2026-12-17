@@ -176,22 +176,12 @@ Each binding checks that the request every shortcut builds is the one the
 request form builds: `ShortcutsTest` in Java and C#, `tests/test_shortcuts.cpp` in C++
 (some of them), `tests/test_shortcuts.py` in
 Python, `shortcuts_test.go` in Go, and the C tests of `crates/kmipkit-ffi`
-(`tests/c/abi.c`). Then it sends them to the test server of the
-repository, which carries out *Create*, *Register*, *Get*, *Get
-Attributes*, *Locate*, *Activate*, *Revoke*, *Destroy*, *Add*, *Set*,
-*Modify* and *Delete Attribute*, *Encrypt* and *Decrypt*
-([testing](testing.md#the-fake-server)), and not the other eight
-(*Create Key Pair*, *Re-key*, *Re-key Key Pair*, *Certify*, *Sign*,
-*Signature Verify*, *MAC*, *MAC Verify*):
-
-| Binding | Round trips with the test server | The other eight |
-|---|---|---|
-| Java | every shortcut of an operation it carries out | sent, and refused as not supported: the message went through |
-| C# | the same | the same |
-| C++ | the same, but for *Set* and *Modify Attribute*, which are not tried | *Create Key Pair*, *Re-key* and *Certify* are checked on the request only; the others are not tried |
-| Go | the same | the same |
-| Python | the same | *Create Key Pair*, *Sign*, *Signature Verify*, *MAC* and *MAC Verify* make their round trips with a server in memory; *Re-key*, *Re-key Key Pair* and *Certify* are compared with the request form only |
-| C | the same, but for *Set* and *Modify Attribute*, which are compared with the request form only | compared with the request form only |
+(`tests/c/abi.c`). Then it sends to the test server of the repository
+those of the operations that server carries out
+([testing](testing.md#the-fake-server)). A shortcut of an operation it
+does not carry out (*Certify*, *Sign*, *MAC*...) is compared with the
+request form only, or sent and refused as not supported, which shows that
+the message went through.
 
 A shortcut is the same in every binding: it takes the arguments the Rust
 call takes, all of them required, and fills the same defaults. Where a

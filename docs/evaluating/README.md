@@ -90,9 +90,9 @@ reading; nothing is a plan.
 - **Supply chain.** crates.io only, lock file committed, `--locked`
   builds, cargo-deny daily against RustSec, Dependabot weekly, actions
   pinned by commit, CodeQL, SonarCloud and zizmor. No secret in any workflow that
-  checks a change; the release workflow's registry jobs use four, in
-  GitHub environments that need the maintainer's approval, and a fifth for
-  NuGet, not set up yet
+  checks a change; the release workflow uses four, all in its job of
+  Maven Central, in a GitHub environment that needs the maintainer's
+  approval; crates.io, PyPI and NuGet are published to without one
   ([policy](supply-chain.md#the-policy-and-who-enforces-it),
   [CI](security.md#what-ci-checks)).
 - **Verifying a build.** Every file of a release has its SHA-256 in
@@ -132,7 +132,8 @@ reading; nothing is a plan.
   regenerate the library is in the repository.
 - **Support.** The issue tracker, best effort. No contract, no response
   times ([support](governance.md#support)).
-- **Releases.** Eight packages, each with its own version, changelog and
+- **Releases.** Eight packages, and seven of crypto-agility not released
+  yet, each with its own version, changelog and
   tag, built and published by CI; four releases of five of them so far
   (Rust, C, Java, Python and Go), 0.1.0, 0.2.0, 0.3.0 and 0.4.0, two, 0.1.0
   and 0.2.0, of the profile probe, and none yet of C# and C++
@@ -182,7 +183,7 @@ for a line above:
 |---|---|
 | What the library links | `cargo tree -p kmipkit -e normal --locked` |
 | The licence of each crate | `cargo tree -p kmipkit-ffi -e normal --locked --prefix none --format "{p} {l}"` |
-| That the library has no `unsafe` | `grep -rn "unsafe" crates/kmipkit/src` (only the comment of `lib.rs` that says it has none), and `unsafe_code = "forbid"` in `Cargo.toml` |
+| That the library has no `unsafe` | `grep -rn "unsafe" crates/kmipkit/src` (only two comments, which say it has none), and `unsafe_code = "forbid"` in `Cargo.toml` |
 | Every use of cryptographic code | `grep -rn "openssl::" crates/kmipkit/src` |
 | That nothing is typed by hand that should be generated | `cargo xtask check`, `cargo xtask codegen --check`, `cargo xtask ffi --check` |
 | That it works on your system | `cargo test --workspace --locked` |

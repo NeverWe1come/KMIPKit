@@ -144,7 +144,7 @@ public:
     /// Returns a placeholder `Id` referencing the previous operation's Unique Identifier.
     [[nodiscard]] static Id id_placeholder() noexcept { return Id::placeholder(); }
 
-    /// Returns an `Id` referencing the Unique Identifier produced by item `index` (KMIP 3.0).
+    /// Returns an `Id` referencing the nth Unique Identifier of the batch.
     [[nodiscard]] static Id id_at(std::int32_t index) noexcept { return Id::at_index(index); }
 
 private:

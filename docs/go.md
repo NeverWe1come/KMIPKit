@@ -212,9 +212,10 @@ func run(ctx context.Context) (err error) {
 
 **No KMIP server at hand?** The repository has the one its tests use. It
 answers *Create*, *Get*, *Destroy* and *Discover Versions*, which is what
-this program needs, and *Register*, *Activate*, *Revoke*, *Locate*, *Get
-Attributes*, the four that change attributes, *Encrypt* and *Decrypt* (a
-XOR with the key, not a cipher), keeping its objects in memory
+this program needs, and *Register*, *Get Attributes*, *Locate*, *Activate*,
+*Revoke*, *Deactivate*, the four that change attributes, *Re-key*, *Re-key
+Key Pair*, *Query*, *Encrypt* and *Decrypt* (a XOR with the key, not a
+cipher), keeping its objects in memory
 ([which](testing.md#the-fake-server)); it is not a KMS. In the clone:
 
 ```bash
@@ -262,7 +263,7 @@ export KMIP_CERT=client.pem KMIP_KEY=client.key      # who you are, if the serve
 ```
 
 **When the server is a product the library has a profile for** (today
-Cosmian KMS 5.30.0 and Utimaco ESKM 8.54.9), say so in the `Options`: the library then writes and
+Cosmian KMS 5.30.0, Utimaco ESKM 8.50.0 and 8.54.9), say so in the `Options`: the library then writes and
 reads what that product needs where it departs from KMIP, and nothing else
 changes in the program
 ([a server's profile](go/connecting.md#a-servers-profile)):

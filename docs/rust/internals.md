@@ -10,7 +10,7 @@ the bindings call it ([architecture](../architecture.md)).
 
 ```text
 crates/kmipkit/
-  Cargo.toml          the crate; the feature `tokio` adds the asynchronous client
+  Cargo.toml          the crate; the features `tokio` (the asynchronous client) and `profile-files`
   src/
     lib.rs            the crate's documentation and its public names
     version.rs        Version, VersionSet
@@ -74,9 +74,10 @@ covers and where it lives, are in [testing.md](../testing.md#levels):
 - `tests/interop.rs`: a real server, opt-in ([interop.md](../interop.md));
 - the fuzzers of `fuzz/` ([security](../evaluating/security.md#how-it-is-fuzzed)).
 
-`cargo test -p kmipkit --features tokio` runs them all; `cargo test
---workspace` does too, since the default feature of `kmipkit-ffi` turns
-`tokio` on for the whole workspace. The interoperability tests are
+`cargo test -p kmipkit --all-features` runs them all: the tests of the
+asynchronous client need the feature `tokio`, and those of profile files
+`profile-files`. `cargo test --workspace` does too, since `kmipkit-ffi`
+turns both on for the whole workspace. The interoperability tests are
 `#[ignore]`d unless asked for with `--ignored` and a server named in
 `KMIPKIT_INTEROP_HOST`.
 

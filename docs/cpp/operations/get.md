@@ -38,7 +38,8 @@ kmipkit::GetRequest req{};
 req.unique_identifier = kmipkit::Id::of(key);
 req.key_format_type = kmipkit::spec::KeyFormatType::PKCS8;
 req.key_wrapping_specification = kmipkit::Structures::key_wrapping_specification(
-    kmipkit::spec::WrappingMethod::Encrypt, wrapping_key);
+    kmipkit::spec::WrappingMethod::Encrypt, wrapping_key, std::nullopt, std::nullopt,
+    client.version());
 
 auto res = client.get(req);
 res.wipe();

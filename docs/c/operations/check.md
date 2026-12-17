@@ -42,10 +42,12 @@ kmip_response_free(&checked);
 
 ## Advanced example
 
-Finds a key by name, checks it and reads it, in one message. If the key may
-not encrypt, it never reaches the program. Each request works on the object
-of the one before it, the *ID Placeholder*, and the batch stops at the first
-failure.
+Finds a key by name, checks it and reads it, in one message. Each request
+works on the object of the one before it, the *ID Placeholder*, and the batch
+stops at the first failure: if the server refuses the *Check*, the key never
+reaches the program. A server that denies without refusing still answers the
+*Get*; the function then leaves the key unread in the results, which are
+erased when freed.
 
 ```c
 static kmip_status get_if_it_encrypts(kmip_client *client, const char *name, kmip_buffer *bytes,

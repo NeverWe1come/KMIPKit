@@ -137,7 +137,7 @@ static Id createOnce(Client client, CreateRequest request, String name) {
             // The connection failed or timed out half way. Was it made? The name tells.
             List<Id> found = client.locate(new LocateRequest()
                 .attributes(new Attributes().addName(name))).uniqueIdentifiers();
-            if (found != null && !found.isEmpty()) {
+            if (!found.isEmpty()) {
                 return found.get(0);
             }
         }
@@ -267,7 +267,7 @@ report, not a different error.
 - A signature or MAC that does not verify: the call succeeds with
   `validityIndicator()` equal to `ValidityIndicator.INVALID`
   ([cryptography](cryptography.md#sign-and-verify)).
-- *Locate* that finds nothing: `uniqueIdentifiers()` is null or empty.
+- *Locate* that finds nothing: `uniqueIdentifiers()` is empty.
 - A request of a batch that failed: `batch.send()` succeeds, and
   `results.get(receipt)` throws that request's exception.
 - An exception thrown by a trace function: it is dropped, and the request

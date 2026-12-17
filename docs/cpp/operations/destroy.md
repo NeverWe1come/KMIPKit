@@ -30,7 +30,7 @@ auto res = client.destroy(key).send();
 
 ## Advanced example
 
-Safely retire an object regardless of its current state (revokes if active, then destroys):
+Safely retire an object regardless of its current state (revokes if active, or deactivates in KMIP 3.0 when the reason is not a compromise, then destroys):
 
 ```cpp
 auto res = client.retire(

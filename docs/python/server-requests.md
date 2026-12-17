@@ -341,10 +341,12 @@ A server may ask a client it is connected to for the roles to be exchanged
 (*Set Endpoint Role*), and then send its requests over the same connection.
 `client.serve(handler)` does that and answers with the handler until the
 server closes the connection or gives the roles back, which it returns.
-Only a connection over TLS can receive the server's requests: over HTTPS,
-or a [transport of the program's](connecting.md#custom-transports),
-it raises `ConfigurationError` (`this transport cannot receive requests from
-the server`). A server that takes another role than the one asked makes it
+Only a connection over TLS that stays open can receive the server's
+requests: over HTTPS, with a connection per request
+(`Connection.PER_REQUEST`), or over a
+[transport of the program's](connecting.md#custom-transports), it raises
+`ConfigurationError` (`this transport cannot receive requests from the
+server`) before anything is sent. A server that takes another role than the one asked makes it
 raise `InvalidResponse`.
 
 ## Customising the Query answer

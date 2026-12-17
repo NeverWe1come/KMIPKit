@@ -44,6 +44,9 @@ value. `send` then returns the error.
 In a batch, *Check* protects the requests after it: the key is read only if it
 has at least 1000 units of its *Usage Limits* left and may encrypt. The
 requests after *Locate* use the key it found, so one message does all the work.
+As KMIP has it, a *Check* that denies leaves the *Get* without an object. Not every server does that: some deny
+the use and answer the *Get* all the same, so look at the answer to the
+*Check* before using the key.
 
 ```rust
 use kmipkit::Error;

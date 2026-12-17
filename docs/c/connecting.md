@@ -28,9 +28,9 @@ if (status != KMIP_STATUS_OK) {
 ```
 
 `kmip_connect` opens the connection, does the TLS handshake and, unless
-the options name one KMIP version, agrees with the server on the newest
-version both speak. `client` receives the connection, to close with
-`kmip_client_free`. The whole program is
+the options name one KMIP version, agrees with the server on a version
+both speak: the first of the server's list, which is usually the newest.
+`client` receives the connection, to close with `kmip_client_free`. The whole program is
 [`connect.c`](../../crates/kmipkit-ffi/examples/connect.c).
 
 Only `host` is required. The library reads no configuration
@@ -434,7 +434,7 @@ prefers. `versions` narrows that:
 
 <!-- c-example: crates/kmipkit-ffi/tests/c/guide.c#versions -->
 ```c
-/* Only these, the newest of them the server also has: KMIP 3.0 is still a draft. */
+/* Only these, the one of them the server prefers: KMIP 3.0 is still a draft. */
 static const uint32_t versions[] = {KMIP_VERSION_2_1, KMIP_VERSION_2_0};
 options.versions.items = versions;
 options.versions.count = 2;
@@ -451,7 +451,7 @@ speaking KMIP 2.1
 
 | `versions` | What happens |
 |---|---|
-| Not set | The client asks the server (*Discover Versions*) and speaks the newest of 3.0, 2.1 and 2.0 that the server has. |
+| Not set | The client asks the server (*Discover Versions*) and speaks the first version of the server's answer that is 3.0, 2.1 or 2.0: the one the server prefers, usually the newest. |
 | Several | The same, among those. |
 | One | That one, without asking: for a server that does not answer *Discover Versions*. |
 

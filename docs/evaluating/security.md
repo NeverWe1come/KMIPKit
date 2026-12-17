@@ -179,7 +179,8 @@ key from a certificate.
 ## What CI checks
 
 Twelve workflows in [`.github/workflows/`](../../.github/workflows) check
-changes (one of them, `docs.yml`, also publishes the website); two more
+changes (one of them, `docs.yml`, also publishes the website); `interop.yml`
+verifies Cosmian KMS every night, never on a change; two more
 make releases and comment on pull requests between branches the branch
 model does not allow. "Every change" below is every
 pull request and every push to `main`, `release/*` and `hotfix/*`. The
@@ -206,11 +207,12 @@ The rules the workflows themselves keep
   (`pull-requests: write`); and `deploy` of `docs.yml` may publish the
   website (`pages: write`, below), nothing else;
 - `id-token: write`, which lets a job ask GitHub for an OpenID Connect
-  token that names the workflow and the commit, is given to four jobs:
-  three of the release workflow, `publish` (the build provenance
+  token that names the workflow and the commit, is given to five jobs:
+  four of the release workflow, `publish` (the build provenance
   attestations, with `attestations: write`), `crates-io` (crates.io's
-  trusted publishing) and `pypi` (PyPI's trusted publishing and the
-  attestations of its files); and `deploy` of `docs.yml`, with
+  trusted publishing), `pypi` (PyPI's trusted publishing and the
+  attestations of its files) and `nuget` (NuGet's trusted publishing); and
+  `deploy` of `docs.yml`, with
   `pages: write`, which GitHub Pages requires to publish the website.
   That job runs only on `main`, after the site is built and checked, and
   checks out nothing. No job that checks a change has it;

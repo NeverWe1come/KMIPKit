@@ -50,7 +50,9 @@ func mayEncrypt(ctx context.Context, client *kmipkit.Client, key kmipkit.ID) (bo
 Finds a key by its name, checks it and reads it, in one message. Each
 request acts on the object of the one before it (the *ID Placeholder*).
 The batch stops at the first failure, so a key that may not be used is not
-returned.
+returned. Not every server does that: some deny
+the use and answer the *Get* all the same, so look at the answer to the
+*Check* before using the key.
 
 ```go
 func getToEncrypt(ctx context.Context, client *kmipkit.Client, name string) (*kmipkit.GetResponse, error) {

@@ -3,8 +3,8 @@
 `kmipkit::cpp` is a C++20 client library for [KMIP](kmip.md), the OASIS
 protocol spoken by key management servers (KMS) and HSM front ends. It lets a
 C++ program create, store, retrieve and use keys, certificates and secrets on
-a KMIP server with strict RAII, typed exceptions and zero third-party runtime
-dependencies beyond the C++20 standard library and `kmipkit_c`.
+a KMIP server, with handles that close themselves and typed exceptions. It
+needs only the C++20 standard library and `kmipkit_c`.
 
 ```cpp
 #include <kmipkit/kmipkit.hpp>
@@ -28,13 +28,13 @@ kmipkit::Secret encrypt_with_new_key(
 | | |
 |---|---|
 | **KMIP** | 2.0, 2.1 and 3.0 (3.0 is still a draft at OASIS). Not 1.x. The version is agreed with the server when connecting. |
-| **Operations** | Every client-to-server operation of those versions is a method on `kmipkit::Client` taking its request struct ([the list](cpp/operations.md)); the 24 asked most also have fluent shortcuts matching Rust (`client.create_aes_key(256).name("k").send()`, [shortcuts](cpp/shortcuts.md)). Server-to-client operations are answered via `kmipkit::Handler` ([guide](cpp/server-requests.md)). |
+| **Operations** | Every client-to-server operation of those versions is a method on `kmipkit::Client` taking its request struct ([the list](cpp/operations.md)); the ones asked most also have fluent shortcuts, 24 in all, as in Rust (`client.create_aes_key(256).name("k").send()`, [shortcuts](cpp/shortcuts.md)). Server-to-client operations are answered via `kmipkit::Handler` ([guide](cpp/server-requests.md)). |
 | **On the wire** | TTLV, JSON or XML; straight over TLS (port 5696) or as HTTPS requests. TLS 1.2 and 1.3 via OpenSSL inside `kmipkit_c`. |
 | **Shape** | Blocking RAII `Client`, thread-safe `Pool`, and non-blocking `AsyncPool` returning `std::future<T>`. Move-only handles; `Secret` erases its buffer on destruction. |
 | **How it is made** | A C++20 wrapper over the Rust library behind its [C ABI](c-abi.md). Public headers under `include/kmipkit/` never include `<kmipkit.h>`, preventing C macro pollution. |
 | **Needs** | A C++20 compiler (GCC 11+, Clang 15+, MSVC 19.30+), CMake 3.21+, and `kmipkit_c` built from the same commit (with Rust 1.94 and OpenSSL 3: [platforms.md](platforms.md)). |
 | **Systems** | Linux, macOS and Windows (x86-64 and arm64). Tested on Linux, macOS and Windows in CI on every change ([where it is tested](cpp/install.md#where-it-is-tested)). |
-| **Brings in** | Zero external C++ runtime dependencies: only the C++20 STL and `kmipkit_c`. |
+| **Brings in** | Only the C++20 standard library and `kmipkit_c`, which needs OpenSSL 3 where it runs unless it was built with it inside ([building](c/building.md#openssl-built-into-the-library)). |
 | **Is not** | A cryptographic provider or HSM implementation: cryptographic operations run on the KMIP server. Not a KMIP server. |
 | **State** | Version 0.1.0, not released yet: it is built from this repository, and its first release will be tagged `cpp-v0.1.0`. Packaged as `kmipkit-cpp` (`find_package(kmipkit-cpp)` and `pkg-config`), with a [changelog](../bindings/cpp/CHANGELOG.md). Alpha: while it is 0.x, a MINOR release may change the interface. See [stability](cpp/stability.md). |
 | **License** | Apache-2.0. |
@@ -144,8 +144,8 @@ LD_LIBRARY_PATH=target/release ./bindings/cpp/build/examples/example_quickstart
 ## How calls work
 
 Every operation has a request struct (`CreateRequest`, `GetRequest`, ...) and a
-method on `Client` (`client.create(req)`, `client.get(req)`). The 24 most used
-operations also have fluent shortcuts ending in `.send()`:
+method on `Client` (`client.create(req)`, `client.get(req)`). The ones used
+most also have fluent shortcuts ending in `.send()`, 24 in all:
 
 ```cpp
 using namespace kmipkit;
@@ -208,7 +208,7 @@ Each topic corresponds to a runnable example under
 | To | Read | Program |
 |---|---|---|
 | Connect: TLS, mTLS, HTTPS, JSON/XML, credentials, profiles | [Connecting](cpp/connecting.md) | [`connect.cpp`](../bindings/cpp/examples/connect.cpp) |
-| Write the 24 common operations fluently | [Shortcuts](cpp/shortcuts.md) | [`key_lifecycle.cpp`](../bindings/cpp/examples/key_lifecycle.cpp) |
+| Write the common operations fluently | [Shortcuts](cpp/shortcuts.md) | [`key_lifecycle.cpp`](../bindings/cpp/examples/key_lifecycle.cpp) |
 | Build any request, read responses, attributes and `Item` trees | [Requests, responses, attributes and items](cpp/requests.md) | [`diagnostics.cpp`](../bindings/cpp/examples/diagnostics.cpp) |
 | Create, activate, rotate, retire, wrap, export and certify keys | [Keys, certificates and attributes](cpp/keys.md) | [`key_lifecycle.cpp`](../bindings/cpp/examples/key_lifecycle.cpp), [`wrap_export.cpp`](../bindings/cpp/examples/wrap_export.cpp), [`certificate.cpp`](../bindings/cpp/examples/certificate.cpp) |
 | Encrypt, decrypt, sign, verify, MAC, hash and RNG on the server | [Cryptography on the server](cpp/cryptography.md) | [`encrypt.cpp`](../bindings/cpp/examples/encrypt.cpp), [`sign.cpp`](../bindings/cpp/examples/sign.cpp) |
@@ -225,7 +225,7 @@ examples: [all operations](cpp/operations.md), including
 
 | To | Read | Program |
 |---|---|---|
-| Every `ClientOptions`, `PoolOptions` and `CallOptions` field | [Every setting](cpp/settings.md) | [`profiles.cpp`](../bindings/cpp/examples/profiles.cpp) |
+| Every field of `ClientOptions`, `CallOptions`, `ListenerOptions`, `RetryPolicy` and `Naming`, with its default | [Every setting](cpp/settings.md) | [`profiles.cpp`](../bindings/cpp/examples/profiles.cpp) |
 | Send several requests in one message; handle asynchronous responses | [Batches and asynchronous operations](cpp/batches.md) | [`batch.cpp`](../bindings/cpp/examples/batch.cpp) |
 | Change the key under encrypted data without the plaintext reaching the program | [Keeping an output on the server](cpp/batches.md#keeping-an-output-on-the-server-ephemeral) | [`reencrypt.cpp`](../bindings/cpp/examples/reencrypt.cpp) |
 | Offer a post-quantum key exchange (`X25519MLKEM768`) and see which one TLS agreed on | [Key exchange groups](cpp/connecting.md#key-exchange-groups-and-post-quantum-tls) | [`connect.cpp`](../bindings/cpp/examples/connect.cpp) |
@@ -233,7 +233,7 @@ examples: [all operations](cpp/operations.md), including
 | Keep the cryptography in a policy file: make keys by recipe, refuse what the policy forbids, rotate and migrate keys, and follow the policies of a folder, a KMS or a central server (a package of its own) | [Crypto-agility](cpp/agility.md) | [`policy.cpp`](../bindings/cpp-agility/examples/policy.cpp), [`store.cpp`](../bindings/cpp-agility/examples/store.cpp), [`central.cpp`](../bindings/cpp-agility/examples/central.cpp), [`policy_check.cpp`](../bindings/cpp-agility/examples/policy_check.cpp), [`policy_rotate.cpp`](../bindings/cpp-agility/examples/policy_rotate.cpp), [`policy_migrate.cpp`](../bindings/cpp-agility/examples/policy_migrate.cpp) |
 | Share connections across threads with `Pool` and `AsyncPool` | [Threads, pools and futures](cpp/concurrency.md) | [`pool.cpp`](../bindings/cpp/examples/pool.cpp), [`async_pool.cpp`](../bindings/cpp/examples/async_pool.cpp) |
 | Answer server-to-client *Put*, *Notify* and *Query* | [Answering the server](cpp/server-requests.md) | [`listener.cpp`](../bindings/cpp/examples/listener.cpp) |
-| Measure server quirks and generate a profile YAML | [The probe](cpp/probe.md) | [`probe.cpp`](../bindings/cpp/examples/probe.cpp) |
+| Measure what a server differs in and write its profile | [The probe](cpp/probe.md) | [`probe.cpp`](../bindings/cpp/examples/probe.cpp) |
 | Use vendor extensions (`kmipkit::vendors::cosmian`) | [Vendor extensions](cpp/vendors.md) | [`certificate.cpp`](../bindings/cpp/examples/certificate.cpp) |
 
 ## Reference

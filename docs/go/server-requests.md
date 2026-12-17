@@ -339,8 +339,9 @@ func acceptUntilDone(ctx context.Context, listener *kmipkit.Listener, handler *k
 }
 ```
 
-A handshake under way when the listener is closed is finished first; it
-has `ListenerOptions.Timeout` for the whole handshake, which also bounds how long `Serve` waits for
+A handshake under way when the listener is closed is finished first, within
+`ListenerOptions.HandshakeTimeout` (the `Timeout`, if not set). `Timeout`
+also bounds how long `Serve` waits for
 a server's next request (30 seconds unless said otherwise; negative: for
 ever): past it, `Serve` fails with `StatusTimeout`.
 
@@ -367,7 +368,10 @@ func serveOnClient(client *kmipkit.Client, handler *kmipkit.Handler) error {
 }
 ```
 
-It needs a persistent connection (the default), and waiting for each
+It needs a connection straight over TLS that stays open (the default):
+over HTTPS, with a connection per request (`ConnectionPerRequest`) or over
+a [transport of the program's](connecting.md#custom-transports), it fails
+with `StatusConfiguration` before anything is sent. Waiting for each
 request is subject to the client's timeout: make the client with
 `Timeout: -1` to wait for as long as it takes. The client is busy
 meanwhile: its other methods and `Close` wait for `Serve` to return.
