@@ -28,7 +28,7 @@ supported: its health classes are elsewhere.
 <dependency>
   <groupId>io.github.kmipkit</groupId>
   <artifactId>kmipkit-spring-boot-starter</artifactId>
-  <version>1.1.0</version>
+  <version>1.1.1</version>
 </dependency>
 ```
 
@@ -38,7 +38,7 @@ It brings the jar `kmipkit`, which carries the C library
 `spring-boot-starter-actuator`. Run the JVM with
 `--enable-native-access=ALL-UNNAMED`, as every program of the binding.
 
-From a clone of the repository, before 1.1.0 is released:
+From a clone of the repository, for what is not released yet:
 
 ```sh
 cargo build -p kmipkit-ffi -p kmipkit-agility-ffi
@@ -134,7 +134,8 @@ With Actuator, the indicator `kmipkit` takes a connection of the pool and
 asks the server a Discover Versions. Up, with the versions as its detail,
 when the answer comes within `kmipkit.health.timeout`; down otherwise, with
 the error as its detail. It never shows the password or a key. Off with
-`management.health.kmipkit.enabled=false`.
+`management.health.kmipkit.enabled=false`. A check still waiting for the
+server when the next one comes is not doubled: the next one waits for it.
 
 ## Envelope and agility
 

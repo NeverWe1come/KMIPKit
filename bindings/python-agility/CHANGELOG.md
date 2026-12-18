@@ -10,10 +10,18 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-18
+
 ### Added
 
 - The wheels carry OpenSSL's licence, `LICENSE-OpenSSL.txt`, next to the
   library in `kmipkit_agility/_lib/`.
+
+### Fixed
+
+- A push of the central server that comes late, after a refresh already read
+  a newer version of the policy, no longer brings the older version back
+  until the next push: the store asks the server again.
 
 ## [1.0.0] - 2026-12-17
 
@@ -40,5 +48,6 @@ library.
   `Policy.check`, `Store.check_with` and `CentralServer.check`.
 - Errors of its own, `AgilityError`, each with a status.
 
-[Unreleased]: https://github.com/garaguv/KMIPKit/compare/python-agility-v1.0.0...HEAD
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/python-agility-v1.1.0...HEAD
+[1.1.0]: https://github.com/garaguv/KMIPKit/releases/tag/python-agility-v1.1.0
 [1.0.0]: https://github.com/garaguv/KMIPKit/releases/tag/python-agility-v1.0.0

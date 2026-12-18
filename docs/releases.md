@@ -12,9 +12,9 @@ library handles the versions *of KMIP* is another page:
 
 | | Today |
 |---|---|
-| Versions | Each published package has its own. Today the crates `kmipkit` and `kmipkit-agility` are `1.0.1` and the others `1.0.0`, the first stable version; the [command line](cli.md), `kmipkit-cli`, starts at `1.1.0`, not released yet. |
-| Releases | Built by CI ([`release.yml`](../.github/workflows/release.yml)). Rust, C, Java, Python and Go have 0.1.0, 0.2.0, 0.3.0, 0.4.0 and 1.0.0, and Rust 1.0.1; the [profile probe](probe.md) has 0.1.0, 0.2.0 and 1.0.0; C#, C++ and [crypto-agility](agility.md) in each language start at 1.0.0 (its crate has 1.0.1). The first release of a package is started by hand; the later ones start by themselves from their release commit. |
-| Registries | Published with each release: the crates [`kmipkit`](https://crates.io/crates/kmipkit), [`kmipkit-probe`](https://crates.io/crates/kmipkit-probe), `kmipkit-agility` and, from its first release, `kmipkit-cli` on crates.io; `io.github.kmipkit:kmipkit` and `kmipkit-agility` on Maven Central; `KmipKit` and `KmipKit.Agility` on NuGet; [`kmipkit`](https://pypi.org/project/kmipkit/) and `kmipkit-agility` on PyPI. The Go modules are fetched by their tags; the C libraries and the C++ sources are the archives of their GitHub releases (of the C library, [`c-v1.0.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v1.0.0)). |
+| Versions | Each published package has its own. Today the probe is `1.0.0`, the crate `kmipkit-agility` `1.0.2`, the C library and the Go module of crypto-agility `1.0.1`, Java, Go, the Spring Boot starter and `KmipKit.AspNetCore` `1.1.1`, and the others `1.1.0`; the first stable version was `1.0.0`. |
+| Releases | Built by CI ([`release.yml`](../.github/workflows/release.yml)). Rust, C, Java, Python and Go have 0.1.0, 0.2.0, 0.3.0, 0.4.0, 1.0.0 and 1.1.0, Rust 1.0.1, Java and Go 1.1.1; the [profile probe](probe.md) has 0.1.0, 0.2.0 and 1.0.0; C#, C++ and [crypto-agility](agility.md) in each language start at 1.0.0 (its crate has 1.0.1 and 1.0.2, its C library and Go module 1.0.1, the others 1.1.0); the [command line](cli.md), the [Spring Boot starter](java/spring-boot.md), [`KmipKit.AspNetCore`](csharp/aspnetcore.md) and the plugins of the [editors](editors.md) start at 1.1.0 (the starter and `KmipKit.AspNetCore` have 1.1.1). The first release of a package is started by hand; the later ones start by themselves from their release commit. |
+| Registries | Published with each release: the crates [`kmipkit`](https://crates.io/crates/kmipkit), [`kmipkit-probe`](https://crates.io/crates/kmipkit-probe), `kmipkit-agility` and `kmipkit-cli` on crates.io; `io.github.kmipkit:kmipkit`, `kmipkit-agility` and `kmipkit-spring-boot-starter` on Maven Central; `KmipKit`, `KmipKit.Agility` and `KmipKit.AspNetCore` on NuGet; [`kmipkit`](https://pypi.org/project/kmipkit/) and `kmipkit-agility` on PyPI. The Go modules are fetched by their tags; the C libraries and the C++ sources are the archives of their GitHub releases (of the C library, [`c-v1.1.0`](https://github.com/garaguv/KMIPKit/releases/tag/c-v1.1.0)); the plugins of the editors are the files of their GitHub releases, and the job `marketplaces` publishes them where it is set up. |
 | Changelogs | One per package: a section per release, and what is not released yet under *Unreleased*. |
 | ABI of the C libraries | `1` (`KMIP_ABI_VERSION`), the same since 0.1.0; that of crypto-agility, `1` (`KMIP_AGILITY_ABI_VERSION`). |
 
@@ -37,16 +37,16 @@ library handles the versions *of KMIP* is another page:
 | `cpp-agility` | The C++20 package `kmipkit-agility-cpp`: CMake source archive | [`bindings/cpp-agility/CMakeLists.txt`](../bindings/cpp-agility/CMakeLists.txt) | `cpp-agility-vX.Y.Z` | [CHANGELOG](../bindings/cpp-agility/CHANGELOG.md) |
 | `python-agility` | The package `kmipkit-agility` | [`bindings/python-agility/pyproject.toml`](../bindings/python-agility/pyproject.toml) | `python-agility-vX.Y.Z` | [CHANGELOG](../bindings/python-agility/CHANGELOG.md) |
 | `go-agility` | The module `github.com/garaguv/KMIPKit/bindings/go-agility` | [`bindings/go-agility/version.go`](../bindings/go-agility/version.go) (`ModuleVersion`) | `bindings/go-agility/vX.Y.Z` | [CHANGELOG](../bindings/go-agility/CHANGELOG.md) |
-| `cli` | The [command line](cli.md): the crate `kmipkit-cli` and the program `kmipkit` (from 1.1.0 on; not released yet) | [`crates/kmipkit-cli/Cargo.toml`](../crates/kmipkit-cli/Cargo.toml) | `cli-vX.Y.Z` | [CHANGELOG](../crates/kmipkit-cli/CHANGELOG.md) |
-| `java-spring-boot` | The [Spring Boot starter](java/spring-boot.md), the jar `io.github.kmipkit:kmipkit-spring-boot-starter` (from 1.1.0 on; not released yet) | [`bindings/java-spring-boot/pom.xml`](../bindings/java-spring-boot/pom.xml) | `java-spring-boot-vX.Y.Z` | [CHANGELOG](../bindings/java-spring-boot/CHANGELOG.md) |
-| `csharp-aspnetcore` | The [package for ASP.NET Core](csharp/aspnetcore.md), `KmipKit.AspNetCore` (from 1.1.0 on; not released yet) | [`bindings/csharp-aspnetcore/src/KmipKit.AspNetCore/KmipKit.AspNetCore.csproj`](../bindings/csharp-aspnetcore/src/KmipKit.AspNetCore/KmipKit.AspNetCore.csproj) | `csharp-aspnetcore-vX.Y.Z` | [CHANGELOG](../bindings/csharp-aspnetcore/CHANGELOG.md) |
-| `vscode` | The [extension for VS Code](editors.md#vs-code), `kmipkit.kmipkit` (from 1.1.0 on; not released yet) | [`ides/vscode/package.json`](../ides/vscode/package.json) (`"version"`, and the two of its `package-lock.json`: `npm version X.Y.Z --no-git-tag-version` writes the three) | `vscode-vX.Y.Z` | [CHANGELOG](../ides/vscode/CHANGELOG.md) |
-| `jetbrains` | The [plugin for JetBrains IDEs](editors.md#jetbrains-ides), `io.github.kmipkit` (from 1.1.0 on; not released yet) | [`ides/jetbrains/build.gradle.kts`](../ides/jetbrains/build.gradle.kts) (`version = `) | `jetbrains-vX.Y.Z` | [CHANGELOG](../ides/jetbrains/CHANGELOG.md) |
+| `cli` | The [command line](cli.md): the crate `kmipkit-cli` and the program `kmipkit` (from 1.1.0 on) | [`crates/kmipkit-cli/Cargo.toml`](../crates/kmipkit-cli/Cargo.toml) | `cli-vX.Y.Z` | [CHANGELOG](../crates/kmipkit-cli/CHANGELOG.md) |
+| `java-spring-boot` | The [Spring Boot starter](java/spring-boot.md), the jar `io.github.kmipkit:kmipkit-spring-boot-starter` (from 1.1.0 on) | [`bindings/java-spring-boot/pom.xml`](../bindings/java-spring-boot/pom.xml) | `java-spring-boot-vX.Y.Z` | [CHANGELOG](../bindings/java-spring-boot/CHANGELOG.md) |
+| `csharp-aspnetcore` | The [package for ASP.NET Core](csharp/aspnetcore.md), `KmipKit.AspNetCore` (from 1.1.0 on) | [`bindings/csharp-aspnetcore/src/KmipKit.AspNetCore/KmipKit.AspNetCore.csproj`](../bindings/csharp-aspnetcore/src/KmipKit.AspNetCore/KmipKit.AspNetCore.csproj) | `csharp-aspnetcore-vX.Y.Z` | [CHANGELOG](../bindings/csharp-aspnetcore/CHANGELOG.md) |
+| `vscode` | The [extension for VS Code](editors.md#vs-code), `kmipkit.kmipkit` (from 1.1.0 on) | [`ides/vscode/package.json`](../ides/vscode/package.json) (`"version"`, and the two of its `package-lock.json`: `npm version X.Y.Z --no-git-tag-version` writes the three) | `vscode-vX.Y.Z` | [CHANGELOG](../ides/vscode/CHANGELOG.md) |
+| `jetbrains` | The [plugin for JetBrains IDEs](editors.md#jetbrains-ides), `io.github.kmipkit` (from 1.1.0 on) | [`ides/jetbrains/build.gradle.kts`](../ides/jetbrains/build.gradle.kts) (`version = `) | `jetbrains-vX.Y.Z` | [CHANGELOG](../ides/jetbrains/CHANGELOG.md) |
 
 The Go tag has the module's directory in front because Go requires it of a
 module that is not at the root of its repository:
-`go get github.com/garaguv/KMIPKit/bindings/go@v1.0.0` looks
-for the tag `bindings/go/v1.0.0`. The other crates of the workspace
+`go get github.com/garaguv/KMIPKit/bindings/go@v1.1.0` looks
+for the tag `bindings/go/v1.1.0`. The other crates of the workspace
 (xtask, the test server, the verification) are not published, keep the
 workspace's version and are never tagged.
 
@@ -385,7 +385,7 @@ GitHub releases (whose files have GitHub's attestations), not commits.
 ```sh
 gpg --import docs/release-signing-key.asc           # from a clone, or the file's raw URL
 gpg --fingerprint 29C3530694DB050589F354BCB1B080DFFD2C1A70
-gpg --verify kmipkit-1.0.0.jar.asc kmipkit-1.0.0.jar
+gpg --verify kmipkit-1.1.0.jar.asc kmipkit-1.1.0.jar
 ```
 
 `gpg --verify` says `Good signature from "KMIPKit releases"`, with the

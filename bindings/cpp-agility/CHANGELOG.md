@@ -10,12 +10,20 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-18
+
 ### Added
 
 - The CMake option `KMIPKIT_AGILITY_CPP_FETCH_C` (off by default): when
   `kmipkit_agility_c` is not found, the archive of its release is
   downloaded, checked against its `SHA256SUMS`, and used; it turns on the
   core's `KMIPKIT_CPP_FETCH_C` too.
+
+### Fixed
+
+- A push of the central server that comes late, after a refresh already read
+  a newer version of the policy, no longer brings the older version back
+  until the next push: the store asks the server again.
 
 ## [1.0.0] - 2026-12-17
 
@@ -43,5 +51,6 @@ source package for CMake (`find_package(kmipkit-agility-cpp)`), and needs
   `Policy::check`, `Store::check_with` and `CentralServer::check`.
 - Errors of its own, `AgilityError`, each with a status.
 
-[Unreleased]: https://github.com/garaguv/KMIPKit/compare/cpp-agility-v1.0.0...HEAD
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/cpp-agility-v1.1.0...HEAD
+[1.1.0]: https://github.com/garaguv/KMIPKit/releases/tag/cpp-agility-v1.1.0
 [1.0.0]: https://github.com/garaguv/KMIPKit/releases/tag/cpp-agility-v1.0.0

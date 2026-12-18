@@ -138,6 +138,9 @@ paths, and stream: memory stays at two segments whatever the size.
   Unix; on Windows it gets those of its directory) and renames it only
   once the last segment is verified. A failure removes it and leaves the
   target as it was: no plaintext is left behind.
+- Sealing and rewrapping write their new file for its owner only too: a
+  target that others could read is the owner's alone afterwards (`chmod` it
+  again if a group must read the sealed file).
 
 The streams (`seal_stream`, `open_stream`) are for data that is not a
 file: a socket, an upload. **Opening a stream writes data before its end
@@ -193,7 +196,7 @@ fewer calls to it.
 | Setting | What it saves | What it costs |
 |---|---|---|
 | `reuse_data_key(messages, time)` | One *Encrypt* of the KMS for up to `messages` messages sealed within `time`. Each message still has a key of its own, derived with a fresh salt, so no two messages share a payload key. | If that data key leaks (it is in the program's memory while reused), every message it sealed opens. The KMS no longer sees, logs or can refuse each message. |
-| `cache_data_keys(entries, time)` | One *Decrypt* of the KMS per data key, for up to `entries` keys each kept for `time`. The context and the data are still checked every time. | Data keys stay in the program's memory, in `Secret`s erased when evicted. The KMS no longer sees or can refuse those opens; a KMS key revoked or a user's rights removed still opens until the entry expires. |
+| `cache_data_keys(entries, time)` | One *Decrypt* of the KMS per data key, for up to `entries` keys each kept for `time`. The context and the data are still checked every time. | Data keys stay in the program's memory, in `Secret`s erased when evicted. The KMS no longer sees or can refuse those opens; a KMS key revoked or a user's rights removed still opens until the entry expires. An entry past its time is erased at the next open, or when the cache is turned off or the envelope freed. |
 
 Choose the limits by the harm one leaked key would do: a few hundred
 messages and a few minutes, not millions and days. Zero for either number
@@ -204,6 +207,7 @@ turns the setting off.
 | What | Kind | Message |
 |---|---|---|
 | The data was changed, cut, reordered or extended; the context is another; the KMS key is another one the envelope accepts | `Integrity` | One text for all, which does not say which: "the sealed data does not open: it was changed, or the context or the key is not the one it was sealed with". |
+| The part of the header the KMS opens (the wrapped data key, its IV or tag) was changed | `Integrity`, or `Server` | `Integrity` with the same text when the KMS answers *Cryptographic Failure*, as Cosmian KMS does; a KMS that refuses with another reason gives its own, as for any call. |
 | It is not sealed data: another magic, an unknown version, suite, flag or wrapping method, a length out of bounds, a header cut short | `Integrity` | "this is not sealed data KMIPKit can open: ..." with what. |
 | A KMS key the envelope does not accept; a segment size out of bounds; a file or stream that cannot be read or written | `Configuration` | What, and which. |
 | The KMS refused (a key that is not *Active*, not allowed to *Encrypt*) | `Server` | The server's reason, as for any call. |

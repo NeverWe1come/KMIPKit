@@ -67,9 +67,10 @@ pub unsafe extern "C" fn kmip_envelope_free(envelope: *mut kmip_envelope) {
     })
 }
 
-fn envelope<'a>(envelope: *mut kmip_envelope) -> Result<&'a mut kmip_envelope, Failure> {
+/// Shared: many threads seal and open with one envelope at once.
+fn envelope<'a>(envelope: *mut kmip_envelope) -> Result<&'a kmip_envelope, Failure> {
     // SAFETY: null or an envelope this library returned (kmipkit.h).
-    unsafe { envelope.as_mut() }.ok_or_else(|| Failure::argument("envelope is required"))
+    unsafe { envelope.as_ref() }.ok_or_else(|| Failure::argument("envelope is required"))
 }
 
 /// Changes the envelope with `change`.
@@ -77,7 +78,10 @@ fn set(
     pointer: *mut kmip_envelope,
     change: impl FnOnce(Envelope) -> Envelope,
 ) -> Result<(), Failure> {
-    let held = envelope(pointer)?;
+    // SAFETY: null or an envelope this library returned, and no other call
+    // uses it while a setting changes (kmipkit.h).
+    let held =
+        unsafe { pointer.as_mut() }.ok_or_else(|| Failure::argument("envelope is required"))?;
     let old = std::mem::replace(&mut held.0, Envelope::new(String::new()));
     held.0 = change(old);
     Ok(())

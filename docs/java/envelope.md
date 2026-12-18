@@ -63,7 +63,7 @@ try (Envelope envelope = new Envelope(key)
 
 `sealStream` and `openStream` read an `InputStream` to its end and write
 an `OutputStream`, a segment at a time; neither is closed. What a stream
-throws, the call throws.
+throws, the call throws, unchecked exceptions too (from 1.1.1 on).
 
 **Opening a stream writes data before its end is verified.** Each segment
 is authenticated before it is written, but data cut short is found only

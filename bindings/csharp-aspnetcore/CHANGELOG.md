@@ -10,7 +10,14 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
-The first release will be 1.1.0.
+## [1.1.1] - 2026-12-18
+
+### Fixed
+
+- The health check runs one check at a time: a server that does not answer
+  no longer gets one more waiting connection at each check.
+
+## [1.1.0] - 2026-12-18
 
 ### Added
 
@@ -23,3 +30,7 @@ The first release will be 1.1.0.
   start of the host, a wrong one named; `AddHealthChecks().AddKmip()`;
   `AddDataProtection().ProtectKeysWithKmip()`, the key ring sealed with the
   envelope, keys of former KMS keys opened through `Envelope:Accept`.
+
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/csharp-aspnetcore-v1.1.1...HEAD
+[1.1.1]: https://github.com/garaguv/KMIPKit/releases/tag/csharp-aspnetcore-v1.1.1
+[1.1.0]: https://github.com/garaguv/KMIPKit/releases/tag/csharp-aspnetcore-v1.1.0
