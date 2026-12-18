@@ -1347,8 +1347,8 @@ impl Shared {
     }
 
     /// A version of the policy `name` the server pushed: applied as a
-    /// refresh would. `Ok` if it is in force now, or was already; the
-    /// refusal says why not.
+    /// refresh would. `Ok` if it is in force now, or was already, or came
+    /// after a newer one; the refusal says why not.
     pub(crate) fn pushed(
         &self,
         name: &str,
@@ -1368,6 +1368,18 @@ impl Shared {
             && *reported == fingerprint
         {
             return Err(Pushed::Invalid(why.clone()));
+        }
+        // A server's serials never go down: one below that in force is a push
+        // that came late, after a refresh read a newer version. The source
+        // says what is in force. Signed, `version` refuses it.
+        if self.trusted.is_empty()
+            && let Some(member) = set.member(name)
+            && Policy::from_yaml(&text).is_ok_and(|late| late.serial() < member.policy.serial())
+        {
+            drop(set);
+            drop(reading);
+            self.refresh();
+            return Ok(());
         }
         let before = set.before();
         let change = self.apply(&mut set, name, Ok(Fetched::New(fingerprint, text)));
@@ -1768,6 +1780,28 @@ mod tests {
             Some("id digest ab")
         );
         assert_eq!(kept_fingerprint("id", &[digest(None)]), None);
+    }
+
+    #[test]
+    fn a_push_that_comes_late_brings_no_older_version_back() {
+        let folder = std::env::temp_dir().join(format!("kmipkit-late-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let text = |serial| format!("format: 1\nname: payments\nserial: {serial}\n");
+        std::fs::write(folder.join("pay.yaml"), text(3)).unwrap();
+        let store = Store::builder(Source::folder(&folder)).build();
+        let guard = store.guard(Mode::Enforce).unwrap();
+        let deprecated = format!("{}deprecated: true\n", text(2));
+        assert!(
+            store
+                .shared
+                .pushed("payments", "2".into(), deprecated)
+                .is_ok()
+        );
+        assert_eq!(guard.policies()[0].serial(), 3);
+        assert!(store.shared.pushed("payments", "4".into(), text(4)).is_ok());
+        assert_eq!(guard.policies()[0].serial(), 4);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

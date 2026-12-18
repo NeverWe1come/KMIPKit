@@ -10,7 +10,7 @@ A change to the plugin adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
-The first release will be 1.1.0.
+## [1.1.0] - 2026-12-18
 
 ### Added
 
@@ -21,3 +21,6 @@ The first release will be 1.1.0.
   Policy* and the problems of a policy in the editor, by `kmipkit policy
   validate`, with the tool's path in *Settings | Tools | KMIPKit*. Nothing
   runs in a project that is not trusted.
+
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/jetbrains-v1.1.0...HEAD
+[1.1.0]: https://github.com/garaguv/KMIPKit/releases/tag/jetbrains-v1.1.0

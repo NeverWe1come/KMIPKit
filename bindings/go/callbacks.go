@@ -244,16 +244,23 @@ type envelopeStreams struct {
 	reader  io.Reader
 	writer  io.Writer
 	failure error
+	// What reader or writer panicked with, panicked with again once the
+	// call returns.
+	panicked any
 }
 
 //export goEnvelopeRead
 func goEnvelopeRead(user C.uintptr_t, buffer *C.uint8_t, capacity C.size_t, read *C.size_t) (status C.int32_t) {
+	var streams *envelopeStreams
 	defer func() {
 		if failure := recover(); failure != nil {
+			if streams != nil {
+				streams.panicked = failure
+			}
 			status = 2
 		}
 	}()
-	streams := cgo.Handle(user).Value().(*envelopeStreams)
+	streams = cgo.Handle(user).Value().(*envelopeStreams)
 	into := unsafe.Slice((*byte)(unsafe.Pointer(buffer)), int(capacity))
 	// io.Reader may give fewer bytes than asked and no error: read until
 	// the buffer is full or the end, as the library reads until 0.
@@ -268,12 +275,16 @@ func goEnvelopeRead(user C.uintptr_t, buffer *C.uint8_t, capacity C.size_t, read
 
 //export goEnvelopeWrite
 func goEnvelopeWrite(user C.uintptr_t, bytes *C.uint8_t, length C.size_t) (status C.int32_t) {
+	var streams *envelopeStreams
 	defer func() {
 		if failure := recover(); failure != nil {
+			if streams != nil {
+				streams.panicked = failure
+			}
 			status = 2
 		}
 	}()
-	streams := cgo.Handle(user).Value().(*envelopeStreams)
+	streams = cgo.Handle(user).Value().(*envelopeStreams)
 	if _, err := streams.writer.Write(unsafe.Slice((*byte)(unsafe.Pointer(bytes)), int(length))); err != nil {
 		streams.failure = err
 		return 1

@@ -10,6 +10,8 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-18
+
 ### Added
 
 - The package carries the C library of crypto-agility for the five
@@ -21,6 +23,12 @@ A change to the package adds a line under **Unreleased** in the same commit.
 - A library found that is of another ABI no longer stops the loading: the
   package's own is used instead. One named by `KMIPKIT_AGILITY_LIBRARY`
   still does.
+
+### Fixed
+
+- A push of the central server that comes late, after a refresh already read
+  a newer version of the policy, no longer brings the older version back
+  until the next push: the store asks the server again.
 
 ## [1.0.0] - 2026-12-17
 
@@ -48,5 +56,6 @@ package carries.
   `Policy.Check`, `Store.CheckWith` and `CentralServer.Check`.
 - Errors of its own, `AgilityException`, each with a status.
 
-[Unreleased]: https://github.com/garaguv/KMIPKit/compare/csharp-agility-v1.0.0...HEAD
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/csharp-agility-v1.1.0...HEAD
+[1.1.0]: https://github.com/garaguv/KMIPKit/releases/tag/csharp-agility-v1.1.0
 [1.0.0]: https://github.com/garaguv/KMIPKit/releases/tag/csharp-agility-v1.0.0

@@ -32,8 +32,8 @@ evidence, not a certificate.
 
 ## When not to use it
 
-- **You need something mature and supported today.** 1.0.0 is
-  the first stable release. Its history is short, all of December 2026 (C# and
+- **You need something mature and supported today.** 1.0.0 was
+  the first stable release, 1.1.0 is the latest. Its history is short, all of December 2026 (C# and
   C++ start at 1.0.0), and it has one maintainer
   ([governance](governance.md), [releases](../releases.md)). If your policy needs a supplier, a
   contract or a stable branch, this is not it yet.

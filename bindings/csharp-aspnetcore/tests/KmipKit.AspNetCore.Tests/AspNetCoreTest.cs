@@ -119,6 +119,50 @@ public sealed class AspNetCoreTest
         }
     }
 
+    [Fact]
+    public async Task AServerThatDoesNotAnswerIsWaitedForByOneCheck()
+    {
+        // It takes connections and says nothing: the TLS handshake waits.
+        using var silent = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        silent.Start();
+        var held = new System.Collections.Concurrent.ConcurrentBag<System.Net.Sockets.TcpClient>();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (true)
+                {
+                    held.Add(await silent.AcceptTcpClientAsync());
+                }
+            }
+            catch (Exception)
+            {
+                // the test is over
+            }
+        });
+        Dictionary<string, string?> settings = TestServer.Get().Settings();
+        settings["KmipKit:Host"] = "127.0.0.1";
+        settings["KmipKit:Port"] = ((System.Net.IPEndPoint)silent.LocalEndpoint).Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        HostApplicationBuilder builder = Microsoft.Extensions.Hosting.Host.CreateEmptyApplicationBuilder(new());
+        builder.Configuration.AddInMemoryCollection(settings);
+        builder.Services.AddKmipKit(builder.Configuration.GetSection("KmipKit"));
+        builder.Services.AddHealthChecks().AddKmip(timeout: TimeSpan.FromMilliseconds(200));
+        using (IHost host = builder.Build())
+        {
+            for (int check = 0; check < 3; check++)
+            {
+                Assert.Equal(HealthStatus.Unhealthy, (await Check(host)).Status);
+            }
+            await Task.Delay(200);
+            Assert.Single(held);
+        }
+        silent.Stop();
+        foreach (System.Net.Sockets.TcpClient client in held)
+        {
+            client.Dispose();
+        }
+    }
+
     [Theory]
     [InlineData("KmipKit:Host", "", "KmipKit:Host: not set")]
     [InlineData("KmipKit:Transport", "carrier-pigeon", "KmipKit:Transport: carrier-pigeon")]

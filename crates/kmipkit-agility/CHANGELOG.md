@@ -10,6 +10,14 @@ A change to the crate adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-18
+
+### Fixed
+
+- A push of the central server that comes late, after a refresh already read
+  a newer version of the policy, no longer brings the older version back
+  until the next push: the store asks the server again.
+
 ## [1.0.1] - 2026-12-17
 
 ### Fixed
@@ -60,6 +68,7 @@ is](https://github.com/garaguv/KMIPKit/blob/rust-agility-v1.0.0/docs/agility.md)
   `Guard::steps` gives them a request at a time, for a client of another
   language.
 
-[Unreleased]: https://github.com/garaguv/KMIPKit/compare/rust-agility-v1.0.1...HEAD
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/rust-agility-v1.0.2...HEAD
+[1.0.2]: https://github.com/garaguv/KMIPKit/releases/tag/rust-agility-v1.0.2
 [1.0.1]: https://github.com/garaguv/KMIPKit/releases/tag/rust-agility-v1.0.1
 [1.0.0]: https://github.com/garaguv/KMIPKit/releases/tag/rust-agility-v1.0.0

@@ -23,11 +23,11 @@ targets **.NET 8** (ASP.NET Core 8.0 and later).
 ## Install
 
 ```sh
-dotnet add package KmipKit.AspNetCore --version 1.1.0
+dotnet add package KmipKit.AspNetCore --version 1.1.1
 ```
 
 It brings `KmipKit`, which carries the C library ([install](install.md)).
-From a clone of the repository, before 1.1.0 is released, reference the
+From a clone of the repository, for what is not released yet, reference the
 project `bindings/csharp-aspnetcore/src/KmipKit.AspNetCore/KmipKit.AspNetCore.csproj`
 and build the C library (`cargo build -p kmipkit-ffi`, then
 `KMIPKIT_LIBRARY=target/debug/libkmipkit_c.so`).
@@ -118,7 +118,9 @@ password.
 takes a connection of the pool and asks the server a Discover Versions:
 healthy, with the versions in its data, when the answer comes within the
 timeout (5 seconds by default); the failure status otherwise, with the error
-as its description. It never shows the password or a key.
+as its description. It never shows the password or a key. A check still
+waiting for the server when the next one comes is not doubled: the next one
+waits for it.
 
 ## Envelope and Data Protection
 

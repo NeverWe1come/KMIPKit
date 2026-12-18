@@ -14,6 +14,8 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-18
+
 ### Added
 
 - `openssl_version()`: the OpenSSL the program runs with, as OpenSSL names
@@ -755,7 +757,8 @@ a MINOR release may change the interface
   *Vendor Attribute* by the vendor and name of an
   `AttributeReference::Vendor`.
 
-[Unreleased]: https://github.com/garaguv/KMIPKit/compare/rust-v1.0.1...HEAD
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/rust-v1.1.0...HEAD
+[1.1.0]: https://github.com/garaguv/KMIPKit/releases/tag/rust-v1.1.0
 [1.0.1]: https://github.com/garaguv/KMIPKit/releases/tag/rust-v1.0.1
 [1.0.0]: https://github.com/garaguv/KMIPKit/releases/tag/rust-v1.0.0
 [0.4.0]: https://github.com/garaguv/KMIPKit/releases/tag/rust-v0.4.0

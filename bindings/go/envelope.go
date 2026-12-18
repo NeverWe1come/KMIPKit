@@ -278,6 +278,9 @@ func (e *Envelope) stream(seal bool, client *Client, reader io.Reader, writer io
 		x, xl := a.cBytes(context)
 		return C.kmipkit_go_envelope_stream(sealing, envelope, c, C.uintptr_t(handle), x, xl, failure)
 	})
+	if streams.panicked != nil {
+		panic(streams.panicked)
+	}
 	if streams.failure != nil {
 		return streams.failure
 	}
@@ -285,7 +288,8 @@ func (e *Envelope) stream(seal bool, client *Client, reader io.Reader, writer io
 }
 
 // SealStream seals what reader gives until its end to writer, a segment at
-// a time. What a stream fails with, this fails with.
+// a time. What a stream fails with, this fails with; what it panics with,
+// this panics with.
 func (e *Envelope) SealStream(client *Client, reader io.Reader, writer io.Writer, context []byte) error {
 	return e.stream(true, client, reader, writer, context)
 }

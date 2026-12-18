@@ -9,7 +9,18 @@ from __future__ import annotations
 import os
 import threading
 import weakref
-from ctypes import POINTER, byref, c_char, c_size_t, c_void_p, cast, memmove, memset, string_at
+from ctypes import (
+    POINTER,
+    byref,
+    c_char,
+    c_size_t,
+    c_void_p,
+    cast,
+    memmove,
+    memset,
+    sizeof,
+    string_at,
+)
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -99,6 +110,12 @@ class _Streams:
         self.failure: BaseException | None = None
 
 
+def _in_range(name: str, value: int, largest: int) -> None:
+    """ctypes takes any integer and keeps its low bits: -1 would be the largest."""
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= largest:
+        raise ValueError(f"{name} is a whole number from 0 to {largest}, not {value!r}")
+
+
 _STREAMS: dict[int, _Streams] = {}
 _STREAMS_LOCK = threading.Lock()
 
@@ -108,8 +125,18 @@ def _read_stream(user: int, out: int, capacity: int, read: int) -> int:
     if streams is None:
         return 2
     try:
-        chunk = streams.reader.read(min(capacity, 1 << 20)) or b""
+        chunk = streams.reader.read(min(capacity, 1 << 20))
+        if chunk is None:
+            raise BlockingIOError("the reader has no data now: give a blocking one")
+        if not isinstance(chunk, (bytes, bytearray, memoryview)):
+            raise TypeError(
+                f"the reader gave {type(chunk).__name__}, not bytes: open it in binary mode"
+            )
+        chunk = bytes(chunk)
         size = len(chunk)
+        # The library's buffer has room for `capacity` bytes, no more.
+        if size > capacity:
+            raise ValueError(f"the reader gave {size} bytes when asked for {capacity}")
         if size:
             memmove(out, chunk, size)
         cast(read, POINTER(c_size_t))[0] = size
@@ -191,11 +218,13 @@ class Envelope(Uncopied):
     def segment_size(self, size: int) -> Envelope:
         """The size of the segments it seals, 16 bytes to 16 MiB; 64 KiB by
         default."""
+        _in_range("size", size, 2**32 - 1)
         return self._set(lambda h, e: _lib().kmip_envelope_set_segment_size(h, size, byref(e)))
 
     def reuse_data_key(self, messages: int, seconds: float) -> Envelope:
         """Seals up to `messages` messages with one data key, within
         `seconds`. Off by default; zero for either turns it off."""
+        _in_range("messages", messages, 2**64 - 1)
         ms = _milliseconds(seconds)
         return self._set(
             lambda h, e: _lib().kmip_envelope_set_reuse_data_key(h, messages, ms, byref(e))
@@ -204,6 +233,7 @@ class Envelope(Uncopied):
     def cache_data_keys(self, entries: int, seconds: float) -> Envelope:
         """Keeps up to `entries` data keys the KMS opened, each for at most
         `seconds`. Off by default; zero for either turns it off."""
+        _in_range("entries", entries, 2 ** (8 * sizeof(c_size_t)) - 1)
         ms = _milliseconds(seconds)
         return self._set(
             lambda h, e: _lib().kmip_envelope_set_cache_data_keys(h, entries, ms, byref(e))
