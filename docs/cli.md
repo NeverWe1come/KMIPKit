@@ -371,7 +371,7 @@ later version; none is removed or changed (a MAJOR version would).
 | `policy validate` | `{"path", "valid", "problems": [{"file", "line", "column", "message"}]}` |
 | `policy check` | `{"policies": [...]}`: per policy the report of the crate's `KmsReport::to_json`, with `"policy"` |
 | `policy inventory` | `{"keys": [{"id", "type", "names", "state", "algorithm", "length", "made_under": "in-force"/"other"/"unmarked"/"unknown", "recipe", "today": "allowed"/"refused"/"unknown", "why", "due", "error"}], "complete", "broken"}` |
-| `policy rotate` | `{"due": [{"id", "name", "recipe"}], "rotated": [{"name", "replaced", "id", "problems"} or {"name", "replaced", "error"}]}` |
+| `policy rotate` | `{"due": [{"id", "name", "recipe"}], "unnamed": ["id", ...] (due keys without a Name, which a recipe cannot rotate: exit status 1), "rotated": [{"name", "replaced", "id", "problems"} or {"name", "replaced", "error"}]}` |
 | an error | `{"error": {"kind", "message", "hint"}}` on standard error |
 
 `kind` is the library's [kind of error](diagnostics.md) (`SERVER`,
@@ -396,7 +396,11 @@ kmipkit encrypt artifact.tar --key-id "$id" --out artifact.tar.sealed --json > /
 
 # A gate: fail the job when a key breaks the policies.
 kmipkit policy validate policies/
-kmipkit policy inventory policies/ --json > inventory.json || [ $? -ne 3 ] || { jq '.keys[] | select(.today == "refused")' inventory.json; exit 1; }
+kmipkit policy inventory policies/ --json > inventory.json || {
+    status=$?   # 3: keys break the policies; any other: the tool failed
+    [ "$status" -ne 3 ] || jq '.keys[] | select(.today == "refused")' inventory.json
+    exit "$status"
+}
 ```
 
 Without a terminal the tool never asks: a destructive command needs `--yes`,

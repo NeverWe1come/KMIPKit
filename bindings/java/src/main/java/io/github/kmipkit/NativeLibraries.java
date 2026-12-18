@@ -133,12 +133,17 @@ public final class NativeLibraries {
      * @return its functions
      * @throws UnsatisfiedLinkError with the reason of each flavour tried
      */
-    public static synchronized SymbolLookup load(Class<?> owner, String name, String[] file) {
-        String forced = forced();
-        if (flavour == null && !name.equals(Library.NAME)) {
-            // The core's first: both take the same OpenSSL.
+    public static SymbolLookup load(Class<?> owner, String name, String[] file) {
+        if (!name.equals(Library.NAME)) {
+            // The core's first: both take the same OpenSSL. Before the lock:
+            // the core's initialiser takes it too, in another thread perhaps.
             Library.usable();
         }
+        return loadLocked(owner, name, file);
+    }
+
+    private static synchronized SymbolLookup loadLocked(Class<?> owner, String name, String[] file) {
+        String forced = forced();
         String platform = platform(System.getProperty("os.name", ""), System.getProperty("os.arch", ""));
         if (platform == null) {
             throw new UnsatisfiedLinkError("the jar carries no " + name + " for "

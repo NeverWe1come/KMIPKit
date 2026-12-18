@@ -272,6 +272,37 @@ fn files_are_written_whole_or_not_at_all() {
     fs::remove_dir_all(&directory).unwrap();
 }
 
+/// A reader that says it has no more, and then has: a file being written.
+struct Growing(Vec<Option<&'static [u8]>>);
+
+impl std::io::Read for Growing {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        match self.0.pop() {
+            Some(Some(bytes)) => {
+                buffer[..bytes.len()].copy_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            _ => Ok(0),
+        }
+    }
+}
+
+#[test]
+fn what_comes_after_the_end_is_not_sealed_as_a_segment() {
+    let (mut client, _) = connected();
+    let envelope = Envelope::new(kms_key(&mut client)).segment_size(64);
+    // Read from the end: ten bytes, the end, five bytes more.
+    let reader = Growing(vec![Some(b"later"), None, Some(b"ten bytes!")]);
+    let mut sealed = Vec::new();
+    envelope
+        .seal_stream(&mut client, reader, &mut sealed, CONTEXT)
+        .unwrap();
+    assert_eq!(
+        &envelope.open(&mut client, &sealed, CONTEXT).unwrap()[..],
+        b"ten bytes!"
+    );
+}
+
 #[test]
 fn a_data_key_is_reused_within_its_limits_only() {
     let (mut client, shared) = connected();
@@ -295,6 +326,13 @@ fn a_data_key_is_reused_within_its_limits_only() {
     thread::sleep(Duration::from_millis(5));
     brief.seal(&mut client, b"b", b"").unwrap();
     assert_eq!(count(&shared, Operation::Encrypt), before + 2);
+    // A data key kept is not used with another segment size: the KMS
+    // wrapped it with the size before, and the data would never open.
+    let resized = Envelope::new(&key).reuse_data_key(100, Duration::from_secs(60));
+    resized.seal(&mut client, b"a", b"").unwrap();
+    let resized = resized.segment_size(1024);
+    let sealed = resized.seal(&mut client, b"b", b"").unwrap();
+    assert_eq!(&resized.open(&mut client, &sealed, b"").unwrap()[..], b"b");
     // Off by default: one Encrypt per message.
     let plain = Envelope::new(&key);
     let before = count(&shared, Operation::Encrypt);

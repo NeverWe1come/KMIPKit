@@ -315,14 +315,21 @@ func write(where string, content io.Reader, mode os.FileMode) error {
 // libraries unpacked in dirs (the core's first).
 func environment(platform string, dirs []string) string {
 	quote := func(text string) string { return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'" }
+	// One flag of cgo, which splits its variables at spaces outside quotes.
+	flag := func(text string) string {
+		if strings.ContainsAny(text, " \t") {
+			return `"` + text + `"`
+		}
+		return text
+	}
 	var out strings.Builder
 	if strings.HasPrefix(platform, "windows-") {
 		// No pkg-config on Windows: the tag kmipkit_manual, and the DLLs named whole.
 		var cflags, ldflags, bins []string
 		for _, dir := range dirs {
 			dir = filepath.ToSlash(dir)
-			cflags = append(cflags, "-I"+dir+"/include")
-			ldflags = append(ldflags, dir+"/bin/"+libraryName(dir)+".dll")
+			cflags = append(cflags, flag("-I"+dir+"/include"))
+			ldflags = append(ldflags, flag(dir+"/bin/"+libraryName(dir)+".dll"))
 			// PATH of Git Bash, whose separator is ':': /c/... rather than C:/...
 			bin := dir + "/bin"
 			if len(bin) > 1 && bin[1] == ':' {
@@ -339,7 +346,7 @@ func environment(platform string, dirs []string) string {
 	var pc, rpath []string
 	for _, dir := range dirs {
 		pc = append(pc, filepath.Join(dir, "lib", "pkgconfig"))
-		rpath = append(rpath, "-Wl,-rpath,"+filepath.Join(dir, "lib"))
+		rpath = append(rpath, flag("-Wl,-rpath,"+filepath.Join(dir, "lib")))
 	}
 	fmt.Fprintf(&out, "export PKG_CONFIG_PATH=%s\"${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}\"\n", quote(strings.Join(pc, ":")))
 	// The program finds the library where it was unpacked, without LD_LIBRARY_PATH.

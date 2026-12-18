@@ -228,7 +228,14 @@ fn create(args: &Args, client: &mut Client, guard: Option<&Guard>) -> Result<Don
     };
     if args.on("activate") {
         for id in &ids {
-            client.activate(id).send()?;
+            client.activate(id).send().map_err(|error| {
+                Failure::Other(
+                    format!("{id} was created and is not active: {error}"),
+                    Some(format!(
+                        "kmipkit key activate {id}, or kmipkit key destroy {id}"
+                    )),
+                )
+            })?;
         }
     }
     let activated = args.on("activate");
@@ -308,8 +315,8 @@ fn line(key: &Value) -> String {
         .flatten()
         .filter_map(Value::as_str)
         .collect();
-    format!(
-        "{}  {}  {} {}  {}  {}\n",
+    crate::plain(&format!(
+        "{}  {}  {} {}  {}  {}",
         text("id"),
         text("type"),
         text("algorithm"),
@@ -322,7 +329,9 @@ fn line(key: &Value) -> String {
         } else {
             names.join(",")
         }
-    )
+    ))
+    .replace('\n', "\\n")
+        + "\n"
 }
 
 fn list(args: &Args, client: &mut Client) -> Result<Done, Failure> {
@@ -431,6 +440,14 @@ fn rotate(args: &Args, client: &mut Client) -> Result<Done, Failure> {
 
 /// A new file only its owner can read (on Unix); an existing one is not
 /// overwritten.
+/// Said of a file written for its owner alone: on Windows it gets the
+/// permissions of its folder (docs/cli.md).
+const OWNER_ONLY: &str = if cfg!(unix) {
+    " (only you can read it)"
+} else {
+    ""
+};
+
 fn owner_file(path: &str) -> Result<std::fs::File, Failure> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -456,7 +473,6 @@ fn export(args: &Args, client: &mut Client) -> Result<Done, Failure> {
             "key export writes to --out FILE; to the terminal only with --show".into(),
         ));
     }
-    let file = out.map(owner_file).transpose()?;
     let got = client.get(id).send()?;
     let bytes = got.object.key_bytes().ok_or_else(|| {
         Failure::Other(
@@ -464,14 +480,19 @@ fn export(args: &Args, client: &mut Client) -> Result<Done, Failure> {
             None,
         )
     })?;
+    // After the server answered: a refusal leaves no empty file behind.
+    let file = out.map(owner_file).transpose()?;
     let mut json = json!({"id": id, "file": out, "bytes": bytes.len()});
     let mut text = String::new();
     if let (Some(mut file), Some(path)) = (file, out) {
         file.write_all(bytes)
             .and_then(|()| file.sync_all())
-            .map_err(|error| Failure::Other(format!("{path}: {error}"), None))?;
+            .map_err(|error| {
+                let _ = std::fs::remove_file(path);
+                Failure::Other(format!("{path}: {error}"), None)
+            })?;
         text.push_str(&format!(
-            "{id}: {} bytes written to {path} (only you can read it)\n",
+            "{id}: {} bytes written to {path}{OWNER_ONLY}\n",
             bytes.len()
         ));
     }
@@ -545,10 +566,7 @@ fn seal(args: &Args, client: &mut Client) -> Result<Done, Failure> {
                     envelope.open_file(client, source, out, context)?;
                     Ok(Done::ok(
                         json!({"file": source, "out": out, "key": info.key}),
-                        format!(
-                            "{source} opened with {} into {out} (only you can read it)\n",
-                            info.key
-                        ),
+                        format!("{source} opened with {} into {out}{OWNER_ONLY}\n", info.key),
                     ))
                 }
                 (None, true) => {
@@ -771,19 +789,39 @@ fn rotate_due(args: &Args, client: &mut Client) -> Result<Done, Failure> {
             ))
         })
         .collect();
+    // A recipe rotates a key by its Name: one without it is said, not skipped.
+    let unnamed: Vec<&str> = keys
+        .iter()
+        .filter(|key| key["due"] == json!(true) && !key["names"][0].is_string())
+        .filter_map(|key| key["id"].as_str())
+        .collect();
     let mut text: String = due
         .iter()
         .map(|(id, name, recipe)| format!("due: {name} ({id}), recipe {recipe}\n"))
         .collect();
+    for id in &unnamed {
+        text.push_str(&format!("due, not rotated: {id} has no Name\n"));
+    }
+    let code = |failed: bool| {
+        if failed || !unnamed.is_empty() {
+            crate::FAILED
+        } else {
+            crate::OK
+        }
+    };
     let listed: Vec<Value> = due
         .iter()
         .map(|(id, name, recipe)| json!({"id": id, "name": name, "recipe": recipe}))
         .collect();
     if due.is_empty() || args.on("dry-run") {
-        if due.is_empty() {
+        if due.is_empty() && unnamed.is_empty() {
             text.push_str("no key is due\n");
         }
-        return Ok(Done::ok(json!({"due": listed, "rotated": []}), text));
+        return Ok(Done {
+            json: json!({"due": listed, "unnamed": unnamed, "rotated": []}),
+            text,
+            code: code(false),
+        });
     }
     confirm(
         args,
@@ -812,9 +850,9 @@ fn rotate_due(args: &Args, client: &mut Client) -> Result<Done, Failure> {
         }
     }
     Ok(Done {
-        json: json!({"due": listed, "rotated": rotated}),
+        json: json!({"due": listed, "unnamed": unnamed, "rotated": rotated}),
         text,
-        code: if failed { crate::FAILED } else { crate::OK },
+        code: code(failed),
     })
 }
 
@@ -913,6 +951,18 @@ fn config_check(args: &Args, settings: &Settings) -> Result<Done, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_from_the_server_cannot_draw_on_the_terminal() {
+        let key =
+            json!({"id": "1", "type": "Symmetric Key", "names": ["x\r\u{1b}[2Kanother\nline"]});
+        let shown = line(&key);
+        assert!(
+            !shown.contains('\u{1b}') && !shown.contains('\r'),
+            "{shown:?}"
+        );
+        assert_eq!(shown.matches('\n').count(), 1, "{shown:?}");
+    }
 
     #[test]
     fn a_key_is_listed_without_what_its_version_lacks() {

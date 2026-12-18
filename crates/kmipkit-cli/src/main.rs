@@ -604,6 +604,21 @@ fn parse(arguments: Vec<String>) -> Result<Option<Args>, Failure> {
     }))
 }
 
+/// `text` for a terminal: what a server said (a key's name, an error) cannot
+/// move the cursor, clear a line or write the clipboard. `--json` escapes by
+/// itself.
+pub fn plain(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_control() && c != '\n' && c != '\t' {
+                c.escape_default().to_string()
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
+}
+
 /// Asks before something that cannot be undone, saying what it touches. On
 /// a terminal it asks; otherwise it needs `--yes`.
 pub fn confirm(args: &Args, what: &str) -> Result<(), Failure> {
@@ -615,7 +630,7 @@ pub fn confirm(args: &Args, what: &str) -> Result<(), Failure> {
             "{what}\nnot done: the input is not a terminal, so --yes is required"
         )));
     }
-    eprint!("{what}\nType yes to go on: ");
+    eprint!("{}\nType yes to go on: ", plain(what));
     let _ = std::io::stderr().flush();
     let mut answer = String::new();
     std::io::stdin()
@@ -734,7 +749,7 @@ fn run(arguments: Vec<String>) -> u8 {
             let written = if json && done.json != Value::Null {
                 writeln!(out, "{:#}", done.json)
             } else {
-                write!(out, "{}", done.text)
+                write!(out, "{}", plain(&done.text))
             };
             // A closed pipe (`| head`) is not a failure of the command.
             drop(written);
@@ -757,9 +772,9 @@ fn run(arguments: Vec<String>) -> u8 {
                     json!({"error": {"kind": kind, "message": message, "hint": hint}})
                 );
             } else {
-                eprintln!("kmipkit: error ({kind}): {message}");
+                eprintln!("kmipkit: error ({kind}): {}", plain(&message));
                 if let Some(hint) = hint {
-                    eprintln!("hint: {hint}");
+                    eprintln!("hint: {}", plain(&hint));
                 }
             }
             code

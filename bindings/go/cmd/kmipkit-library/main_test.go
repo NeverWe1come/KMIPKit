@@ -100,6 +100,13 @@ func TestAReleaseIsCheckedAndUnpacked(t *testing.T) {
 		!strings.Contains(env, "-Wl,-rpath,"+filepath.Join(where, "lib")) {
 		t.Fatal(env)
 	}
+	// A folder with a space is one flag for cgo, not two.
+	if env := environment("linux-x86_64", []string{"/home/a b/c"}); !strings.Contains(env, `"-Wl,-rpath,/home/a b/c/lib"`) {
+		t.Fatal(env)
+	}
+	if env := environment("windows-x86_64", []string{"C:/Users/a b/kmipkit_c-1"}); !strings.Contains(env, `"-IC:/Users/a b/kmipkit_c-1/include"`) {
+		t.Fatal(env)
+	}
 }
 
 func TestRefused(t *testing.T) {
