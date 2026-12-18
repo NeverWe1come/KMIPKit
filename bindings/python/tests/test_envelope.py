@@ -7,6 +7,7 @@ from __future__ import annotations
 import io
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -114,7 +115,8 @@ def test_a_reader_cannot_write_outside_the_buffer(servers: Servers) -> None:
             envelope.open_stream(client, Greedy(), io.BytesIO(), CONTEXT)
         # Text is not bytes: it was sealed as something else, without an error.
         with pytest.raises(TypeError, match="binary mode"):
-            envelope.seal_stream(client, io.StringIO("hello"), io.BytesIO(), CONTEXT)
+            text: Any = io.StringIO("hello")  # what the types refuse, at run time
+            envelope.seal_stream(client, text, io.BytesIO(), CONTEXT)
         for wrong in (-1, 2**64, True, 1.5):
             with pytest.raises(ValueError):
                 envelope.reuse_data_key(wrong, 60)  # type: ignore[arg-type]
