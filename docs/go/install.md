@@ -24,15 +24,15 @@ The package imports nothing outside the standard library: `go.mod` has no
 
 The module is released by tags `bindings/go/vX.Y.Z` (the form Go requires
 of a module in a subdirectory of its repository); the first was
-`bindings/go/v0.1.0`, the latest is `bindings/go/v1.1.0`. Two things are
+`bindings/go/v0.1.0`, the latest is `bindings/go/v1.1.1`. Two things are
 needed: the Go package, which `go get` fetches, and the native library
 `kmipkit_c`, which `go get` does not fetch (a Go module cannot carry it
 without making every download of the repository heavy). From 1.1.0 on one
 command fetches it:
 
 ```bash
-go get github.com/garaguv/KMIPKit/bindings/go@v1.1.0
-eval "$(go run github.com/garaguv/KMIPKit/bindings/go/cmd/kmipkit-library@v1.1.0)"
+go get github.com/garaguv/KMIPKit/bindings/go@v1.1.1
+eval "$(go run github.com/garaguv/KMIPKit/bindings/go/cmd/kmipkit-library@v1.1.1)"
 go run .
 ```
 
@@ -154,7 +154,7 @@ export LD_LIBRARY_PATH=$HOME/.local/lib              # for running, on Linux
 ### The package, with go get
 
 ```bash
-go get github.com/garaguv/KMIPKit/bindings/go@v1.1.0
+go get github.com/garaguv/KMIPKit/bindings/go@v1.1.1
 ```
 
 The path `github.com/garaguv/KMIPKit/bindings/go` is that of 1.0.0 and the
@@ -163,7 +163,7 @@ versions after it. Version 0.4.0 and the older ones have
 after them. A program that moves from one to the other changes its imports
 ([how](stability.md#from-04-to-10)).
 
-`@v1.1.0` is the tag `bindings/go/v1.1.0`, published with 1.1.0. When it
+`@v1.1.1` is the tag `bindings/go/v1.1.1`, published with 1.1.1. When it
 made the tag, the release workflow asked proxy.golang.org for the version,
 so that the proxy keeps it and pkg.go.dev lists it
 ([releases](../releases.md#go)). With no version, `go get` takes the

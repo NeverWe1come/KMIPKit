@@ -11,6 +11,13 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-18
+
+### Fixed
+
+- The health indicator runs one check at a time: a server that does not
+  answer no longer gets one more waiting connection at each check.
+
 ## [1.1.0] - 2026-12-18
 
 ### Added
@@ -26,5 +33,6 @@ A change to the package adds a line under **Unreleased** in the same commit.
   code; the health indicator `kmipkit` with Actuator. A wrong setting stops
   the start with its name.
 
-[Unreleased]: https://github.com/garaguv/KMIPKit/compare/java-spring-boot-v1.1.0...HEAD
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/java-spring-boot-v1.1.1...HEAD
+[1.1.1]: https://github.com/garaguv/KMIPKit/releases/tag/java-spring-boot-v1.1.1
 [1.1.0]: https://github.com/garaguv/KMIPKit/releases/tag/java-spring-boot-v1.1.0

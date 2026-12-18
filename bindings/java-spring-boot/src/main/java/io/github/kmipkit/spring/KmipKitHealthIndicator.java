@@ -19,6 +19,7 @@ import org.springframework.boot.health.contributor.HealthIndicator;
 public class KmipKitHealthIndicator implements HealthIndicator {
     private final Pool pool;
     private final Duration timeout;
+    private CompletableFuture<String> running;
 
     /**
      * An indicator of the server of {@code pool}.
@@ -33,15 +34,10 @@ public class KmipKitHealthIndicator implements HealthIndicator {
 
     @Override
     public Health health() {
-        CompletableFuture<String> check = CompletableFuture.supplyAsync(() -> {
-            try (Client client = pool.get()) {
-                return ProtocolVersion.all(client.discoverVersions(new DiscoverVersionsRequest()).protocolVersions()).toString();
-            }
-        });
+        CompletableFuture<String> check = running();
         try {
             return Health.up().withDetail("versions", check.get(timeout.toMillis(), TimeUnit.MILLISECONDS)).build();
         } catch (TimeoutException failure) {
-            check.cancel(true);
             return Health.down().withDetail("error", "no answer in " + timeout).build();
         } catch (ExecutionException failure) {
             return Health.down().withDetail("error", failure.getCause().toString()).build();
@@ -49,5 +45,21 @@ public class KmipKitHealthIndicator implements HealthIndicator {
             Thread.currentThread().interrupt();
             return Health.down().withDetail("error", "interrupted").build();
         }
+    }
+
+    /**
+     * The check under way, or a new one if none is: a server that does not
+     * answer is waited for by one check, not by one more each time.
+     */
+    private synchronized CompletableFuture<String> running() {
+        if (running == null || running.isDone()) {
+            running = CompletableFuture.supplyAsync(() -> {
+                try (Client client = pool.get()) {
+                    return ProtocolVersion.all(client.discoverVersions(new DiscoverVersionsRequest()).protocolVersions())
+                        .toString();
+                }
+            });
+        }
+        return running;
     }
 }

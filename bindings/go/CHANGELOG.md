@@ -18,6 +18,14 @@ its shared library: the notes of each release say which release of
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-18
+
+### Fixed
+
+- Envelope streams: what the caller's reader or writer panics with,
+  `SealStream` and `OpenStream` panic with, instead of returning "the read
+  function failed (2)" without its cause.
+
 ## [1.1.0] - 2026-12-18
 
 ### Added
@@ -582,7 +590,8 @@ OASIS publishes with KMIP and against one real server, Cosmian KMS 5.30.0.
   Cosmian's subject structure when it names Cosmian KMS. `common.Retire`
   and `key_lifecycle` use `client.Retire`.
 
-[Unreleased]: https://github.com/garaguv/KMIPKit/compare/bindings/go/v1.1.0...HEAD
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/bindings/go/v1.1.1...HEAD
+[1.1.1]: https://github.com/garaguv/KMIPKit/releases/tag/bindings/go/v1.1.1
 [1.1.0]: https://github.com/garaguv/KMIPKit/releases/tag/bindings/go/v1.1.0
 [1.0.0]: https://github.com/garaguv/KMIPKit/releases/tag/bindings/go/v1.0.0
 [0.4.0]: https://github.com/garaguv/KMIPKit/releases/tag/bindings/go/v0.4.0

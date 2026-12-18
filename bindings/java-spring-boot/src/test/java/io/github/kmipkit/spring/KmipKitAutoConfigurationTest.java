@@ -91,6 +91,39 @@ class KmipKitAutoConfigurationTest {
     }
 
     @Test
+    void aServerThatDoesNotAnswerIsWaitedForByOneCheck() throws Exception {
+        // It takes connections and says nothing: the TLS handshake waits.
+        try (java.net.ServerSocket silent = new java.net.ServerSocket(0)) {
+            java.util.concurrent.atomic.AtomicInteger taken = new java.util.concurrent.atomic.AtomicInteger();
+            java.util.List<java.net.Socket> held = new java.util.concurrent.CopyOnWriteArrayList<>();
+            Thread accepting = new Thread(() -> {
+                try {
+                    while (true) {
+                        held.add(silent.accept());
+                        taken.incrementAndGet();
+                    }
+                } catch (java.io.IOException closed) {
+                    // the test is over
+                }
+            });
+            accepting.setDaemon(true);
+            accepting.start();
+            runner().withPropertyValues("kmipkit.port=" + silent.getLocalPort(), "kmipkit.timeout=5s",
+                    "kmipkit.health.timeout=200ms")
+                .run(context -> {
+                    KmipKitHealthIndicator indicator = context.getBean(KmipKitHealthIndicator.class);
+                    for (int check = 0; check < 3; check++) {
+                        assertThat(indicator.health().getStatus()).isEqualTo(Status.DOWN);
+                    }
+                    assertThat(taken.get()).isEqualTo(1);
+                });
+            for (java.net.Socket socket : held) {
+                socket.close();
+            }
+        }
+    }
+
+    @Test
     void wrongSettingsSayWhich() {
         new ApplicationContextRunner().withConfiguration(AutoConfigurations.of(KmipKitAutoConfiguration.class))
             .run(context -> assertThat(context).getFailure().hasStackTraceContaining("kmipkit.host: not set"));
