@@ -202,7 +202,24 @@ impl Envelope {
     #[must_use]
     pub fn segment_size(mut self, size: u32) -> Envelope {
         self.segment = size;
+        // The KMS wrapped the data key kept with the size before: it would
+        // seal data that never opens.
+        self.forget(true, false);
         self
+    }
+
+    /// Erases the data key kept to seal with, and those kept to open with.
+    fn forget(&mut self, reused: bool, opened: bool) {
+        let state = self
+            .state
+            .get_mut()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if reused {
+            state.reused = None;
+        }
+        if opened {
+            state.opened.clear();
+        }
     }
 
     /// Seals up to `messages` messages with one data key, for at most
@@ -215,6 +232,7 @@ impl Envelope {
     #[must_use]
     pub fn reuse_data_key(mut self, messages: u64, time: Duration) -> Envelope {
         self.reuse = (messages > 0 && !time.is_zero()).then_some((messages, time));
+        self.forget(true, false);
         self
     }
 
@@ -226,6 +244,9 @@ impl Envelope {
     #[must_use]
     pub fn cache_data_keys(mut self, entries: usize, time: Duration) -> Envelope {
         self.cache = (entries > 0 && !time.is_zero()).then_some((entries, time));
+        if self.cache.is_none() {
+            self.forget(false, true);
+        }
         self
     }
 
@@ -480,7 +501,7 @@ impl Envelope {
             return Ok(());
         }
         Err(Error::Envelope(format!(
-            "the data was sealed with the KMS key `{key}`, which this envelope does not accept \
+            "the data was sealed with the KMS key {key:?}, which this envelope does not accept \
              (Envelope::accept)"
         )))
     }
@@ -547,7 +568,10 @@ pub fn info_file(path: impl AsRef<Path>) -> Result<Info, Error> {
 }
 
 fn described(header: Header, header_size: u64, sealed_size: u64) -> Result<Info, Error> {
-    let payload = sealed_size - header_size;
+    // A pipe has no length to subtract from.
+    let payload = sealed_size
+        .checked_sub(header_size)
+        .ok_or_else(|| not_sealed("it ends too early"))?;
     let full = u64::from(header.segment) + TAG as u64;
     let segments = payload.div_ceil(full);
     let last = payload - (segments.saturating_sub(1)) * full;
@@ -657,8 +681,12 @@ fn seal_with(
     read(reader, current.value_mut())?;
     let mut counter: u32 = 0;
     loop {
-        read(reader, next.value_mut())?;
-        let last = next.is_empty();
+        // A short segment is the last: what a reader gives after it said it
+        // had no more (a file still being written) would not open.
+        let last = current.len() < size || {
+            read(reader, next.value_mut())?;
+            next.is_empty()
+        };
         let sealed = keys.seal(counter, last, &additional, &current)?;
         write(writer, &sealed)?;
         if last {

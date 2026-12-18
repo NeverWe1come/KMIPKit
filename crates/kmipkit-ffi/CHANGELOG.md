@@ -19,6 +19,8 @@ says so, and the heading of the release gives the new number.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-18
+
 ### Added
 
 - `kmip_openssl_version()`: the OpenSSL the library runs with (the system's
@@ -668,7 +670,8 @@ server, Cosmian KMS 5.30.0.
   rpath, so the program is linked with `-Wl,-rpath,<archive>/lib`
   (docs/c/building.md).
 
-[Unreleased]: https://github.com/garaguv/KMIPKit/compare/c-v1.0.0...HEAD
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/c-v1.1.0...HEAD
+[1.1.0]: https://github.com/garaguv/KMIPKit/releases/tag/c-v1.1.0
 [1.0.0]: https://github.com/garaguv/KMIPKit/releases/tag/c-v1.0.0
 [0.4.0]: https://github.com/garaguv/KMIPKit/releases/tag/c-v0.4.0
 [0.3.0]: https://github.com/garaguv/KMIPKit/releases/tag/c-v0.3.0

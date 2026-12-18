@@ -11,7 +11,7 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
-The first release will be 1.1.0.
+## [1.1.0] - 2026-12-18
 
 ### Added
 
@@ -25,3 +25,6 @@ The first release will be 1.1.0.
   has none of its own; `KmipKitOptionsCustomizer` to change the options in
   code; the health indicator `kmipkit` with Actuator. A wrong setting stops
   the start with its name.
+
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/java-spring-boot-v1.1.0...HEAD
+[1.1.0]: https://github.com/garaguv/KMIPKit/releases/tag/java-spring-boot-v1.1.0

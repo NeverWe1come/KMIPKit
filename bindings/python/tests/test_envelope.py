@@ -7,6 +7,7 @@ from __future__ import annotations
 import io
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -99,6 +100,28 @@ class Broken(io.RawIOBase):
 
     def write(self, b: object) -> int:
         raise OSError("disk full")
+
+
+class Greedy(io.RawIOBase):
+    """A reader that gives more than it was asked for."""
+
+    def read(self, size: int = -1) -> bytes:
+        return b"x" * 4096
+
+
+def test_a_reader_cannot_write_outside_the_buffer(servers: Servers) -> None:
+    with Client(options(servers)) as client, Envelope(kms_key(client)) as envelope:
+        with pytest.raises(ValueError, match="when asked for"):
+            envelope.open_stream(client, Greedy(), io.BytesIO(), CONTEXT)
+        # Text is not bytes: it was sealed as something else, without an error.
+        with pytest.raises(TypeError, match="binary mode"):
+            text: Any = io.StringIO("hello")  # what the types refuse, at run time
+            envelope.seal_stream(client, text, io.BytesIO(), CONTEXT)
+        for wrong in (-1, 2**64, True, 1.5):
+            with pytest.raises(ValueError):
+                envelope.reuse_data_key(wrong, 60)  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            envelope.segment_size(2**32 + 16)
 
 
 def test_streams_and_files(servers: Servers, tmp_path: Path) -> None:

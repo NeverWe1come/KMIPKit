@@ -2243,7 +2243,7 @@ jobs:
               summary "VS Code Marketplace: no VSCE_PAT in the environment marketplaces; install the .vsix of the release: code --install-extension $(basename "$file")"
             fi
             if [ -n "$OVSX_PAT" ]; then
-              (cd ides/vscode && node_modules/.bin/ovsx publish "$file" --pat "$OVSX_PAT")
+              (cd ides/vscode && node_modules/.bin/ovsx publish "$file")
               summary "Open VSX: published."
             else
               summary "Open VSX: no OVSX_PAT in the environment marketplaces; the .vsix of the release installs in any editor that takes it."

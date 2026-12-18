@@ -10,7 +10,7 @@ A change to the extension adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
-The first release will be 1.1.0.
+## [1.1.0] - 2026-12-18
 
 ### Added
 
@@ -22,3 +22,6 @@ The first release will be 1.1.0.
   a file and test the connection, with the tool `kmipkit`; the settings
   `kmipkit.path`, `kmipkit.server`, `kmipkit.config` and
   `kmipkit.validateOnSave`. Nothing runs in a workspace that is not trusted.
+
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/vscode-v1.1.0...HEAD
+[1.1.0]: https://github.com/garaguv/KMIPKit/releases/tag/vscode-v1.1.0

@@ -27,7 +27,7 @@ dotnet add package KmipKit.AspNetCore --version 1.1.0
 ```
 
 It brings `KmipKit`, which carries the C library ([install](install.md)).
-From a clone of the repository, before 1.1.0 is released, reference the
+From a clone of the repository, for what is not released yet, reference the
 project `bindings/csharp-aspnetcore/src/KmipKit.AspNetCore/KmipKit.AspNetCore.csproj`
 and build the C library (`cargo build -p kmipkit-ffi`, then
 `KMIPKIT_LIBRARY=target/debug/libkmipkit_c.so`).

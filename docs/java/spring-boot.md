@@ -38,7 +38,7 @@ It brings the jar `kmipkit`, which carries the C library
 `spring-boot-starter-actuator`. Run the JVM with
 `--enable-native-access=ALL-UNNAMED`, as every program of the binding.
 
-From a clone of the repository, before 1.1.0 is released:
+From a clone of the repository, for what is not released yet:
 
 ```sh
 cargo build -p kmipkit-ffi -p kmipkit-agility-ffi

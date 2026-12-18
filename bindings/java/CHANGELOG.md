@@ -19,6 +19,8 @@ library inside (of OpenSSL in it, say) is also a release of the jar.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-18
+
 ### Added
 
 - Envelope encryption: `Envelope` seals bytes, streams and files here
@@ -605,7 +607,8 @@ OASIS publishes with KMIP and against one real server, Cosmian KMS 5.30.0.
   one, and otherwise build it with cargo; they delete the directories they
   make in the system's temporary directory.
 
-[Unreleased]: https://github.com/garaguv/KMIPKit/compare/java-v1.0.0...HEAD
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/java-v1.1.0...HEAD
+[1.1.0]: https://github.com/garaguv/KMIPKit/releases/tag/java-v1.1.0
 [1.0.0]: https://github.com/garaguv/KMIPKit/releases/tag/java-v1.0.0
 [0.4.0]: https://github.com/garaguv/KMIPKit/releases/tag/java-v0.4.0
 [0.3.0]: https://github.com/garaguv/KMIPKit/releases/tag/java-v0.3.0
