@@ -19,6 +19,14 @@ library inside (of OpenSSL in it, say) is also a release of the jar.
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-18
+
+### Fixed
+
+- Envelope streams: an unchecked exception or an error thrown by the
+  caller's stream is thrown by `sealStream` and `openStream`, instead of a
+  `KmipLibraryException` "the read function failed (2)" without its cause.
+
 ## [1.1.0] - 2026-12-18
 
 ### Added
@@ -607,7 +615,8 @@ OASIS publishes with KMIP and against one real server, Cosmian KMS 5.30.0.
   one, and otherwise build it with cargo; they delete the directories they
   make in the system's temporary directory.
 
-[Unreleased]: https://github.com/garaguv/KMIPKit/compare/java-v1.1.0...HEAD
+[Unreleased]: https://github.com/garaguv/KMIPKit/compare/java-v1.1.1...HEAD
+[1.1.1]: https://github.com/garaguv/KMIPKit/releases/tag/java-v1.1.1
 [1.1.0]: https://github.com/garaguv/KMIPKit/releases/tag/java-v1.1.0
 [1.0.0]: https://github.com/garaguv/KMIPKit/releases/tag/java-v1.0.0
 [0.4.0]: https://github.com/garaguv/KMIPKit/releases/tag/java-v0.4.0

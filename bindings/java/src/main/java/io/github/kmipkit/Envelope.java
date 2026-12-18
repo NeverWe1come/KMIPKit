@@ -302,8 +302,12 @@ public final class Envelope implements AutoCloseable {
         } finally {
             Upcalls.unregister(user);
         }
-        if (streams.failure != null) {
-            throw streams.failure;
+        switch (streams.failure) {
+            case null -> { }
+            case IOException failure -> throw failure;
+            case RuntimeException failure -> throw failure;
+            case Error failure -> throw failure;
+            default -> throw new IOException(streams.failure);
         }
     }
 
@@ -453,7 +457,7 @@ public final class Envelope implements AutoCloseable {
 
         final InputStream in;
         final OutputStream out;
-        IOException failure;
+        Throwable failure;
         byte[] chunk = new byte[0];
 
         Streams(InputStream in, OutputStream out) {
@@ -480,7 +484,7 @@ public final class Envelope implements AutoCloseable {
                 int got;
                 try {
                     got = streams.in.read(streams.chunk, 0, wanted);
-                } catch (IOException failure) {
+                } catch (Throwable failure) { // the caller's, thrown again once the call returns
                     streams.failure = failure;
                     return 1;
                 }
@@ -500,7 +504,7 @@ public final class Envelope implements AutoCloseable {
                 byte[] copy = bytes.reinterpret(length).toArray(JAVA_BYTE);
                 try {
                     streams.out.write(copy);
-                } catch (IOException failure) {
+                } catch (Throwable failure) { // the caller's, thrown again once the call returns
                     streams.failure = failure;
                     return 1;
                 } finally {

@@ -28,7 +28,7 @@ supported: its health classes are elsewhere.
 <dependency>
   <groupId>io.github.kmipkit</groupId>
   <artifactId>kmipkit-spring-boot-starter</artifactId>
-  <version>1.1.0</version>
+  <version>1.1.1</version>
 </dependency>
 ```
 
@@ -134,7 +134,8 @@ With Actuator, the indicator `kmipkit` takes a connection of the pool and
 asks the server a Discover Versions. Up, with the versions as its detail,
 when the answer comes within `kmipkit.health.timeout`; down otherwise, with
 the error as its detail. It never shows the password or a key. Off with
-`management.health.kmipkit.enabled=false`.
+`management.health.kmipkit.enabled=false`. A check still waiting for the
+server when the next one comes is not doubled: the next one waits for it.
 
 ## Envelope and agility
 

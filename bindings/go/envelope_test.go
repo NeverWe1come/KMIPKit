@@ -142,6 +142,10 @@ func TestEnvelopeAnotherKeyIsAcceptedOnlyWhenSaidAndRewrapMovesTheData(t *testin
 	}
 }
 
+type panickingReader struct{}
+
+func (panickingReader) Read([]byte) (int, error) { panic("closed by the caller") }
+
 type brokenWriter struct{}
 
 var errDiskFull = errors.New("disk full")
@@ -166,6 +170,15 @@ func TestEnvelopeStreamsAndFiles(t *testing.T) {
 	if err := envelope.OpenStream(client, bytes.NewReader(sealed.Bytes()), brokenWriter{}, envelopeContext); !errors.Is(err, errDiskFull) {
 		t.Fatal(err)
 	}
+	// What a reader panics with, the call panics with.
+	func() {
+		defer func() {
+			if got := recover(); got != "closed by the caller" {
+				t.Fatal("not the reader's panic:", got)
+			}
+		}()
+		_ = envelope.SealStream(client, panickingReader{}, &bytes.Buffer{}, envelopeContext)
+	}()
 
 	dir := t.TempDir()
 	plain, file, target := filepath.Join(dir, "plain"), filepath.Join(dir, "sealed"), filepath.Join(dir, "opened")

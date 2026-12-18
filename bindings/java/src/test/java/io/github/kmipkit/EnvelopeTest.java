@@ -9,6 +9,7 @@ import io.github.kmipkit.spec.CryptographicUsageMask;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -119,6 +120,16 @@ class EnvelopeTest {
             IOException failed = assertThrows(IOException.class, () -> envelope.openStream(client,
                 new ByteArrayInputStream(sealed.toByteArray()), broken, CONTEXT));
             assertEquals("disk full", failed.getMessage());
+            // An unchecked one too, not a failure of the library without its cause.
+            InputStream wrong = new InputStream() {
+                @Override
+                public int read() {
+                    throw new IllegalStateException("closed by the caller");
+                }
+            };
+            IllegalStateException unchecked = assertThrows(IllegalStateException.class,
+                () -> envelope.sealStream(client, wrong, new ByteArrayOutputStream(), CONTEXT));
+            assertEquals("closed by the caller", unchecked.getMessage());
 
             Path plain = directory.resolve("plain");
             Path file = directory.resolve("sealed");

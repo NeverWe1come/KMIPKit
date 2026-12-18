@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace KmipKit.AspNetCore;
@@ -20,34 +21,57 @@ public static class KmipHealthChecksBuilderExtensions
         string name = "kmip",
         TimeSpan? timeout = null,
         HealthStatus? failureStatus = null,
-        IEnumerable<string>? tags = null) =>
-        builder.Add(new HealthCheckRegistration(
+        IEnumerable<string>? tags = null)
+    {
+        // One for the application: it keeps the check under way between runs.
+        builder.Services.TryAddSingleton<KmipHealthCheck>();
+        return builder.Add(new HealthCheckRegistration(
             name,
-            provider => new KmipHealthCheck(provider.GetRequiredService<Pool>()),
+            provider => provider.GetRequiredService<KmipHealthCheck>(),
             failureStatus,
             tags,
             timeout ?? TimeSpan.FromSeconds(5)));
+    }
 }
 
 /// <summary>Healthy when the server answers a Discover Versions.</summary>
 public sealed class KmipHealthCheck(Pool pool) : IHealthCheck
 {
+    private readonly object gate = new();
+    private Task<string>? running;
+
     /// <inheritdoc/>
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
         try
         {
-            string versions = await Task.Run(() =>
-            {
-                using Client client = pool.Get();
-                return string.Join(", ", (client.DiscoverVersions(new DiscoverVersionsRequest()).ProtocolVersions ?? [])
-                    .Select(version => version.ProtocolVersionValue()));
-            }, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+            string versions = await Running().WaitAsync(cancellationToken).ConfigureAwait(false);
             return HealthCheckResult.Healthy(data: new Dictionary<string, object> { ["versions"] = versions });
         }
         catch (KmipException failure)
         {
             return new HealthCheckResult(context.Registration.FailureStatus, failure.Message);
+        }
+    }
+
+    /// <summary>
+    /// The check under way, or a new one if none is: a server that does not answer is waited for by one
+    /// check, not by one more each time.
+    /// </summary>
+    private Task<string> Running()
+    {
+        lock (gate)
+        {
+            if (running is null || running.IsCompleted)
+            {
+                running = Task.Run(() =>
+                {
+                    using Client client = pool.Get();
+                    return string.Join(", ", (client.DiscoverVersions(new DiscoverVersionsRequest()).ProtocolVersions ?? [])
+                        .Select(version => version.ProtocolVersionValue()));
+                });
+            }
+            return running;
         }
     }
 }
