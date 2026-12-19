@@ -150,6 +150,39 @@ class EnvelopeTest {
     }
 
     @Test
+    void filesMoveToTheNewKeyAndAStoppedRunGoesOn(@TempDir Path directory) throws IOException {
+        try (Client client = Client.connect(options())) {
+            String old = kmsKey(client);
+            String rotated = kmsKey(client);
+            List<Path> files = new ArrayList<>();
+            try (Envelope first = new Envelope(old)) {
+                for (int n = 0; n < 3; n++) {
+                    Path file = directory.resolve("file" + n);
+                    Files.write(file, first.seal(client, bytes(40), CONTEXT));
+                    files.add(file);
+                }
+            }
+            Path broken = directory.resolve("broken");
+            Files.writeString(broken, "not sealed data");
+            Path journal = directory.resolve("journal");
+            try (Envelope envelope = new Envelope(rotated).accept(old)) {
+                assertEquals(1, envelope.rewrapFiles(client, files.subList(0, 1), journal).rewrapped());
+                List<Path> all = new ArrayList<>(files);
+                all.add(1, broken);
+                RewrapReport report = envelope.rewrapFiles(client, all, journal);
+                assertEquals(2, report.rewrapped());
+                assertEquals(1, report.already());
+                assertEquals(List.of(broken), List.copyOf(report.failed().keySet()));
+                assertEquals(ErrorKind.INTEGRITY, report.failed().get(broken).kind());
+                for (Path file : files) {
+                    assertEquals(rotated, Envelope.info(file).key());
+                    assertArrayEquals(bytes(40), envelope.open(client, Files.readAllBytes(file), CONTEXT));
+                }
+            }
+        }
+    }
+
+    @Test
     void theVectorsSayWhatTheyAre() throws IOException {
         Path vectors = TestServer.repository().resolve("docs/envelope/vectors");
         int checked = 0;

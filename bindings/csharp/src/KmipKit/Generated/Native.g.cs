@@ -780,6 +780,27 @@ internal static unsafe partial class Native
     internal static partial uint kmip_envelope_rewrap_file(nint envelopePointer, nint client, nint source, nint target, nint newKey, nint error);
 
     [LibraryImport(LibraryName)]
+    internal static partial uint kmip_envelope_rewrap_files(nint envelopePointer, nint client, nint files, nuint count, nint journal, nint report, nint error);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nuint kmip_rewrap_report_rewrapped(nint report);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nuint kmip_rewrap_report_already(nint report);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nuint kmip_rewrap_report_failed_count(nint report);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nint kmip_rewrap_report_failed_path(nint report, nuint index);
+
+    [LibraryImport(LibraryName)]
+    internal static partial nint kmip_rewrap_report_failed_error(nint report, nuint index);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void kmip_rewrap_report_free(nint report);
+
+    [LibraryImport(LibraryName)]
     internal static partial uint kmip_envelope_info(nint @sealed, nuint sealedLen, nint info, nint error);
 
     [LibraryImport(LibraryName)]
@@ -1121,6 +1142,13 @@ internal static unsafe partial class Native
         "kmip_envelope_seal_file",
         "kmip_envelope_open_file",
         "kmip_envelope_rewrap_file",
+        "kmip_envelope_rewrap_files",
+        "kmip_rewrap_report_rewrapped",
+        "kmip_rewrap_report_already",
+        "kmip_rewrap_report_failed_count",
+        "kmip_rewrap_report_failed_path",
+        "kmip_rewrap_report_failed_error",
+        "kmip_rewrap_report_free",
         "kmip_envelope_info",
         "kmip_envelope_info_file",
         "kmip_sealed_info_free",

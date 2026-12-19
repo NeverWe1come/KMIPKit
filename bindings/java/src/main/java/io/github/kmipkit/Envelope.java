@@ -13,6 +13,10 @@ import java.lang.ref.Reference;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
@@ -376,6 +380,48 @@ public final class Envelope implements AutoCloseable {
             KmipException.check(Native.kmip_envelope_rewrap_file(envelope, pointer, marshal.cText(from, "source"),
                 marshal.cText(to, "target"), marshal.cText(newKey, "newKey"), error), error);
             return null;
+        });
+    }
+
+    /**
+     * Moves sealed files to this envelope's key, in place: what a rotation of
+     * the KMS key needs. A file already under it is left alone; any other is
+     * rewrapped, so its key must be one the envelope accepts ({@link #accept}).
+     * {@code journal} is a text file of the paths done, one per line, written
+     * after each file: a second run with it skips them, so a run that was
+     * stopped goes on where it was. A file that fails is in the report with
+     * its error, and the others go on.
+     *
+     * @param client the client
+     * @param files the sealed files
+     * @param journal the journal file, made if missing
+     * @return how many were rewrapped or already done, and each that failed
+     * @throws KmipException if the journal cannot be read or written
+     */
+    public RewrapReport rewrapFiles(Client client, List<Path> files, Path journal) {
+        Objects.requireNonNull(files, "files");
+        Objects.requireNonNull(journal, "journal");
+        return call(client, (envelope, pointer, marshal, error) -> {
+            MemorySegment texts = marshal.arena().allocate(ADDRESS, Math.max(files.size(), 1));
+            for (int index = 0; index < files.size(); index++) {
+                texts.setAtIndex(ADDRESS, index, marshal.cText(files.get(index).toString(), "files"));
+            }
+            MemorySegment out = marshal.pointer();
+            KmipException.check(Native.kmip_envelope_rewrap_files(envelope, pointer, texts, files.size(),
+                marshal.cText(journal.toString(), "journal"), out, error), error);
+            MemorySegment report = out.get(ADDRESS, 0);
+            try {
+                Map<Path, KmipException> failed = new LinkedHashMap<>();
+                long count = Native.kmip_rewrap_report_failed_count(report);
+                for (long index = 0; index < count; index++) {
+                    failed.put(Path.of(Read.cText(Native.kmip_rewrap_report_failed_path(report, index))),
+                        KmipException.lent(Native.kmip_rewrap_report_failed_error(report, index)));
+                }
+                return new RewrapReport(Native.kmip_rewrap_report_rewrapped(report),
+                    Native.kmip_rewrap_report_already(report), Collections.unmodifiableMap(failed));
+            } finally {
+                Native.kmip_rewrap_report_free(report);
+            }
         });
     }
 

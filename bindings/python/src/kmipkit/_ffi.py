@@ -65,6 +65,8 @@ from typing import Any
 
 # kmip_envelope: an opaque handle, a c_void_p.
 
+# kmip_rewrap_report: an opaque handle, a c_void_p.
+
 # kmip_probe_stop: an opaque handle, a c_void_p.
 
 # kmip_probe_result: an opaque handle, a c_void_p.
@@ -2296,6 +2298,13 @@ FUNCTIONS: dict[str, tuple[Any, tuple[Any, ...]]] = {
     "kmip_envelope_seal_file": (c_uint32, (c_void_p, c_void_p, c_char_p, c_char_p, c_void_p, c_size_t, POINTER(c_void_p))),
     "kmip_envelope_open_file": (c_uint32, (c_void_p, c_void_p, c_char_p, c_char_p, c_void_p, c_size_t, POINTER(c_void_p))),
     "kmip_envelope_rewrap_file": (c_uint32, (c_void_p, c_void_p, c_char_p, c_char_p, c_char_p, POINTER(c_void_p))),
+    "kmip_envelope_rewrap_files": (c_uint32, (c_void_p, c_void_p, POINTER(c_void_p), c_size_t, c_char_p, POINTER(c_void_p), POINTER(c_void_p))),
+    "kmip_rewrap_report_rewrapped": (c_size_t, (c_void_p,)),
+    "kmip_rewrap_report_already": (c_size_t, (c_void_p,)),
+    "kmip_rewrap_report_failed_count": (c_size_t, (c_void_p,)),
+    "kmip_rewrap_report_failed_path": (c_char_p, (c_void_p, c_size_t)),
+    "kmip_rewrap_report_failed_error": (c_void_p, (c_void_p, c_size_t)),
+    "kmip_rewrap_report_free": (None, (c_void_p,)),
     "kmip_envelope_info": (c_uint32, (c_void_p, c_size_t, POINTER(c_void_p), POINTER(c_void_p))),
     "kmip_envelope_info_file": (c_uint32, (c_char_p, POINTER(c_void_p), POINTER(c_void_p))),
     "kmip_sealed_info_free": (None, (POINTER(kmip_sealed_info),)),
@@ -2374,6 +2383,7 @@ OPTIONAL: dict[str, str] = {
     "kmip_envelope_seal_file": "1.1.0",
     "kmip_envelope_open_file": "1.1.0",
     "kmip_envelope_rewrap_file": "1.1.0",
+    "kmip_envelope_rewrap_files": "1.1.0",
     "kmip_envelope_info": "1.1.0",
     "kmip_envelope_info_file": "1.1.0",
     "kmip_sealed_info_free": "1.1.0",

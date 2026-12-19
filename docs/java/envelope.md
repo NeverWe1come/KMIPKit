@@ -108,6 +108,27 @@ static byte[] rotate(Client client, byte[] sealed, String oldKey, String newKey)
 }
 ```
 
+### Many files, and a run that can stop
+
+`rewrapFiles` (from 1.2.0 on) moves many sealed files to the envelope's
+own key, in place. A file already under it is left alone; the others must
+be under a key the envelope accepts. The journal is a text file of the
+paths done, one per line, written after each file: run it again with the
+same journal after a stop, and it goes on where it was. A file that fails
+is in the report's `failed` map with its exception, and the other files
+still move. The call itself throws only if the journal cannot be read or
+written.
+
+```java
+static void rotateFiles(Client client, List<Path> files, String oldKey, String newKey) {
+    try (Envelope rotated = new Envelope(newKey).accept(oldKey)) {
+        RewrapReport report = rotated.rewrapFiles(client, files, Path.of("rewrap.journal"));
+        System.out.println(report.rewrapped() + " rewrapped, " + report.already() + " already done");
+        report.failed().forEach((file, error) -> System.out.println(file + ": " + error.getMessage()));
+    }
+}
+```
+
 ## What sealed data says of itself
 
 `Envelope.info` reads the header of bytes or of a file without the KMS: a

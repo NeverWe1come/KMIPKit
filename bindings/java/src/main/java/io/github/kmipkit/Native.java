@@ -4220,6 +4220,115 @@ final class Native {
         }
     }
 
+    private static final MethodHandle KMIP_ENVELOPE_REWRAP_FILES =
+        Library.function("kmip_envelope_rewrap_files", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS, ADDRESS));
+
+    /**
+     * Moves the {@code count} sealed files of {@code files} to the envelope's key, in
+     * place ({@code Envelope::rewrap_files} in Rust): a file already under it is
+     * left alone, any other is rewrapped, so its key must be one the envelope
+     * accepts. {@code journal} is a text file of the paths done, one per line,
+     * written after each file: a second run with it skips them. A file that
+     * fails is in the report with its error and the others go on; the call
+     * fails only if the journal cannot be read or written. {@code report} receives
+     * the report.
+     */
+    static int kmip_envelope_rewrap_files(MemorySegment envelopePointer, MemorySegment client, MemorySegment files, long count, MemorySegment journal, MemorySegment report, MemorySegment error) {
+        try {
+            return (int) KMIP_ENVELOPE_REWRAP_FILES.invokeExact(envelopePointer, client, files, count, journal, report, error);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_REWRAP_REPORT_REWRAPPED =
+        Library.function("kmip_rewrap_report_rewrapped", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
+
+    /**
+     * How many files the run rewrapped; 0 for null.
+     */
+    static long kmip_rewrap_report_rewrapped(MemorySegment report) {
+        try {
+            return (long) KMIP_REWRAP_REPORT_REWRAPPED.invokeExact(report);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_REWRAP_REPORT_ALREADY =
+        Library.function("kmip_rewrap_report_already", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
+
+    /**
+     * How many files were already under the envelope's key, or in the
+     * journal; 0 for null.
+     */
+    static long kmip_rewrap_report_already(MemorySegment report) {
+        try {
+            return (long) KMIP_REWRAP_REPORT_ALREADY.invokeExact(report);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_REWRAP_REPORT_FAILED_COUNT =
+        Library.function("kmip_rewrap_report_failed_count", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
+
+    /**
+     * How many files failed; they were left as they were. 0 for null.
+     */
+    static long kmip_rewrap_report_failed_count(MemorySegment report) {
+        try {
+            return (long) KMIP_REWRAP_REPORT_FAILED_COUNT.invokeExact(report);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_REWRAP_REPORT_FAILED_PATH =
+        Library.function("kmip_rewrap_report_failed_path", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG));
+
+    /**
+     * The path of the failed file at {@code index} (from 0), lent with the report;
+     * null beyond the last.
+     */
+    static MemorySegment kmip_rewrap_report_failed_path(MemorySegment report, long index) {
+        try {
+            return (MemorySegment) KMIP_REWRAP_REPORT_FAILED_PATH.invokeExact(report, index);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_REWRAP_REPORT_FAILED_ERROR =
+        Library.function("kmip_rewrap_report_failed_error", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG));
+
+    /**
+     * The error of the failed file at {@code index} (from 0), lent with the report:
+     * read it with {@code kmip_error_status}, {@code kmip_error_message} and the others,
+     * never free it. Null beyond the last.
+     */
+    static MemorySegment kmip_rewrap_report_failed_error(MemorySegment report, long index) {
+        try {
+            return (MemorySegment) KMIP_REWRAP_REPORT_FAILED_ERROR.invokeExact(report, index);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
+    private static final MethodHandle KMIP_REWRAP_REPORT_FREE =
+        Library.function("kmip_rewrap_report_free", FunctionDescriptor.ofVoid(ADDRESS));
+
+    /**
+     * Frees a report and everything it lent. Null is accepted.
+     */
+    static void kmip_rewrap_report_free(MemorySegment report) {
+        try {
+            KMIP_REWRAP_REPORT_FREE.invokeExact(report);
+        } catch (Throwable failure) {
+            throw Library.rethrow(failure);
+        }
+    }
+
     private static final MethodHandle KMIP_ENVELOPE_INFO =
         Library.function("kmip_envelope_info", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS));
 
@@ -5190,6 +5299,13 @@ final class Native {
         "kmip_envelope_seal_file",
         "kmip_envelope_open_file",
         "kmip_envelope_rewrap_file",
+        "kmip_envelope_rewrap_files",
+        "kmip_rewrap_report_rewrapped",
+        "kmip_rewrap_report_already",
+        "kmip_rewrap_report_failed_count",
+        "kmip_rewrap_report_failed_path",
+        "kmip_rewrap_report_failed_error",
+        "kmip_rewrap_report_free",
         "kmip_envelope_info",
         "kmip_envelope_info_file",
         "kmip_sealed_info_free",
