@@ -14,6 +14,13 @@ then made by the release workflow ([docs/releases.md](../../docs/releases.md)).
 
 ## [Unreleased]
 
+### Added
+
+- `Envelope::rewrap_files`: moves sealed files to the envelope's KMS key in
+  place, after a rotation of that key. A journal file of the paths done
+  lets a stopped run go on where it was; a file that fails is reported
+  (`RewrapReport`) and the others go on.
+
 ## [1.1.0] - 2026-12-18
 
 ### Added

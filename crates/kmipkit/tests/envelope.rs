@@ -425,3 +425,60 @@ fn threads_share_an_envelope_and_a_pool() {
         thread.join().unwrap();
     }
 }
+
+#[test]
+fn a_folder_moves_to_the_new_key_and_a_stopped_run_goes_on() {
+    let (mut client, shared) = connected();
+    let old = kms_key(&mut client);
+    let new = kms_key(&mut client);
+    let directory = std::env::temp_dir().join(format!("kmipkit-rewrap-{}", std::process::id()));
+    fs::create_dir_all(&directory).unwrap();
+    let sealer = Envelope::new(&old);
+    let files: Vec<_> = (0..4).map(|n| directory.join(format!("file{n}"))).collect();
+    for (n, file) in files.iter().enumerate() {
+        let sealed = sealer.seal(&mut client, &[n as u8; 100], CONTEXT).unwrap();
+        fs::write(file, sealed).unwrap();
+    }
+    let broken = directory.join("broken");
+    fs::write(&broken, b"not sealed data").unwrap();
+    let journal = directory.join("journal");
+    let envelope = Envelope::new(&new).accept(&old);
+
+    // A run stopped after the first file, in the middle of a line.
+    let report = envelope
+        .rewrap_files(&mut client, &files[..1], &journal)
+        .unwrap();
+    assert_eq!((report.rewrapped, report.already), (1, 0));
+    let mut written = fs::read_to_string(&journal).unwrap();
+    written.push_str("cut");
+    fs::write(&journal, written).unwrap();
+
+    // The next run skips it without the KMS, and a broken file does not
+    // stop the others.
+    let decrypts = count(&shared, Operation::Decrypt);
+    let mut all = files.clone();
+    all.insert(2, broken.clone());
+    let report = envelope.rewrap_files(&mut client, &all, &journal).unwrap();
+    assert_eq!((report.rewrapped, report.already), (3, 1));
+    assert_eq!(report.failed.len(), 1);
+    assert_eq!(report.failed[0].0, broken);
+    assert_eq!(report.failed[0].1.kind(), ErrorKind::Integrity);
+    assert_eq!(count(&shared, Operation::Decrypt), decrypts + 3);
+    for (n, file) in files.iter().enumerate() {
+        assert_eq!(envelope::info_file(file).unwrap().key, new);
+        let opened = envelope
+            .open(&mut client, &fs::read(file).unwrap(), CONTEXT)
+            .unwrap();
+        assert_eq!(&opened[..], &[n as u8; 100]);
+    }
+    assert!(fs::read_to_string(&journal).unwrap().contains("cut\n"));
+
+    // Without the journal, files already moved are found by their header.
+    fs::remove_file(&journal).unwrap();
+    let report = envelope
+        .rewrap_files(&mut client, &files, &journal)
+        .unwrap();
+    assert_eq!((report.rewrapped, report.already), (0, 4));
+    assert!(report.failed.is_empty());
+    fs::remove_dir_all(&directory).unwrap();
+}
