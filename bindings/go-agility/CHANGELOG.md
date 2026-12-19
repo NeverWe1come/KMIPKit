@@ -10,6 +10,12 @@ A change to the module adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
+### Added
+
+- `InventoryKey.QuantumSafe` says whether a key resists a quantum computer,
+  and `Inventory.CSV()` and `Inventory.CBOM()` write the inventory as CSV and
+  as a CycloneDX 1.6 CBOM.
+
 ## [1.0.1] - 2026-12-18
 
 ### Fixed
