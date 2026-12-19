@@ -97,7 +97,7 @@ from .client import (
     Verdict,
 )
 from .constants import Origin
-from .envelope import Envelope, SealedInfo
+from .envelope import Envelope, RewrapReport, SealedInfo
 from .errors import (
     ConfigurationError,
     ConnectionFailure,
@@ -234,6 +234,7 @@ __all__ = [
     "Response",
     "Retry",
     "RevocationReason",
+    "RewrapReport",
     "SealedInfo",
     "SecretData",
     "Send",

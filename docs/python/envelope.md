@@ -109,6 +109,29 @@ with kmipkit.Envelope(wrapping_key).accept(key) as rotated:
     rewrapped = rotated.rewrap(client, ciphertext, wrapping_key)
 ```
 
+### Many files, and a run that can stop
+
+`rewrap_files` (from 1.2.0 on) moves many sealed files to the envelope's
+own key, in place. A file already under it is left alone; the others must
+be under a key the envelope accepts. The journal is a text file of the
+paths done, one per line, written after each file: run it again with the
+same journal after a stop, and it goes on where it was. A file that fails
+is in the report (a `RewrapReport`) under `failed` with its exception, and
+the other files still move. The call itself raises only if the journal
+cannot be read or written.
+
+```python
+import kmipkit
+
+with kmipkit.Envelope(wrapping_key).accept(key) as rotated:
+    report = rotated.rewrap_files(
+        client, ["invoices/march.sealed", "invoices/april.sealed"], "rewrap.journal"
+    )
+    print(f"{report.rewrapped} rewrapped, {report.already} already done")
+    for file, error in report.failed.items():
+        print(f"{file}: {error}")
+```
+
 ## What sealed data says of itself
 
 `Envelope.info` (bytes) and `Envelope.info_file` (a path) read the header

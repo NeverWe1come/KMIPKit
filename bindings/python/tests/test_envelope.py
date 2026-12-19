@@ -147,6 +147,29 @@ def test_streams_and_files(servers: Servers, tmp_path: Path) -> None:
         assert sorted(path.name for path in tmp_path.iterdir()) == ["opened", "plain", "sealed"]
 
 
+def test_files_move_to_the_new_key_and_a_stopped_run_goes_on(
+    servers: Servers, tmp_path: Path
+) -> None:
+    with Client(options(servers)) as client:
+        old, rotated = kms_key(client), kms_key(client)
+        files = [tmp_path / f"file{n}" for n in range(3)]
+        with Envelope(old) as first:
+            for file in files:
+                file.write_bytes(first.seal(client, data(40), CONTEXT))
+        broken, journal = tmp_path / "broken", tmp_path / "journal"
+        broken.write_text("not sealed data")
+        with Envelope(rotated) as envelope:
+            envelope.accept(old)
+            assert envelope.rewrap_files(client, files[:1], journal).rewrapped == 1
+            report = envelope.rewrap_files(client, [files[0], broken, *files[1:]], journal)
+            assert (report.rewrapped, report.already) == (2, 1)
+            assert list(report.failed) == [str(broken)]
+            assert isinstance(report.failed[str(broken)], Integrity)
+            for file in files:
+                assert Envelope.info_file(file).key == rotated
+                assert envelope.open(client, file.read_bytes(), CONTEXT) == data(40)
+
+
 def test_the_vectors_say_what_they_are() -> None:
     vectors = REPOSITORY / "docs" / "envelope" / "vectors"
     checked = 0

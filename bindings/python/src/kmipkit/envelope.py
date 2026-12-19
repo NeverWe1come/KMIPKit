@@ -13,6 +13,7 @@ from ctypes import (
     POINTER,
     byref,
     c_char,
+    c_char_p,
     c_size_t,
     c_void_p,
     cast,
@@ -29,7 +30,7 @@ from ._life import Life, Uncopied, received, taken
 from ._values import buffer
 from ._values import text as c_text
 from .client import Client
-from .errors import check
+from .errors import KmipError, check, error_from
 from .item import _new_buffer
 
 __all__ = ["Envelope", "Reader", "SealedInfo", "Writer"]
@@ -80,6 +81,23 @@ class SealedInfo:
     header_size: int
     sealed_size: int
     plaintext_size: int
+
+
+@dataclass(frozen=True)
+class RewrapReport:
+    """What `Envelope.rewrap_files` did (`kmip_rewrap_report` in C).
+
+    Attributes:
+        rewrapped: How many files this run rewrapped.
+        already: How many were already under the envelope's key, or in the
+            journal.
+        failed: Each file that failed, in order, with its exception; it was
+            left as it was.
+    """
+
+    rewrapped: int
+    already: int
+    failed: dict[str, KmipError]
 
 
 def _info(out: c_void_p) -> SealedInfo:
@@ -433,6 +451,46 @@ class Envelope(Uncopied):
         self._call(
             client, lambda h, cl_, e: _lib().kmip_envelope_rewrap_file(h, cl_, s, t, key, byref(e))
         )
+
+    def rewrap_files(
+        self,
+        client: Client,
+        files: list[str | os.PathLike[str]],
+        journal: str | os.PathLike[str],
+    ) -> RewrapReport:
+        """Moves the sealed `files` to this envelope's key, in place: what a
+        rotation of the KMS key needs. A file already under it is left alone;
+        any other is rewrapped, so its key must be one the envelope accepts.
+        `journal` is a text file of the paths done, one per line, written
+        after each file: a second run with it skips them, so a run that was
+        stopped goes on where it was. A file that fails is in the report with
+        its exception, and the others go on. It raises only if the journal
+        cannot be read or written. Needs kmipkit_c 1.2.0 or later."""
+        encoded = [c_text(os.fspath(file), "files") for file in files]
+        texts = cast(
+            (c_char_p * max(len(encoded), 1))(*encoded),
+            _ffi.FUNCTIONS["kmip_envelope_rewrap_files"][1][2],
+        )
+        j = c_text(os.fspath(journal), "journal")
+        out = c_void_p()
+        self._call(
+            client,
+            lambda h, cl_, e: _lib().kmip_envelope_rewrap_files(
+                h, cl_, texts, len(encoded), j, byref(out), byref(e)
+            ),
+        )
+        lib = _lib()
+        try:
+            failed = {}
+            for index in range(lib.kmip_rewrap_report_failed_count(out)):
+                lent = lib.kmip_rewrap_report_failed_error(out, index)
+                path = lib.kmip_rewrap_report_failed_path(out, index).decode("utf-8", "replace")
+                failed[path] = error_from(lib.kmip_error_status(lent), lent)
+            return RewrapReport(
+                lib.kmip_rewrap_report_rewrapped(out), lib.kmip_rewrap_report_already(out), failed
+            )
+        finally:
+            lib.kmip_rewrap_report_free(out)
 
     @staticmethod
     def info(sealed: bytes | bytearray | memoryview) -> SealedInfo:
