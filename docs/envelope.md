@@ -26,7 +26,7 @@ The format of what is sealed, and its cryptography, are in
 | Fields of a database: an IBAN, a document number, a column of personal data. | A few bytes that the KMS can encrypt itself, if a call per value is acceptable: *Encrypt* with the KMS key is simpler ([the operation](kmip.md)). |
 | Files, backups, exports, of any size: the KMS sees 32 bytes per file. | Data that must be searched or sorted while encrypted: it is opaque. |
 | Many messages at a rate the KMS would not take one by one (with [reuse](#reusing-a-data-key-and-caching-opened-ones)). | Keys of a protocol (TLS, signatures): those are the KMS's keys, not data. |
-| Rotating the KMS key without touching the data ([rewrap](#rotating-the-kms-key-rewrap)). | Data another program must open without KMIPKit: the format is KMIPKit's own, documented, but no other tool reads it today. |
+| Rotating the KMS key without touching the data ([rewrap](#rotating-the-kms-key)). | Data another program must open without KMIPKit: the format is KMIPKit's own, documented, but no other tool reads it today. |
 
 The KMS key is an AES key, *Active*, whose *Cryptographic Usage Mask* has
 *Encrypt* and *Decrypt*, on a server that does AES-GCM with additional data
@@ -148,24 +148,65 @@ is verified**: each segment is authenticated before it is written, but
 data cut short at a segment's edge is found only at the end. When it
 fails, discard everything it wrote.
 
-## Rotating the KMS key: rewrap
+## Rotating the KMS key
 
-The KMS key can be rotated without encrypting the data again:
+The KMS key can be replaced by a new one without stopping the programs
+that use it and without decrypting any data:
 
-1. Make the new KMS key (`rotate` of [crypto-agility](agility.md#rotating-a-key)
-   does it by name, or *Re-key*).
-2. Make the envelope with the new key and `accept` the old one: what it
-   seals uses the new key, and it opens what either sealed.
-3. Rewrap the stored data when convenient: `rewrap(client, sealed,
+1. Make the new KMS key: `kmipkit key rotate OLD` ([command line](cli.md)),
+   *Re-key* from a program, or `rotate` of
+   [crypto-agility](agility.md#rotating-a-key), which does it by name. The
+   old key stays in the KMS.
+2. Make the envelope with the new key and `accept` the old one, and deploy
+   the programs: what they seal uses the new key, and they open what
+   either key sealed.
+3. Rewrap the stored data, when convenient. `rewrap(client, sealed,
    new_key)` asks the KMS to decrypt the data key with the old key and
-   encrypt it with the new one. Only the key part changes; the data is
+   encrypt it with the new one. Only the key part changes: the data is
    copied, not decrypted, and the context is not needed. `rewrap_file`
-   does it for files, in place if asked.
-4. When nothing is sealed with the old key, stop accepting it and revoke
-   it in the KMS.
+   does it for one file, in place if asked. `rewrap_files(client, files,
+   journal)` (from 1.2.0 on) does it for many files, as the next part
+   says.
+4. When nothing is sealed with the old key any more, stop accepting it and
+   revoke it in the KMS (`kmipkit key revoke OLD --reason superseded`). A
+   key revoked as superseded becomes *Deactivated*: KMIP lets it decrypt
+   but never encrypt. Destroy it only when no copy or backup sealed under
+   it is needed: what it sealed then never opens again.
 
-`info(sealed)` says which KMS key a piece of sealed data names, and its
-sizes, without the KMS: to find what is left to rewrap.
+`info(sealed)` and `info_file(path)` say which KMS key a piece of sealed
+data names, and its sizes, without the KMS: to find what is left to
+rewrap.
+
+### Many files, and a run that can stop
+
+`rewrap_files` takes a list of sealed files and a *journal*, a text file
+of the paths done, one per line:
+
+- A file whose header already names the envelope's key is left alone and
+  counted as already done; any other is rewrapped in place (to a new file
+  beside it, renamed over it at the end), so its key must be one the
+  envelope accepts.
+- After each file, its path is added to the journal. If the run stops
+  (the program killed, the machine restarted, the KMS down), run it again
+  with the same journal: the files listed are skipped without reading
+  them. A file rewrapped but not yet listed is found by its header, so
+  nothing is rewrapped twice.
+- A file that fails (not sealed data, under a key the envelope does not
+  accept, refused by the KMS) is put in the report with its error and left
+  as it was; the other files still move. The call itself fails only if the
+  journal cannot be read or written.
+- The report says how many files were rewrapped and how many were already
+  done, and lists each failure. Run again until it lists none.
+
+The same in every language: [Rust](rust/envelope.md#many-files-and-a-run-that-can-stop),
+[C](c/envelope.md#many-files-and-a-run-that-can-stop),
+[Java](java/envelope.md#many-files-and-a-run-that-can-stop),
+[C#](csharp/envelope.md#many-files-and-a-run-that-can-stop),
+[C++](cpp/envelope.md#many-files-and-a-run-that-can-stop),
+[Python](python/envelope.md#many-files-and-a-run-that-can-stop),
+[Go](go/envelope.md#many-files-and-a-run-that-can-stop). From the
+terminal, `kmipkit rewrap-all` walks folders
+([cli.md](cli.md#kmipkit-rewrap-all-path)).
 
 ### From the terminal
 
@@ -176,6 +217,7 @@ and inspects files in the same format:
 kmipkit encrypt q4.pdf --key-id OLD --out q4.pdf.sealed --context q4
 kmipkit inspect q4.pdf.sealed                    # which KMS key, without the KMS
 kmipkit rewrap q4.pdf.sealed --to NEW            # after rotating the KMS key
+kmipkit rewrap-all archive/ --from OLD --to NEW --journal rewrap.journal
 kmipkit decrypt q4.pdf.sealed --out q4.pdf --context q4
 ```
 

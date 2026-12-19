@@ -380,12 +380,14 @@ public sealed unsafe class Envelope : IDisposable
     /// it is left alone; any other is rewrapped, so its key must be one the envelope accepts (<see cref="Accept"/>).
     /// <paramref name="journal"/> is a text file of the paths done, one per line, written after each file: a second
     /// run with it skips them, so a run that was stopped goes on where it was. A file that fails is in the report with
-    /// its exception, and the others go on. It throws only if the journal cannot be read or written.
+    /// its exception, and the others go on. It throws only if the journal cannot be read or written, and
+    /// <see cref="NotSupportedException"/> with a kmipkit_c older than 1.2.0.
     /// </summary>
     public RewrapReport RewrapFiles(Client client, IReadOnlyList<string> files, string journal)
     {
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(journal);
+        Library.Require("kmip_envelope_rewrap_files", "kmipkit_c 1.2.0");
         return Call(client, (envelope, handle, arena, error) =>
         {
             nint* texts = arena.AllocArray<nint>(Math.Max(files.Count, 1));

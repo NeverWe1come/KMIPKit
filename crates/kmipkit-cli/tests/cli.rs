@@ -396,6 +396,90 @@ fn envelope_of_files() {
     assert_eq!(lab.bare(&["inspect", &plain], &[]).code, 1);
 }
 
+#[test]
+fn a_folder_moves_to_a_new_key() {
+    let lab = Lab::new("rewrap-all");
+    let id = || {
+        lab.ok(&["key", "create", "--activate", "--json"])["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let (old, new) = (id(), id());
+    let folder = lab.path("sealed");
+    std::fs::create_dir_all(format!("{folder}/deeper")).unwrap();
+    let plain = lab.path("plain.txt");
+    std::fs::write(&plain, "the secret plaintext").unwrap();
+    let files = [
+        format!("{folder}/a"),
+        format!("{folder}/deeper/b"),
+        format!("{folder}/c"),
+    ];
+    for file in &files {
+        lab.ok(&["encrypt", &plain, "--key-id", &old, "--out", file, "--json"]);
+    }
+    let journal = lab.path("rewrap.journal");
+    assert_eq!(
+        lab.run(&["rewrap-all", &folder, "--to", &new, "--journal", &journal])
+            .code,
+        2,
+        "no --from"
+    );
+
+    // One file first, as a run that stopped; then the folder.
+    let done = lab.ok(&[
+        "rewrap-all",
+        &files[0],
+        "--from",
+        &old,
+        "--to",
+        &new,
+        "--journal",
+        &journal,
+        "--json",
+    ]);
+    assert_eq!(done["rewrapped"], 1);
+    std::fs::write(format!("{folder}/broken"), "not sealed data").unwrap();
+    let ran = lab.run(&[
+        "rewrap-all",
+        &folder,
+        "--from",
+        &old,
+        "--to",
+        &new,
+        "--journal",
+        &journal,
+        "--json",
+    ]);
+    assert_eq!(ran.code, 1, "a file failed: {}{}", ran.out, ran.err);
+    let report = ran.json();
+    assert_eq!(
+        (report["rewrapped"].as_u64(), report["already"].as_u64()),
+        (Some(2), Some(1))
+    );
+    assert_eq!(report["failed"][0]["file"], format!("{folder}/broken"));
+    assert_eq!(report["failed"][0]["kind"], "INTEGRITY");
+    for file in &files {
+        assert_eq!(
+            lab.bare(&["inspect", file, "--json"], &[]).json()["key"],
+            new.as_str()
+        );
+    }
+    std::fs::remove_file(format!("{folder}/broken")).unwrap();
+    let ran = lab.run(&[
+        "rewrap-all",
+        &folder,
+        "--from",
+        &old,
+        "--to",
+        &new,
+        "--journal",
+        &journal,
+    ]);
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    assert!(ran.out.contains("0 rewrapped, 3 already"), "{}", ran.out);
+}
+
 const POLICY: &str = "format: 1
 name: test
 recipes:

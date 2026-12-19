@@ -1208,6 +1208,29 @@ mod docs_rust_envelope_6 {
     }
 }
 
+/// `docs/rust/envelope.md`, example 7.
+#[rustfmt::skip]
+mod docs_rust_envelope_7 {
+    use super::given::*;
+
+    fn example() -> Result<(), Box<dyn std::error::Error>> {
+        let mut client: Client = todo!();
+        let old_key: kmipkit::protocol::Identifier = todo!();
+        let new_key: kmipkit::protocol::Identifier = todo!();
+        let error: kmipkit::Error = todo!();
+        use kmipkit::envelope::{Envelope, RewrapReport};
+
+        let envelope = Envelope::new(new_key.to_string()).accept(old_key.to_string());
+        let files = ["invoices/march.sealed", "invoices/april.sealed"];
+        let report: RewrapReport = envelope.rewrap_files(&mut client, files, "rewrap.journal")?;
+        println!("{} rewrapped, {} already done", report.rewrapped, report.already);
+        for (file, error) in &report.failed {
+            println!("{}: {error}", file.display());
+        }
+        Ok(())
+    }
+}
+
 /// `docs/rust/errors.md`, example 1.
 #[rustfmt::skip]
 mod docs_rust_errors_1 {

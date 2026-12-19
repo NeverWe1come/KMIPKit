@@ -162,6 +162,13 @@ pub const COMMANDS: &[Command] = &[
         "kmipkit rewrap report.pdf.sealed --to 7d41be",
     ),
     command(
+        "rewrap-all",
+        "PATH...",
+        &["to", "from", "journal"],
+        "After a rotation of the KMS key: moves every sealed file of the PATHs (folders walked) from --from to --to, in place. --journal FILE keeps the files done, so a stopped run goes on.",
+        "kmipkit rewrap-all invoices/ --from 1f0c2a --to 7d41be --journal rewrap.journal",
+    ),
+    command(
         "inspect",
         "FILE",
         &[],
@@ -347,6 +354,16 @@ pub const FLAGS: &[(&str, &str, &str)] = &[
         "The context the data is bound to: the same to open it. Default: none.",
     ),
     ("to", "ID", "The KMS key to encrypt the data key for."),
+    (
+        "from",
+        "ID",
+        "The KMS key the files are sealed with now (rewrap-all).",
+    ),
+    (
+        "journal",
+        "FILE",
+        "The file of the files done, one per line: run again with it after a stop (rewrap-all).",
+    ),
     ("dry-run", "", "Say what is due, change nothing."),
 ];
 
