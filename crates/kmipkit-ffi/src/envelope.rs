@@ -7,15 +7,16 @@
 //! synchronous only. Its settings must not change while another thread
 //! uses it.
 
-use std::ffi::{c_char, c_void};
+use std::ffi::{CString, c_char, c_void};
 use std::io;
+use std::ptr;
 use std::time::Duration;
 
 use kmipkit::envelope::{self, Envelope, Info};
 
 use crate::client::{hand_over, kmip_client, place_for};
-use crate::memory::{kmip_buffer, kmip_bytes, owned_text, required_text};
-use crate::status::{Failure, guard, guard_void, kmip_error, kmip_status};
+use crate::memory::{self, kmip_buffer, kmip_bytes, kmip_list, owned_text, required_text};
+use crate::status::{Failure, guard, guard_value, guard_void, kmip_error, kmip_status};
 
 /// An envelope: the KMS key it seals with and its settings. Freed with
 /// `kmip_envelope_free`.
@@ -485,6 +486,145 @@ pub unsafe extern "C" fn kmip_envelope_rewrap_file(
         let (source, target) = unsafe { paths(source, target) }?;
         let new_key = unsafe { required_text(new_key) }.map_err(|failure| failure.at("new_key"))?;
         Ok(envelope.0.rewrap_file(client, source, target, &new_key)?)
+    })
+}
+
+/// What `kmip_envelope_rewrap_files` did: how many files it rewrapped, how
+/// many were already done, and each that failed with its error. Freed with
+/// `kmip_rewrap_report_free`.
+pub struct kmip_rewrap_report {
+    rewrapped: usize,
+    already: usize,
+    failed: Vec<(CString, kmip_error)>,
+}
+
+/// Moves the `count` sealed files of `files` to the envelope's key, in
+/// place (`Envelope::rewrap_files` in Rust): a file already under it is
+/// left alone, any other is rewrapped, so its key must be one the envelope
+/// accepts. `journal` is a text file of the paths done, one per line,
+/// written after each file: a second run with it skips them. A file that
+/// fails is in the report with its error and the others go on; the call
+/// fails only if the journal cannot be read or written. `report` receives
+/// the report.
+///
+/// # Safety
+/// `envelope` and `client` are of this library; `files` holds `count` C
+/// texts (null if `count` is 0); `journal` C text; `report` a place for a
+/// pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_envelope_rewrap_files(
+    envelope_pointer: *mut kmip_envelope,
+    client: *mut kmip_client,
+    files: *const *const c_char,
+    count: usize,
+    journal: *const c_char,
+    report: *mut *mut kmip_rewrap_report,
+    error: *mut *mut kmip_error,
+) -> kmip_status {
+    guard(error, || {
+        let envelope = envelope(envelope_pointer)?;
+        // SAFETY: the caller's promises.
+        let client = unsafe { kmip_client::of(client) }?;
+        if files.is_null() && count != 0 {
+            return Err(Failure::argument("files is required"));
+        }
+        let list = kmip_list {
+            items: files,
+            count,
+        };
+        // SAFETY: the caller gave `count` texts (kmipkit.h).
+        let files = unsafe { list.values() }
+            .iter()
+            // SAFETY: each is C text.
+            .map(|text| unsafe { required_text(*text) })
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|failure| failure.at("files"))?;
+        let journal = unsafe { required_text(journal) }.map_err(|failure| failure.at("journal"))?;
+        let done = envelope.0.rewrap_files(client, &files, journal)?;
+        hand_over(
+            report,
+            kmip_rewrap_report {
+                rewrapped: done.rewrapped,
+                already: done.already,
+                failed: done
+                    .failed
+                    .iter()
+                    .map(|(path, error)| {
+                        (
+                            memory::c_string(&path.to_string_lossy()),
+                            kmip_error::of(error),
+                        )
+                    })
+                    .collect(),
+            },
+        )
+    })
+}
+
+/// A report of the caller: null, or one the library gave.
+fn report_of<'a>(report: *const kmip_rewrap_report) -> Option<&'a kmip_rewrap_report> {
+    // SAFETY: null or a report of this library, not freed (kmipkit.h).
+    unsafe { report.as_ref() }
+}
+
+/// How many files the run rewrapped; 0 for null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_rewrap_report_rewrapped(report: *const kmip_rewrap_report) -> usize {
+    guard_value(0, || report_of(report).map_or(0, |r| r.rewrapped))
+}
+
+/// How many files were already under the envelope's key, or in the
+/// journal; 0 for null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_rewrap_report_already(report: *const kmip_rewrap_report) -> usize {
+    guard_value(0, || report_of(report).map_or(0, |r| r.already))
+}
+
+/// How many files failed; they were left as they were. 0 for null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_rewrap_report_failed_count(
+    report: *const kmip_rewrap_report,
+) -> usize {
+    guard_value(0, || report_of(report).map_or(0, |r| r.failed.len()))
+}
+
+/// The path of the failed file at `index` (from 0), lent with the report;
+/// null beyond the last.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_rewrap_report_failed_path(
+    report: *const kmip_rewrap_report,
+    index: usize,
+) -> *const c_char {
+    guard_value(ptr::null(), || {
+        report_of(report)
+            .and_then(|r| r.failed.get(index))
+            .map_or(ptr::null(), |(path, _)| path.as_ptr())
+    })
+}
+
+/// The error of the failed file at `index` (from 0), lent with the report:
+/// read it with `kmip_error_status`, `kmip_error_message` and the others,
+/// never free it. Null beyond the last.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_rewrap_report_failed_error(
+    report: *const kmip_rewrap_report,
+    index: usize,
+) -> *const kmip_error {
+    guard_value(ptr::null(), || {
+        report_of(report)
+            .and_then(|r| r.failed.get(index))
+            .map_or(ptr::null(), |(_, error)| ptr::from_ref(error))
+    })
+}
+
+/// Frees a report and everything it lent. Null is accepted.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kmip_rewrap_report_free(report: *mut kmip_rewrap_report) {
+    guard_void(|| {
+        if !report.is_null() {
+            // SAFETY: a report this library returned, freed once (kmipkit.h).
+            drop(unsafe { Box::from_raw(report) });
+        }
     })
 }
 
