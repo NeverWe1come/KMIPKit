@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import threading
 import weakref
+from collections.abc import Sequence
 from ctypes import (
     POINTER,
     byref,
@@ -455,7 +456,7 @@ class Envelope(Uncopied):
     def rewrap_files(
         self,
         client: Client,
-        files: list[str | os.PathLike[str]],
+        files: Sequence[str | os.PathLike[str]],
         journal: str | os.PathLike[str],
     ) -> RewrapReport:
         """Moves the sealed `files` to this envelope's key, in place: what a

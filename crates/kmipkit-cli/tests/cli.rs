@@ -457,7 +457,8 @@ fn a_folder_moves_to_a_new_key() {
         (report["rewrapped"].as_u64(), report["already"].as_u64()),
         (Some(2), Some(1))
     );
-    assert_eq!(report["failed"][0]["file"], format!("{folder}/broken"));
+    let broken = std::path::Path::new(&folder).join("broken");
+    assert_eq!(report["failed"][0]["file"], broken.display().to_string());
     assert_eq!(report["failed"][0]["kind"], "INTEGRITY");
     for file in &files {
         assert_eq!(
