@@ -10,6 +10,12 @@ A change to the library adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
+### Added
+
+- The inventory says whether each key resists a quantum computer
+  (`quantum_safe`), and `kmip_agility_inventory_export` writes it as CSV or
+  as a CycloneDX 1.6 CBOM.
+
 ## [1.0.1] - 2026-12-18
 
 ### Fixed
