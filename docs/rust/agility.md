@@ -465,6 +465,7 @@ the old order is read: true
 every page was read: true
 the new key, Active: made under InForce, allowed today, due: Some(false)
 the old key, Deactivated: made under InForce, allowed today, due: Some(false)
+the CBOM is CycloneDX 1.6: true
 ```
 
 <!-- example: crates/kmipkit-agility/examples/policy_rotate.rs -->
@@ -620,6 +621,12 @@ fn example(
             key.due
         );
     }
+    // The same inventory as a CycloneDX CBOM, for tools that read one.
+    let cbom = inventory.cbom();
+    println!(
+        "the CBOM is CycloneDX 1.6: {}",
+        cbom.contains("\"specVersion\": \"1.6\"")
+    );
     Ok(())
 }
 ```
