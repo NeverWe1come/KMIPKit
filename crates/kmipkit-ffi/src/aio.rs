@@ -389,7 +389,9 @@ pub unsafe extern "C" fn kmip_async_pool_idle(pool_pointer: *const kmip_async_po
 /// 1.2.0 on.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kmip_async_pool_in_use(pool_pointer: *const kmip_async_pool) -> usize {
-    guard_value(0, || pool(pool_pointer).map_or(0, |pool| pool.pool.in_use()))
+    guard_value(0, || {
+        pool(pool_pointer).map_or(0, |pool| pool.pool.in_use())
+    })
 }
 
 /// Sends `credential` (`kmip_client_add_credential`) with every request

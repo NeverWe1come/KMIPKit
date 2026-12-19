@@ -940,3 +940,4 @@ The pages of the operations are written by `cargo xtask operation-pages`. -->
   - [0044. The command line kmipkit: a crate over the library, for administrators and scripts](../decisions/0044-the-command-line.md)
   - [0045. Integrations with Spring Boot and ASP.NET Core: thin packages of their own](../decisions/0045-integrations-with-frameworks.md)
   - [0046. Help in the editor: schemas, and two thin plugins](../decisions/0046-help-in-the-editor.md)
+  - [0047. Metrics and traces: one more event of the trace, and an optional adapter per language](../decisions/0047-metrics-and-traces.md)
