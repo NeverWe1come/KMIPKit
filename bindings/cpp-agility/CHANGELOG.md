@@ -10,6 +10,12 @@ A change to the package adds a line under **Unreleased** in the same commit.
 
 ## [Unreleased]
 
+### Added
+
+- `InventoryKey::quantum_safe` says whether a key resists a quantum computer,
+  and `Inventory::csv()` and `Inventory::cbom()` write the inventory as CSV
+  and as a CycloneDX 1.6 CBOM.
+
 ## [1.1.0] - 2026-12-18
 
 ### Added
