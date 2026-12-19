@@ -131,6 +131,39 @@ func rotate(client *kmipkit.Client, sealed []byte, oldKey, newKey string) ([]byt
 }
 ```
 
+### Many files, and a run that can stop
+
+`RewrapFiles` (from 1.2.0 on) moves many sealed files to the envelope's
+own key, in place. A file already under it is left alone; the others must
+be under a key the envelope accepts. The journal is a text file of the
+paths done, one per line, written after each file: run it again with the
+same journal after a stop, and it goes on where it was. A file that fails
+is in the report (a `RewrapReport`) under `Failed`, a `RewrapFailure` with
+the file and its error, and the other files still move. It returns an
+error only if the journal cannot be read or written.
+
+```go
+func rotateFiles(client *kmipkit.Client, files []string, oldKey, newKey string) error {
+	rotated, err := kmipkit.NewEnvelope(newKey)
+	if err != nil {
+		return err
+	}
+	defer rotated.Close()
+	if err := rotated.Accept(oldKey); err != nil {
+		return err
+	}
+	report, err := rotated.RewrapFiles(client, files, "rewrap.journal")
+	if err != nil {
+		return err
+	}
+	fmt.Println(report.Rewrapped, "rewrapped,", report.Already, "already done")
+	for _, failed := range report.Failed {
+		fmt.Println(failed.File+":", failed.Err)
+	}
+	return nil
+}
+```
+
 ## What sealed data says of itself
 
 `kmipkit.EnvelopeInfo` (bytes) and `kmipkit.EnvelopeInfoFile` (a path)

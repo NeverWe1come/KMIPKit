@@ -90,6 +90,47 @@ public sealed class EnvelopeTest
     }
 
     [Fact]
+    public void FilesMoveToTheNewKeyAndAStoppedRunGoesOn()
+    {
+        using var client = Client.Connect(Options());
+        string old = KmsKey(client), rotated = KmsKey(client);
+        string directory = Directory.CreateTempSubdirectory("kmipkit-rewrap-").FullName;
+        try
+        {
+            var files = new List<string>();
+            using (var first = new Envelope(old))
+            {
+                for (int n = 0; n < 3; n++)
+                {
+                    string file = Path.Combine(directory, "file" + n);
+                    File.WriteAllBytes(file, first.Seal(client, Bytes(40), Context));
+                    files.Add(file);
+                }
+            }
+            string broken = Path.Combine(directory, "broken"), journal = Path.Combine(directory, "journal");
+            File.WriteAllText(broken, "not sealed data");
+            using var envelope = new Envelope(rotated).Accept(old);
+            Assert.Equal(1ul, envelope.RewrapFiles(client, files.Take(1).ToList(), journal).Rewrapped);
+            var all = new List<string>(files);
+            all.Insert(1, broken);
+            RewrapReport report = envelope.RewrapFiles(client, all, journal);
+            Assert.Equal(2ul, report.Rewrapped);
+            Assert.Equal(1ul, report.Already);
+            Assert.Equal(new[] { broken }, report.Failed.Keys.ToArray());
+            Assert.Equal(ErrorKind.Integrity, report.Failed[broken].Kind);
+            foreach (string file in files)
+            {
+                Assert.Equal(rotated, Envelope.InfoFile(file).Key);
+                Assert.Equal(Bytes(40), envelope.Open(client, File.ReadAllBytes(file), Context));
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void StreamsAndFiles()
     {
         using var client = Client.Connect(Options());

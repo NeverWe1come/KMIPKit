@@ -279,6 +279,40 @@ Encrypts the data key of a sealed file for another KMS key, `--to ID`,
 without decrypting the data: what to do after rotating a KMS key. In place,
 or into `--out FILE`.
 
+### `kmipkit rewrap-all PATH...`
+
+After a rotation of the KMS key (from 1.2.0 on): moves every sealed file of
+the PATHs to the new key `--to ID`, in place, without decrypting the data.
+A folder is walked with its subfolders; links inside it are left out. A
+file already under `--to` is left alone; any other must be under `--from
+ID`. `--journal FILE` is required: it is a text file of the files done, one
+per line, written after each one. If the run stops (Ctrl-C, a reboot, the
+KMS down), run the same command again: it skips what the journal lists and
+goes on. A file that fails (not sealed data, sealed with another key) is
+reported, the others still move, and the exit status is 1.
+
+```text
+$ kmipkit rewrap-all invoices/ --from 3f6c... --to 8b02... --journal rewrap.journal
+1520 rewrapped, 0 already under 8b02..., 1 failed
+invoices/notes.txt: (INTEGRITY) this is not sealed data KMIPKit can open: it does not start like sealed data
+```
+
+The whole rotation, without stopping the programs that use the key:
+
+1. `kmipkit key rotate OLD` makes the new key `NEW` (or `kmipkit policy
+   rotate`, by a policy's recipe). `OLD` stays, so what it sealed still
+   opens.
+2. Programs seal with `NEW` and accept `OLD` (`Envelope::new(NEW).accept(OLD)`
+   in Rust, [envelope.md](envelope.md#rotating-the-kms-key)).
+3. `kmipkit rewrap-all FOLDER --from OLD --to NEW --journal FILE`, again
+   until it reports no failure.
+4. Once nothing is sealed under `OLD` (`kmipkit inspect` says which key a
+   file names), programs stop accepting it, and `kmipkit key revoke OLD
+   --reason superseded` takes it out of use: it becomes *Deactivated*, which
+   KMIP lets decrypt but never encrypt. Destroy it (`kmipkit key destroy`)
+   only when no copy or backup sealed under it is needed any more: what it
+   sealed then never opens again.
+
 ### `kmipkit inspect FILE`
 
 What a sealed file says of itself, without a server: the KMS key (as the
@@ -367,6 +401,7 @@ later version; none is removed or changed (a MAJOR version would).
 | `key import` | `{"id", "activated"}` |
 | `encrypt`, `decrypt` | `{"file", "out", "key"}` |
 | `rewrap` | `{"file", "out", "from", "to"}` |
+| `rewrap-all` | `{"to", "from", "journal", "rewrapped", "already", "failed": [{"file", "kind", "message"}]}`; exit status 1 if `failed` is not empty |
 | `inspect` | `{"file", "key", "segment_size", "header_size", "sealed_size", "plaintext_size"}` |
 | `policy validate` | `{"path", "valid", "problems": [{"file", "line", "column", "message"}]}` |
 | `policy check` | `{"policies": [...]}`: per policy the report of the crate's `KmsReport::to_json`, with `"policy"` |
@@ -382,7 +417,7 @@ later version; none is removed or changed (a MAJOR version would).
 | Status | Meaning |
 |---|---|
 | 0 | Done. |
-| 1 | It failed: the server refused, the connection, a file. Or `not confirmed`. |
+| 1 | It failed: the server refused, the connection, a file (in `rewrap-all`, at least one file). Or `not confirmed`. |
 | 2 | The command line is wrong, or a confirmation was needed and the input is not a terminal (`--yes`). Nothing was done. |
 | 3 | It ran and found something: a policy with problems (`policy validate`), a recipe the KMS cannot do (`policy check`), keys that break the policies (`policy inventory`). |
 

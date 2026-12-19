@@ -314,6 +314,36 @@ void Envelope::rewrap_file(Client& client, std::string_view source,
         &error);
 }
 
+RewrapReport Envelope::rewrap_files(Client& client, const std::vector<std::string>& files,
+    std::string_view journal) const {
+    auto function = KMIPKIT_C(kmip_envelope_rewrap_files);
+    auto free = KMIPKIT_C(kmip_rewrap_report_free);
+    const std::shared_lock lock(live(state_).mutex);
+    const detail::Use use(client.state_);
+    detail::Arena arena;
+    std::vector<const char*> texts;
+    texts.reserve(files.size());
+    for (const auto& file : files) {
+        texts.push_back(arena.c_str(file));
+    }
+    kmip_rewrap_report* report = nullptr;
+    kmip_error* error = nullptr;
+    check(function(open_handle(state_), use.handle(), texts.data(), texts.size(),
+              arena.c_str(journal), &report, &error),
+        &error);
+    const std::unique_ptr<kmip_rewrap_report, decltype(free)> owned(report, free);
+    RewrapReport out;
+    out.rewrapped = KMIPKIT_C(kmip_rewrap_report_rewrapped)(report);
+    out.already = KMIPKIT_C(kmip_rewrap_report_already)(report);
+    const std::size_t count = KMIPKIT_C(kmip_rewrap_report_failed_count)(report);
+    for (std::size_t i = 0; i < count; i++) {
+        const kmip_error* lent = KMIPKIT_C(kmip_rewrap_report_failed_error)(report, i);
+        out.failed.emplace_back(KMIPKIT_C(kmip_rewrap_report_failed_path)(report, i),
+            detail::make_error_ptr(kmip_error_status(lent), lent));
+    }
+    return out;
+}
+
 SealedInfo Envelope::info(std::span<const std::uint8_t> sealed) {
     auto function = KMIPKIT_C(kmip_envelope_info);
     kmip_sealed_info* info = nullptr;

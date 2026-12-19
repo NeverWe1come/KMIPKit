@@ -205,6 +205,11 @@ public class KmipException extends RuntimeException {
         return of(status, error);
     }
 
+    /** The exception of an error the library only lends, which is not freed. */
+    static KmipException lent(MemorySegment error) {
+        return of(Native.kmip_error_status(error), error);
+    }
+
     /** The exception of the origin of the status, read from the error. */
     private static KmipException of(int status, MemorySegment error) {
         return Native.kmip_status_origin(status) == Abi.ORIGIN_SERVER

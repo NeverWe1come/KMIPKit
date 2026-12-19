@@ -345,6 +345,13 @@ typedef struct kmip_detected kmip_detected;
  */
 typedef struct kmip_envelope kmip_envelope;
 
+/**
+ * What `kmip_envelope_rewrap_files` did: how many files it rewrapped, how
+ * many were already done, and each that failed with its error. Freed with
+ * `kmip_rewrap_report_free`.
+ */
+typedef struct kmip_rewrap_report kmip_rewrap_report;
+
 #ifndef KMIP_NO_PROBE
 
 /**
@@ -4545,6 +4552,61 @@ kmip_status kmip_envelope_rewrap_file(
     const char *target,
     const char *new_key,
     kmip_error **error);
+
+/**
+ * Moves the `count` sealed files of `files` to the envelope's key, in
+ * place (`Envelope::rewrap_files` in Rust): a file already under it is
+ * left alone, any other is rewrapped, so its key must be one the envelope
+ * accepts. `journal` is a text file of the paths done, one per line,
+ * written after each file: a second run with it skips them. A file that
+ * fails is in the report with its error and the others go on; the call
+ * fails only if the journal cannot be read or written. `report` receives
+ * the report.
+ */
+kmip_status kmip_envelope_rewrap_files(
+    kmip_envelope *envelope_pointer,
+    kmip_client *client,
+    const char *const *files,
+    size_t count,
+    const char *journal,
+    kmip_rewrap_report **report,
+    kmip_error **error);
+
+/**
+ * How many files the run rewrapped; 0 for null.
+ */
+size_t kmip_rewrap_report_rewrapped(const kmip_rewrap_report *report);
+
+/**
+ * How many files were already under the envelope's key, or in the
+ * journal; 0 for null.
+ */
+size_t kmip_rewrap_report_already(const kmip_rewrap_report *report);
+
+/**
+ * How many files failed; they were left as they were. 0 for null.
+ */
+size_t kmip_rewrap_report_failed_count(const kmip_rewrap_report *report);
+
+/**
+ * The path of the failed file at `index` (from 0), lent with the report;
+ * null beyond the last.
+ */
+const char *kmip_rewrap_report_failed_path(const kmip_rewrap_report *report, size_t index);
+
+/**
+ * The error of the failed file at `index` (from 0), lent with the report:
+ * read it with `kmip_error_status`, `kmip_error_message` and the others,
+ * never free it. Null beyond the last.
+ */
+const kmip_error *kmip_rewrap_report_failed_error(
+    const kmip_rewrap_report *report,
+    size_t index);
+
+/**
+ * Frees a report and everything it lent. Null is accepted.
+ */
+void kmip_rewrap_report_free(kmip_rewrap_report *report);
 
 /**
  * What sealed data says of itself, read without the KMS

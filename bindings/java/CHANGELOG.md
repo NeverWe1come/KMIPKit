@@ -19,6 +19,13 @@ library inside (of OpenSSL in it, say) is also a release of the jar.
 
 ## [Unreleased]
 
+### Added
+
+- `Envelope.rewrapFiles`: moves sealed files to the envelope's KMS key in
+  place, with a journal so that a stopped run goes on; `RewrapReport` says
+  how many were rewrapped or already done, and each file that failed with
+  its exception.
+
 ## [1.1.1] - 2026-12-18
 
 ### Fixed

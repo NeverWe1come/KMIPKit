@@ -19,6 +19,13 @@ says so, and the heading of the release gives the new number.
 
 ## [Unreleased]
 
+### Added
+
+- `kmip_envelope_rewrap_files`: moves sealed files to the envelope's KMS
+  key in place, with a journal so that a stopped run goes on; its report,
+  `kmip_rewrap_report`, says how many were rewrapped or already done, and
+  each file that failed with its error.
+
 ## [1.1.0] - 2026-12-18
 
 ### Added

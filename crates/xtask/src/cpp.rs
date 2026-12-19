@@ -1329,6 +1329,8 @@ fn generate_c_names_cpp(
         ("kmip_envelope_seal_file", "Envelope::seal_file"),
         ("kmip_envelope_open_file", "Envelope::open_file"),
         ("kmip_envelope_rewrap_file", "Envelope::rewrap_file"),
+        ("kmip_envelope_rewrap_files", "Envelope::rewrap_files"),
+        ("kmip_rewrap_report", "RewrapReport"),
         ("kmip_envelope_info", "Envelope::info"),
         ("kmip_envelope_info_file", "Envelope::info_file"),
         ("kmip_sealed_info", "SealedInfo"),

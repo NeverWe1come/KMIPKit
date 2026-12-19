@@ -74,6 +74,7 @@ pub fn run(args: &Args) -> Result<Done, Failure> {
         "key export" => export(args, client),
         "key import" => import(args, client),
         "encrypt" | "decrypt" | "rewrap" => seal(args, client),
+        "rewrap-all" => rewrap_all(args, client),
         "policy check" => check(args, client),
         "policy inventory" => inventory(args, client),
         "policy rotate" => rotate_due(args, client),
@@ -599,6 +600,84 @@ fn seal(args: &Args, client: &mut Client) -> Result<Done, Failure> {
             ))
         }
     }
+}
+
+fn rewrap_all(args: &Args, client: &mut Client) -> Result<Done, Failure> {
+    let required = |name: &str| {
+        args.value(name).ok_or_else(|| {
+            Failure::Usage(format!(
+                "rewrap-all needs --{name} (kmipkit rewrap-all --help)"
+            ))
+        })
+    };
+    let (to, from, journal) = (required("to")?, required("from")?, required("journal")?);
+    if args.operands.is_empty() {
+        return Err(Failure::Usage(
+            "rewrap-all takes PATH...: the sealed files, or folders of them".into(),
+        ));
+    }
+    let mut files = Vec::new();
+    for operand in &args.operands {
+        walk(Path::new(operand), Path::new(journal), &mut files)?;
+    }
+    let report = Envelope::new(to)
+        .accept(from)
+        .rewrap_files(client, &files, journal)?;
+    let mut text = format!(
+        "{} rewrapped, {} already under {to}, {} failed\n",
+        report.rewrapped,
+        report.already,
+        report.failed.len()
+    );
+    let mut failed = Vec::new();
+    for (file, error) in &report.failed {
+        let kind = error.kind().to_string();
+        text.push_str(&format!("{}: ({kind}) {error}\n", file.display()));
+        failed.push(
+            json!({"file": file.display().to_string(), "kind": kind, "message": error.to_string()}),
+        );
+    }
+    Ok(Done {
+        json: json!({"to": to, "from": from, "journal": journal, "rewrapped": report.rewrapped,
+            "already": report.already, "failed": failed}),
+        text,
+        code: if failed.is_empty() {
+            crate::OK
+        } else {
+            crate::FAILED
+        },
+    })
+}
+
+/// The files of `path`: itself, or those of the folder, walked, sorted,
+/// without the journal. Links inside a folder are left out: rewrapping in
+/// place would replace the link with a file.
+fn walk(path: &Path, journal: &Path, files: &mut Vec<std::path::PathBuf>) -> Result<(), Failure> {
+    if !path.is_dir() {
+        files.push(path.to_path_buf());
+        return Ok(());
+    }
+    let failed =
+        |error: std::io::Error| Failure::Other(format!("{}: {error}", path.display()), None);
+    let mut entries: Vec<_> = std::fs::read_dir(path)
+        .map_err(failed)?
+        .collect::<Result<_, _>>()
+        .map_err(failed)?;
+    entries.sort_by_key(std::fs::DirEntry::path);
+    for entry in entries {
+        let kind = entry.file_type().map_err(failed)?;
+        let file = entry.path();
+        if kind.is_dir() {
+            walk(&file, journal, files)?;
+        } else if kind.is_file() && !same_file(&file, journal) {
+            files.push(file);
+        }
+    }
+    Ok(())
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
 fn inspect(path: &str) -> Result<Done, Failure> {

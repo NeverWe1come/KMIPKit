@@ -16,6 +16,7 @@ import (
 	"runtime/cgo"
 	"sync"
 	"time"
+	"unsafe"
 )
 
 // SealedInfo is what sealed data says of itself, read without the KMS
@@ -340,6 +341,67 @@ func (e *Envelope) RewrapFile(client *Client, source, target, newKey string) err
 		}
 		return C.kmipkit_go_envelope_rewrap_file(handle, c, s, t, key, failure)
 	})
+}
+
+// RewrapReport is what RewrapFiles did (kmip_rewrap_report in C).
+type RewrapReport struct {
+	// Rewrapped is how many files this run rewrapped.
+	Rewrapped uint64
+	// Already is how many were already under the envelope's key, or in the
+	// journal.
+	Already uint64
+	// Failed is each file that failed, in order, with its error; it was
+	// left as it was.
+	Failed []RewrapFailure
+}
+
+// RewrapFailure is a file RewrapFiles could not move, and why.
+type RewrapFailure struct {
+	File string
+	Err  *Error
+}
+
+// RewrapFiles moves the sealed files to this envelope's key, in place: what
+// a rotation of the KMS key needs. A file already under it is left alone;
+// any other is rewrapped, so its key must be one the envelope accepts.
+// journal is a text file of the paths done, one per line, written after
+// each file: a second run with it skips them, so a run that was stopped goes
+// on where it was. A file that fails is in the report with its error, and
+// the others go on. It fails only if the journal cannot be read or written.
+// Needs kmipkit_c 1.2.0 or later.
+func (e *Envelope) RewrapFiles(client *Client, files []string, journal string) (RewrapReport, error) {
+	if C.kmipkit_go_rewrap_files_present() == 0 {
+		return RewrapReport{}, &Error{
+			Kind:           StatusConfiguration,
+			Message:        libraryPrefix + "the C library has no RewrapFiles: it is older than kmipkit_c 1.2.0",
+			NothingWasSent: true,
+		}
+	}
+	var out RewrapReport
+	err := e.call(client, func(handle *C.kmip_envelope, c *C.kmip_client, a *arena, failure **C.kmip_error) C.kmip_status {
+		list, path := a.texts(files), a.cText(journal)
+		if a.err != nil {
+			return C.KMIP_STATUS_OK
+		}
+		var report *C.kmip_rewrap_report
+		status := C.kmipkit_go_envelope_rewrap_files(handle, c, list.items, list.count, path, &report, failure)
+		if status != C.KMIP_STATUS_OK {
+			return status
+		}
+		defer C.kmipkit_go_rewrap_report_free(report)
+		out.Rewrapped = uint64(C.kmipkit_go_rewrap_report_rewrapped(report))
+		out.Already = uint64(C.kmipkit_go_rewrap_report_already(report))
+		for i := C.size_t(0); i < C.kmipkit_go_rewrap_report_failed_count(report); i++ {
+			// readError reads the status from the error, never null here.
+			lent := C.kmipkit_go_rewrap_report_failed_error(report, i)
+			out.Failed = append(out.Failed, RewrapFailure{
+				File: goText(C.kmipkit_go_rewrap_report_failed_path(report, i)),
+				Err:  readError(C.KMIP_STATUS_INTEGRITY, (*C.kmip_error)(unsafe.Pointer(lent))),
+			})
+		}
+		return status
+	})
+	return out, err
 }
 
 func takeSealedInfo(info *C.kmip_sealed_info) SealedInfo {
