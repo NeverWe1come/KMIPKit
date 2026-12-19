@@ -137,6 +137,43 @@ int main() {
             }
             KMIP_CHECK_EQ(files, std::size_t{3});
         }},
+        {"files_move_to_the_new_key_and_a_stopped_run_goes_on", [&] {
+            auto client = Client::connect(options);
+            const std::string old = kms_key(client);
+            const std::string rotated = kms_key(client);
+            const auto directory = server.dir / "rewrap";
+            std::filesystem::remove_all(directory);
+            std::filesystem::create_directory(directory);
+            std::vector<std::string> files;
+            const Envelope first(old);
+            for (int n = 0; n < 3; ++n) {
+                const auto file = directory / ("file" + std::to_string(n));
+                const auto sealed = first.seal(client, bytes(40), kContext);
+                std::ofstream(file, std::ios::binary)
+                    .write(reinterpret_cast<const char*>(sealed.data()),
+                        static_cast<std::streamsize>(sealed.size()));
+                files.push_back(file.string());
+            }
+            const auto broken = (directory / "broken").string();
+            std::ofstream(broken) << "not sealed data";
+            const auto journal = (directory / "journal").string();
+            Envelope envelope(rotated);
+            envelope.accept(old);
+            KMIP_CHECK_EQ(envelope.rewrap_files(client, {files[0]}, journal).rewrapped, 1u);
+            std::vector<std::string> all = files;
+            all.insert(all.begin() + 1, broken);
+            const RewrapReport report = envelope.rewrap_files(client, all, journal);
+            KMIP_CHECK_EQ(report.rewrapped, 2u);
+            KMIP_CHECK_EQ(report.already, 1u);
+            KMIP_CHECK_EQ(report.failed.size(), std::size_t{1});
+            KMIP_CHECK_EQ(report.failed[0].first, broken);
+            (void)error_of<IntegrityError>(
+                [&] { std::rethrow_exception(report.failed[0].second); }, ErrorKind::Integrity);
+            for (const auto& file : files) {
+                KMIP_CHECK_EQ(Envelope::info_file(file).key, rotated);
+                KMIP_CHECK(same(envelope.open(client, read_file_bytes(file), kContext), bytes(40)));
+            }
+        }},
         {"the_vectors_say_what_they_are", [&] {
             const std::filesystem::path vectors = "docs/envelope/vectors";
             std::ifstream list(vectors / "vectors.txt");

@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `Envelope::rewrap_files`: moves sealed files to the envelope's KMS key in
+  place, with a journal so that a stopped run goes on; `RewrapReport` says
+  how many were rewrapped or already done, and each file that failed with
+  its error. Needs a kmipkit_c of 1.2.0 or later.
+
 ## [1.1.0] - 2026-12-18
 
 ### Added

@@ -3,11 +3,13 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <iosfwd>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "kmipkit/client.hpp"
@@ -30,6 +32,17 @@ struct SealedInfo {
     std::uint64_t sealed_size = 0;
     /// The size of the data once opened.
     std::uint64_t plaintext_size = 0;
+};
+
+/// What `Envelope::rewrap_files` did (`kmip_rewrap_report` in C).
+struct RewrapReport {
+    /// How many files this run rewrapped.
+    std::uint64_t rewrapped = 0;
+    /// How many were already under the envelope's key, or in the journal.
+    std::uint64_t already = 0;
+    /// Each file that failed, in order, with its error (an `Error`, to rethrow); it was left as
+    /// it was.
+    std::vector<std::pair<std::string, std::exception_ptr>> failed;
 };
 
 /// Envelope encryption (`kmip_envelope` in C): data sealed here with a key of its own, used
@@ -103,6 +116,15 @@ public:
     /// `rewrap` of the file `source` into the file `target`, which may be `source`.
     void rewrap_file(Client& client, std::string_view source,
         std::string_view target, std::string_view new_key) const;
+    /// Moves the sealed `files` to this envelope's key, in place: what a rotation of the KMS key
+    /// needs. A file already under it is left alone; any other is rewrapped, so its key must be
+    /// one the envelope accepts. `journal` is a text file of the paths done, one per line,
+    /// written after each file: a second run with it skips them, so a run that was stopped goes
+    /// on where it was. A file that fails is in the report with its error, and the others go
+    /// on. It throws only if the journal cannot be read or written. Needs a kmipkit_c of 1.2.0
+    /// or later.
+    [[nodiscard]] RewrapReport rewrap_files(Client& client,
+        const std::vector<std::string>& files, std::string_view journal) const;
 
     /// What `sealed` says of itself, without the KMS.
     [[nodiscard]] static SealedInfo info(std::span<const std::uint8_t> sealed);
