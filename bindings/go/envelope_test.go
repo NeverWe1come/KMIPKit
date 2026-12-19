@@ -142,6 +142,54 @@ func TestEnvelopeAnotherKeyIsAcceptedOnlyWhenSaidAndRewrapMovesTheData(t *testin
 	}
 }
 
+func TestEnvelopeFilesMoveToTheNewKeyAndAStoppedRunGoesOn(t *testing.T) {
+	s := needServer(t)
+	client := s.connect(t, acmeOptions(s))
+	old, rotated := kmsKey(t, client), kmsKey(t, client)
+	dir := t.TempDir()
+	first := newEnvelope(t, old)
+	var files []string
+	for n := 0; n < 3; n++ {
+		sealed, err := first.Seal(client, envelopeData(40), envelopeContext)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(dir, "file"+strconv.Itoa(n))
+		if err := os.WriteFile(file, sealed, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, file)
+	}
+	broken, journal := filepath.Join(dir, "broken"), filepath.Join(dir, "journal")
+	if err := os.WriteFile(broken, []byte("not sealed data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	envelope := newEnvelope(t, rotated)
+	if err := envelope.Accept(old); err != nil {
+		t.Fatal(err)
+	}
+	if report, err := envelope.RewrapFiles(client, files[:1], journal); err != nil || report.Rewrapped != 1 {
+		t.Fatal(report, err)
+	}
+	all := []string{files[0], broken, files[1], files[2]}
+	report, err := envelope.RewrapFiles(client, all, journal)
+	if err != nil || report.Rewrapped != 2 || report.Already != 1 || len(report.Failed) != 1 {
+		t.Fatal(report, err)
+	}
+	if report.Failed[0].File != broken || report.Failed[0].Err.Kind != kmipkit.StatusIntegrity {
+		t.Fatal(report.Failed[0])
+	}
+	for _, file := range files {
+		if info, err := kmipkit.EnvelopeInfoFile(file); err != nil || info.Key != rotated {
+			t.Fatal(info, err)
+		}
+		sealed, _ := os.ReadFile(file)
+		if opened, err := envelope.Open(client, sealed, envelopeContext); err != nil || !bytes.Equal(opened, envelopeData(40)) {
+			t.Fatal(err)
+		}
+	}
+}
+
 type panickingReader struct{}
 
 func (panickingReader) Read([]byte) (int, error) { panic("closed by the caller") }

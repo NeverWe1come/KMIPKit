@@ -173,5 +173,17 @@ kmip_status kmipkit_go_envelope_info(const uint8_t *sealed, size_t sealed_len,
 kmip_status kmipkit_go_envelope_info_file(const char *path, kmip_sealed_info **info,
                                           kmip_error **error);
 void kmipkit_go_sealed_info_free(kmip_sealed_info *info);
+int kmipkit_go_rewrap_files_present(void);
+kmip_status kmipkit_go_envelope_rewrap_files(kmip_envelope *envelope, kmip_client *client,
+                                             const char *const *files, size_t count,
+                                             const char *journal, kmip_rewrap_report **report,
+                                             kmip_error **error);
+size_t kmipkit_go_rewrap_report_rewrapped(const kmip_rewrap_report *report);
+size_t kmipkit_go_rewrap_report_already(const kmip_rewrap_report *report);
+size_t kmipkit_go_rewrap_report_failed_count(const kmip_rewrap_report *report);
+const char *kmipkit_go_rewrap_report_failed_path(const kmip_rewrap_report *report, size_t index);
+const kmip_error *kmipkit_go_rewrap_report_failed_error(const kmip_rewrap_report *report,
+                                                         size_t index);
+void kmipkit_go_rewrap_report_free(kmip_rewrap_report *report);
 
 #endif /* KMIPKIT_GO_SHIM_H */

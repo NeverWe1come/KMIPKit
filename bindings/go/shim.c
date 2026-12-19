@@ -302,6 +302,13 @@ static void *kmipkit_go_symbol(const char *name)
 #pragma weak kmip_envelope_info
 #pragma weak kmip_envelope_info_file
 #pragma weak kmip_sealed_info_free
+#pragma weak kmip_envelope_rewrap_files
+#pragma weak kmip_rewrap_report_rewrapped
+#pragma weak kmip_rewrap_report_already
+#pragma weak kmip_rewrap_report_failed_count
+#pragma weak kmip_rewrap_report_failed_path
+#pragma weak kmip_rewrap_report_failed_error
+#pragma weak kmip_rewrap_report_free
 #define KMIPKIT_GO_C(name) (&name)
 #endif
 
@@ -435,4 +442,51 @@ kmip_status kmipkit_go_envelope_info_file(const char *path, kmip_sealed_info **i
 void kmipkit_go_sealed_info_free(kmip_sealed_info *info)
 {
     KMIPKIT_GO_C(kmip_sealed_info_free)(info);
+}
+
+/* kmip_envelope_rewrap_files and its report came with 1.2.0. */
+int kmipkit_go_rewrap_files_present(void)
+{
+    return KMIPKIT_GO_C(kmip_envelope_rewrap_files) != NULL &&
+           KMIPKIT_GO_C(kmip_rewrap_report_free) != NULL;
+}
+
+kmip_status kmipkit_go_envelope_rewrap_files(kmip_envelope *envelope, kmip_client *client,
+                                             const char *const *files, size_t count,
+                                             const char *journal, kmip_rewrap_report **report,
+                                             kmip_error **error)
+{
+    return KMIPKIT_GO_C(kmip_envelope_rewrap_files)(envelope, client, files, count, journal,
+                                                    report, error);
+}
+
+size_t kmipkit_go_rewrap_report_rewrapped(const kmip_rewrap_report *report)
+{
+    return KMIPKIT_GO_C(kmip_rewrap_report_rewrapped)(report);
+}
+
+size_t kmipkit_go_rewrap_report_already(const kmip_rewrap_report *report)
+{
+    return KMIPKIT_GO_C(kmip_rewrap_report_already)(report);
+}
+
+size_t kmipkit_go_rewrap_report_failed_count(const kmip_rewrap_report *report)
+{
+    return KMIPKIT_GO_C(kmip_rewrap_report_failed_count)(report);
+}
+
+const char *kmipkit_go_rewrap_report_failed_path(const kmip_rewrap_report *report, size_t index)
+{
+    return KMIPKIT_GO_C(kmip_rewrap_report_failed_path)(report, index);
+}
+
+const kmip_error *kmipkit_go_rewrap_report_failed_error(const kmip_rewrap_report *report,
+                                                         size_t index)
+{
+    return KMIPKIT_GO_C(kmip_rewrap_report_failed_error)(report, index);
+}
+
+void kmipkit_go_rewrap_report_free(kmip_rewrap_report *report)
+{
+    KMIPKIT_GO_C(kmip_rewrap_report_free)(report);
 }

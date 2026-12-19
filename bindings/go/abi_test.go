@@ -39,6 +39,14 @@ var noWrapper = map[string]string{
 	"kmip_envelope_info":                "called by shim.c through a reference that may be null",
 	"kmip_envelope_info_file":           "called by shim.c through a reference that may be null",
 	"kmip_sealed_info_free":             "called by shim.c through a reference that may be null",
+	// And the batch rewrap of files with 1.2.0.
+	"kmip_envelope_rewrap_files":      "called by shim.c through a reference that may be null",
+	"kmip_rewrap_report_rewrapped":    "called by shim.c through a reference that may be null",
+	"kmip_rewrap_report_already":      "called by shim.c through a reference that may be null",
+	"kmip_rewrap_report_failed_count": "called by shim.c through a reference that may be null",
+	"kmip_rewrap_report_failed_path":  "called by shim.c through a reference that may be null",
+	"kmip_rewrap_report_failed_error": "called by shim.c through a reference that may be null",
+	"kmip_rewrap_report_free":         "called by shim.c through a reference that may be null",
 
 	// An Item is a Go value, read from the library's tree whole: there is
 	// no tree of the library to change in place.
